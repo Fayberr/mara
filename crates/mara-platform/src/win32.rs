@@ -1,0 +1,485 @@
+//! Windows-specific window subclass: custom frame, native shadow, rounded corners,
+//! resize borders, Snap Layouts (`HTMAXBUTTON`) forwarding, dark title bar,
+//! maximized insets including auto-hide taskbars, and no white flash.
+
+use crate::titlebar::{TitlebarHit, hit_test_titlebar};
+use mara_scene::host::TitlebarRegions;
+use mara_types::Point;
+use std::cell::RefCell;
+use std::mem::size_of;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
+};
+use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
+};
+use windows::Win32::UI::Shell::{
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, DefSubclassProc,
+    RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION,
+    HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsWindow, IsZoomed,
+    NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+    WS_THICKFRAME,
+};
+use windows::core::BOOL;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::Window;
+
+const SUBCLASS_ID: usize = 0x4D41_5241; // "MARA"
+const MK_LBUTTON: usize = 0x0001;
+
+#[derive(Clone, Debug)]
+struct SharedState {
+    custom_frame: bool,
+    resizable: bool,
+    maximized: bool,
+    fullscreen: bool,
+    dark_mode: bool,
+    titlebar: TitlebarRegions,
+    tracking_nc_leave: bool,
+}
+
+/// Handle held by `ManagedWindow` to push state updates into the window subclass.
+#[derive(Clone, Debug)]
+pub struct Win32WindowState {
+    hwnd: isize,
+    shared: Rc<RefCell<SharedState>>,
+}
+
+impl Win32WindowState {
+    pub fn set_titlebar(&self, regions: TitlebarRegions) {
+        self.shared.borrow_mut().titlebar = regions;
+    }
+
+    pub fn set_maximized(&self, maximized: bool) {
+        let mut s = self.shared.borrow_mut();
+        s.maximized = maximized;
+        let round = s.custom_frame && !s.maximized && !s.fullscreen;
+        drop(s);
+        apply_corner_preference(HWND(self.hwnd as *mut _), round);
+    }
+
+    pub fn set_fullscreen(&self, fullscreen: bool) {
+        let mut s = self.shared.borrow_mut();
+        s.fullscreen = fullscreen;
+        let round = s.custom_frame && !s.maximized && !s.fullscreen;
+        drop(s);
+        apply_corner_preference(HWND(self.hwnd as *mut _), round);
+    }
+
+    pub fn set_dark_mode(&self, dark: bool) {
+        self.shared.borrow_mut().dark_mode = dark;
+        apply_dark_mode(HWND(self.hwnd as *mut _), dark);
+    }
+}
+
+/// Installs the Mara subclass and DWM attributes on a winit window.
+pub fn attach(
+    window: &Window,
+    custom_frame: bool,
+    resizable: bool,
+    maximized: bool,
+    dark_mode: bool,
+) -> Option<Win32WindowState> {
+    let Ok(handle) = window.window_handle() else {
+        return None;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return None;
+    };
+    let hwnd = HWND(win32.hwnd.get() as *mut _);
+
+    let shared = Rc::new(RefCell::new(SharedState {
+        custom_frame,
+        resizable,
+        maximized,
+        fullscreen: false,
+        dark_mode,
+        titlebar: TitlebarRegions::default(),
+        tracking_nc_leave: false,
+    }));
+
+    apply_dark_mode(hwnd, dark_mode);
+    if custom_frame {
+        // Keep standard frame styles so Windows provides Aero Snap, native shadow, and animations.
+        // SAFETY: `hwnd` is a live window owned by this thread.
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let required = (WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0) as isize
+                | if resizable {
+                    (WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0) as isize
+                } else {
+                    0
+                };
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | required);
+        }
+        apply_frame_shadow(hwnd);
+        apply_corner_preference(hwnd, !maximized);
+    }
+
+    let boxed = Box::new(Rc::clone(&shared));
+    let ptr = Box::into_raw(boxed) as usize;
+    // SAFETY: `hwnd` is valid and `subclass_proc` frees `ptr` on `WM_NCDESTROY`.
+    let installed = unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, ptr) };
+    if !installed.as_bool() {
+        // SAFETY: `ptr` was not accepted by the subclass, so reclaim it immediately.
+        unsafe {
+            drop(Box::from_raw(ptr as *mut Rc<RefCell<SharedState>>));
+        }
+        return None;
+    }
+
+    if custom_frame {
+        // Force Windows to recompute the non-client area via WM_NCCALCSIZE.
+        // SAFETY: `hwnd` is valid and the flags only trigger frame recalculation.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    Some(Win32WindowState {
+        hwnd: hwnd.0 as isize,
+        shared,
+    })
+}
+
+fn apply_dark_mode(hwnd: HWND, dark: bool) {
+    // SAFETY: Guard against stale handles if called during teardown.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return;
+    }
+    let value = BOOL::from(dark);
+    // SAFETY: `value` outlives the call and its size matches `BOOL`.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&value as *const BOOL).cast(),
+            size_of::<BOOL>() as u32,
+        );
+    }
+}
+
+fn apply_corner_preference(hwnd: HWND, rounded: bool) {
+    // SAFETY: Guard against stale handles if called during teardown.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return;
+    }
+    let pref = if rounded {
+        DWMWCP_ROUND
+    } else {
+        DWMWCP_DONOTROUND
+    };
+    // SAFETY: `pref` outlives the call and matches `DWM_WINDOW_CORNER_PREFERENCE`.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
+    }
+}
+
+fn apply_frame_shadow(hwnd: HWND) {
+    // Extending a 1 px margin on all sides activates the native DWM shadow without washing out alpha.
+    let margins = MARGINS {
+        cxLeftWidth: 1,
+        cxRightWidth: 1,
+        cyTopHeight: 1,
+        cyBottomHeight: 1,
+    };
+    // SAFETY: `hwnd` is valid and `margins` is initialized on the stack.
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+    }
+}
+
+fn get_dpi(hwnd: HWND) -> u32 {
+    // SAFETY: `hwnd` is valid.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 { 96 } else { dpi }
+}
+
+fn resize_border_px(hwnd: HWND) -> (i32, i32) {
+    let dpi = get_dpi(hwnd);
+    // SAFETY: `GetSystemMetricsForDpi` takes constant metric ids and a valid DPI.
+    unsafe {
+        let padded = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        let bx = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + padded;
+        let by = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + padded;
+        (bx, by)
+    }
+}
+
+fn adjust_for_autohide_taskbar(hwnd: HWND, rect: &mut RECT) {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `hwnd` is live and `info` can receive the monitor bounds.
+    if !unsafe {
+        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
+    } {
+        return;
+    }
+    // Query per monitor. The system taskbar rectangle describes a single taskbar.
+    for (edge, coordinate, inset) in [
+        (ABE_LEFT, &mut rect.left, 1),
+        (ABE_TOP, &mut rect.top, 1),
+        (ABE_RIGHT, &mut rect.right, -1),
+        (ABE_BOTTOM, &mut rect.bottom, -1),
+    ] {
+        let mut abd = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            uEdge: edge,
+            rc: info.rcMonitor,
+            ..Default::default()
+        };
+        // SAFETY: the message takes a live APPBARDATA with size, monitor and edge set.
+        if unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut abd) } != 0 {
+            *coordinate += inset;
+        }
+    }
+}
+
+fn screen_to_client_point(hwnd: HWND, lparam: LPARAM) -> Option<POINT> {
+    // Match Win32 GET_X_LPARAM / GET_Y_LPARAM: sign-extend 16-bit halves for negative monitors.
+    let x = ((lparam.0 & 0xFFFF) as u16) as i16 as i32;
+    let y = (((lparam.0 >> 16) & 0xFFFF) as u16) as i16 as i32;
+    let mut pt = POINT { x, y };
+    // SAFETY: `hwnd` is valid and `pt` is writable.
+    if unsafe { ScreenToClient(hwnd, &mut pt) }.as_bool() {
+        Some(pt)
+    } else {
+        None
+    }
+}
+
+fn pack_client_lparam(pt: POINT) -> LPARAM {
+    // Clamp to signed 16-bit range so extreme coordinates cannot wrap across sign boundaries.
+    let cx = pt.x.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16;
+    let cy = pt.y.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16;
+    LPARAM((((cy as u32) << 16) | cx as u32) as isize)
+}
+
+fn track_nonclient_leave(hwnd: HWND) {
+    let mut tme = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_NONCLIENT | TME_LEAVE,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    // SAFETY: `tme` is properly sized and initialized for `hwnd`.
+    unsafe {
+        let _ = TrackMouseEvent(&mut tme);
+    }
+}
+
+fn forward_nc_mouse(hwnd: HWND, msg: u32, wparam: usize, lparam: LPARAM) {
+    if let Some(pt) = screen_to_client_point(hwnd, lparam) {
+        // SAFETY: Posting client-space mouse messages back to our own window keeps hover/press alive.
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), msg, WPARAM(wparam), pack_client_lparam(pt));
+        }
+    }
+}
+
+/// Set when Windows says a setting changed.
+pub(crate) static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid_subclass: usize,
+    ref_data: usize,
+) -> LRESULT {
+    let state_ptr = ref_data as *mut Rc<RefCell<SharedState>>;
+    if state_ptr.is_null() {
+        // SAFETY: Forward unhandled messages when no state pointer is present.
+        return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    }
+
+    if msg == WM_NCDESTROY {
+        // SAFETY: Remove subclass and reclaim the boxed Rc before destruction completes.
+        unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID);
+            let res = DefSubclassProc(hwnd, msg, wparam, lparam);
+            drop(Box::from_raw(state_ptr));
+            return res;
+        }
+    }
+
+    // Clone the Rc onto the stack so a re-entrant WM_NCDESTROY (e.g. pumped by SHAppBarMessage
+    // or DefSubclassProc) cannot drop SharedState while this frame is still running.
+    // SAFETY: `state_ptr` stays alive until `WM_NCDESTROY` removes the subclass.
+    let shared = unsafe { Rc::clone(&*state_ptr) };
+
+    match msg {
+        // Sent to every top level window; the runner reads the settings again.
+        WM_SETTINGCHANGE => {
+            SETTINGS_CHANGED.store(true, Ordering::Release);
+            // SAFETY: Forwarding the message unchanged.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
+        // Suppress GDI white background erase to avoid a white flash before the first frame.
+        WM_ERASEBKGND => LRESULT(1),
+
+        WM_NCCALCSIZE if wparam.0 != 0 => {
+            let (custom_frame, fullscreen) = {
+                let s = shared.borrow();
+                (s.custom_frame, s.fullscreen)
+            };
+            if !custom_frame {
+                // SAFETY: Default handling for native system frames.
+                return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            }
+            // SAFETY: When `wParam != 0`, `lParam` points to a valid `NCCALCSIZE_PARAMS`.
+            let params = unsafe { &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS) };
+            // SAFETY: `hwnd` is live.
+            let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
+            if zoomed && !fullscreen {
+                let (bx, by) = resize_border_px(hwnd);
+                params.rgrc[0].left += bx;
+                params.rgrc[0].right -= bx;
+                params.rgrc[0].top += by;
+                params.rgrc[0].bottom -= by;
+                adjust_for_autohide_taskbar(hwnd, &mut params.rgrc[0]);
+            }
+            LRESULT(0)
+        }
+
+        WM_NCHITTEST => {
+            let (custom_frame, resizable, fullscreen, titlebar) = {
+                let s = shared.borrow();
+                (
+                    s.custom_frame,
+                    s.resizable,
+                    s.fullscreen,
+                    s.titlebar.clone(),
+                )
+            };
+            if !custom_frame || fullscreen {
+                // SAFETY: Default hit testing for system frames and fullscreen windows.
+                return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            }
+
+            let Some(pt) = screen_to_client_point(hwnd, lparam) else {
+                // SAFETY: Fallback to default hit test.
+                return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            };
+            let mut client = RECT::default();
+            // SAFETY: `hwnd` is live and `client` is writable.
+            if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
+                // SAFETY: Fallback to default hit test.
+                return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            }
+
+            // SAFETY: `hwnd` is live.
+            let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
+            if resizable && !zoomed {
+                let (bx, by) = resize_border_px(hwnd);
+                let left = pt.x < client.left + bx;
+                let right = pt.x >= client.right - bx;
+                let top = pt.y < client.top + by;
+                let bottom = pt.y >= client.bottom - by;
+                let edge = match (left, right, top, bottom) {
+                    (true, _, true, _) => Some(HTTOPLEFT),
+                    (_, true, true, _) => Some(HTTOPRIGHT),
+                    (true, _, _, true) => Some(HTBOTTOMLEFT),
+                    (_, true, _, true) => Some(HTBOTTOMRIGHT),
+                    (_, _, true, _) => Some(HTTOP),
+                    (_, _, _, true) => Some(HTBOTTOM),
+                    (true, _, _, _) => Some(HTLEFT),
+                    (_, true, _, _) => Some(HTRIGHT),
+                    _ => None,
+                };
+                if let Some(hit) = edge {
+                    return LRESULT(hit as isize);
+                }
+            }
+
+            let scale = get_dpi(hwnd) as f32 / 96.0;
+            let logical = Point::new(pt.x as f32 / scale, pt.y as f32 / scale);
+            match hit_test_titlebar(logical, &titlebar) {
+                TitlebarHit::MaximizeButton => LRESULT(HTMAXBUTTON as isize),
+                TitlebarHit::Drag => LRESULT(HTCAPTION as isize),
+                TitlebarHit::Client => LRESULT(HTCLIENT as isize),
+            }
+        }
+
+        // Forward hover and press events on HTMAXBUTTON so the UI updates its maximize button
+        // while Windows still opens the Snap Layouts flyout on hover.
+        WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize => {
+            let mut s = shared.borrow_mut();
+            if !s.tracking_nc_leave {
+                s.tracking_nc_leave = true;
+                drop(s);
+                track_nonclient_leave(hwnd);
+            }
+            forward_nc_mouse(hwnd, WM_MOUSEMOVE, 0, lparam);
+            LRESULT(0)
+        }
+        // Moving from HTMAXBUTTON onto another non-client hit region should clear hover immediately.
+        WM_NCMOUSEMOVE => {
+            let was_tracking = {
+                let mut s = shared.borrow_mut();
+                std::mem::replace(&mut s.tracking_nc_leave, false)
+            };
+            if was_tracking {
+                // SAFETY: Notify client area that the pointer left the maximize button.
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+                }
+            }
+            // SAFETY: Let default handling process non-client move outside HTMAXBUTTON.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam.0 == HTMAXBUTTON as usize => {
+            forward_nc_mouse(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lparam);
+            LRESULT(0)
+        }
+        WM_NCLBUTTONUP if wparam.0 == HTMAXBUTTON as usize => {
+            forward_nc_mouse(hwnd, WM_LBUTTONUP, 0, lparam);
+            LRESULT(0)
+        }
+        WM_NCMOUSELEAVE => {
+            shared.borrow_mut().tracking_nc_leave = false;
+            // SAFETY: Notify client area that the pointer left the maximize button.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+            }
+            // SAFETY: Pass through default non-client leave handling.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
+        // SAFETY: All other messages use the standard subclass chain.
+        _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+    }
+}

@@ -1,0 +1,34 @@
+[package]
+name = "mara-ship"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "mara_ship"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mara-ship"
+path = "src/main.rs"
+
+[[bin]]
+name = "mara-setup-stub"
+path = "src/bin/stub.rs"
+
+[dependencies]
+mara-desktop = { workspace = true, features = ["update"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+sha2 = { version = "0.10", default-features = false, features = ["std"] }
+getrandom = "0.4"
+png.workspace = true
+tiny-skia.workspace = true
+resvg = { version = "0.49", default-features = false }
+tar = "0.4"
+flate2 = "1.1"
+toml = "1.2"

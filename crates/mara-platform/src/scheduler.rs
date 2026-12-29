@@ -1,0 +1,391 @@
+use mara_scene::host::Wakeup;
+use mara_types::Point;
+use std::time::{Duration, Instant};
+
+/// Default frame interval when the OS does not report a monitor refresh rate (60 Hz).
+pub const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_nanos(16_666_667);
+/// How long a window stays idle before renderer caches and scratch pools are trimmed.
+pub const IDLE_TRIM_DELAY: Duration = Duration::from_secs(2);
+
+/// Per-window frame scheduling and pointer-move coalescing state.
+#[derive(Clone, Debug)]
+pub struct WindowScheduler {
+    pub wakeup: Wakeup,
+    pub needs_redraw: bool,
+    pub occluded: bool,
+    pub minimized: bool,
+    pub first_frame_presented: bool,
+    pub last_present: Option<Instant>,
+    pub refresh_interval: Duration,
+    idle_since: Option<Instant>,
+    trimmed: bool,
+    pending_move: Option<Point>,
+    last_unpresented: Option<Instant>,
+    /// When a frame the screen did not take is due again. Kept apart from
+    /// `wakeup`, so a hidden window still counts as idle and trims its caches.
+    retry: Option<Instant>,
+}
+
+impl Default for WindowScheduler {
+    fn default() -> Self {
+        Self::new(DEFAULT_REFRESH_INTERVAL)
+    }
+}
+
+/// What the event loop should do for one window at `now`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowAction {
+    /// Nothing to draw and no timer needed.
+    Idle,
+    /// Draw immediately.
+    DrawNow,
+    /// Sleep until this instant before drawing.
+    WaitUntil(Instant),
+}
+
+/// Aggregate event-loop wait policy across all open windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopWait {
+    Wait,
+    WaitUntil(Instant),
+}
+
+impl WindowScheduler {
+    /// Creates a new scheduler with the given display refresh interval.
+    pub fn new(refresh_interval: Duration) -> Self {
+        Self {
+            wakeup: Wakeup::Idle,
+            needs_redraw: true,
+            occluded: false,
+            minimized: false,
+            first_frame_presented: false,
+            last_present: None,
+            refresh_interval: refresh_interval.max(Duration::from_millis(1)),
+            idle_since: None,
+            trimmed: false,
+            pending_move: None,
+            last_unpresented: None,
+            retry: None,
+        }
+    }
+
+    /// Updates idle-trim tracking after a frame finishes or wakeup changes.
+    pub fn update_idle_state(&mut self, now: Instant) {
+        let is_idle = !self.needs_redraw && matches!(self.wakeup, Wakeup::Idle);
+        if is_idle {
+            if self.idle_since.is_none() {
+                self.idle_since = Some(now);
+                self.trimmed = false;
+            }
+        } else {
+            self.idle_since = None;
+            self.trimmed = false;
+        }
+    }
+
+    /// Returns the instant when the idle cache trim should run, if scheduled.
+    pub fn trim_deadline(&self) -> Option<Instant> {
+        if self.trimmed || self.needs_redraw || !matches!(self.wakeup, Wakeup::Idle) {
+            return None;
+        }
+        self.idle_since.map(|t| t + IDLE_TRIM_DELAY)
+    }
+
+    /// Returns `true` once if the idle trim delay has elapsed and caches should be trimmed now.
+    pub fn take_due_trim(&mut self, now: Instant) -> bool {
+        if let Some(deadline) = self.trim_deadline()
+            && now >= deadline
+        {
+            self.trimmed = true;
+            return true;
+        }
+        false
+    }
+
+    /// Converts a monitor refresh rate in millihertz into a frame interval.
+    pub fn refresh_interval_from_mhz(refresh_mhz: Option<u32>) -> Duration {
+        match refresh_mhz {
+            Some(mhz) if mhz >= 1_000 => Duration::from_secs_f64(1_000.0 / f64::from(mhz)),
+            _ => DEFAULT_REFRESH_INTERVAL,
+        }
+    }
+
+    /// Returns true while drawing is suppressed because no part of the window is visible.
+    pub fn is_hidden_from_compositor(&self) -> bool {
+        self.occluded || self.minimized
+    }
+
+    /// Coalesces a pointer move. Only the latest position is emitted before the next flush.
+    pub fn queue_move(&mut self, position: Point) {
+        self.pending_move = Some(position);
+    }
+
+    /// Forgets the coalesced move if it went to `position`: it was the
+    /// system's echo of a touch there.
+    pub fn drop_move_at(&mut self, position: Point) {
+        if self.pending_move == Some(position) {
+            self.pending_move = None;
+        }
+    }
+
+    /// Takes the coalesced pointer move, if any.
+    pub fn take_pending_move(&mut self) -> Option<Point> {
+        self.pending_move.take()
+    }
+
+    /// Records that a frame was presented at `now`.
+    pub fn mark_presented(&mut self, now: Instant) {
+        let at = self.frame_time(now);
+        self.first_frame_presented = true;
+        self.needs_redraw = false;
+        self.last_present = Some(at);
+        self.last_unpresented = None;
+        self.update_idle_state(now);
+    }
+
+    fn frame_time(&self, now: Instant) -> Instant {
+        match self.last_frame_time() {
+            Some(prev) if self.wakeup == Wakeup::NextFrame => {
+                // Keep cadence aligned to refresh boundaries without burst catch-up.
+                let next = prev + self.refresh_interval;
+                if next <= now && now.duration_since(next) < self.refresh_interval {
+                    next
+                } else {
+                    now
+                }
+            }
+            _ => now,
+        }
+    }
+
+    fn last_frame_time(&self) -> Option<Instant> {
+        self.last_unpresented.or(self.last_present)
+    }
+
+    /// Draws again at `at`, for a frame the screen could not take.
+    pub(crate) fn retry_at(&mut self, at: Instant) {
+        self.retry = Some(at);
+    }
+
+    /// Updates the scheduler after content completed a frame.
+    pub(crate) fn finish_frame(&mut self, now: Instant, presented: bool) {
+        self.retry = None;
+        if presented {
+            self.mark_presented(now);
+        } else {
+            self.needs_redraw = false;
+            self.last_unpresented = Some(self.frame_time(now));
+            self.update_idle_state(now);
+        }
+    }
+
+    /// Computes what the event loop should do for this window at `now`.
+    pub fn evaluate(&self, now: Instant) -> WindowAction {
+        if self.is_hidden_from_compositor() {
+            return WindowAction::Idle;
+        }
+        if self.needs_redraw || self.retry.is_some_and(|at| at <= now) {
+            return WindowAction::DrawNow;
+        }
+        let action = match self.wakeup {
+            Wakeup::Idle => WindowAction::Idle,
+            Wakeup::At(deadline) => {
+                if deadline <= now {
+                    WindowAction::DrawNow
+                } else {
+                    WindowAction::WaitUntil(deadline)
+                }
+            }
+            Wakeup::NextFrame => match self.last_frame_time() {
+                None => WindowAction::DrawNow,
+                Some(last) => {
+                    let due = last + self.refresh_interval;
+                    if due <= now {
+                        WindowAction::DrawNow
+                    } else {
+                        WindowAction::WaitUntil(due)
+                    }
+                }
+            },
+        };
+        match (action, self.retry) {
+            (WindowAction::Idle, Some(at)) => WindowAction::WaitUntil(at),
+            (WindowAction::WaitUntil(due), Some(at)) => WindowAction::WaitUntil(due.min(at)),
+            _ => action,
+        }
+    }
+}
+
+/// Combines per-window actions into one `ControlFlow` wait decision.
+pub fn combine_wait<'a>(
+    schedulers: impl IntoIterator<Item = &'a WindowScheduler>,
+    now: Instant,
+) -> LoopWait {
+    let mut earliest: Option<Instant> = None;
+    for sched in schedulers {
+        match sched.evaluate(now) {
+            WindowAction::Idle => {}
+            WindowAction::DrawNow => return LoopWait::WaitUntil(now),
+            WindowAction::WaitUntil(t) => {
+                earliest = Some(earliest.map_or(t, |cur| cur.min(t)));
+            }
+        }
+        if let Some(trim_at) = sched.trim_deadline() {
+            earliest = Some(earliest.map_or(trim_at, |cur| cur.min(trim_at)));
+        }
+    }
+    match earliest {
+        Some(t) => LoopWait::WaitUntil(t),
+        None => LoopWait::Wait,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_with_no_damage_still_paces_the_next_animation_tick() {
+        let mut sched = WindowScheduler::default();
+        let start = Instant::now();
+        sched.mark_presented(start);
+        sched.wakeup = Wakeup::NextFrame;
+        let tick = start + sched.refresh_interval;
+        assert_eq!(sched.evaluate(tick), WindowAction::DrawNow);
+
+        sched.finish_frame(tick, false);
+
+        assert_eq!(sched.last_present, Some(start));
+        assert_eq!(
+            sched.evaluate(tick),
+            WindowAction::WaitUntil(tick + sched.refresh_interval),
+        );
+    }
+
+    #[test]
+    fn a_retry_wakes_an_idle_window_without_holding_up_its_trim() {
+        let now = Instant::now();
+        let later = now + IDLE_TRIM_DELAY * 2;
+        let mut sched = WindowScheduler::default();
+        sched.finish_frame(now, false);
+        sched.retry_at(later);
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(later));
+        assert_eq!(sched.trim_deadline(), Some(now + IDLE_TRIM_DELAY));
+        assert_eq!(sched.evaluate(later), WindowAction::DrawNow);
+        sched.finish_frame(later, true);
+        assert_eq!(sched.evaluate(later), WindowAction::Idle);
+    }
+
+    #[test]
+    fn idle_sleeps_indefinitely_after_trim_fires() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler {
+            wakeup: Wakeup::Idle,
+            ..Default::default()
+        };
+        sched.mark_presented(now);
+        let trim_at = now + IDLE_TRIM_DELAY;
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+        assert_eq!(combine_wait([&sched], now), LoopWait::WaitUntil(trim_at));
+        assert!(!sched.take_due_trim(now + Duration::from_secs(1)));
+        assert!(sched.take_due_trim(trim_at));
+        assert!(!sched.take_due_trim(trim_at + Duration::from_secs(5)));
+        assert_eq!(combine_wait([&sched], trim_at), LoopWait::Wait);
+    }
+
+    #[test]
+    fn wakeup_at_waits_until_deadline_then_draws() {
+        let now = Instant::now();
+        let later = now + Duration::from_millis(500);
+        let mut sched = WindowScheduler::default();
+        sched.mark_presented(now);
+        sched.wakeup = Wakeup::At(later);
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(later));
+        assert_eq!(combine_wait([&sched], now), LoopWait::WaitUntil(later));
+        assert_eq!(sched.evaluate(later), WindowAction::DrawNow);
+    }
+
+    #[test]
+    fn next_frame_paces_to_refresh_interval() {
+        let now = Instant::now();
+        let interval = Duration::from_millis(16);
+        let mut sched = WindowScheduler::new(interval);
+        sched.wakeup = Wakeup::NextFrame;
+        sched.mark_presented(now);
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
+        assert_eq!(
+            sched.evaluate(now + Duration::from_millis(16)),
+            WindowAction::DrawNow
+        );
+    }
+
+    #[test]
+    fn occluded_or_minimized_suppresses_all_draws_and_timers() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler {
+            needs_redraw: true,
+            wakeup: Wakeup::NextFrame,
+            occluded: true,
+            ..Default::default()
+        };
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+        assert_eq!(combine_wait([&sched], now), LoopWait::Wait);
+
+        sched.occluded = false;
+        sched.minimized = true;
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+        assert_eq!(combine_wait([&sched], now), LoopWait::Wait);
+    }
+
+    #[test]
+    fn coalesces_pointer_moves_to_latest() {
+        let mut sched = WindowScheduler::default();
+        assert_eq!(sched.take_pending_move(), None);
+        sched.queue_move(Point::new(1.0, 2.0));
+        sched.queue_move(Point::new(10.0, 20.0));
+        sched.queue_move(Point::new(30.0, 40.0));
+        assert_eq!(sched.take_pending_move(), Some(Point::new(30.0, 40.0)));
+        assert_eq!(sched.take_pending_move(), None);
+    }
+
+    #[test]
+    fn a_move_that_only_echoes_a_touch_is_dropped() {
+        let mut sched = WindowScheduler::default();
+        sched.queue_move(Point::new(4.0, 5.0));
+        sched.drop_move_at(Point::new(9.0, 9.0));
+        sched.drop_move_at(Point::new(4.0, 5.0));
+        assert_eq!(sched.take_pending_move(), None);
+        sched.queue_move(Point::new(4.0, 5.0));
+        sched.drop_move_at(Point::new(9.0, 9.0));
+        assert_eq!(sched.take_pending_move(), Some(Point::new(4.0, 5.0)));
+    }
+
+    #[test]
+    fn refresh_interval_handles_missing_and_high_refresh_displays() {
+        assert_eq!(
+            WindowScheduler::refresh_interval_from_mhz(None),
+            DEFAULT_REFRESH_INTERVAL
+        );
+        assert_eq!(
+            WindowScheduler::refresh_interval_from_mhz(Some(0)),
+            DEFAULT_REFRESH_INTERVAL
+        );
+        let hz120 = WindowScheduler::refresh_interval_from_mhz(Some(120_000));
+        assert!((hz120.as_secs_f64() - 1.0 / 120.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn combine_wait_picks_earliest_across_windows() {
+        let now = Instant::now();
+        let mut a = WindowScheduler::default();
+        a.mark_presented(now);
+        a.wakeup = Wakeup::At(now + Duration::from_millis(200));
+        let mut b = WindowScheduler::default();
+        b.mark_presented(now);
+        b.wakeup = Wakeup::At(now + Duration::from_millis(50));
+        assert_eq!(
+            combine_wait([&a, &b], now),
+            LoopWait::WaitUntil(now + Duration::from_millis(50))
+        );
+    }
+}

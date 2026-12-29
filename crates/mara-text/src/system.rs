@@ -1,0 +1,485 @@
+//! Owns the fonts, scratch space, caches and rasterizer.
+
+use crate::boxes::LineBoxes;
+use crate::cache::{Cache, Part, ShapedText};
+use crate::ellipsis::{self, FIT_EPSILON, line_width};
+use crate::families::Families;
+use crate::fonts::{FontRegistry, OwnFamilies};
+use crate::layout::{LayoutData, Repr, TextLayout};
+use crate::outline::{GlyphShape, OutlineCache};
+use crate::paint::PaintList;
+use crate::raster::Rasterizer;
+use crate::shape::{Ink, ParleyLayout, Shaper};
+use crate::source::{self, BoxMap, Cuts};
+use crate::types::{Constraints, LineInfo, PlacedBox, RichText, TextStyle};
+use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
+use mara_types::{Rect, SharedStr, Size};
+use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
+use parley::{BaseDirection, FontContext, LayoutContext};
+use std::fmt;
+use std::sync::Arc;
+
+/// Fonts, layout and glyph rasterization. Create one per UI thread and keep it.
+///
+/// ```
+/// use mara_text::{Constraints, TextStyle, TextSystem};
+/// let mut system = TextSystem::new();
+/// let layout = system.layout(&"Hello".into(), &TextStyle::default(), Constraints::default());
+/// assert!(!layout.is_truncated());
+/// ```
+pub struct TextSystem {
+    fcx: FontContext,
+    lcx: LayoutContext<Ink>,
+    registry: FontRegistry,
+    families: Families,
+    /// Set when system fonts are off and generic families have to be assigned by hand.
+    own: Option<OwnFamilies>,
+    /// System fonts looked up as layouts ask for them.
+    #[cfg(target_os = "linux")]
+    pub(crate) on_demand: Option<crate::fontconfig::OnDemand>,
+    pub(crate) cache: Cache,
+    /// Texts shaped so far, to tell a cache hit from work done again.
+    #[cfg(test)]
+    pub(crate) shaped_count: usize,
+    /// Line metrics of the styles that inline boxes stand in.
+    lines: LineBoxes,
+    raster: Rasterizer,
+    /// Only for text that is drawn with an outline.
+    outlines: Option<Box<OutlineCache>>,
+}
+
+impl fmt::Debug for TextSystem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextSystem")
+            .field("system_fonts", &self.own.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for TextSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextSystem {
+    /// Uses the fonts installed on the system.
+    pub fn new() -> TextSystem {
+        #[cfg(target_os = "linux")]
+        {
+            let mut system = Self::with_context(empty_context(), None);
+            system.on_demand = Some(Default::default());
+            system
+        }
+        #[cfg(not(target_os = "linux"))]
+        Self::with_context(FontContext::new(), None)
+    }
+
+    /// Uses only the given fonts, so results do not depend on the machine. The first sans serif
+    /// one becomes `sans-serif`, and all of them serve as fallbacks for the scripts they cover.
+    pub fn with_fonts_only(fonts: Vec<Vec<u8>>) -> TextSystem {
+        let mut system = Self::with_context(empty_context(), Some(OwnFamilies::default()));
+        for data in fonts {
+            system.register_font(data);
+        }
+        system
+    }
+
+    fn with_context(fcx: FontContext, own: Option<OwnFamilies>) -> Self {
+        Self {
+            fcx,
+            lcx: LayoutContext::new(),
+            registry: FontRegistry::default(),
+            families: Families::default(),
+            own,
+            #[cfg(target_os = "linux")]
+            on_demand: None,
+            cache: Cache::default(),
+            #[cfg(test)]
+            shaped_count: 0,
+            lines: LineBoxes::default(),
+            raster: Rasterizer::default(),
+            outlines: None,
+        }
+    }
+
+    /// Adds a TTF, OTF or collection file and returns the family names found in it. Data that is
+    /// not a font yields no names.
+    pub fn register_font(&mut self, data: Vec<u8>) -> Vec<SharedStr> {
+        let blob = Blob::new(Arc::new(data));
+        let added = self.fcx.collection.register_fonts(blob, None);
+        let ids: Vec<_> = added.iter().map(|(id, _)| *id).collect();
+        let mut names: Vec<SharedStr> = Vec::with_capacity(ids.len());
+        for &id in &ids {
+            if let Some(name) = self.fcx.collection.family_name(id) {
+                names.push(SharedStr::from(name.to_owned()));
+            }
+        }
+        names.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        if let Some(own) = &mut self.own {
+            own.add(&mut self.fcx, &ids);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(on_demand) = &mut self.on_demand {
+            on_demand.fonts_changed();
+        }
+        // Earlier layouts may have used a fallback that the new font replaces.
+        self.cache.clear();
+        self.lines.clear();
+        self.families.register(&names);
+        names
+    }
+
+    /// The family names of every font given to [`register_font`](Self::register_font) or
+    /// [`with_fonts_only`](Self::with_fonts_only), sorted.
+    ///
+    /// ```
+    /// use mara_text::TextSystem;
+    /// assert!(TextSystem::new().registered_families().is_empty());
+    /// ```
+    pub fn registered_families(&self) -> &[SharedStr] {
+        &self.families.registered
+    }
+
+    /// The family names that layouts asked for since the last call and that no font has, each
+    /// only once. Names in a list with a generic family such as `sans-serif` are not counted:
+    /// such a list is meant to fall back.
+    ///
+    /// ```
+    /// use mara_text::{Constraints, TextStyle, TextSystem};
+    /// let mut system = TextSystem::with_fonts_only(Vec::new());
+    /// let style = TextStyle {
+    ///     family: "No Such Font".into(),
+    ///     ..TextStyle::default()
+    /// };
+    /// system.layout(&"a".into(), &style, Constraints::default());
+    /// assert_eq!(system.take_unknown_families()[0].as_str(), "No Such Font");
+    /// ```
+    pub fn take_unknown_families(&mut self) -> Vec<SharedStr> {
+        self.families.take_unknown()
+    }
+
+    /// Frees the system font database until a later layout needs a font it has not resolved yet.
+    ///
+    /// Call it once a frame is on screen. It does nothing on systems without fontconfig.
+    ///
+    /// ```
+    /// use mara_text::TextSystem;
+    /// let mut system = TextSystem::new();
+    /// system.release_font_database();
+    /// ```
+    pub fn release_font_database(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(on_demand) = &mut self.on_demand {
+            on_demand.release();
+        }
+    }
+
+    /// Lays out a paragraph. Repeating a call is served from a cache.
+    pub fn layout(&mut self, text: &RichText, style: &TextStyle, c: Constraints) -> TextLayout {
+        self.layout_part(text, style, c, Part::default())
+    }
+
+    pub(crate) fn layout_part(
+        &mut self,
+        text: &RichText,
+        style: &TextStyle,
+        c: Constraints,
+        part: Part,
+    ) -> TextLayout {
+        let (max_width, scale) = usable(c);
+        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+            return layout;
+        }
+        let shaped = match self.cache.shaped(text, style, scale, part) {
+            Some(shaped) => shaped,
+            None => {
+                let shaped = self.shape(text, style, scale, part);
+                self.cache.insert_shaped(text, style, scale, part, shaped)
+            }
+        };
+        let layout = self.finish(&shaped, text, style, max_width, scale, part);
+        self.cache
+            .insert_layout(text, style, max_width, scale, part, layout.clone());
+        layout
+    }
+
+    /// The shape of one glyph of `run`, for outlining it: its path with the origin on the
+    /// baseline where the glyph starts, in the run's physical pixels, honoring size, variable
+    /// axes, slant and made up boldness. The font is one that a layout of this system used.
+    /// Paths are kept up to a fixed number of bytes.
+    ///
+    /// ```
+    /// use mara_scene::{Op, Scene};
+    /// use mara_text::{GlyphShape, TextStyle, TextSystem};
+    /// use mara_types::{Color, Point};
+    /// let mut system = TextSystem::new();
+    /// let layout = system.layout(&"o".into(), &TextStyle::default(), Default::default());
+    /// let mut scene = Scene::new((40, 40), Color::WHITE);
+    /// layout.paint(Point::ZERO, &mut scene);
+    /// let Some(Op::Glyphs(run)) = scene.ops().first() else { return };
+    /// assert!(matches!(system.glyph_shape(run, run.glyphs[0].id), GlyphShape::Path(_)));
+    /// ```
+    pub fn glyph_shape(&mut self, run: &GlyphRun, glyph: u32) -> GlyphShape {
+        let Some(font) = self.registry.get(run.font) else {
+            return GlyphShape::Empty;
+        };
+        self.outlines
+            .get_or_insert_default()
+            .shape(font, run, glyph)
+    }
+
+    fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
+        #[cfg(test)]
+        {
+            self.shaped_count += 1;
+        }
+        let (mut source, boxes) = source::prepare(text);
+        #[cfg(target_os = "linux")]
+        if let Some(on_demand) = &mut self.on_demand {
+            let spans = source
+                .segments
+                .iter()
+                .filter_map(|s| s.style.family.as_deref());
+            on_demand.prepare(
+                &mut self.fcx.collection,
+                &mut self.fcx.source_cache,
+                style,
+                spans,
+                &source.text,
+            );
+        }
+        // After the lookup above, so that installed fonts are known.
+        let spans = source
+            .segments
+            .iter()
+            .filter_map(|s| s.style.family.as_ref());
+        for family in std::iter::once(&style.family).chain(spans) {
+            self.families.check(&mut self.fcx.collection, family);
+        }
+        let empty = source.text.is_empty();
+        if empty {
+            source.text.push(' ');
+        }
+        let mut shaper = Shaper {
+            fcx: &mut self.fcx,
+            lcx: &mut self.lcx,
+            style,
+            scale,
+            lines: &mut self.lines,
+        };
+        let direction = if part.rtl {
+            BaseDirection::Rtl
+        } else {
+            BaseDirection::Auto
+        };
+        let layout = shaper.shape(&source, direction);
+        let min_content = if empty {
+            0.0
+        } else {
+            layout.calculate_content_widths().min
+        };
+        ShapedText {
+            source,
+            boxes,
+            layout,
+            min_content,
+            empty,
+        }
+    }
+
+    fn finish(
+        &mut self,
+        shaped: &ShapedText,
+        text: &RichText,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+        part: Part,
+    ) -> TextLayout {
+        let max_px = max_width.map(|w| w * scale + FIT_EPSILON);
+        let max_lines = style
+            .max_lines
+            .map(|n| usize::try_from(n.max(1)).unwrap_or(1));
+        let mut shaper = Shaper {
+            fcx: &mut self.fcx,
+            lcx: &mut self.lcx,
+            style,
+            scale,
+            lines: &mut self.lines,
+        };
+        let mut layout = shaped.layout.clone();
+        shaper.break_lines(&mut layout, max_px);
+
+        let cut = (style.ellipsis && !shaped.empty)
+            .then(|| ellipsis::truncate(&mut shaper, &shaped.source, &layout, max_px, max_lines))
+            .flatten();
+        let (layout, cuts, hidden, truncated) = match cut {
+            Some(t) => (t.layout, t.cuts, t.hidden, true),
+            None => {
+                let truncated = max_lines.is_some_and(|n| layout.len() > n);
+                if !truncated
+                    && !shaped.empty
+                    && let Some(max) = max_px
+                {
+                    shaper.apply_wrap_style(
+                        &mut layout,
+                        &shaped.source.text,
+                        max,
+                        shaped.min_content,
+                    );
+                }
+                (layout, Cuts::default(), false, truncated)
+            }
+        };
+        let shown = layout.len() - usize::from(part.hard_end && layout.len() > 1);
+        let visible = max_lines.map_or(shown, |n| n.min(shown));
+        self.assemble(Assembly {
+            layout,
+            text: text.text.clone(),
+            boxes: shaped.boxes.clone(),
+            cuts,
+            visible,
+            truncated,
+            hidden,
+            empty: shaped.empty,
+            min_content: shaped.min_content,
+            scale,
+            limit: max_px,
+        })
+    }
+
+    fn assemble(&mut self, a: Assembly) -> TextLayout {
+        let scale = a.scale;
+        let paint = if a.hidden || a.empty {
+            PaintList::default()
+        } else {
+            PaintList::collect(&a.layout, a.visible, &a.text, &mut self.registry)
+        };
+        let to_logical =
+            |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
+        let boxes = paint
+            .boxes
+            .iter()
+            .map(|&(id, rect)| PlacedBox {
+                id,
+                rect: to_logical(rect),
+            })
+            .collect();
+
+        let mut width: f32 = 0.0;
+        let mut height: f32 = 0.0;
+        let mut lines = Vec::with_capacity(a.visible);
+        for (index, line) in a.layout.lines().take(a.visible).enumerate() {
+            let m = line.metrics();
+            let content = if a.empty || a.hidden {
+                0.0
+            } else {
+                line_width(&a.layout, index)
+            };
+            width = width.max(content);
+            height = height.max(m.block_max_coord);
+            let hanging = if a.layout.is_rtl() {
+                m.hanging_advance
+            } else {
+                0.0
+            };
+            let shown = line.text_range();
+            let user = |i: usize, affinity| {
+                let full = a.cuts.to_full(crate::TextPosition::new(i, affinity));
+                a.boxes.to_user(full.index).min(a.text.len())
+            };
+            let range = if a.empty {
+                0..0
+            } else {
+                user(shown.start, crate::Affinity::Downstream)
+                    ..user(shown.end, crate::Affinity::Upstream)
+            };
+            let x = m.offset + m.inline_min_coord + hanging;
+            // An empty line has no content to align, the space standing in for it does.
+            let x = if a.empty && a.layout.is_rtl() {
+                x + m.advance - m.hanging_advance
+            } else {
+                x
+            };
+            lines.push(LineInfo {
+                range,
+                top: m.block_min_coord / scale,
+                height: (m.block_max_coord - m.block_min_coord) / scale,
+                baseline: m.baseline / scale,
+                x: x / scale,
+                width: content / scale,
+            });
+        }
+        // Rounded up to a whole physical pixel so that it survives the trip back as a limit,
+        // but never past the limit the content was made to fit.
+        let mut rounded = (width - FIT_EPSILON).max(0.0).ceil();
+        if let Some(limit) = a.limit
+            && width <= limit
+        {
+            rounded = rounded.min(limit);
+        }
+        let size = Size::new(rounded / scale, height / scale);
+        let min_content_width = (a.min_content - FIT_EPSILON).max(0.0).ceil() / scale;
+        TextLayout(Repr::One(Arc::new(LayoutData {
+            layout: a.layout,
+            text: a.text,
+            boxes_map: a.boxes,
+            cuts: a.cuts,
+            visible: a.visible,
+            size,
+            min_content_width,
+            truncated: a.truncated,
+            empty: a.empty,
+            scale,
+            paint,
+            boxes,
+            lines,
+        })))
+    }
+}
+
+/// A font context that knows no system fonts.
+fn empty_context() -> FontContext {
+    FontContext {
+        collection: Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        }),
+        source_cache: SourceCache::default(),
+    }
+}
+
+struct Assembly {
+    layout: ParleyLayout,
+    text: SharedStr,
+    boxes: BoxMap,
+    cuts: Cuts,
+    visible: usize,
+    truncated: bool,
+    hidden: bool,
+    empty: bool,
+    min_content: f32,
+    scale: f32,
+    /// The wrapping width in physical pixels.
+    limit: Option<f32>,
+}
+
+impl GlyphSource for TextSystem {
+    /// Rasterizes a glyph of a font that one of this system's layouts used.
+    fn rasterize(&mut self, key: &GlyphKey) -> Option<GlyphBitmap> {
+        let font = self.registry.get(key.font)?;
+        self.raster.rasterize(font, key)
+    }
+}
+
+/// The width and scale a layout is made with, whatever was asked for.
+pub(crate) fn usable(c: Constraints) -> (Option<f32>, f32) {
+    let scale = if c.scale.is_finite() && c.scale > 0.0 {
+        c.scale
+    } else {
+        1.0
+    };
+    let max_width = c.max_width.filter(|w| !w.is_nan()).map(|w| w.max(0.0));
+    (max_width.filter(|w| w.is_finite()), scale)
+}

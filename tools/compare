@@ -1,0 +1,866 @@
+#!/usr/bin/env python3
+"""Compares Mara with Iced, Slint, egui and Tauri: build time, size and runtime of the same small app.
+
+Usage:
+  tools/compare all                  # every case, every step. Only on a quiet machine.
+  tools/compare build mara iced      # build steps only (debug, rebuild, release, size)
+  tools/compare run mara iced        # runtime steps only (needs `build` with --keep first)
+  tools/compare build mara --steps debug,rebuild --keep
+  tools/compare report               # render the table from the collected results
+  tools/compare build mara --rev main    # measure Mara as of another commit
+  tools/compare clean                # delete generated projects and target dirs
+
+Cases: mara, mara-min, iced, slint (CPU tiers), iced-default, slint-default, egui (eframe, glow,
+default features off), egui-default (eframe defaults, which means wgpu) and tauri (Tauri 2, a plain
+HTML page, WebKitGTK from the system).
+
+Runtime numbers are the sum over the app's whole process tree (Tauri runs its page in extra WebKit
+processes), the same for every case; each process is listed in results.json. Every runtime step runs
+--runs times (default 5) and reports the median and the range.
+
+Every case is its own crate outside the workspace, built with the same profiles and the same
+flags. Mara is a git dependency on a commit of this repository (HEAD unless --rev is given), so
+it is compiled like the others' registry crates and not incrementally; uncommitted changes are not
+measured. The mara-widgets-edit step is a Mara developer's case and builds in the workspace. Results go to <workdir>/results.json and <workdir>/SUMMARY.md (default /tmp/mara-compare; pass --work under ~/.cache on this host),
+the generated projects and their target dirs are deleted after each case unless --keep is given.
+Builds go through scripts/cargo, so they take the same host-wide lock as everything else.
+
+Times move with machine load, so every build also records the instructions it executed
+(`perf stat`), which do not. The load average is stored next to every step. Times are the ones
+cargo reports, so waiting for the build lock does not count.
+
+The rebuild step links once with the system linker and once with lld, the same for every case,
+and records each link on its own (tools/linkstat stands in for the linker).
+"""
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CARGO = ROOT / "scripts" / "cargo"
+
+PROFILES = """\
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+"""
+
+MARA_MAIN = """\
+use mara::prelude::*;
+
+fn counter(cx: Scope) -> Element {
+    let count = cx.signal(0);
+    column()
+        .gap(12.0)
+        .padding(24.0)
+        .child(text_rx(move || format!("Count: {}", count.get())))
+        .child(
+            button("Add one")
+                .primary()
+                .on_click(move || count.update(|n| *n += 1)),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Counter").size(480.0, 320.0), counter)
+        .run()
+}
+"""
+
+ICED_MAIN = """\
+use iced::widget::{button, column, text};
+use iced::{Element, Size};
+
+#[derive(Default)]
+struct Counter {
+    value: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Message {
+    Increment,
+}
+
+fn update(state: &mut Counter, message: Message) {
+    match message {
+        Message::Increment => state.value += 1,
+    }
+}
+
+fn view(state: &Counter) -> Element<'_, Message> {
+    column![
+        text(format!("Count: {}", state.value)),
+        button("Add one").on_press(Message::Increment),
+    ]
+    .spacing(12)
+    .padding(24)
+    .into()
+}
+
+fn main() -> iced::Result {
+    iced::application(Counter::default, update, view)
+        .title("Counter")
+        .window_size(Size::new(480.0, 320.0))
+        .run()
+}
+"""
+
+SLINT_MAIN = """\
+slint::slint! {
+    import { Button, VerticalBox } from "std-widgets.slint";
+    export component Counter inherits Window {
+        title: "Counter";
+        width: 480px;
+        height: 320px;
+        in-out property <int> count: 0;
+        VerticalBox {
+            padding: 24px;
+            spacing: 12px;
+            alignment: start;
+            Text { text: "Count: " + root.count; }
+            Button {
+                text: "Add one";
+                clicked => { root.count += 1; }
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    Counter::new()?.run()
+}
+"""
+
+
+EGUI_MAIN = """\
+use eframe::egui;
+
+#[derive(Default)]
+struct Counter {
+    value: i32,
+}
+
+impl eframe::App for Counter {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(24.0))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 12.0;
+                ui.label(format!("Count: {}", self.value));
+                if ui.button("Add one").clicked() {
+                    self.value += 1;
+                }
+            });
+    }
+}
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([480.0, 320.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Counter", options, Box::new(|_| Ok(Box::new(Counter::default()))))
+}
+"""
+
+# The window is built in Rust so that the one-line rebuild edit is a Rust edit like in the others.
+TAURI_MAIN = """\
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Counter")
+                .inner_size(480.0, 320.0)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("tauri failed");
+}
+"""
+
+TAURI_BUILD = "fn main() {\n    tauri_build::build();\n}\n"
+
+TAURI_CONF = '''{
+  "productName": "bench-tauri",
+  "version": "0.1.0",
+  "identifier": "dev.mara.bench",
+  "build": { "frontendDist": "./dist" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false }
+}
+'''
+
+TAURI_HTML = """\
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Counter</title>
+<style>
+  html, body { margin: 0; }
+  body { padding: 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+</style>
+</head>
+<body>
+<span id="count">Count: 0</span>
+<button id="add">Add one</button>
+<script>
+  let n = 0;
+  document.getElementById("add").addEventListener("click", () => {
+    n += 1;
+    document.getElementById("count").textContent = "Count: " + n;
+  });
+</script>
+</body>
+</html>
+"""
+
+
+def tiny_icon():
+    """A valid 32x32 RGBA PNG (tauri-build wants an icon); standard library only."""
+    import struct, zlib
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rows = b"".join(b"\0" + bytes([80, 80, 200, 255]) * 32 for _ in range(32))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(ROOT), *args], text=True, capture_output=True,
+                          check=True).stdout.strip()
+
+
+def mara_dependency(features, rev):
+    repository = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    extra = "" if features else ", default-features = false"
+    return f'mara = {{ git = "file://{repository}", rev = "{rev}"{extra} }}'
+
+
+CASES = {
+    "mara": {
+        "label": "Mara (default: CPU + media)",
+        "deps": lambda rev: mara_dependency(True, rev),
+        "main": MARA_MAIN,
+    },
+    "mara-min": {
+        "label": "Mara (no default features)",
+        "deps": lambda rev: mara_dependency(False, rev),
+        "main": MARA_MAIN,
+    },
+    "iced": {
+        "label": "Iced 0.14.0 (CPU: tiny-skia)",
+        "deps": lambda _: (
+            'iced = { version = "=0.14.0", default-features = false, features = '
+            '["tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", '
+            '"x11", "wayland"] }'
+        ),
+        "main": ICED_MAIN,
+    },
+    "slint": {
+        "label": "Slint 1.19.1 (CPU: software)",
+        "deps": lambda _: (
+            'slint = { version = "=1.19.1", default-features = false, features = '
+            '["std", "compat-1-2", "backend-winit-x11", "backend-winit-wayland", '
+            '"renderer-software", "software-renderer-systemfonts"] }'
+        ),
+        "main": SLINT_MAIN,
+    },
+    "egui": {
+        "label": "egui 0.38.1 (eframe, glow, no default features)",
+        "deps": lambda _: (
+            'eframe = { version = "=0.38.1", default-features = false, features = '
+            '["glow", "default_fonts", "x11", "wayland"] }'
+        ),
+        "main": EGUI_MAIN,
+    },
+    "egui-default": {
+        "label": "egui 0.38.1 (eframe default features: wgpu)",
+        "deps": lambda _: 'eframe = "=0.38.1"',
+        "main": EGUI_MAIN,
+    },
+    "tauri": {
+        "label": "Tauri 2.13.1 (WebKitGTK, plain HTML)",
+        "deps": lambda _: 'tauri = { version = "=2.13.1", features = ["custom-protocol"] }',
+        "build_deps": 'tauri-build = "=2.8.1"',
+        "main": TAURI_MAIN,
+        "files": {
+            "build.rs": TAURI_BUILD,
+            "tauri.conf.json": TAURI_CONF,
+            "dist/index.html": TAURI_HTML,
+            "icons/icon.png": tiny_icon,
+        },
+        "edit": ('"Counter"', '"Counter 2"'),
+    },
+    "iced-default": {
+        "label": "Iced 0.14.0 (default: wgpu + tiny-skia)",
+        "deps": lambda _: 'iced = "=0.14.0"',
+        "main": ICED_MAIN,
+    },
+    "slint-default": {
+        "label": "Slint 1.19.1 (default: femtovg + software)",
+        "deps": lambda _: 'slint = "=1.19.1"',
+        "main": SLINT_MAIN,
+    },
+}
+
+LINKSTAT = ROOT / "tools" / "linkstat"
+LINKER_VAR = f"CARGO_TARGET_{platform.machine().upper()}_UNKNOWN_LINUX_GNU_LINKER"
+
+BUILD_STEPS = ["debug", "rebuild", "widgets-rebuild", "release"]
+
+
+def load_avg():
+    return [round(x, 2) for x in os.getloadavg()]
+
+
+class Case:
+    def __init__(self, name, work, rev):
+        self.name = name
+        self.rev = rev
+        self.spec = CASES[name]
+        self.dir = work / name
+        self.app = self.dir / "app"
+        self.target = self.dir / "target"
+        self.binary_name = f"bench-{name}"
+
+    def env(self):
+        env = os.environ.copy()
+        env["CARGO_TARGET_DIR"] = str(self.target)
+        env["CARGO_BUILD_JOBS"] = "3"
+        env["PATH"] = f"{Path.home() / '.cargo' / 'bin'}:{env.get('PATH', '')}"
+        env[LINKER_VAR] = str(LINKSTAT)
+        return env
+
+    def cargo(self, *args, **kw):
+        return subprocess.run(
+            [str(CARGO), *args, "--manifest-path", str(self.app / "Cargo.toml")],
+            env=self.env(),
+            cwd=self.app,
+            text=True,
+            capture_output=True,
+            **kw,
+        )
+
+    def prepare(self):
+        # scripts/cargo checks the free space of the target dir, so it must exist.
+        self.target.mkdir(parents=True, exist_ok=True)
+        if (self.app / "Cargo.toml").exists():
+            return
+        (self.app / "src").mkdir(parents=True)
+        manifest = (
+            f'[package]\nname = "{self.binary_name}"\nversion = "0.1.0"\nedition = "2024"\n\n'
+            f"[workspace]\n\n[dependencies]\n{self.spec['deps'](self.rev)}\n\n"
+            + (f"[build-dependencies]\n{self.spec['build_deps']}\n\n" if "build_deps" in self.spec else "")
+            + PROFILES
+        )
+        for rel, content in self.spec.get("files", {}).items():
+            target = self.app / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = content() if callable(content) else content
+            target.write_bytes(data) if isinstance(data, bytes) else target.write_text(data)
+        (self.app / "Cargo.toml").write_text(manifest)
+        (self.app / "src" / "main.rs").write_text(self.spec["main"])
+        if self.name.startswith("mara"):
+            # The same dependency versions the workspace is tested with.
+            (self.app / "Cargo.lock").write_text(git("show", f"{self.rev}:Cargo.lock") + "\n")
+        else:
+            check(self.cargo("generate-lockfile"), "generate-lockfile")
+        check(self.cargo("fetch"), "fetch")
+
+    def crate_count(self):
+        out = check(
+            self.cargo("tree", "--edges", "normal,build", "--prefix", "none", "--no-dedupe"),
+            "tree",
+        )
+        seen = set()
+        for line in out.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                seen.add((parts[0], parts[1]))
+        return len(seen)
+
+    def timed_build(self, *extra, linker=None):
+        """Builds the app and returns wall seconds and user-space instructions."""
+        manifest = ["--manifest-path", str(self.app / "Cargo.toml")]
+        env = self.env()
+        log = None
+        if linker:
+            log = self.dir / "link.txt"
+            log.unlink(missing_ok=True)
+            env["LINK_LOG"] = str(log)
+            env["LINK_EXTRA"] = "" if linker == "default" else f"-fuse-ld={linker}"
+        result = timed([str(CARGO), "build", *manifest, *extra], env, self.app,
+                       self.dir / "perf.txt")
+        if log and log.exists():
+            result.update(read_link_log(log))
+        return result
+
+
+def timed(command, env, cwd, stat):
+    perf = shutil.which("perf")
+    if perf:
+        command = [perf, "stat", "-x", ",", "-o", str(stat), "-e", "instructions:u", "--", *command]
+    load = load_avg()
+    started = time.monotonic()
+    proc = check(subprocess.run(command, env=env, cwd=cwd, text=True, capture_output=True), "build")
+    total = round(time.monotonic() - started, 2)
+    result = {"wall_s": cargo_seconds(proc.stderr) or total, "with_lock_wait_s": total, "load": load}
+    if perf:
+        result["minstr"] = read_perf_minstr(stat)
+    return result
+
+
+def cargo_seconds(stderr):
+    """The build time cargo reports, which starts when it holds the build lock."""
+    found = re.findall(r"Finished .* target\(s\) in (?:(\d+)m )?([\d.]+)s", stderr)
+    if not found:
+        return None
+    minutes, seconds = found[-1]
+    return round(int(minutes or 0) * 60 + float(seconds), 2)
+
+
+def read_link_log(path):
+    """The last link in a tools/linkstat log."""
+    values = {}
+    for line in path.read_text().splitlines():
+        fields = line.split(",")
+        if len(fields) > 2 and fields[0].replace(".", "").isdigit():
+            values[fields[2].split(":")[0]] = float(fields[0])
+    return {
+        "link_minstr": round(values.get("instructions", 0) / 1e6, 1),
+        "link_cpu_s": round(values.get("task-clock", 0) / 1e3, 2),
+        "link_wall_s": round(values.get("duration_time", 0) / 1e9, 2),
+    }
+
+
+def read_perf_minstr(path):
+    for line in path.read_text().splitlines():
+        fields = line.split(",")
+        if len(fields) > 2 and fields[2].startswith("instructions"):
+            try:
+                return round(int(fields[0]) / 1e6, 1)
+            except ValueError:
+                return None
+    return None
+
+
+def check(proc, what):
+    if proc.returncode != 0:
+        raise RuntimeError(f"{what} failed ({proc.returncode}):\n{proc.stderr[-3000:]}")
+    return proc
+
+
+def edit_and_build(build, path, before, after, runs=3):
+    """Toggles one literal and rebuilds, so every run compiles a real change."""
+    original = path.read_text()
+    if before not in original:
+        raise RuntimeError(f"{before!r} not found in {path}")
+    samples = []
+    build()  # warm
+    try:
+        for i in range(runs):
+            text = original.replace(before, after, 1) if i % 2 == 0 else original
+            path.write_text(text)
+            samples.append(build())
+    finally:
+        path.write_text(original)
+        build()
+    return samples
+
+
+def widgets_edit(case):
+    """A Mara developer's case: one literal changes in mara-widgets, the counter example rebuilds."""
+    env = dict(os.environ)
+    command = [str(CARGO), "build", "-p", "mara", "--example", "counter"]
+    build = lambda: timed(command, env, ROOT, case.dir / "perf.txt")
+    widgets = ROOT / "crates" / "mara-widgets" / "src" / "button.rs"
+    return edit_and_build(build, widgets, "{ 0.8 } else", "{ 0.81 } else")
+
+
+def dir_size_mb(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+    return round(total / (1024 * 1024), 1)
+
+
+def build(case, steps, record):
+    case.prepare()
+    record["crates"] = case.crate_count()
+    if "debug" in steps:
+        record["debug"] = case.timed_build()
+        record["debug_dir_mb"] = dir_size_mb(case.target)
+    if "rebuild" in steps:
+        main = case.app / "src" / "main.rs"
+        for linker, key in (("default", "rebuild"), ("lld", "rebuild_lld")):
+            step = lambda: case.timed_build(linker=linker)
+            before, after = case.spec.get("edit", ('"Add one"', '"Add 1"'))
+            record[key] = edit_and_build(step, main, before, after)
+    if "widgets-rebuild" in steps and case.name == "mara":
+        record["widgets_rebuild"] = widgets_edit(case)
+    if "release" in steps:
+        record["release"] = case.timed_build("--release")
+        binary = case.target / "release" / case.binary_name
+        record["binary_bytes"] = binary.stat().st_size
+        record["target_dir_mb"] = dir_size_mb(case.target)
+        if case.name == "tauri":
+            record["system_libs_mb"] = webkit_size_mb(binary)
+
+
+def webkit_size_mb(binary):
+    """Size of the WebKitGTK parts the program needs from the system (libraries and helper processes)."""
+    out = subprocess.run(["ldd", str(binary)], text=True, capture_output=True).stdout
+    files = {Path(m).resolve() for m in re.findall(r"=> (\S+(?:webkit2gtk|javascriptcoregtk)\S*)", out)}
+    total = sum(f.stat().st_size for f in files)
+    for helper in {f.parent / "webkit2gtk-4.1" for f in files}:
+        if helper.is_dir():
+            total += sum(f.stat().st_size for f in helper.rglob("*") if f.is_file())
+    return round(total / 1048576, 1)
+
+
+RUNNER = r"""
+import ctypes, json, os, subprocess, sys, time
+bin_path = sys.argv[1]
+
+def smaps(pid):
+    data = {}
+    with open(f"/proc/{pid}/smaps_rollup") as f:
+        for line in f:
+            p = line.split()
+            if len(p) >= 2 and p[0].endswith(":"):
+                data[p[0][:-1]] = int(p[1])
+    return (data.get("Private_Clean", 0) + data.get("Private_Dirty", 0)) / 1024.0
+
+def tree(root_pid):
+    # The app and everything it started (Tauri's WebKit processes are children of the app).
+    kids = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open(f"/proc/{name}/stat") as f:
+                    ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+                kids.setdefault(ppid, []).append(int(name))
+            except (OSError, ValueError, IndexError):
+                pass
+    found, todo = [], [root_pid]
+    while todo:
+        pid = todo.pop()
+        found.append(pid)
+        todo += kids.get(pid, [])
+    return found
+
+def comm(pid):
+    try:
+        with open(f"/proc/{pid}/comm") as f:
+            return f.read().strip()
+    except OSError:
+        return "?"
+
+def measure(pids):
+    # Per process: private MB, threads, ticks; peak MB is summed.
+    parts, ticks_by_pid, threads_sum, hwm_sum = [], {}, 0, 0.0
+    for pid in pids:
+        try:
+            priv = smaps(pid)
+            threads, hwm = status(pid)
+            ticks_by_pid[pid] = ticks(pid)
+        except (OSError, ValueError):
+            continue
+        threads_sum += threads
+        hwm_sum += hwm
+        parts.append({"name": comm(pid), "private_mb": round(priv, 2), "threads": threads})
+    return parts, ticks_by_pid, threads_sum, hwm_sum
+
+def total_ticks(root_pid):
+    return {pid: t for pid, t in measure(tree(root_pid))[1].items()}
+
+def status(pid):
+    threads, hwm = 0, 0.0
+    with open(f"/proc/{pid}/status") as f:
+        for line in f:
+            if line.startswith("Threads:"):
+                threads = int(line.split()[1])
+            elif line.startswith("VmHWM:"):
+                hwm = int(line.split()[1]) / 1024.0
+    return threads, hwm
+
+def ticks(pid):
+    with open(f"/proc/{pid}/stat") as f:
+        fields = f.read().rsplit(")", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+class Attr(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int), ("w", ctypes.c_int),
+                ("h", ctypes.c_int), ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+                ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong), ("cls", ctypes.c_int),
+                ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
+                ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+                ("backing_pixel", ctypes.c_ulong), ("save_under", ctypes.c_int),
+                ("colormap", ctypes.c_ulong), ("map_installed", ctypes.c_int),
+                ("map_state", ctypes.c_int)] + [("pad", ctypes.c_ulong)] * 8
+
+x11 = ctypes.CDLL("libX11.so.6")
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
+    ctypes.POINTER(ctypes.c_uint)]
+x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+x11.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint]
+x11.XFlush.argtypes = [ctypes.c_void_p]
+x11.XFree.argtypes = [ctypes.c_void_p]
+
+t0 = time.monotonic()
+proc = subprocess.Popen([bin_path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+try:
+    dpy = x11.XOpenDisplay(None)
+    root = x11.XDefaultRootWindow(dpy)
+    win = None
+    mapped_ms = None
+    while time.monotonic() - t0 < 15.0 and win is None:
+        if proc.poll() is not None:
+            print(json.dumps({"error": f"exited early rc={proc.returncode}: "
+                              f"{proc.stderr.read().decode(errors='replace')[-500:]}"}))
+            sys.exit(0)
+        rr, pr = ctypes.c_ulong(), ctypes.c_ulong()
+        ch = ctypes.POINTER(ctypes.c_ulong)()
+        n = ctypes.c_uint()
+        x11.XQueryTree(dpy, root, ctypes.byref(rr), ctypes.byref(pr), ctypes.byref(ch),
+                       ctypes.byref(n))
+        for i in range(n.value):
+            a = Attr()
+            if (x11.XGetWindowAttributes(dpy, ch[i], ctypes.byref(a)) and a.map_state == 2
+                    and a.w >= 300 and a.h >= 200):
+                win = int(ch[i])
+                mapped_ms = (time.monotonic() - t0) * 1000.0
+                break
+        if ch:
+            x11.XFree(ch)
+        if win is None:
+            time.sleep(0.005)
+    if win is None:
+        print(json.dumps({"error": "no window mapped within 15s"}))
+        sys.exit(0)
+    time.sleep(2.0)
+    parts, before, threads, _ = measure(tree(proc.pid))
+    private = sum(p["private_mb"] for p in parts)
+    time.sleep(10.0)
+    after_idle = total_ticks(proc.pid)
+    idle = sum(t - before.get(pid, 0) for pid, t in after_idle.items())
+    before = after_idle
+    for i in range(20):
+        t = i / 19.0
+        s = t if i % 2 == 0 else 1.0 - t
+        x11.XResizeWindow(dpy, win, int(480 + 240 * s), int(320 + 160 * s))
+        x11.XFlush(dpy)
+        time.sleep(0.05)
+    time.sleep(0.8)
+    after_parts, after_ticks, _, hwm = measure(tree(proc.pid))
+    resize = sum(t - before.get(pid, 0) for pid, t in after_ticks.items())
+    after = sum(p["private_mb"] for p in after_parts)
+    print(json.dumps({"mapped_ms": round(mapped_ms, 1), "private_mb": round(private, 2),
+        "private_after_resize_mb": round(after, 2), "hwm_mb": round(hwm, 2),
+        "idle_ticks_10s": idle, "resize_ticks_20": resize, "threads": threads,
+        "processes": len(parts), "parts": parts}))
+finally:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+"""
+
+
+def run_once(binary):
+    proc = subprocess.run(
+        # Every case gets its own private session bus: GTK (Tauri) waits 25 s for the answer of a
+        # service on this host's real bus, which would measure the host and not the program.
+        ["xvfb-run", "-a", "-s", "-screen 0 1280x960x24", "dbus-run-session", "--", sys.executable,
+         "-I", "-c", RUNNER, str(binary)],
+        text=True,
+        capture_output=True,
+        timeout=60,
+    )
+    lines = proc.stdout.strip().splitlines()
+    result = json.loads(lines[-1]) if lines else {"error": proc.stderr[-500:]}
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result
+
+
+def runtime(case, record, runs=5):
+    binary = case.target / "release" / case.binary_name
+    if not binary.exists():
+        raise RuntimeError(f"{binary} is missing, run `tools/compare build {case.name} --keep`")
+    load = load_avg()
+    run_once(binary)  # warm up the page cache
+    samples = [run_once(binary) for _ in range(runs)]
+    keys = [k for k in samples[0] if k != "parts"]
+    middle = sorted(samples, key=lambda s: s["private_mb"])[len(samples) // 2]
+    record["runtime"] = {
+        "median": {k: round(statistics.median(s[k] for s in samples), 2) for k in keys},
+        "min": {k: min(s[k] for s in samples) for k in keys},
+        "max": {k: max(s[k] for s in samples) for k in keys},
+        "runs": runs,
+        "load_before": load,
+        "load_after": load_avg(),
+        "parts": middle["parts"],  # the run with the median private memory
+    }
+
+
+def median(samples, key):
+    values = [s[key] for s in samples if s.get(key) is not None]
+    return statistics.median(values) if values else None
+
+
+def fmt(value, pattern="{:.2f}"):
+    return "-" if value is None else pattern.format(value)
+
+
+def span(rt, key, pattern="{:.1f}"):
+    """Median and range of one runtime value, or a dash."""
+    if not rt or key not in rt.get("median", {}):
+        return "-"
+    low, mid, high = (rt[k][key] for k in ("min", "median", "max"))
+    return f"{pattern.format(mid)} ({pattern.format(low)} to {pattern.format(high)})"
+
+
+def report(results, work):
+    lines = [
+        "# Mara compared with Iced, Slint, egui and Tauri",
+        "",
+        "Same counter window (480x320), same profiles and flags, one target dir per case.",
+        "Time in seconds, work in millions of user-space instructions (load independent).",
+        "Runtime values are the sum over the whole process tree: median (range) of N runs.",
+        "",
+        "| Case | Crates | Debug s / Minstr | 1-line edit s / Minstr | with lld s / Minstr "
+        "| link alone ld / lld s | mara-widgets edit s / Minstr "
+        "| Release s / Minstr | Target MB | Binary MB | Window ms | Private MB | Peak MB "
+        "| Threads | Idle ticks |",
+        "| --- |" + " ---: |" * 14,
+    ]
+    for name, spec in CASES.items():
+        r = results.get(name)
+        if not r:
+            continue
+
+        def pair(step):
+            samples = r.get(step)
+            if samples is None:
+                return "-"
+            samples = samples if isinstance(samples, list) else [samples]
+            return f"{fmt(median(samples, 'wall_s'))} / {fmt(median(samples, 'minstr'), '{:.0f}')}"
+
+        def link(step):
+            value = median(r.get(step, []), "link_wall_s")
+            return fmt(value)
+
+        rt = r.get("runtime", {})
+        binary = r.get("binary_bytes")
+        lines.append(
+            f"| {spec['label']} | {r.get('crates', '-')} | {pair('debug')} | {pair('rebuild')} "
+            f"| {pair('rebuild_lld')} | {link('rebuild')} / {link('rebuild_lld')} "
+            f"| {pair('widgets_rebuild')} | {pair('release')} | {fmt(r.get('target_dir_mb'), '{:.0f}')} "
+            f"| {fmt(binary / 1048576 if binary else None)} | {span(rt, 'mapped_ms')} "
+            f"| {span(rt, 'private_mb', '{:.2f}')} | {span(rt, 'hwm_mb')} "
+            f"| {span(rt, 'threads', '{:.0f}')} | {span(rt, 'idle_ticks_10s', '{:.0f}')} |"
+        )
+    lines += ["", "## Runtime details", ""]
+    for name, spec in CASES.items():
+        rt = results.get(name, {}).get("runtime")
+        if not rt:
+            continue
+        parts = ", ".join(f"{p['name']} {p['private_mb']:.1f}" for p in rt["parts"])
+        lines.append(f"- {spec['label']}: {rt['runs']} runs, load before {rt['load_before']} "
+                     f"after {rt['load_after']}; private MB per process (median run): {parts}")
+    extra = results.get("tauri", {}).get("system_libs_mb")
+    if extra:
+        lines.append(f"- Tauri needs WebKitGTK from the system: {extra} MB of libraries and helpers, not in its binary.")
+    text = "\n".join(lines) + "\n"
+    (work / "SUMMARY.md").write_text(text)
+    print(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("command", choices=("all", "build", "run", "report", "clean"))
+    parser.add_argument("cases", nargs="*", help=f"any of {', '.join(CASES)} (default: all)")
+    parser.add_argument("--steps", default=",".join(BUILD_STEPS), help="build steps to run")
+    parser.add_argument("--keep", action="store_true", help="keep projects and target dirs")
+    parser.add_argument("--runs", type=int, default=5, help="runtime repetitions per case")
+    parser.add_argument("--rev", default="HEAD", help="Mara commit to measure")
+    parser.add_argument("--work", type=Path, default=Path("/tmp/mara-compare"))
+    args = parser.parse_args()
+
+    unknown = [c for c in args.cases if c not in CASES]
+    if unknown:
+        parser.error(f"unknown case: {', '.join(unknown)}")
+    names = args.cases or list(CASES)
+    args.work.mkdir(parents=True, exist_ok=True)
+    rev = git("rev-parse", args.rev)
+    if args.rev == "HEAD" and git("status", "--porcelain", "--untracked-files=no"):
+        print("note: uncommitted changes are not measured", file=sys.stderr)
+    results_file = args.work / "results.json"
+    results = json.loads(results_file.read_text()) if results_file.exists() else {}
+
+    if args.command == "clean":
+        for name in names:
+            shutil.rmtree(Case(name, args.work, rev).dir, ignore_errors=True)
+        return
+    if args.command != "report":
+        steps = args.steps.split(",")
+        for name in names:
+            case = Case(name, args.work, rev)
+            record = results.setdefault(name, {})
+            if name.startswith("mara"):
+                record["rev"] = rev[:7]
+            print(f"== {case.spec['label']}", flush=True)
+            try:
+                if args.command in ("all", "build"):
+                    build(case, steps, record)
+                if args.command in ("all", "run"):
+                    runtime(case, record, args.runs)
+            finally:
+                results_file.write_text(json.dumps(results, indent=2) + "\n")
+                if not args.keep and args.command != "run":
+                    shutil.rmtree(case.dir, ignore_errors=True)
+    report(results, args.work)
+
+
+if __name__ == "__main__":
+    main()

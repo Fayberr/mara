@@ -1,0 +1,15 @@
+[package]
+name = "mara-chrome-contrast"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep the real text backend out of the CPU renderer's dependency graph.
+[workspace]
+
+[dependencies]
+mara-cpu = { path = "../.." }
+mara-scene = { path = "../../../mara-scene" }
+mara-text = { path = "../../../mara-text" }
+mara-types = { path = "../../../mara-types" }
+png = "0.18"

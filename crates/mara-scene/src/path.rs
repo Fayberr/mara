@@ -1,0 +1,116 @@
+use crate::{Shape, SvgPathError};
+use mara_types::{Point, Rect};
+
+/// A single path command. Curves store control points followed by the endpoint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PathVerb {
+    MoveTo(Point),
+    LineTo(Point),
+    QuadTo(Point, Point),
+    CubicTo(Point, Point, Point),
+    Close,
+}
+
+impl PathVerb {
+    pub(crate) fn points(&self) -> impl Iterator<Item = Point> {
+        let points = match *self {
+            Self::MoveTo(p) | Self::LineTo(p) => [Some(p), None, None],
+            Self::QuadTo(c, p) => [Some(c), Some(p), None],
+            Self::CubicTo(c1, c2, p) => [Some(c1), Some(c2), Some(p)],
+            Self::Close => [None; 3],
+        };
+        points.into_iter().flatten()
+    }
+}
+
+/// A sequence of subpaths, with all coordinates in the same space.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Path {
+    verbs: Vec<PathVerb>,
+}
+
+impl Path {
+    pub const fn new() -> Self {
+        Self { verbs: Vec::new() }
+    }
+
+    pub fn verbs(&self) -> &[PathVerb] {
+        &self.verbs
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.verbs.is_empty()
+    }
+
+    pub fn move_to(&mut self, point: Point) -> &mut Self {
+        self.verbs.push(PathVerb::MoveTo(point));
+        self
+    }
+
+    pub fn line_to(&mut self, point: Point) -> &mut Self {
+        self.verbs.push(PathVerb::LineTo(point));
+        self
+    }
+
+    pub fn quad_to(&mut self, control: Point, point: Point) -> &mut Self {
+        self.verbs.push(PathVerb::QuadTo(control, point));
+        self
+    }
+
+    pub fn cubic_to(&mut self, control1: Point, control2: Point, point: Point) -> &mut Self {
+        self.verbs
+            .push(PathVerb::CubicTo(control1, control2, point));
+        self
+    }
+
+    pub fn close(&mut self) -> &mut Self {
+        self.verbs.push(PathVerb::Close);
+        self
+    }
+
+    /// Builds a clockwise, closed rectangular outline.
+    pub fn rect(rect: Rect) -> Self {
+        Shape::rect(rect).to_path()
+    }
+
+    /// Builds a clockwise circle with four cubic segments.
+    pub fn circle(center: Point, radius: f32) -> Self {
+        Shape::rounded(
+            Rect::new(
+                center.x - radius,
+                center.y - radius,
+                2.0 * radius,
+                2.0 * radius,
+            ),
+            radius,
+        )
+        .to_path()
+    }
+
+    /// Parses SVG path data, reducing arcs and shorthand to the base verbs.
+    pub fn from_svg(data: &str) -> Result<Self, SvgPathError> {
+        crate::svg::parse(data)
+    }
+
+    /// Returns conservative bounds including all Bézier control points.
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut points = self.verbs.iter().flat_map(PathVerb::points);
+        let first = points.next()?;
+        let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
+        for p in points {
+            left = left.min(p.x);
+            top = top.min(p.y);
+            right = right.max(p.x);
+            bottom = bottom.max(p.y);
+        }
+        Some(Rect::from_ltrb(left, top, right, bottom))
+    }
+}
+
+impl std::str::FromStr for Path {
+    type Err = SvgPathError;
+
+    fn from_str(data: &str) -> Result<Self, Self::Err> {
+        Self::from_svg(data)
+    }
+}

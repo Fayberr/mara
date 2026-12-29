@@ -1,0 +1,249 @@
+use crate::storage::{Cache, area, bounds, intersect};
+use mara_scene::{FillRule, Path, PathPaint};
+use mara_types::{Affine, IntRect};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub(crate) struct PathKey {
+    path: Arc<Path>,
+    paint: PathPaint,
+    linear: [u32; 4],
+    translation: [u64; 2],
+    size: (i32, i32),
+}
+
+impl PartialEq for PathKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.linear == other.linear
+            && self.translation == other.translation
+            && self.size == other.size
+            && Arc::ptr_eq(&self.path, &other.path)
+            && match (&self.paint, &other.paint) {
+                (PathPaint::Fill(a), PathPaint::Fill(b)) => a == b,
+                (PathPaint::Stroke(a), PathPaint::Stroke(b)) => {
+                    a.width.to_bits() == b.width.to_bits()
+                        && a.miter_limit.to_bits() == b.miter_limit.to_bits()
+                        && a.dash_offset.to_bits() == b.dash_offset.to_bits()
+                        && a.cap == b.cap
+                        && a.join == b.join
+                        && a.dashes.len() == b.dashes.len()
+                        && a.dashes
+                            .iter()
+                            .zip(b.dashes.iter())
+                            .all(|(a, b)| a.to_bits() == b.to_bits())
+                }
+                _ => false,
+            }
+    }
+}
+
+impl Eq for PathKey {}
+
+impl Hash for PathKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.path).hash(state);
+        self.linear.hash(state);
+        self.translation.hash(state);
+        self.size.hash(state);
+        // Stroke options are compared in full on hits. A path usually uses
+        // one paint, so hashing every dash would add work with no benefit.
+        std::mem::discriminant(&self.paint).hash(state);
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct AlphaMask {
+    pub rect: IntRect,
+    pub alpha: Arc<Vec<u8>>,
+}
+
+impl AlphaMask {
+    pub fn identity(&self) -> (IntRect, *const u8) {
+        (self.rect, self.alpha.as_ptr())
+    }
+
+    #[inline]
+    pub fn row(&self, x: i32, y: i32, width: i32) -> &[u8] {
+        let start =
+            (y - self.rect.y) as usize * self.rect.width as usize + (x - self.rect.x) as usize;
+        &self.alpha[start..start + width as usize]
+    }
+
+    #[inline]
+    pub fn get(&self, x: i32, y: i32) -> u8 {
+        if (self.rect.x..self.rect.right()).contains(&x)
+            && (self.rect.y..self.rect.bottom()).contains(&y)
+        {
+            self.alpha
+                [(y - self.rect.y) as usize * self.rect.width as usize + (x - self.rect.x) as usize]
+        } else {
+            0
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct PathCache {
+    masks: Cache<PathKey, Option<Arc<AlphaMask>>>,
+    outlines: Cache<PathKey, Option<Arc<Path>>>,
+}
+
+impl PathCache {
+    pub fn new(limit: usize) -> Self {
+        let outlines = limit / 8;
+        Self {
+            masks: Cache::new(limit - outlines),
+            outlines: Cache::new(outlines),
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.masks.bytes() + self.outlines.bytes()
+    }
+
+    pub fn trim(&mut self) {
+        self.masks.trim();
+        self.outlines.trim();
+    }
+
+    fn outline(&mut self, key: &PathKey, transform: Affine) -> Option<Arc<Path>> {
+        let PathPaint::Stroke(stroke) = &key.paint else {
+            return None;
+        };
+        let mut key = key.clone();
+        key.translation = [0; 2];
+        key.size = (0, 0);
+        if let Some(outline) = self.outlines.get(&key) {
+            return outline.clone();
+        }
+        let outline = crate::stroke::outline(&key.path, stroke, transform).map(Arc::new);
+        let bytes = size_of_val(key.path.verbs())
+            + size_of_val(stroke.dashes.as_ref())
+            + outline.as_ref().map_or(0, |p| size_of_val(p.verbs()));
+        self.outlines.insert(key, outline.clone(), bytes);
+        outline
+    }
+}
+
+pub(crate) fn path_mask(
+    cache: &mut PathCache,
+    path: &Arc<Path>,
+    paint: &PathPaint,
+    transform: Affine,
+    clip: IntRect,
+) -> Option<Arc<AlphaMask>> {
+    const TILE: i32 = 128;
+    let local = path.bounds()?;
+    let local = match paint {
+        PathPaint::Fill(_) => local,
+        PathPaint::Stroke(s) => local.outset(s.width.max(0.0) * s.miter_limit.max(1.5) * 0.5),
+    };
+    let path_bounds = bounds(transform.transform_rect(local));
+    let visible = intersect(path_bounds, clip);
+    if visible.is_empty() {
+        return None;
+    }
+    let tiled = area(path_bounds) > (TILE * TILE * 4) as usize;
+    let rect = if tiled {
+        let start = |x: i32| x.div_euclid(TILE) * TILE;
+        let end = |x: i32| start(x.saturating_add(TILE - 1));
+        IntRect::from_ltrb(
+            start(visible.x),
+            start(visible.y),
+            end(visible.right()),
+            end(visible.bottom()),
+        )
+    } else {
+        path_bounds
+    };
+    let [a, b, c, d, x, y] = transform.0;
+    // The mask depends on coordinates relative to its pixel grid. Identical
+    // geometry at a whole-pixel translation can share the A8 storage exactly.
+    let key = PathKey {
+        path: Arc::clone(path),
+        paint: paint.clone(),
+        linear: [a, b, c, d].map(f32::to_bits),
+        translation: [
+            f64::from(x) - f64::from(rect.x),
+            f64::from(y) - f64::from(rect.y),
+        ]
+        .map(f64::to_bits),
+        size: (rect.width, rect.height),
+    };
+    if let Some(mask) = cache.masks.get(&key) {
+        return mask.as_ref().map(|mask| {
+            if mask.rect == rect {
+                Arc::clone(mask)
+            } else {
+                Arc::new(AlphaMask {
+                    rect,
+                    alpha: Arc::clone(&mask.alpha),
+                })
+            }
+        });
+    }
+    let mask = match paint {
+        PathPaint::Fill(rule) => crate::coverage::rasterize(path, *rule, transform, rect),
+        PathPaint::Stroke(_) => cache.outline(&key, transform).and_then(|outline| {
+            crate::coverage::rasterize(&outline, FillRule::NonZero, transform, rect)
+        }),
+    }
+    .map(|alpha| {
+        Arc::new(AlphaMask {
+            rect,
+            alpha: Arc::new(alpha),
+        })
+    });
+    let bytes = mask.as_ref().map_or(0, |mask| mask.alpha.capacity())
+        + size_of_val(path.verbs())
+        + match paint {
+            PathPaint::Fill(_) => 0,
+            PathPaint::Stroke(stroke) => size_of_val(stroke.dashes.as_ref()),
+        };
+    cache.masks.insert(key, mask.clone(), bytes);
+    mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mara_types::Point;
+
+    #[test]
+    fn integer_translations_share_coverage_on_the_same_subpixel_grid() {
+        let path = Arc::new(Path::circle(Point::new(0.0, 0.0), 5.3));
+        let paint = PathPaint::Fill(FillRule::EvenOdd);
+        let mut cache = PathCache::new(64 * 1024);
+        let viewport = IntRect::new(0, 0, 64, 64);
+        let first = path_mask(
+            &mut cache,
+            &path,
+            &paint,
+            Affine::translate(12.25, 16.5),
+            viewport,
+        )
+        .expect("visible path");
+        let second = path_mask(
+            &mut cache,
+            &path,
+            &paint,
+            Affine::translate(37.25, 21.5),
+            viewport,
+        )
+        .expect("visible translation");
+        assert_eq!(second.rect.x - first.rect.x, 25);
+        assert_eq!(second.rect.y - first.rect.y, 5);
+        assert!(Arc::ptr_eq(&first.alpha, &second.alpha));
+
+        let fractional = path_mask(
+            &mut cache,
+            &path,
+            &paint,
+            Affine::translate(37.5, 21.5),
+            viewport,
+        )
+        .expect("visible fractional translation");
+        assert_ne!(second.alpha, fractional.alpha);
+    }
+}

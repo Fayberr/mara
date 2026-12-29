@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Private memory of a running window app, attributed to mappings.
+
+Usage:
+  tools/mem path/to/binary [args...]              # table of private memory by mapping
+  tools/mem --json path/to/binary                 # the same, machine readable
+  tools/mem --env LD_PRELOAD=x.so path/to/binary  # pass variables to the app only
+  tools/mem --tree path/to/binary                 # the app and every process it started, per process
+
+Starts the program under `xvfb-run`, waits until a window is mapped and settled, then reads
+`/proc/<pid>/smaps`. Private memory is what the app alone costs: pages of shared libraries that
+other processes could share count only once they are written to.
+
+The program runs on its own private D-Bus session bus (dbus-run-session), like in tools/compare,
+because GTK programs wait for services of the host's real bus. With --tree every mapping is named
+"process: mapping", so a program that runs its page in helper processes (Tauri) is counted whole.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+
+
+def wait_for_window(proc, timeout=15.0):
+    """Returns once a window of at least 300 by 200 pixels is on screen."""
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XQueryTree.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ulong)),
+        ctypes.POINTER(ctypes.c_uint),
+    ]
+    x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    x11.XFree.argtypes = [ctypes.c_void_p]
+
+    class Attr(ctypes.Structure):
+        """XWindowAttributes up to what is read, padded to its full size."""
+
+        _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int), ("w", ctypes.c_int),
+                    ("h", ctypes.c_int), ("border_width", ctypes.c_int), ("depth", ctypes.c_int),
+                    ("visual", ctypes.c_void_p), ("root", ctypes.c_ulong), ("cls", ctypes.c_int),
+                    ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
+                    ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong),
+                    ("backing_pixel", ctypes.c_ulong), ("save_under", ctypes.c_int),
+                    ("colormap", ctypes.c_ulong), ("map_installed", ctypes.c_int),
+                    ("map_state", ctypes.c_int)] + [("pad", ctypes.c_ulong)] * 8
+
+    display = x11.XOpenDisplay(None)
+    root = x11.XDefaultRootWindow(display)
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        if proc.poll() is not None:
+            raise RuntimeError(f"the program exited with {proc.returncode}")
+        r, p = ctypes.c_ulong(), ctypes.c_ulong()
+        children = ctypes.POINTER(ctypes.c_ulong)()
+        n = ctypes.c_uint()
+        x11.XQueryTree(display, root, ctypes.byref(r), ctypes.byref(p), ctypes.byref(children),
+                       ctypes.byref(n))
+        found = False
+        for i in range(n.value):
+            a = Attr()
+            if x11.XGetWindowAttributes(display, children[i], ctypes.byref(a)):
+                found = found or (a.map_state == 2 and a.w >= 300 and a.h >= 200)
+        if children:
+            x11.XFree(children)
+        if found:
+            return
+        time.sleep(0.001)
+    raise RuntimeError("no window appeared")
+
+
+def read_smaps(pid):
+    """Returns {mapping name: (private KiB, resident KiB)}."""
+    totals = {}
+    name = None
+    with open(f"/proc/{pid}/smaps", encoding="utf-8") as f:
+        for line in f:
+            fields = line.split()
+            if not fields:
+                continue
+            if "-" in fields[0] and not fields[0].endswith(":"):
+                perms = fields[1]
+                path = fields[5] if len(fields) > 5 else ""
+                if not path:
+                    name = "[anon]" if "x" not in perms else "[anon exec]"
+                elif path.startswith("/"):
+                    name = os.path.basename(path)
+                else:
+                    name = path
+                totals.setdefault(name, [0, 0])
+            elif name and fields[0] in ("Private_Clean:", "Private_Dirty:"):
+                totals[name][0] += int(fields[1])
+            elif name and fields[0] == "Rss:":
+                totals[name][1] += int(fields[1])
+    return totals
+
+
+def descendants(root):
+    """The pid and all pids below it."""
+    kids = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat") as f:
+                    kids.setdefault(int(f.read().rsplit(")", 1)[1].split()[1]), []).append(int(entry))
+            except (OSError, ValueError, IndexError):
+                pass
+    found, todo = [], [root]
+    while todo:
+        found.append(todo[-1])
+        todo += kids.get(todo.pop(), [])
+    return found
+
+
+def read_tree(root):
+    totals = {}
+    for pid in descendants(root):
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                comm = f.read().strip()
+            for name, (priv, rss) in read_smaps(pid).items():
+                entry = totals.setdefault(f"{comm}: {name}", [0, 0])
+                entry[0] += priv
+                entry[1] += rss
+        except OSError:
+            pass
+    return totals
+
+
+def measure(command, env, tree=False):
+    proc = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL)
+    try:
+        wait_for_window(proc)
+        time.sleep(2.0 if tree else 1.0)
+        return read_tree(proc.pid) if tree else read_smaps(proc.pid)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--tree", action="store_true", help="count the whole process tree")
+    parser.add_argument("--env", action="append", default=[], help="NAME=VALUE for the program")
+    parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if not args.command:
+        parser.error("name a program to run")
+
+    if not args.inside:
+        inner = ["xvfb-run", "-a", "-s", "-screen 0 1280x960x24", "dbus-run-session", "--",
+                 sys.executable, "-I", os.path.abspath(__file__), "--inside"]
+        inner += ["--json"] if args.json else []
+        inner += ["--tree"] if args.tree else []
+        for pair in args.env:
+            inner += ["--env", pair]
+        sys.exit(subprocess.run(inner + args.command).returncode)
+
+    env = dict(os.environ)
+    for pair in args.env:
+        key, _, value = pair.partition("=")
+        env[key] = value
+    totals = measure(args.command, env, args.tree)
+    private = sum(v[0] for v in totals.values())
+    if args.json:
+        print(json.dumps({"private_kib": private, "mappings": totals}))
+        return
+    print(f"private {private / 1024:.2f} MB, resident {sum(v[1] for v in totals.values()) / 1024:.2f} MB")
+    for name, (priv, rss) in sorted(totals.items(), key=lambda kv: -kv[1][0]):
+        if priv >= 40:
+            print(f"  {priv:6d} KiB private {rss:6d} KiB resident  {name}")
+
+
+if __name__ == "__main__":
+    main()

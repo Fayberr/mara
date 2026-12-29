@@ -1,0 +1,19 @@
+[package]
+name = "mara-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-scene.workspace = true
+png.workspace = true
+zune-core = "0.5"
+zune-jpeg = "0.5"
+image-webp = "0.2"
+gif = { version = "0.14", default-features = false, features = ["raii_no_panic", "std"] }
+
+[lints]
+workspace = true

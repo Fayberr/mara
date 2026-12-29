@@ -1,0 +1,23 @@
+[package]
+name = "mara-picture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-ui.workspace = true
+mara-media = { path = "../mara-media" }
+
+[dev-dependencies]
+mara-testing.workspace = true
+png.workspace = true
+gif = { version = "0.14", default-features = false, features = ["raii_no_panic", "std"] }
+image-webp = "0.2"
+
+[lints]
+workspace = true

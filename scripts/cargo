@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Cargo wrapper for this host. Each worktree gets its own target dir: cargo names
+# workspace crates by their path inside the workspace, so worktrees sharing one dir
+# would silently link each other's builds. Host-wide slots limit heavy jobs to two at a time.
+set -euo pipefail
+if [ -z "${CARGO_TARGET_DIR:-}" ]; then
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  export CARGO_TARGET_DIR="$HOME/.cache/mara-targets/$(basename "$root")"
+  mkdir -p "$CARGO_TARGET_DIR"
+fi
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+# Every test and example links the whole stack; line tables in each of them fill this small disk.
+# Panic messages keep their file and line. For a readable backtrace: CARGO_PROFILE_DEV_DEBUG=line-tables-only
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+# Incremental data is 2 to 4 GB per worktree here and helps little with test builds of many targets.
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+export PATH="$HOME/.cargo/bin:$PATH"
+avail=$(df --output=avail -BM "$CARGO_TARGET_DIR" | tail -1 | tr -dc 0-9)
+export CARGO_TARGET_DIR
+if [ "$avail" -lt 6000 ]; then echo "refusing to build: only ${avail} MB free" >&2; exit 75; fi
+# Runs a command in the first free build slot, so a short build does not wait behind a long one.
+# The second slot is only for times with memory to spare. 99 means the slot is taken (cargo uses 101).
+# -o: the lock is not inherited, so a daemon started by a build cannot keep it.
+slot() {
+  local lock="$HOME/.cache/mara-targets/.lock" n rc
+  while :; do
+    for n in "" .2; do
+      if [ -n "$n" ] && [ "$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)" -lt 6000 ]; then continue; fi
+      rc=0; flock -n -E 99 -o "$lock$n" nice -n 5 "$@" || rc=$?
+      [ "$rc" -ne 99 ] && return "$rc"
+    done
+    sleep 1
+  done
+}
+case "${1:-}" in
+  build|check|clippy|xwin|rustc|bench)
+    slot cargo "$@" ;;
+  test)
+    # Compile in a slot, run the tests without it.
+    pre=(); for a in "$@"; do [ "$a" = -- ] && break; pre+=("$a"); done
+    slot cargo "${pre[@]}" --no-run
+    exec nice -n 5 cargo "$@" ;;
+  *) exec nice -n 5 cargo "$@" ;;
+esac

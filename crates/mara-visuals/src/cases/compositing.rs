@@ -1,0 +1,401 @@
+use crate::{Case, Limits, case};
+use mara_ui::prelude::*;
+
+const BLUR: &str = "Chromium approximates the Gaussian blur differently; the falloff differs by a few levels and nothing is displaced";
+
+pub const CASES: &[Case] = &[
+    case(
+        "group-opacity",
+        view,
+        r#"
+    <div style="position: relative; margin: 20px; width: 132px; height: 88px;
+                background: #6a85b1; opacity: 0.6">
+      <div style="position: absolute; left: 12px; top: 12px; width: 64px; height: 48px; background: #cd3553"></div>
+      <div style="position: absolute; left: 48px; top: 28px; width: 64px; height: 48px; background: #203966"></div>
+    </div>
+"#,
+    )
+    .size(172, 128),
+    case(
+        "compositing-blend-modes",
+        blend_modes,
+        r#"
+        <style>.g { display: grid; grid-template-columns: repeat(4, 56px); gap: 4px; padding: 4px }
+          .c { position: relative; width: 56px; height: 36px; isolation: isolate;
+               background: linear-gradient(90deg, #000000, #e11d48 35%, #22d3ee 70%, #ffffff) }
+          .c div { position: absolute; left: 0; top: 10px; width: 56px; height: 26px;
+                   background: linear-gradient(180deg, #f59e0b, #4338ca) }</style>
+        <div class="g">
+          <div class="c"><div style="mix-blend-mode: normal"></div></div><div class="c"><div style="mix-blend-mode: multiply"></div></div>
+          <div class="c"><div style="mix-blend-mode: screen"></div></div><div class="c"><div style="mix-blend-mode: overlay"></div></div>
+          <div class="c"><div style="mix-blend-mode: darken"></div></div><div class="c"><div style="mix-blend-mode: lighten"></div></div>
+          <div class="c"><div style="mix-blend-mode: color-dodge"></div></div><div class="c"><div style="mix-blend-mode: color-burn"></div></div>
+          <div class="c"><div style="mix-blend-mode: hard-light"></div></div><div class="c"><div style="mix-blend-mode: soft-light"></div></div>
+          <div class="c"><div style="mix-blend-mode: difference"></div></div><div class="c"><div style="mix-blend-mode: exclusion"></div></div>
+          <div class="c"><div style="mix-blend-mode: hue"></div></div><div class="c"><div style="mix-blend-mode: saturation"></div></div>
+          <div class="c"><div style="mix-blend-mode: color"></div></div><div class="c"><div style="mix-blend-mode: luminosity"></div></div>
+        </div>
+    "#,
+    ),
+    case(
+        "compositing-blur",
+        blurred,
+        r#"
+        <style>.s { position: absolute; width: 60px; height: 60px } .s div { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 100px">
+          <div class="s" style="left: 12px; top: 20px; filter: blur(1px)"><div style="left:0;top:0;width:60px;height:60px;background:#be123c"></div><div style="left:14px;top:14px;width:32px;height:32px;border-radius:16px;background:#fde047"></div></div>
+          <div class="s" style="left: 90px; top: 20px; filter: blur(3px)"><div style="left:0;top:0;width:60px;height:60px;background:#be123c"></div><div style="left:14px;top:14px;width:32px;height:32px;border-radius:16px;background:#fde047"></div></div>
+          <div class="s" style="left: 168px; top: 20px; filter: blur(9px)"><div style="left:0;top:0;width:60px;height:60px;background:#be123c"></div><div style="left:14px;top:14px;width:32px;height:32px;border-radius:16px;background:#fde047"></div></div>
+        </div>
+    "#,
+    )
+    .size(240, 100)
+    .loosen(
+        Limits {
+            off_pixels: 0.001,
+            mean: 0.9,
+        },
+        BLUR,
+    ),
+    case("compositing-adjust", adjust, ADJUST).size(240, 112),
+    case("compositing-recolor", recolor, RECOLOR).size(240, 112),
+    case(
+        "compositing-filter-chain",
+        chain,
+        r#"
+        <style>.s { position: absolute; width: 64px; height: 60px; border-radius: 12px;
+          background: linear-gradient(90deg, #dc2626, #16a34a, #2563eb) }</style>
+        <div style="position: relative; width: 240px; height: 96px">
+          <div class="s" style="left: 10px; top: 18px; filter: grayscale(1) brightness(1.5)"></div>
+          <div class="s" style="left: 88px; top: 18px; filter: invert(1) hue-rotate(90deg) blur(2px)"></div>
+          <div class="s" style="left: 166px; top: 18px; filter: saturate(3) contrast(0.6) drop-shadow(5px 6px 2px #000000)"></div>
+        </div>
+    "#,
+    )
+    .size(240, 96),
+    case(
+        "compositing-backdrop-blur",
+        backdrop_blur,
+        r#"
+        <style>.b { position: absolute; width: 34px; height: 160px; top: 0 }
+          .g { position: absolute; backdrop-filter: blur(6px); background: #ffffff40 }</style>
+        <div style="position: relative; width: 240px; height: 160px; background: #0f172a; overflow: hidden">
+          <div class="b" style="left: 8px; background: #ef4444"></div><div class="b" style="left: 56px; background: #facc15"></div>
+          <div class="b" style="left: 104px; background: #22c55e"></div><div class="b" style="left: 152px; background: #38bdf8"></div>
+          <div class="b" style="left: 200px; background: #e879f9"></div>
+          <div class="g" style="left: 30px; top: 20px; width: 180px; height: 56px; border-radius: 20px"></div>
+          <div class="g" style="left: 70px; top: 92px; width: 100px; height: 56px"></div>
+        </div>
+    "#,
+    )
+    .loosen(
+        Limits {
+            off_pixels: 0.001,
+            mean: 0.51,
+        },
+        BLUR,
+    ),
+    case(
+        "compositing-backdrop-colors",
+        backdrop_colors,
+        r#"
+        <style>.b { position: absolute; width: 40px; height: 120px; top: 0 } .g { position: absolute; top: 24px; width: 64px; height: 72px }</style>
+        <div style="position: relative; width: 240px; height: 120px">
+          <div class="b" style="left: 0; background: #ef4444"></div><div class="b" style="left: 40px; background: #facc15"></div>
+          <div class="b" style="left: 80px; background: #22c55e"></div><div class="b" style="left: 120px; background: #38bdf8"></div>
+          <div class="b" style="left: 160px; background: #6366f1"></div><div class="b" style="left: 200px; background: #e879f9"></div>
+          <div class="g" style="left: 12px; border-radius: 16px; backdrop-filter: grayscale(1)"></div>
+          <div class="g" style="left: 88px; backdrop-filter: invert(1)"></div>
+          <div class="g" style="left: 164px; border-radius: 32px; backdrop-filter: brightness(0.5) saturate(2)"></div>
+        </div>
+    "#,
+    )
+    .size(240, 120),
+    case("compositing-glass", glass, "").own("web pages have no refracting glass"),
+    case("compositing-noise", noise, "")
+        .size(240, 100)
+        .own("film grain is Mara's own; a browser needs a picture for it"),
+];
+
+pub const FLAWS: &[Case] = &[];
+
+const ADJUST: &str = r#"
+    <style>.s { position: absolute; width: 32px; height: 40px; background: linear-gradient(180deg, #b45309, #38bdf8) }</style>
+    <div style="position: relative; width: 240px; height: 112px; background: #e2e8f0">
+      <div class="s" style="left: 8px; top: 8px; filter: brightness(0.4)"></div><div class="s" style="left: 46px; top: 8px; filter: brightness(1.6)"></div>
+      <div class="s" style="left: 84px; top: 8px; filter: contrast(0.3)"></div><div class="s" style="left: 122px; top: 8px; filter: contrast(2)"></div>
+      <div class="s" style="left: 160px; top: 8px; filter: saturate(0.2)"></div><div class="s" style="left: 198px; top: 8px; filter: saturate(3)"></div>
+      <div class="s" style="left: 8px; top: 62px"></div>
+    </div>
+"#;
+
+const RECOLOR: &str = r#"
+    <style>.s { position: absolute; width: 32px; height: 40px; background: linear-gradient(180deg, #b45309, #38bdf8) }</style>
+    <div style="position: relative; width: 240px; height: 112px; background: #e2e8f0">
+      <div class="s" style="left: 8px; top: 8px; filter: grayscale(1)"></div><div class="s" style="left: 46px; top: 8px; filter: grayscale(0.5)"></div>
+      <div class="s" style="left: 84px; top: 8px; filter: invert(1)"></div><div class="s" style="left: 122px; top: 8px; filter: invert(0.3)"></div>
+      <div class="s" style="left: 160px; top: 8px; filter: hue-rotate(90deg)"></div><div class="s" style="left: 198px; top: 8px; filter: hue-rotate(200deg)"></div>
+      <div class="s" style="left: 8px; top: 62px"></div>
+    </div>
+"#;
+
+fn view(_: Scope) -> Element {
+    column().padding(20.0).child(
+        stack()
+            .width(132.0)
+            .height(88.0)
+            .bg(Color::hex(0x6a85b1))
+            .opacity(0.6)
+            .child(
+                row()
+                    .absolute()
+                    .left(12.0)
+                    .top(12.0)
+                    .width(64.0)
+                    .height(48.0)
+                    .bg(Color::hex(0xcd3553)),
+            )
+            .child(
+                row()
+                    .absolute()
+                    .left(48.0)
+                    .top(28.0)
+                    .width(64.0)
+                    .height(48.0)
+                    .bg(Color::hex(0x203966)),
+            ),
+    )
+}
+
+fn at(left: f32, top: f32, width: f32, height: f32) -> Element {
+    row()
+        .absolute()
+        .left(left)
+        .top(top)
+        .width(width)
+        .height(height)
+}
+
+fn blend_modes(_: Scope) -> Element {
+    use BlendMode as B;
+    let modes = [
+        B::Normal,
+        B::Multiply,
+        B::Screen,
+        B::Overlay,
+        B::Darken,
+        B::Lighten,
+        B::ColorDodge,
+        B::ColorBurn,
+        B::HardLight,
+        B::SoftLight,
+        B::Difference,
+        B::Exclusion,
+        B::Hue,
+        B::Saturation,
+        B::Color,
+        B::Luminosity,
+    ];
+    grid()
+        .grid_columns([56.0; 4])
+        .gap(4.0)
+        .padding(4.0)
+        .width(240.0)
+        .align_content(Justify::Start)
+        .justify(Justify::Start)
+        .children(modes.map(|mode| {
+            stack()
+                .width(56.0)
+                .height(36.0)
+                .bg(linear_gradient(
+                    90.0,
+                    [
+                        (0.0, Color::BLACK),
+                        (0.35, Color::hex(0xe11d48)),
+                        (0.7, Color::hex(0x22d3ee)),
+                        (1.0, Color::WHITE),
+                    ],
+                ))
+                .child(
+                    at(0.0, 10.0, 56.0, 26.0)
+                        .bg(linear_gradient(
+                            180.0,
+                            [Color::hex(0xf59e0b), Color::hex(0x4338ca)],
+                        ))
+                        .blend(mode),
+                )
+        }))
+}
+
+fn blurred(_: Scope) -> Element {
+    let shape = |left, sigma| {
+        stack()
+            .absolute()
+            .left(left)
+            .top(20.0)
+            .width(60.0)
+            .height(60.0)
+            .filter(Filter::Blur(sigma))
+            .child(at(0.0, 0.0, 60.0, 60.0).bg(Color::hex(0xbe123c)))
+            .child(
+                at(14.0, 14.0, 32.0, 32.0)
+                    .radius(16.0)
+                    .bg(Color::hex(0xfde047)),
+            )
+    };
+    stack()
+        .width(240.0)
+        .height(100.0)
+        .child(shape(12.0, 1.0))
+        .child(shape(90.0, 3.0))
+        .child(shape(168.0, 9.0))
+}
+
+fn swatches(filters: [Filter; 6]) -> Element {
+    let swatch = |left, top| {
+        at(left, top, 32.0, 40.0).bg(linear_gradient(
+            180.0,
+            [Color::hex(0xb45309), Color::hex(0x38bdf8)],
+        ))
+    };
+    stack()
+        .width(240.0)
+        .height(112.0)
+        .bg(Color::hex(0xe2e8f0))
+        .children(
+            filters
+                .into_iter()
+                .enumerate()
+                .map(|(i, f)| swatch(8.0 + 38.0 * i as f32, 8.0).filter(f)),
+        )
+        .child(swatch(8.0, 62.0))
+}
+
+fn adjust(_: Scope) -> Element {
+    swatches([
+        Filter::Brightness(0.4),
+        Filter::Brightness(1.6),
+        Filter::Contrast(0.3),
+        Filter::Contrast(2.0),
+        Filter::Saturate(0.2),
+        Filter::Saturate(3.0),
+    ])
+}
+
+fn recolor(_: Scope) -> Element {
+    swatches([
+        Filter::Grayscale(1.0),
+        Filter::Grayscale(0.5),
+        Filter::Invert(1.0),
+        Filter::Invert(0.3),
+        Filter::HueRotate(90f32.to_radians()),
+        Filter::HueRotate(200f32.to_radians()),
+    ])
+}
+
+fn chain(_: Scope) -> Element {
+    let swatch = |left| {
+        at(left, 18.0, 64.0, 60.0).radius(12.0).bg(linear_gradient(
+            90.0,
+            [
+                Color::hex(0xdc2626),
+                Color::hex(0x16a34a),
+                Color::hex(0x2563eb),
+            ],
+        ))
+    };
+    stack()
+        .width(240.0)
+        .height(96.0)
+        .child(swatch(10.0).filter([Filter::Grayscale(1.0), Filter::Brightness(1.5)]))
+        .child(swatch(88.0).filter([
+            Filter::Invert(1.0),
+            Filter::HueRotate(90f32.to_radians()),
+            Filter::Blur(2.0),
+        ]))
+        .child(swatch(166.0).filter([
+            Filter::Saturate(3.0),
+            Filter::Contrast(0.6),
+            Filter::DropShadow {
+                offset: Point::new(5.0, 6.0),
+                blur: 2.0,
+                color: Color::BLACK,
+            },
+        ]))
+}
+
+const BARS: [u32; 5] = [0xef4444, 0xfacc15, 0x22c55e, 0x38bdf8, 0xe879f9];
+
+/// Colored bars on a dark ground, so that what lies over them shows.
+fn bars() -> Element {
+    stack()
+        .width(240.0)
+        .height(160.0)
+        .bg(Color::hex(0x0f172a))
+        .overflow(Overflow::Hidden)
+        .children(
+            BARS.iter()
+                .enumerate()
+                .map(|(i, &c)| at(8.0 + 48.0 * i as f32, 0.0, 34.0, 160.0).bg(Color::hex(c))),
+        )
+}
+
+fn backdrop_blur(_: Scope) -> Element {
+    let pane = |left, top, width| {
+        at(left, top, width, 56.0)
+            .backdrop_blur(6.0)
+            .bg(Color::rgba8(255, 255, 255, 0x40))
+    };
+    bars()
+        .child(pane(30.0, 20.0, 180.0).radius(20.0))
+        .child(pane(70.0, 92.0, 100.0))
+}
+
+fn backdrop_colors(_: Scope) -> Element {
+    let pane = |left| at(left, 24.0, 64.0, 72.0);
+    stack()
+        .width(240.0)
+        .height(120.0)
+        .children(
+            [0xef4444, 0xfacc15, 0x22c55e, 0x38bdf8, 0x6366f1, 0xe879f9]
+                .into_iter()
+                .enumerate()
+                .map(|(i, c)| at(40.0 * i as f32, 0.0, 40.0, 120.0).bg(Color::hex(c))),
+        )
+        .child(
+            pane(12.0)
+                .radius(16.0)
+                .backdrop_filter(Filter::Grayscale(1.0)),
+        )
+        .child(pane(88.0).backdrop_filter(Filter::Invert(1.0)))
+        .child(
+            pane(164.0)
+                .radius(32.0)
+                .backdrop_filter([Filter::Brightness(0.5), Filter::Saturate(2.0)]),
+        )
+}
+
+fn glass(_: Scope) -> Element {
+    bars().child(at(30.0, 30.0, 180.0, 100.0).radius(34.0).glass(Glass {
+        refraction: 18.0,
+        thickness: 26.0,
+        dispersion: 3.0,
+        rim_light: 0.6,
+        noise: 0.0,
+    }))
+}
+
+fn noise(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(100.0)
+        .bg(Color::hex(0x64748b))
+        .child(at(20.0, 16.0, 90.0, 68.0).glass(Glass {
+            noise: 0.08,
+            ..Glass::default()
+        }))
+        .child(at(130.0, 16.0, 90.0, 68.0).glass(Glass {
+            noise: 0.25,
+            ..Glass::default()
+        }))
+}

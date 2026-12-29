@@ -1,0 +1,20 @@
+[package]
+name = "mara-testing"
+description = "Headless test driver and PNG snapshot assertions for Mara"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-text.workspace = true
+mara-cpu.workspace = true
+mara-ui.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true

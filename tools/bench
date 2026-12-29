@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Budget check: fails when Mara got more expensive than it is allowed to be.
+
+Usage:
+  tools/bench            # measure and compare with tools/budgets.json, exit 1 on a broken budget
+  tools/bench --update   # measure and write new limits (say why in the commit message)
+
+It needs no display and everything it checks is independent of how busy the machine is:
+instructions, allocations and live heap of the counter, chat and password vault examples (measured
+headless by their `budget` tests), the number of crates in an app and the size of a release binary.
+Times are printed by the tests for reading and are never checked; compile times and wall clock
+comparisons belong to tools/compare.
+
+Instructions need the kernel's performance counters. Where they are not available the check says so
+and leaves those budgets out. The counter and vault examples use the system's fonts, so their
+numbers move a little between machines; limits are for the machine that wrote them.
+"""
+
+import argparse
+import json
+import math
+import os
+import platform
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CARGO = ROOT / "scripts" / "cargo"
+BUDGETS = ROOT / "tools" / "budgets.json"
+EXAMPLES = ("counter", "chat", "vault")
+
+# How far above the measured value a new limit is set, by the end of the metric's name. The room is
+# for what changes without a change in Mara: font files, hash seeds, the compiler's inlining.
+HEADROOM = {"_kinstr": 1.10, "_allocs": 1.05, "_kib": 1.10, "_bytes": 1.05}
+
+
+def run(command):
+    proc = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+    if proc.returncode != 0:
+        sys.exit(f"{' '.join(map(str, command))} failed:\n{proc.stdout[-4000:]}{proc.stderr[-4000:]}")
+    return proc.stdout
+
+
+def measure_tests():
+    """The `BUDGET app metric value` lines of the examples' budget tests."""
+    command = [CARGO, "test", "--release", "-p", "mara"]
+    for example in EXAMPLES:
+        command += ["--example", example]
+    command += ["--", "--ignored", "--exact", "budget::budget", "--nocapture", "--test-threads=1"]
+    values, times = {}, {}
+    for line in run(command).splitlines():
+        # The test harness may print its own "test ... " on the same line.
+        _, found, rest = line.partition("BUDGET ")
+        if not found:
+            continue
+        app, metric, value = rest.split()
+        (times if metric.endswith("_ms") else values)[f"{app}.{metric}"] = float(value)
+    if not values:
+        sys.exit("the budget tests printed no values")
+    return values, times
+
+
+def measure_size():
+    run([CARGO, "build", "--release", "-p", "mara", "--example", "counter"])
+    target = os.environ.get("CARGO_TARGET_DIR") or Path.home() / ".cache" / "mara-targets" / ROOT.name
+    tree = run([CARGO, "tree", "-p", "mara", "--edges", "normal,build", "--prefix", "none",
+                "--no-dedupe"])
+    crates = {tuple(line.split()[:2]) for line in tree.splitlines() if len(line.split()) >= 2}
+    return {
+        "app.crates": float(len(crates)),
+        "app.counter_binary_bytes": float((Path(target) / "release" / "examples" / "counter").stat().st_size),
+    }
+
+
+def limit_for(metric, value):
+    for ending, factor in HEADROOM.items():
+        if metric.endswith(ending):
+            return math.ceil(value * factor)
+    return math.ceil(value)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--update", action="store_true", help="write new limits")
+    parser.add_argument("--check", action="store_true", help="the default, for scripts that say so")
+    args = parser.parse_args()
+
+    values, times = measure_tests()
+    values.update(measure_size())
+
+    if args.update:
+        budgets = {
+            "machine": f"{platform.system()} {platform.machine()}",
+            "budgets": {m: {"measured": round(v, 1), "limit": limit_for(m, v)}
+                        for m, v in sorted(values.items())},
+        }
+        BUDGETS.write_text(json.dumps(budgets, indent=2) + "\n")
+        print(f"wrote {BUDGETS.relative_to(ROOT)}")
+
+    budgets = json.loads(BUDGETS.read_text())["budgets"]
+    broken = []
+    print(f"{'metric':32} {'now':>14} {'measured':>14} {'limit':>14}")
+    for metric in sorted(set(budgets) | set(values)):
+        value, budget = values.get(metric), budgets.get(metric)
+        if value is None:
+            if metric.endswith("_kinstr") and not any(m.endswith("_kinstr") for m in values):
+                continue
+            broken.append(f"{metric}: not measured any more")
+            continue
+        if budget is None:
+            broken.append(f"{metric}: has no budget, run tools/bench --update")
+            continue
+        over = value > budget["limit"]
+        if over:
+            broken.append(f"{metric}: {value:.1f} is over the limit of {budget['limit']}")
+        print(f"{metric:32} {value:14.1f} {budget['measured']:14.1f} {budget['limit']:14}"
+              f"{'  OVER' if over else ''}")
+    for metric, value in sorted(times.items()):
+        print(f"{metric:32} {value:14.3f}   (time, not checked)")
+    if not any(m.endswith("_kinstr") for m in values):
+        print("no performance counters here: instruction budgets were not checked")
+    print(f"load average {os.getloadavg()[0]:.2f}")
+    if broken:
+        print("\n".join(["BUDGET CHECK FAILED"] + broken), file=sys.stderr)
+        sys.exit(1)
+    print("all budgets hold")
+
+
+if __name__ == "__main__":
+    main()

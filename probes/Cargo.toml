@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "probe-common",
+    "probe-cpu",
+    "probe-wgpu",
+    "probe-d3d11",
+    "probe-text",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+winit = "0.30.13"
+softbuffer = "0.4.8"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl"] }
+windows = "0.101.0"
+freetype-rs = "0.39.0"
+swash = "0.2.11"
+skrifa = "0.50.0"
+png = "0.18.1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+todo = "warn"
+dbg_macro = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true

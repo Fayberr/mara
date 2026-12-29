@@ -1,0 +1,332 @@
+//! Style values as lists of numbers, so that one kind of animation fits all.
+
+use crate::style::{Background, Gradient, GradientKind, Shadow, Shadows, Stops};
+use mara_scene::{ColorSpace, Filter, GradientStop};
+use mara_types::{Color, Point};
+
+/// The unit of one length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit {
+    Px,
+    Pct,
+    Auto,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FilterKind {
+    Blur,
+    Brightness,
+    Contrast,
+    Saturate,
+    HueRotate,
+    Grayscale,
+    Invert,
+    DropShadow,
+}
+
+/// What the numbers of a [`Value`] mean.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Shape {
+    /// Plain numbers that may be anything.
+    Numbers,
+    /// Numbers that may not go below zero.
+    Sizes,
+    Opacity,
+    /// Premultiplied colors, four numbers each.
+    Colors,
+    Lengths(Vec<Unit>),
+    Gradient {
+        kind: u8,
+        space: ColorSpace,
+        stops: usize,
+    },
+    /// Whether each shadow is inset.
+    Shadows(Vec<bool>),
+    Filters(Vec<FilterKind>),
+    /// Something that cannot be blended, such as an image.
+    Fixed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Value {
+    pub shape: Shape,
+    pub n: Vec<f32>,
+}
+
+pub(crate) fn premultiplied(c: Color) -> [f32; 4] {
+    [c.r * c.a, c.g * c.a, c.b * c.a, c.a]
+}
+
+pub(crate) fn color_from(n: &[f32]) -> Color {
+    let a = n[3].clamp(0.0, 1.0);
+    if a <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let channel = |v: f32| (v / n[3]).clamp(0.0, 1.0);
+    Color::new(channel(n[0]), channel(n[1]), channel(n[2]), a)
+}
+
+impl Value {
+    pub fn numbers(n: impl Into<Vec<f32>>) -> Self {
+        Self {
+            shape: Shape::Numbers,
+            n: n.into(),
+        }
+    }
+
+    pub fn sizes(n: impl Into<Vec<f32>>) -> Self {
+        Self {
+            shape: Shape::Sizes,
+            n: n.into(),
+        }
+    }
+
+    pub fn colors(colors: impl IntoIterator<Item = Color>) -> Self {
+        Self {
+            shape: Shape::Colors,
+            n: colors.into_iter().flat_map(premultiplied).collect(),
+        }
+    }
+
+    pub fn fixed() -> Self {
+        Self {
+            shape: Shape::Fixed,
+            n: Vec::new(),
+        }
+    }
+
+    /// Numbers clamped to what the shape allows: springs overshoot.
+    pub fn clamped(&self, i: usize) -> f32 {
+        let v = self.n[i];
+        match self.shape {
+            Shape::Sizes => v.max(0.0),
+            Shape::Opacity => v.clamp(0.0, 1.0),
+            _ => v,
+        }
+    }
+
+    pub fn background(bg: &Background) -> Self {
+        match bg {
+            Background::Color(c) => Self::colors([*c]),
+            Background::Gradient(g) => {
+                let (kind, mut n) = match g.kind {
+                    GradientKind::Linear { angle } => (0, vec![angle, 0.0, 0.0, 0.0]),
+                    GradientKind::Radial { center, radius } => {
+                        (1, vec![center.0, center.1, radius, 0.0])
+                    }
+                    GradientKind::Conic { center, angle } => {
+                        (2, vec![center.0, center.1, angle, 0.0])
+                    }
+                };
+                for stop in g.stops.0.iter() {
+                    n.push(stop.offset);
+                    n.extend(premultiplied(stop.color));
+                }
+                Self {
+                    shape: Shape::Gradient {
+                        kind,
+                        space: g.space,
+                        stops: g.stops.0.len(),
+                    },
+                    n,
+                }
+            }
+            Background::Image(_) => Self::fixed(),
+        }
+    }
+
+    /// The background these numbers describe, if they are one.
+    pub fn to_background(&self) -> Option<Background> {
+        match self.shape {
+            Shape::Colors => Some(Background::Color(color_from(&self.n))),
+            Shape::Gradient { kind, space, .. } => {
+                let n = &self.n;
+                let kind = match kind {
+                    0 => GradientKind::Linear { angle: n[0] },
+                    1 => GradientKind::Radial {
+                        center: (n[0], n[1]),
+                        radius: n[2].max(0.0),
+                    },
+                    _ => GradientKind::Conic {
+                        center: (n[0], n[1]),
+                        angle: n[2],
+                    },
+                };
+                let stops = n[4..]
+                    .as_chunks::<5>()
+                    .0
+                    .iter()
+                    .map(|s| GradientStop::new(s[0].clamp(0.0, 1.0), color_from(&s[1..])))
+                    .collect();
+                Some(Background::Gradient(Gradient {
+                    kind,
+                    stops: Stops(stops),
+                    space,
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn shadows(shadows: &Shadows) -> Self {
+        let mut n = Vec::with_capacity(shadows.0.len() * 8);
+        for s in shadows.0.iter() {
+            n.extend([s.offset.x, s.offset.y, s.blur, s.spread]);
+            n.extend(premultiplied(s.color));
+        }
+        Self {
+            shape: Shape::Shadows(shadows.0.iter().map(|s| s.inset).collect()),
+            n,
+        }
+    }
+
+    pub fn to_shadows(&self) -> Option<Shadows> {
+        let Shape::Shadows(inset) = &self.shape else {
+            return None;
+        };
+        let list: Vec<Shadow> = self
+            .n
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(inset)
+            .map(|(n, &inset)| Shadow {
+                offset: Point::new(n[0], n[1]),
+                blur: n[2].max(0.0),
+                spread: n[3],
+                color: color_from(&n[4..]),
+                inset,
+            })
+            .collect();
+        Some(list.into())
+    }
+
+    pub fn filters(filters: &[Filter]) -> Self {
+        let mut kinds = Vec::with_capacity(filters.len());
+        let mut n = Vec::new();
+        for filter in filters {
+            let (kind, amount) = match *filter {
+                Filter::Blur(v) => (FilterKind::Blur, v),
+                Filter::Brightness(v) => (FilterKind::Brightness, v),
+                Filter::Contrast(v) => (FilterKind::Contrast, v),
+                Filter::Saturate(v) => (FilterKind::Saturate, v),
+                Filter::HueRotate(v) => (FilterKind::HueRotate, v),
+                Filter::Grayscale(v) => (FilterKind::Grayscale, v),
+                Filter::Invert(v) => (FilterKind::Invert, v),
+                Filter::DropShadow {
+                    offset,
+                    blur,
+                    color,
+                } => {
+                    kinds.push(FilterKind::DropShadow);
+                    n.extend([offset.x, offset.y, blur]);
+                    n.extend(premultiplied(color));
+                    continue;
+                }
+            };
+            kinds.push(kind);
+            n.push(amount);
+        }
+        Self {
+            shape: Shape::Filters(kinds),
+            n,
+        }
+    }
+
+    pub fn to_filters(&self) -> Option<Vec<Filter>> {
+        let Shape::Filters(kinds) = &self.shape else {
+            return None;
+        };
+        let mut n = self.n.iter().copied();
+        let mut next = || n.next().unwrap_or(0.0);
+        Some(
+            kinds
+                .iter()
+                .map(|kind| match kind {
+                    FilterKind::Blur => Filter::Blur(next().max(0.0)),
+                    FilterKind::Brightness => Filter::Brightness(next().max(0.0)),
+                    FilterKind::Contrast => Filter::Contrast(next().max(0.0)),
+                    FilterKind::Saturate => Filter::Saturate(next().max(0.0)),
+                    FilterKind::HueRotate => Filter::HueRotate(next()),
+                    FilterKind::Grayscale => Filter::Grayscale(next().clamp(0.0, 1.0)),
+                    FilterKind::Invert => Filter::Invert(next().clamp(0.0, 1.0)),
+                    FilterKind::DropShadow => {
+                        let offset = Point::new(next(), next());
+                        let blur = next().max(0.0);
+                        let color = color_from(&[next(), next(), next(), next()]);
+                        Filter::DropShadow {
+                            offset,
+                            blur,
+                            color,
+                        }
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The values of a filter that changes nothing.
+fn identity(kind: FilterKind) -> &'static [f32] {
+    match kind {
+        FilterKind::Brightness | FilterKind::Contrast | FilterKind::Saturate => &[1.0],
+        FilterKind::DropShadow => &[0.0; 7],
+        _ => &[0.0],
+    }
+}
+
+/// Brings two values to the same shape the way CSS does, padding the shorter
+/// list with entries that have no effect. `false` if they cannot be blended.
+pub(crate) fn align(from: &mut Value, to: &mut Value) -> bool {
+    if from.shape == Shape::Fixed || to.shape == Shape::Fixed {
+        return false;
+    }
+    if from.shape == to.shape {
+        return from.n.len() == to.n.len();
+    }
+    match (&from.shape, &to.shape) {
+        // A solid color is a gradient with one color everywhere.
+        (Shape::Colors, Shape::Gradient { .. }) if from.n.len() == 4 => *from = solid(from, to),
+        (Shape::Gradient { .. }, Shape::Colors) if to.n.len() == 4 => *to = solid(to, from),
+        (Shape::Shadows(a), Shape::Shadows(b)) => {
+            let shared = a.len().min(b.len());
+            if a[..shared] != b[..shared] {
+                return false;
+            }
+            let (short, long) = if a.len() < b.len() {
+                (&mut *from, &*to)
+            } else {
+                (&mut *to, &*from)
+            };
+            short.n.resize(long.n.len(), 0.0);
+            short.shape = long.shape.clone();
+        }
+        (Shape::Filters(a), Shape::Filters(b)) => {
+            let shared = a.len().min(b.len());
+            if a[..shared] != b[..shared] {
+                return false;
+            }
+            let from_is_shorter = a.len() < b.len();
+            let longer = if from_is_shorter { b } else { a }.clone();
+            let short = if from_is_shorter {
+                &mut *from
+            } else {
+                &mut *to
+            };
+            for &kind in &longer[shared..] {
+                short.n.extend_from_slice(identity(kind));
+            }
+            short.shape = Shape::Filters(longer);
+        }
+        _ => return false,
+    }
+    from.shape == to.shape && from.n.len() == to.n.len()
+}
+
+fn solid(color: &Value, like: &Value) -> Value {
+    let mut out = like.clone();
+    for stop in out.n[4..].as_chunks_mut::<5>().0 {
+        stop[1..].copy_from_slice(&color.n);
+    }
+    out
+}

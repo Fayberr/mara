@@ -1,0 +1,339 @@
+//! Verifies that docs/GUIDE.md and docs/AGENT_GUIDE.md stay in sync with
+//! compiled examples, and runs every guide example headless.
+
+use mara_testing::{Damage, Role, TestApp, role_name, test_id, text_contains};
+use std::fs;
+use std::path::Path;
+
+#[allow(dead_code)]
+#[path = "../examples/guide_animation.rs"]
+mod guide_animation;
+#[allow(dead_code)]
+#[path = "../examples/guide_async.rs"]
+mod guide_async;
+#[allow(dead_code)]
+#[path = "../examples/guide_canvas.rs"]
+mod guide_canvas;
+#[allow(dead_code)]
+#[path = "../examples/guide_input.rs"]
+mod guide_input;
+#[allow(dead_code)]
+#[path = "../examples/guide_layout.rs"]
+mod guide_layout;
+#[allow(dead_code)]
+#[path = "../examples/guide_lists.rs"]
+mod guide_lists;
+#[allow(dead_code)]
+#[path = "../examples/guide_overlays.rs"]
+mod guide_overlays;
+#[allow(dead_code)]
+#[path = "../examples/guide_perf.rs"]
+mod guide_perf;
+#[allow(dead_code)]
+#[path = "../examples/guide_reading_list.rs"]
+mod guide_reading_list;
+#[allow(dead_code)]
+#[path = "../examples/guide_signals.rs"]
+mod guide_signals;
+#[allow(dead_code)]
+#[path = "../examples/guide_styling.rs"]
+mod guide_styling;
+#[allow(dead_code)]
+#[path = "../examples/guide_testing.rs"]
+mod guide_testing;
+#[allow(dead_code)]
+#[path = "../examples/guide_text.rs"]
+mod guide_text;
+#[allow(dead_code)]
+#[path = "../examples/guide_theme.rs"]
+mod guide_theme;
+#[allow(dead_code)]
+#[path = "../examples/guide_video.rs"]
+mod guide_video;
+
+fn repo_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root")
+}
+
+fn normalize(src: &str) -> String {
+    src.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+fn extract_rust_blocks(markdown: &str) -> Vec<(String, String)> {
+    let mut blocks = Vec::new();
+    let mut lines = markdown.lines().enumerate();
+    while let Some((line_no, line)) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed == "```rust" {
+            let mut body = Vec::new();
+            for (_, inner) in lines.by_ref() {
+                if inner.trim() == "```" {
+                    break;
+                }
+                body.push(inner);
+            }
+            blocks.push((format!("line {}", line_no + 1), body.join("\n")));
+        }
+    }
+    blocks
+}
+
+#[test]
+fn guide_rust_blocks_match_compiled_examples() {
+    let root = repo_root();
+    let guide = fs::read_to_string(root.join("docs/GUIDE.md")).expect("read GUIDE.md");
+    let blocks = extract_rust_blocks(&guide);
+    assert!(
+        blocks.len() >= 14,
+        "expected at least 14 compiled rust blocks in GUIDE.md, found {}",
+        blocks.len()
+    );
+
+    let examples_dir = root.join("crates/mara/examples");
+    let mut examples = Vec::new();
+    for entry in fs::read_dir(&examples_dir).expect("read examples dir") {
+        let path = entry.expect("dir entry").path();
+        if let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && name.starts_with("guide_")
+            && name.ends_with(".rs")
+        {
+            let text = fs::read_to_string(&path).expect("read example");
+            examples.push((name.to_string(), normalize(&text)));
+        }
+    }
+
+    for (loc, code) in blocks {
+        let norm = normalize(&code);
+        let matched = examples.iter().any(|(_, src)| src.contains(&norm));
+        assert!(
+            matched,
+            "GUIDE.md block at {loc} does not match any crates/mara/examples/guide_*.rs file:\n{norm}"
+        );
+    }
+}
+
+#[test]
+fn docs_style_and_size_checks() {
+    let root = repo_root();
+    let guide = fs::read_to_string(root.join("docs/GUIDE.md")).expect("read GUIDE.md");
+    let agent = fs::read_to_string(root.join("docs/AGENT_GUIDE.md")).expect("read AGENT_GUIDE.md");
+    assert!(!guide.contains('\u{2014}'), "em-dash found in GUIDE.md");
+    assert!(
+        !agent.contains('\u{2014}'),
+        "em-dash found in AGENT_GUIDE.md"
+    );
+    let agent_lines = agent.lines().count();
+    assert!(
+        agent_lines < 250,
+        "AGENT_GUIDE.md must be under 250 lines, has {agent_lines}"
+    );
+}
+
+#[test]
+fn reading_list_persistence_roundtrip() {
+    use guide_reading_list::{Book, format_books, parse_books};
+    let books = vec![
+        Book {
+            id: 1,
+            title: "A \"Quoted\" \\ Book\nLine 2".into(),
+            author: "Ada\tLovelace".into(),
+            done: true,
+        },
+        Book {
+            id: 42,
+            title: "Simple".into(),
+            author: String::new(),
+            done: false,
+        },
+    ];
+    let text = format_books(&books);
+    assert_eq!(parse_books(&text), books);
+    assert!(parse_books("not json at all\n{\"id\":\"bad\"}").is_empty());
+}
+
+#[test]
+fn reading_list_app_headless_flow() {
+    let mut app = TestApp::builder()
+        .size(720.0, 560.0)
+        .build(guide_reading_list::view);
+    assert!(app.diagnostics().is_empty());
+    assert!(app.find("Crafting Interpreters").is_some());
+    assert!(app.find("1 of 3 finished").is_some());
+
+    // Add a new book.
+    app.click(test_id("new-title"));
+    app.type_text("Structure and Interpretation");
+    app.click(test_id("new-author"));
+    app.type_text("Abelson & Sussman");
+    app.click(role_name(Role::Button, "Add"));
+    assert!(app.find("Structure and Interpretation").is_some());
+    assert!(app.find("1 of 4 finished").is_some());
+
+    // Edit an existing book and save.
+    app.click(test_id("edit-4"));
+    app.key("Ctrl+A");
+    app.type_text("SICP");
+    app.click(role_name(Role::Button, "Save"));
+    assert!(app.find("SICP").is_some());
+
+    // Cancel edit with Escape.
+    app.click(test_id("edit-4"));
+    app.key("Escape");
+    assert!(app.find(test_id("edit-title")).is_none());
+
+    // Filter by search query.
+    app.click(test_id("filter-input"));
+    app.type_text("SICP");
+    assert!(app.find("SICP").is_some());
+    assert!(app.find("Crafting Interpreters").is_none());
+
+    // Clear filter and check segments.
+    app.key("Ctrl+A");
+    app.key("Backspace");
+    app.click(role_name(Role::Tab, "Done"));
+    assert!(app.find("Crafting Interpreters").is_some());
+    assert!(app.find("SICP").is_none());
+    app.click(role_name(Role::Tab, "All"));
+
+    // Delete the added book.
+    app.click(test_id("delete-4"));
+    assert!(app.find("SICP").is_none());
+    assert!(app.find("1 of 3 finished").is_some());
+
+    // Switch theme in place.
+    app.click(test_id("theme-switch"));
+    app.advance(400);
+    app.assert_idle();
+}
+
+#[test]
+fn chapter_examples_run_headless() {
+    guide_signals::run_headless();
+    guide_testing::run_headless();
+    guide_perf::run_headless();
+
+    let mut layout = TestApp::builder()
+        .size(520.0, 420.0)
+        .build(guide_layout::view);
+    assert!(layout.diagnostics().is_empty());
+    assert!(layout.find("Main area spanning two columns").is_some());
+    layout.assert_idle();
+
+    let mut styling = TestApp::builder()
+        .size(480.0, 320.0)
+        .build(guide_styling::view);
+    assert!(styling.diagnostics().is_empty());
+    styling.click("Lock action");
+    styling.assert_idle();
+
+    let mut theme = TestApp::builder()
+        .size(460.0, 260.0)
+        .build(guide_theme::view);
+    assert!(theme.diagnostics().is_empty());
+    theme.click("Dark mode");
+    theme.advance(400);
+    theme.assert_idle();
+
+    let mut lists = TestApp::builder()
+        .size(500.0, 440.0)
+        .build(guide_lists::view);
+    assert!(lists.diagnostics().is_empty());
+    assert!(lists.find("Write docs").is_some());
+    lists.click("Jump to #500");
+    lists.advance(2500);
+    lists.assert_idle();
+
+    let mut text_app = TestApp::builder()
+        .size(460.0, 240.0)
+        .build(guide_text::view);
+    assert!(text_app.diagnostics().is_empty());
+    assert!(text_app.find("Last link: none").is_some());
+    text_app.assert_idle();
+
+    let mut input = TestApp::builder()
+        .size(460.0, 260.0)
+        .build(guide_input::view);
+    assert!(input.diagnostics().is_empty());
+    input.key("Ctrl+K");
+    assert!(input.find("Focused input with Ctrl+K").is_some());
+    input.key("Escape");
+    assert!(input.find("Cleared on Escape").is_some());
+    input.scroll("Drag or scroll pad", 40.0);
+    assert!(input.find(text_contains("Wheel dy=40")).is_some());
+    input.click("Drag or scroll pad");
+    assert!(input.find(text_contains("Pointer down at")).is_some());
+    input.advance(500);
+    input.assert_idle();
+
+    let mut anim = TestApp::builder()
+        .size(460.0, 280.0)
+        .build(guide_animation::view);
+    assert!(anim.diagnostics().is_empty());
+    anim.click("Toggle panel");
+    assert!(anim.find("Animated panel content").is_some());
+    anim.advance(300);
+    assert_ne!(*anim.last_damage(), Damage::None);
+
+    let mut overlays = TestApp::builder()
+        .size(480.0, 320.0)
+        .build(guide_overlays::view);
+    assert!(overlays.diagnostics().is_empty());
+    overlays.click("Actions");
+    assert!(overlays.find("Rename").is_some());
+    overlays.click("Rename");
+    assert!(overlays.find("Action: Rename").is_some());
+    overlays.click("Delete...");
+    assert!(overlays.find("Confirm delete").is_some());
+    overlays.key("Escape");
+    overlays.advance(400);
+    assert!(overlays.find("Confirm delete").is_none());
+    overlays.assert_idle();
+
+    let mut async_app = TestApp::builder()
+        .size(420.0, 240.0)
+        .build(guide_async::view);
+    assert!(async_app.diagnostics().is_empty());
+    async_app.click("Run worker thread");
+    async_app.click("Run UI task");
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        async_app.advance(16);
+        if async_app.find("Thread result: 5050").is_some()
+            && async_app.find("Async result: 42").is_some()
+        {
+            break;
+        }
+    }
+    assert!(async_app.find("Thread result: 5050").is_some());
+    assert!(async_app.find("Async result: 42").is_some());
+
+    let mut video = TestApp::builder()
+        .size(368.0, 320.0)
+        .build(guide_video::view);
+    assert!(video.diagnostics().is_empty());
+    assert!(video.find("Camera off").is_some());
+    assert!(guide_video::frame(100).is_some());
+    video.click("Start camera");
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        video.advance(16);
+    }
+    assert!(!video.scene().ops().is_empty());
+    // Dispose the video subscription before asking another app on this thread
+    // to be idle. The example's background producer still has frames to send.
+    drop(video);
+
+    let mut canvas = TestApp::builder()
+        .size(400.0, 220.0)
+        .build(guide_canvas::view);
+    assert!(canvas.diagnostics().is_empty());
+    canvas.assert_idle();
+}

@@ -1,0 +1,19 @@
+[package]
+name = "mara-cpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-scene.workspace = true
+# Fast hashing for the glyph and image caches, looked up per glyph (already in the tree).
+rustc-hash.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+
+[lints]
+workspace = true

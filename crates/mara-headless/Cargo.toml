@@ -1,0 +1,25 @@
+[package]
+name = "mara-headless"
+description = "Headless rendering, CLI inspection, scripting, daemon, and clip recording for Mara"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+gpu = ["dep:mara-gpu"]
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-cpu.workspace = true
+mara-ui.workspace = true
+mara-testing.workspace = true
+png.workspace = true
+mara-gpu = { workspace = true, optional = true }
+
+[lints]
+workspace = true

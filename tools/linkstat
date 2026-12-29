@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for the linker during tools/compare: records what each link cost in
+# $LINK_LOG and appends $LINK_EXTRA (for example -fuse-ld=lld).
+if [ -z "$LINK_LOG" ]; then
+  exec cc "$@" $LINK_EXTRA
+fi
+exec perf stat -x, -o "$LINK_LOG" --append -e instructions:u,task-clock,duration_time -- cc "$@" $LINK_EXTRA

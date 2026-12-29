@@ -1,0 +1,290 @@
+//! Turning property lists into computed styles, and finding out what changed.
+
+use super::{Node, NodeId, NodeKind, Tree};
+use crate::anim::{NodeAnim, Start, Timing};
+use crate::element::BoxLayout;
+use crate::overlay::Anchor;
+use crate::style::{Computed, Inherited, StateKind};
+use std::rc::Rc;
+use std::time::Instant;
+use taffy::style as ts;
+use taffy::style_helpers::{TaffyGridLine, minmax};
+
+/// The style a node has before any property is applied.
+fn initial(kind: &NodeKind) -> Computed {
+    thread_local! {
+        // One per kind that differs from the default, so those share too.
+        static COLUMN: Computed = with_layout(|l| l.flex_direction = ts::FlexDirection::Column);
+        static GRID: Computed = with_layout(|l| l.display = ts::Display::Grid);
+        static SPACER: Computed = with_layout(|l| {
+            l.flex_grow = 1.0;
+            l.flex_basis = ts::Dimension::length(0.0);
+        });
+        static DIVIDER: Computed = with_layout(|l| {
+            l.min_size = taffy::geometry::Size {
+                width: ts::LengthPercentageAuto::length(1.0),
+                height: ts::LengthPercentageAuto::length(1.0),
+            };
+            l.flex_shrink = 0.0;
+            l.align_self = Some(ts::AlignItems::STRETCH);
+        });
+    }
+    match kind {
+        NodeKind::Box(BoxLayout::Column) => COLUMN.with(Clone::clone),
+        NodeKind::Box(BoxLayout::Stack | BoxLayout::Grid) => GRID.with(Clone::clone),
+        NodeKind::Spacer => SPACER.with(Clone::clone),
+        NodeKind::VirtualList(_) => with_layout(|layout| {
+            layout.flex_direction = ts::FlexDirection::Column;
+            layout.overflow.y = ts::Overflow::Scroll;
+        }),
+        NodeKind::Overlay(state) => with_layout(|layout| match state.options.anchor {
+            // Covers the window and centers the content.
+            Anchor::Window => {
+                layout.display = ts::Display::Grid;
+                layout.align_items = ts::AlignItems::CENTER;
+                layout.justify_items = ts::AlignItems::CENTER;
+                // One cell that is the window, so that percentage limits on the
+                // content mean the window and not the content itself.
+                layout.grid_template_columns = vec![whole_cell()];
+                layout.grid_template_rows = vec![whole_cell()];
+                layout.size = taffy::geometry::Size {
+                    width: ts::Dimension::percent(1.0),
+                    height: ts::Dimension::percent(1.0),
+                };
+            }
+            _ => layout.flex_direction = ts::FlexDirection::Column,
+        }),
+        NodeKind::Divider => DIVIDER.with(Clone::clone),
+        NodeKind::Root => with_layout(|layout| {
+            layout.display = ts::Display::Grid;
+            layout.grid_template_columns = vec![whole_cell()];
+            layout.grid_template_rows = vec![whole_cell()];
+            layout.size = taffy::geometry::Size {
+                width: ts::Dimension::percent(1.0),
+                height: ts::Dimension::percent(1.0),
+            };
+        }),
+        _ => Computed::default(),
+    }
+}
+
+/// A grid track that takes exactly the room there is.
+fn whole_cell() -> ts::GridTemplateComponent<String> {
+    ts::GridTemplateComponent::Single(minmax(
+        ts::MinTrackSizingFunction::length(0.0),
+        ts::MaxTrackSizingFunction::fr(1.0),
+    ))
+}
+
+fn with_layout(change: impl FnOnce(&mut taffy::Style)) -> Computed {
+    let mut computed = Computed::default();
+    change(&mut computed.layout);
+    computed
+}
+
+fn compute(node: &Node, parent: &Inherited, in_stack: bool, entering: bool) -> Computed {
+    let mut computed = initial(&node.kind);
+    for prop in &node.base {
+        prop.apply(&mut computed);
+    }
+    let disabled = parent.disabled || computed.disabled;
+    let is = node.interaction;
+    for kind in [
+        StateKind::Hover,
+        StateKind::Focus,
+        StateKind::FocusVisible,
+        StateKind::Active,
+        StateKind::Disabled,
+    ] {
+        let applies = match kind {
+            StateKind::Hover => is.hovered && !disabled,
+            StateKind::Focus => is.focused && !disabled,
+            StateKind::FocusVisible => is.focus_visible && !disabled,
+            StateKind::Active => is.active && !disabled,
+            StateKind::Disabled => disabled,
+            StateKind::Enter | StateKind::Exit => false,
+        };
+        if !applies {
+            continue;
+        }
+        apply_state(node, kind, &mut computed);
+    }
+    if entering {
+        apply_state(node, StateKind::Enter, &mut computed);
+    }
+    if node.exiting {
+        apply_state(node, StateKind::Exit, &mut computed);
+        computed.pointer_events = Some(false);
+    }
+    // Everything in a stack shares its first grid cell unless placed by hand.
+    if in_stack && computed.layout.position != ts::Position::Absolute {
+        let first = taffy::geometry::Line {
+            start: ts::GridPlacement::from_line_index(1),
+            end: ts::GridPlacement::Auto,
+        };
+        let unplaced = |line: &taffy::geometry::Line<ts::GridPlacement>| {
+            line.start == ts::GridPlacement::Auto && line.end == ts::GridPlacement::Auto
+        };
+        // Read before writing, so that placed children keep sharing.
+        if unplaced(&computed.layout.grid_row) {
+            computed.layout.grid_row = first.clone();
+        }
+        if unplaced(&computed.layout.grid_column) {
+            computed.layout.grid_column = first;
+        }
+    }
+    computed
+}
+
+fn apply_state(node: &Node, kind: StateKind, computed: &mut Computed) {
+    for (_, props) in node.states.iter().filter(|(k, _)| *k == kind) {
+        for prop in props {
+            prop.apply(computed);
+        }
+    }
+}
+
+impl Tree {
+    /// Styles a subtree that is mounted only to be read, as if it stood under a
+    /// parent with these values.
+    pub fn restyle_detached(&mut self, id: NodeId, parent: &Rc<Inherited>) {
+        let start = Start {
+            now: None,
+            fallback: None,
+            reduced: true,
+        };
+        self.restyle_node(id, parent, false, true, start, &mut 0);
+    }
+
+    /// Recomputes dirty styles from the root down. Returns how many nodes it visited.
+    pub fn restyle(
+        &mut self,
+        root_inherited: &Rc<Inherited>,
+        force: bool,
+        now: Option<Instant>,
+    ) -> u64 {
+        let mut restyled = 0;
+        let start = Start {
+            now,
+            fallback: None,
+            reduced: self.reduced_motion,
+        };
+        self.restyle_node(
+            self.root,
+            root_inherited,
+            false,
+            force,
+            start,
+            &mut restyled,
+        );
+        self.style_dirty = false;
+        restyled
+    }
+
+    fn restyle_node(
+        &mut self,
+        id: NodeId,
+        parent: &Rc<Inherited>,
+        in_stack: bool,
+        force: bool,
+        start: Start,
+        restyled: &mut u64,
+    ) {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return;
+        };
+        if !(force || node.style_dirty || node.child_style_dirty) {
+            return;
+        }
+        let own = force || node.style_dirty;
+        node.style_dirty = false;
+        node.child_style_dirty = false;
+
+        // A fragment has no style of its own: it hands everything through.
+        if matches!(node.kind, NodeKind::Fragment { .. }) {
+            node.inherited = parent.clone();
+            let children = node.children.clone();
+            for child in children {
+                self.restyle_node(child, parent, in_stack, own, start, restyled);
+            }
+            return;
+        }
+
+        let mut force_children = false;
+        if own {
+            *restyled += 1;
+            let target = compute(node, parent, in_stack, false);
+            // Transitions run from what is on screen. A new element appears
+            // as it is, unless it has a style to enter from.
+            let mut start = start;
+            let shown = if node.styled {
+                node.computed.clone()
+            } else if !start.reduced
+                && !node.no_enter
+                && node.states.iter().any(|(k, _)| *k == StateKind::Enter)
+            {
+                start.fallback = Some(Timing::DEFAULT);
+                compute(node, parent, in_stack, true)
+            } else {
+                target.clone()
+            };
+            node.styled = true;
+            if std::mem::take(&mut node.resumed) || node.exiting {
+                start.fallback = Some(Timing::DEFAULT);
+            }
+            let computed = NodeAnim::retarget(&mut node.anim, &shown, target, parent, start);
+            let inherited = parent.extend(&computed);
+            let animating = node.anim.is_some();
+
+            // Painting notices everything else an accessibility tree shows.
+            if computed.meta != node.computed.meta
+                || computed.focusable != node.computed.focusable
+                || computed.tab_stop != node.computed.tab_stop
+                || inherited.disabled != node.inherited.disabled
+            {
+                self.access_changed.set(true);
+            }
+            let layout_changed = computed.layout != node.computed.layout;
+            let paint_changed = computed.paint != node.computed.paint;
+            let text_changed = inherited.text != node.inherited.text;
+            // Color is part of a shaped layout but never changes its size.
+            let resized = text_changed && {
+                let mut old = node.inherited.text.clone();
+                old.color = inherited.text.color;
+                old.align = inherited.text.align;
+                old != inherited.text
+            };
+            force_children = inherited != node.inherited;
+            node.computed = computed;
+            node.inherited = inherited;
+
+            let mut reshaped = false;
+            if text_changed && let NodeKind::Text(text) = &mut node.kind {
+                text.invalidate();
+                // Alignment moves inline elements, which only layout can do.
+                reshaped = resized || !text.content.boxes.is_empty();
+            }
+            if layout_changed || reshaped {
+                self.mark_layout(id);
+            }
+            if paint_changed || force_children || layout_changed {
+                self.mark_paint(id);
+            }
+            if animating {
+                self.animating.insert(id);
+            } else {
+                self.animating.remove(&id);
+            }
+        }
+
+        let Some(node) = self.nodes.get(id) else {
+            return;
+        };
+        let inherited = node.inherited.clone();
+        let is_stack = matches!(node.kind, NodeKind::Box(BoxLayout::Stack));
+        let children = node.children.clone();
+        for child in children {
+            self.restyle_node(child, &inherited, is_stack, force_children, start, restyled);
+        }
+    }
+}

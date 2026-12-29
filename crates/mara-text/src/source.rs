@@ -1,0 +1,349 @@
+//! Turns a [`RichText`] into the string Parley shapes, and maps byte indices back.
+//!
+//! Three index spaces exist: the caller's text ("user"), the text with one object replacement
+//! character per inline box ("full"), and that text after ellipsis truncation ("shown").
+
+use crate::types::{Affinity, BoxAlign, RichText, SpanStyle, TextPosition};
+use std::ops::Range;
+
+/// Placeholder Parley requires at every inline box.
+pub(crate) const BOX_CHAR: char = '\u{FFFC}';
+const BOX_LEN: usize = BOX_CHAR.len_utf8();
+pub(crate) const ELLIPSIS: &str = "\u{2026}";
+
+/// A run of bytes with one effective style.
+#[derive(Clone, Debug)]
+pub(crate) struct Segment {
+    pub range: Range<usize>,
+    pub style: SpanStyle,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BoxAt {
+    pub at: usize,
+    pub id: u64,
+    pub width: f32,
+    pub height: f32,
+    pub align: BoxAlign,
+}
+
+/// Text ready to shape: segments are sorted, disjoint and cover all of it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Source {
+    pub text: String,
+    pub segments: Vec<Segment>,
+    /// Sorted by position.
+    pub boxes: Vec<BoxAt>,
+}
+
+/// Maps between user and full byte indices.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BoxMap {
+    /// User indices of the boxes, sorted.
+    user: Vec<usize>,
+}
+
+impl BoxMap {
+    pub fn to_full(&self, index: usize, affinity: Affinity) -> usize {
+        let before = match affinity {
+            Affinity::Downstream => self.user.partition_point(|&at| at <= index),
+            Affinity::Upstream => self.user.partition_point(|&at| at < index),
+        };
+        index + before * BOX_LEN
+    }
+
+    pub fn to_user(&self, index: usize) -> usize {
+        // The box number n sits at full index user[n] + n * BOX_LEN.
+        let mut before = 0;
+        for (n, &at) in self.user.iter().enumerate() {
+            if at + n * BOX_LEN < index {
+                before = n + 1;
+            }
+        }
+        index.saturating_sub(before * BOX_LEN)
+    }
+}
+
+/// Builds the full text from caller input, clamping every index to a character boundary.
+pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
+    let text = rich.text.as_str();
+    let clamp = |i: usize| text.floor_char_boundary(i.min(text.len()));
+
+    let mut sorted: Vec<usize> = (0..rich.boxes.len()).collect();
+    sorted.sort_by_key(|&i| clamp(rich.boxes[i].index));
+    // A box at an object replacement character takes its place; others add one.
+    let mut order = Vec::with_capacity(sorted.len());
+    let mut taken = None;
+    for i in sorted {
+        let at = clamp(rich.boxes[i].index);
+        let replaces = taken != Some(at) && text[at..].starts_with(BOX_CHAR);
+        if replaces {
+            taken = Some(at);
+        }
+        order.push((i, at, replaces));
+    }
+    let map = BoxMap {
+        user: order
+            .iter()
+            .filter(|(_, _, replaces)| !replaces)
+            .map(|&(_, at, _)| at)
+            .collect(),
+    };
+
+    let mut full = String::with_capacity(text.len() + order.len() * BOX_LEN);
+    let mut boxes = Vec::with_capacity(order.len());
+    let mut copied = 0;
+    for (i, at, replaces) in order {
+        full.push_str(&text[copied..at]);
+        copied = if replaces { at + BOX_LEN } else { at };
+        let b = &rich.boxes[i];
+        boxes.push(BoxAt {
+            at: full.len(),
+            id: b.id,
+            width: sane(b.width),
+            height: sane(b.height),
+            align: match b.align {
+                BoxAlign::OwnBaseline(at) => BoxAlign::OwnBaseline(sane(at)),
+                other => other,
+            },
+        });
+        full.push(BOX_CHAR);
+    }
+    full.push_str(&text[copied..]);
+
+    let spans: Vec<(Range<usize>, &SpanStyle)> = rich
+        .spans
+        .iter()
+        .filter_map(|span| {
+            let (start, end) = (clamp(span.range.start), clamp(span.range.end));
+            (start < end).then(|| {
+                let start = map.to_full(start, Affinity::Downstream);
+                let end = map.to_full(end, Affinity::Upstream);
+                (start..end.max(start), &span.style)
+            })
+        })
+        .collect();
+
+    let mut bounds = vec![0, full.len()];
+    bounds.extend(spans.iter().flat_map(|(r, _)| [r.start, r.end]));
+    bounds.sort_unstable();
+    bounds.dedup();
+    let segments = bounds
+        .windows(2)
+        .map(|w| {
+            let mut style = SpanStyle::default();
+            for (range, over) in &spans {
+                if range.start <= w[0] && w[1] <= range.end {
+                    merge(&mut style, over);
+                }
+            }
+            Segment {
+                range: w[0]..w[1],
+                style,
+            }
+        })
+        .collect();
+
+    (
+        Source {
+            text: full,
+            segments,
+            boxes,
+        },
+        map,
+    )
+}
+
+fn sane(length: f32) -> f32 {
+    if length.is_finite() {
+        length.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn merge(base: &mut SpanStyle, over: &SpanStyle) {
+    base.color = over.color.or(base.color);
+    base.background = over.background.or(base.background);
+    base.weight = over.weight.or(base.weight);
+    base.italic = over.italic.or(base.italic);
+    base.size = over.size.or(base.size);
+    base.family = over.family.clone().or(base.family.take());
+    base.underline = over.underline.or(base.underline);
+    base.strikethrough = over.strikethrough.or(base.strikethrough);
+    base.letter_spacing = over.letter_spacing.or(base.letter_spacing);
+    base.link = over.link.or(base.link);
+    base.paint_group = over.paint_group.or(base.paint_group);
+}
+
+impl Source {
+    /// The part of the source in `range`, optionally followed by an ellipsis that takes the
+    /// style of the character before it.
+    pub fn slice(&self, range: Range<usize>, ellipsis: bool) -> Source {
+        let mut text = self.text[range.clone()].to_owned();
+        let kept = text.len();
+        if ellipsis {
+            text.push_str(ELLIPSIS);
+        }
+        let mut segments: Vec<Segment> = self
+            .segments
+            .iter()
+            .filter_map(|s| {
+                let start = s.range.start.max(range.start);
+                let end = s.range.end.min(range.end);
+                (start < end).then(|| Segment {
+                    range: start - range.start..end - range.start,
+                    style: s.style.clone(),
+                })
+            })
+            .collect();
+        if ellipsis {
+            match segments.last_mut() {
+                Some(last) => last.range.end = text.len(),
+                None => segments.push(Segment {
+                    range: kept..text.len(),
+                    style: self.style_at(range.start),
+                }),
+            }
+        }
+        let boxes = self
+            .boxes
+            .iter()
+            .filter(|b| b.at >= range.start && b.at < range.end)
+            .map(|b| BoxAt {
+                at: b.at - range.start,
+                ..*b
+            })
+            .collect();
+        Source {
+            text,
+            segments,
+            boxes,
+        }
+    }
+
+    pub(crate) fn style_at(&self, index: usize) -> SpanStyle {
+        self.segments
+            .iter()
+            .find(|s| s.range.contains(&index))
+            .or(self.segments.last())
+            .map(|s| s.style.clone())
+            .unwrap_or_default()
+    }
+
+    /// Appends another source, keeping its styles and boxes.
+    pub fn append(&mut self, other: Source) {
+        let offset = self.text.len();
+        self.text.push_str(&other.text);
+        self.segments
+            .extend(other.segments.into_iter().map(|mut s| {
+                s.range = s.range.start + offset..s.range.end + offset;
+                s
+            }));
+        self.boxes.extend(other.boxes.into_iter().map(|mut b| {
+            b.at += offset;
+            b
+        }));
+    }
+}
+
+/// Byte ranges of the full text that were removed, sorted, and whether an ellipsis stands in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Cuts(pub Vec<(Range<usize>, bool)>);
+
+fn marker(ellipsis: bool) -> usize {
+    if ellipsis { ELLIPSIS.len() } else { 0 }
+}
+
+impl Cuts {
+    pub fn to_shown(&self, index: usize) -> usize {
+        let (mut removed, mut added) = (0, 0);
+        for (cut, ellipsis) in &self.0 {
+            if index <= cut.start {
+                break;
+            }
+            if index < cut.end {
+                return cut.start + added - removed;
+            }
+            removed += cut.len();
+            added += marker(*ellipsis);
+        }
+        index + added - removed
+    }
+
+    pub fn to_full(&self, position: TextPosition) -> TextPosition {
+        let index = position.index;
+        let (mut removed, mut added) = (0, 0);
+        for (cut, ellipsis) in &self.0 {
+            let start = cut.start + added - removed;
+            let length = marker(*ellipsis);
+            if index <= start {
+                break;
+            }
+            if index < start + length {
+                return TextPosition::downstream(cut.start);
+            }
+            if index == start + length {
+                return TextPosition::upstream(cut.end);
+            }
+            removed += cut.len();
+            added += length;
+        }
+        TextPosition::new(index + removed - added, position.affinity)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn box_indices_round_trip() {
+        let rich = RichText::new("abcd").with_box(2, 1, 4.0, 4.0);
+        let (source, map) = prepare(&rich);
+        assert_eq!(source.text, "ab\u{FFFC}cd");
+        for index in 0..=4 {
+            for affinity in [Affinity::Downstream, Affinity::Upstream] {
+                assert_eq!(map.to_user(map.to_full(index, affinity)), index);
+            }
+        }
+        assert_eq!(map.to_full(2, Affinity::Upstream), 2);
+        assert_eq!(map.to_full(2, Affinity::Downstream), 5);
+    }
+
+    #[test]
+    fn cuts_map_both_ways() {
+        let cuts = Cuts(vec![(2..6, true), (8..20, true)]);
+        assert_eq!(cuts.to_shown(1), 1);
+        assert_eq!(cuts.to_shown(4), 2);
+        assert_eq!(cuts.to_shown(6), 5);
+        assert_eq!(cuts.to_shown(8), 7);
+        assert_eq!(cuts.to_shown(20), 10);
+        assert_eq!(cuts.to_full(TextPosition::downstream(6)).index, 7);
+        assert_eq!(cuts.to_full(TextPosition::upstream(10)).index, 20);
+    }
+
+    #[test]
+    fn later_spans_win_and_the_ellipsis_keeps_the_last_style() {
+        let bold = SpanStyle {
+            weight: Some(700),
+            ..Default::default()
+        };
+        let italic = SpanStyle {
+            italic: Some(true),
+            weight: Some(300),
+            ..Default::default()
+        };
+        let rich = RichText::new("abcdef")
+            .with_span(0..4, bold)
+            .with_span(2..99, italic);
+        let (source, _) = prepare(&rich);
+        let weights: Vec<_> = source.segments.iter().map(|s| s.style.weight).collect();
+        assert_eq!(weights, [Some(700), Some(300), Some(300)]);
+        let cut = source.slice(0..2, true);
+        assert_eq!(cut.text, "ab\u{2026}");
+        assert_eq!(cut.segments.len(), 1);
+        assert_eq!(cut.segments[0].range, 0..5);
+        assert_eq!(cut.segments[0].style.weight, Some(700));
+    }
+}

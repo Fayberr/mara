@@ -1,0 +1,23 @@
+[package]
+name = "mara-widgets"
+description = "Mara's themed widgets, built on the public API of mara-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-text.workspace = true
+mara-ui.workspace = true
+# Grapheme boundaries for password fields and length limits (already compiled for mara-text).
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+
+[dev-dependencies]
+mara-testing.workspace = true
+
+[lints]
+workspace = true

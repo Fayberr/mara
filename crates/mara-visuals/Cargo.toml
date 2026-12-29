@@ -1,0 +1,28 @@
+[package]
+name = "mara-visuals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+gpu = ["dep:mara-gpu", "dep:mara-scene"]
+
+[dependencies]
+mara-testing.workspace = true
+mara-types.workspace = true
+mara-ui.workspace = true
+mara-picture = { path = "../mara-picture" }
+mara-widgets.workspace = true
+mara-gpu = { workspace = true, optional = true }
+mara-scene = { workspace = true, optional = true }
+png.workspace = true
+
+[[bin]]
+name = "visuals"
+path = "src/main.rs"
+
+[lints]
+workspace = true

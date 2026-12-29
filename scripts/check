@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Full gate. Pass package names to check only those crates.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sel=(--workspace); [ $# -gt 0 ] && { sel=(); for p in "$@"; do sel+=(-p "$p"); done; }
+scripts/cargo fmt --all --check
+scripts/cargo clippy "${sel[@]}" --all-targets -- -D warnings
+# Optional features (gpu, desktop) and the Windows code are not covered by the line above.
+if [ $# -eq 0 ]; then
+  scripts/cargo clippy --workspace --all-features --all-targets -- -D warnings
+  scripts/cargo xwin check --workspace --all-features --target x86_64-pc-windows-msvc
+fi
+scripts/cargo test "${sel[@]}"

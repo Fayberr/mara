@@ -1,0 +1,147 @@
+[package]
+name = "mara"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+desktop = ["dep:mara-desktop"]
+update = ["desktop", "mara-desktop/update"]
+update-http = ["update", "mara-desktop/update-http"]
+gpu = ["mara-platform/gpu", "mara-headless?/gpu"]
+headless = ["dep:mara-headless"]
+webview = ["dep:mara-webview", "mara-platform/native-view"]
+default = ["media"]
+media = ["dep:mara-picture"]
+# Images on the clipboard (copy and paste pictures).
+clipboard-image = ["mara-platform/clipboard-image"]
+lottie = ["dep:mara-lottie"]
+# Live reload under `mara-dev`: kept state, `tweak!`, the build error overlay.
+dev = ["dep:mara-dev", "mara-platform/dev"]
+# OS screen reader support via AccessKit.
+access = ["mara-platform/access"]
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-ui.workspace = true
+mara-platform.workspace = true
+mara-webview = { workspace = true, optional = true }
+mara-widgets.workspace = true
+mara-desktop = { workspace = true, optional = true }
+mara-dev = { workspace = true, optional = true }
+mara-headless = { workspace = true, optional = true }
+mara-picture = { path = "../mara-picture", optional = true }
+mara-lottie = { path = "../mara-lottie", optional = true }
+
+[dev-dependencies]
+mara-cpu.workspace = true
+# Renders the widgets example to a PNG without a window.
+mara-testing.workspace = true
+# The calls example measures both renderers without a window.
+mara-gpu.workspace = true
+png.workspace = true
+gif = { version = "0.14", default-features = false, features = ["raii_no_panic", "std"] }
+
+# The popup test drives real windows on a private X server.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
+x11rb = { workspace = true, features = ["xtest", "shape"] }
+
+# The same on Windows, asking the windows what they are.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[test]]
+name = "popups_x11"
+harness = false
+
+[[test]]
+name = "monitors_x11"
+harness = false
+
+[[test]]
+name = "monitors_win32"
+harness = false
+
+[[test]]
+name = "popups_win32"
+harness = false
+
+[[example]]
+name = "counter"
+path = "examples/counter.rs"
+test = true
+
+[[example]]
+name = "gallery"
+path = "examples/gallery.rs"
+test = true
+
+[[example]]
+name = "frameless"
+path = "examples/frameless.rs"
+
+[[example]]
+name = "widgets"
+path = "examples/widgets/main.rs"
+test = true
+
+[[example]]
+name = "pictures"
+path = "examples/pictures.rs"
+required-features = ["media"]
+
+[[example]]
+name = "vault"
+path = "examples/vault/main.rs"
+test = true
+
+[[example]]
+name = "chat"
+path = "examples/chat/main.rs"
+test = true
+
+[[example]]
+name = "calls"
+path = "examples/calls/main.rs"
+test = true
+
+[[example]]
+name = "messenger"
+path = "examples/messenger/main.rs"
+test = true
+
+[[example]]
+name = "desktop"
+path = "examples/desktop.rs"
+required-features = ["desktop"]
+
+[[example]]
+name = "stress"
+path = "examples/stress.rs"
+test = true
+
+[[example]]
+name = "webview_local"
+path = "examples/webview_local.rs"
+required-features = ["webview"]

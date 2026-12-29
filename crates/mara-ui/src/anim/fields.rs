@@ -1,0 +1,479 @@
+//! Every animatable piece of a computed style.
+
+use super::Prop;
+use super::value::{Shape, Unit, Value, color_from};
+use crate::style::{Computed, Inherited, Shadows, TextStroke};
+use mara_scene::Glass;
+use mara_types::{Color, Corners, Point};
+use taffy::style as ts;
+use taffy::style::CompactLength;
+use taffy::style_helpers::TaffyAuto;
+
+macro_rules! fields {
+    ($($name:ident),*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Field {
+            $($name),*
+        }
+
+        impl Field {
+            pub const ALL: &[Field] = &[$(Field::$name),*];
+        }
+    };
+}
+
+fields!(
+    Bg,
+    TextColor,
+    BorderColor,
+    BorderWidth,
+    Radius,
+    Smoothing,
+    Shadow,
+    Opacity,
+    Translate,
+    Scale,
+    Rotate,
+    RotateX,
+    RotateY,
+    Perspective,
+    Origin,
+    Filter,
+    BackdropFilter,
+    BackdropBlur,
+    Glass,
+    Mask,
+    Width,
+    Height,
+    MinWidth,
+    MinHeight,
+    MaxWidth,
+    MaxHeight,
+    Basis,
+    Grow,
+    Padding,
+    Margin,
+    Gap,
+    Inset,
+    FontSize,
+    LetterSpacing,
+    TextFill,
+    TextStrokeWidth,
+    TextStrokePaint,
+    TextShadow
+);
+
+/// The bit of [`Prop::Position`], which is not a style field.
+pub(crate) const POSITION: u64 = 1 << 63;
+
+pub(crate) fn mask(prop: Prop) -> u64 {
+    use Field as F;
+    let fields: &[Field] = match prop {
+        Prop::Bg => &[F::Bg],
+        Prop::Color => &[
+            F::TextColor,
+            F::TextFill,
+            F::TextStrokeWidth,
+            F::TextStrokePaint,
+        ],
+        Prop::Border => &[F::BorderColor, F::BorderWidth],
+        Prop::Radius => &[F::Radius, F::Smoothing],
+        Prop::Shadow => &[F::Shadow, F::TextShadow],
+        Prop::Opacity => &[F::Opacity],
+        Prop::Transform => &[
+            F::Translate,
+            F::Scale,
+            F::Rotate,
+            F::RotateX,
+            F::RotateY,
+            F::Perspective,
+            F::Origin,
+        ],
+        Prop::Filter => &[F::Filter],
+        Prop::BackdropFilter => &[F::BackdropFilter, F::BackdropBlur],
+        Prop::BackdropBlur => &[F::BackdropBlur],
+        Prop::Glass => &[F::Glass],
+        Prop::Mask => &[F::Mask],
+        Prop::Width => &[F::Width],
+        Prop::Height => &[F::Height],
+        Prop::Size => &[
+            F::Width,
+            F::Height,
+            F::MinWidth,
+            F::MinHeight,
+            F::MaxWidth,
+            F::MaxHeight,
+            F::Basis,
+        ],
+        Prop::Padding => &[F::Padding],
+        Prop::Margin => &[F::Margin],
+        Prop::Gap => &[F::Gap],
+        Prop::Inset => &[F::Inset],
+        Prop::Grow => &[F::Grow],
+        Prop::Font => &[F::FontSize, F::LetterSpacing],
+        Prop::Position => return POSITION,
+        Prop::All => return u64::MAX,
+    };
+    fields.iter().fold(0, |mask, &f| mask | f.bit())
+}
+
+fn unit(raw: CompactLength) -> (Unit, f32) {
+    match raw.tag() {
+        CompactLength::LENGTH_TAG => (Unit::Px, raw.value()),
+        CompactLength::PERCENT_TAG => (Unit::Pct, raw.value()),
+        _ => (Unit::Auto, 0.0),
+    }
+}
+
+fn lengths<const N: usize>(raw: [CompactLength; N]) -> Value {
+    let (units, n): (Vec<Unit>, Vec<f32>) = raw.into_iter().map(unit).unzip();
+    Value {
+        shape: Shape::Lengths(units),
+        n,
+    }
+}
+
+/// The unit and number of the `i`th length of a value.
+fn length(value: &Value, i: usize) -> (Unit, f32) {
+    let unit = match &value.shape {
+        Shape::Lengths(units) => units.get(i).copied(),
+        _ => None,
+    };
+    (
+        unit.unwrap_or(Unit::Auto),
+        value.n.get(i).copied().unwrap_or(0.0),
+    )
+}
+
+fn dimension(value: &Value, i: usize) -> ts::Dimension {
+    match length(value, i) {
+        (Unit::Px, v) => ts::Dimension::length(v.max(0.0)),
+        (Unit::Pct, v) => ts::Dimension::percent(v.max(0.0)),
+        (Unit::Auto, _) => ts::Dimension::AUTO,
+    }
+}
+
+fn lpa(value: &Value, i: usize) -> ts::LengthPercentageAuto {
+    match length(value, i) {
+        (Unit::Px, v) => ts::LengthPercentageAuto::length(v),
+        (Unit::Pct, v) => ts::LengthPercentageAuto::percent(v),
+        (Unit::Auto, _) => ts::LengthPercentageAuto::AUTO,
+    }
+}
+
+/// Padding, gaps and borders, which have no `auto` and are never negative.
+fn lp(value: &Value, i: usize) -> ts::LengthPercentage {
+    match length(value, i) {
+        (Unit::Pct, v) => ts::LengthPercentage::percent(v.max(0.0)),
+        (_, v) => ts::LengthPercentage::length(v.max(0.0)),
+    }
+}
+
+fn sides<T: Copy>(r: &taffy::geometry::Rect<T>) -> [T; 4] {
+    [r.top, r.right, r.bottom, r.left]
+}
+
+fn rect<T>(f: impl Fn(usize) -> T) -> taffy::geometry::Rect<T> {
+    taffy::geometry::Rect {
+        top: f(0),
+        right: f(1),
+        bottom: f(2),
+        left: f(3),
+    }
+}
+
+fn stroke_width(c: &Computed) -> Option<f32> {
+    c.look.stroke.as_ref().map(|s| s.width)
+}
+
+/// The outline to animate, made if the target style has none any more.
+fn stroke_of(c: &mut Computed) -> &mut TextStroke {
+    c.look
+        .stroke
+        .get_or_insert_with(|| TextStroke::new(0.0, Color::TRANSPARENT))
+}
+
+impl Field {
+    pub fn bit(self) -> u64 {
+        1 << self as u64
+    }
+
+    /// Fields that move the picture without changing its content.
+    pub fn moves(self) -> bool {
+        matches!(
+            self,
+            Self::Translate
+                | Self::Scale
+                | Self::Rotate
+                | Self::RotateX
+                | Self::RotateY
+                | Self::Perspective
+                | Self::Origin
+        )
+    }
+
+    /// The distance from the target below which a spring is at rest.
+    pub fn rest(self) -> f32 {
+        match self {
+            Self::Bg | Self::TextColor | Self::BorderColor | Self::Mask => 0.002,
+            Self::TextFill | Self::TextStrokePaint => 0.002,
+            Self::Opacity | Self::Smoothing | Self::Origin => 0.002,
+            Self::Scale => 0.001,
+            Self::Perspective => 1e-6,
+            Self::Grow => 0.001,
+            _ => 0.05,
+        }
+    }
+
+    /// Whether what was set for this field differs.
+    pub fn changed(self, a: &Computed, b: &Computed) -> bool {
+        let (p, q) = (&a.paint, &b.paint);
+        let (l, m) = (&a.layout, &b.layout);
+        match self {
+            Self::Bg => p.bg != q.bg,
+            Self::TextColor => a.text.color != b.text.color,
+            Self::BorderColor => p.border_colors != q.border_colors,
+            Self::BorderWidth => l.border != m.border,
+            Self::Radius => p.radius != q.radius,
+            Self::Smoothing => p.smoothing != q.smoothing,
+            Self::Shadow => p.shadows != q.shadows,
+            Self::Opacity => p.opacity != q.opacity,
+            Self::Translate => p.translate != q.translate,
+            Self::Scale => p.scale != q.scale,
+            Self::Rotate => p.rotate != q.rotate,
+            Self::RotateX => p.rotate_x != q.rotate_x,
+            Self::RotateY => p.rotate_y != q.rotate_y,
+            Self::Perspective => p.perspective != q.perspective,
+            Self::Origin => p.origin != q.origin,
+            Self::Filter => p.filters != q.filters,
+            Self::BackdropFilter => p.backdrop_filters != q.backdrop_filters,
+            Self::BackdropBlur => p.backdrop_blur != q.backdrop_blur,
+            Self::Glass => p.glass != q.glass,
+            Self::Mask => p.mask != q.mask,
+            Self::Width => l.size.width != m.size.width,
+            Self::Height => l.size.height != m.size.height,
+            Self::MinWidth => l.min_size.width != m.min_size.width,
+            Self::MinHeight => l.min_size.height != m.min_size.height,
+            Self::MaxWidth => l.max_size.width != m.max_size.width,
+            Self::MaxHeight => l.max_size.height != m.max_size.height,
+            Self::Basis => l.flex_basis != m.flex_basis,
+            Self::Grow => l.flex_grow != m.flex_grow,
+            Self::Padding => l.padding != m.padding,
+            Self::Margin => l.margin != m.margin,
+            Self::Gap => l.gap != m.gap,
+            Self::Inset => l.inset != m.inset,
+            Self::FontSize => a.text.size != b.text.size,
+            Self::LetterSpacing => a.text.letter_spacing != b.text.letter_spacing,
+            Self::TextFill => a.look.fill != b.look.fill,
+            Self::TextStrokeWidth => stroke_width(a) != stroke_width(b),
+            Self::TextStrokePaint => {
+                a.look.stroke.as_ref().map(|s| &s.paint) != b.look.stroke.as_ref().map(|s| &s.paint)
+            }
+            Self::TextShadow => a.look.shadows != b.look.shadows,
+        }
+    }
+
+    /// What a style shows for this field. Unset values resolve to what they
+    /// look like: inherited text properties, or nothing.
+    pub fn resolve(self, c: &Computed, parent: &Inherited) -> Value {
+        let p = &c.paint;
+        let l = &c.layout;
+        match self {
+            Self::Bg => {
+                p.bg.as_ref()
+                    .map_or_else(|| Value::colors([Color::TRANSPARENT]), Value::background)
+            }
+            Self::TextColor => Value::colors([c.text.color.unwrap_or(parent.text.color)]),
+            Self::BorderColor => {
+                let text = c.text.color.unwrap_or(parent.text.color);
+                Value::colors(p.border_colors.map(|side| side.unwrap_or(text)))
+            }
+            Self::BorderWidth => lengths(sides(&l.border).map(ts::LengthPercentage::into_raw)),
+            Self::Radius => Value::sizes([
+                p.radius.top_left,
+                p.radius.top_right,
+                p.radius.bottom_right,
+                p.radius.bottom_left,
+            ]),
+            Self::Smoothing => Value::sizes([p.smoothing]),
+            Self::Shadow => Value::shadows(&p.shadows),
+            Self::Opacity => Value {
+                shape: Shape::Opacity,
+                n: vec![p.opacity],
+            },
+            Self::Translate => Value::numbers([p.translate.x, p.translate.y]),
+            Self::Scale => Value::numbers([p.scale.0, p.scale.1]),
+            Self::Rotate => Value::numbers([p.rotate]),
+            Self::RotateX => Value::numbers([p.rotate_x]),
+            Self::RotateY => Value::numbers([p.rotate_y]),
+            // Blended as a strength, so that "no perspective" is zero and not
+            // an impossibly close camera.
+            Self::Perspective => Value::sizes([if p.perspective > 0.0 {
+                p.perspective.recip()
+            } else {
+                0.0
+            }]),
+            Self::Origin => Value::numbers([p.origin.0, p.origin.1]),
+            Self::Filter => Value::filters(&p.filters.0),
+            Self::BackdropFilter => Value::filters(&p.backdrop_filters.0),
+            Self::BackdropBlur => Value::sizes([p.backdrop_blur]),
+            Self::Glass => {
+                let g = p.glass.unwrap_or_default();
+                Value::sizes([
+                    g.refraction,
+                    g.thickness,
+                    g.dispersion,
+                    g.rim_light,
+                    g.noise,
+                ])
+            }
+            Self::Mask => p
+                .mask
+                .as_ref()
+                .map_or_else(|| Value::colors([Color::WHITE]), Value::background),
+            Self::Width => lengths([l.size.width.into_raw()]),
+            Self::Height => lengths([l.size.height.into_raw()]),
+            Self::MinWidth => lengths([l.min_size.width.into_raw()]),
+            Self::MinHeight => lengths([l.min_size.height.into_raw()]),
+            Self::MaxWidth => lengths([l.max_size.width.into_raw()]),
+            Self::MaxHeight => lengths([l.max_size.height.into_raw()]),
+            Self::Basis => lengths([l.flex_basis.into_raw()]),
+            Self::Grow => Value::sizes([l.flex_grow]),
+            Self::Padding => lengths(sides(&l.padding).map(ts::LengthPercentage::into_raw)),
+            Self::Margin => lengths(sides(&l.margin).map(ts::LengthPercentageAuto::into_raw)),
+            Self::Gap => lengths([l.gap.width.into_raw(), l.gap.height.into_raw()]),
+            Self::Inset => lengths(sides(&l.inset).map(ts::LengthPercentageAuto::into_raw)),
+            Self::FontSize => Value::sizes([c.text.size.unwrap_or(parent.text.size)]),
+            Self::LetterSpacing => {
+                Value::numbers([c.text.letter_spacing.unwrap_or(parent.text.letter_spacing)])
+            }
+            // A fill that is not there looks like the text color.
+            Self::TextFill => match c.look.fill.as_ref().or_else(|| {
+                (c.text.color.is_none())
+                    .then_some(parent.look.fill.as_ref())
+                    .flatten()
+            }) {
+                Some(fill) => Value::background(fill),
+                None => Value::colors([c.text.color.unwrap_or(parent.text.color)]),
+            },
+            Self::TextStrokeWidth => Value::sizes([c
+                .look
+                .stroke
+                .as_ref()
+                .or(parent.look.stroke.as_ref())
+                .map_or(0.0, |s| s.width)]),
+            Self::TextStrokePaint => c
+                .look
+                .stroke
+                .as_ref()
+                .or(parent.look.stroke.as_ref())
+                .map_or_else(
+                    || Value::colors([Color::TRANSPARENT]),
+                    |s| Value::background(&s.paint),
+                ),
+            Self::TextShadow => Value::shadows(
+                c.look
+                    .shadows
+                    .as_ref()
+                    .or(parent.look.shadows.as_ref())
+                    .unwrap_or(&Shadows::default()),
+            ),
+        }
+    }
+
+    /// Writes a value of this field into a style.
+    pub fn set(self, c: &mut Computed, v: &Value) {
+        let at = |i: usize| if i < v.n.len() { v.clamped(i) } else { 0.0 };
+        match self {
+            Self::Bg => {
+                if let Some(bg) = v.to_background() {
+                    c.paint.bg = Some(bg);
+                }
+            }
+            Self::TextColor => c.text.color = Some(color_from(&v.n)),
+            Self::BorderColor => {
+                for (side, n) in c.paint.border_colors.iter_mut().zip(v.n.as_chunks::<4>().0) {
+                    *side = Some(color_from(n));
+                }
+            }
+            Self::BorderWidth => c.layout.border = rect(|i| lp(v, i)),
+            Self::Radius => c.paint.radius = Corners::new(at(0), at(1), at(2), at(3)),
+            Self::Smoothing => c.paint.smoothing = at(0),
+            Self::Shadow => {
+                if let Some(shadows) = v.to_shadows() {
+                    c.paint.shadows = shadows;
+                }
+            }
+            Self::Opacity => c.paint.opacity = at(0),
+            Self::Translate => c.paint.translate = Point::new(at(0), at(1)),
+            Self::Scale => c.paint.scale = (at(0), at(1)),
+            Self::Rotate => c.paint.rotate = at(0),
+            Self::RotateX => c.paint.rotate_x = at(0),
+            Self::RotateY => c.paint.rotate_y = at(0),
+            Self::Perspective => {
+                c.paint.perspective = if at(0) > 0.0 { at(0).recip() } else { 0.0 };
+            }
+            Self::Origin => c.paint.origin = (at(0), at(1)),
+            Self::Filter => {
+                if let Some(filters) = v.to_filters() {
+                    c.paint.filters = filters.into();
+                }
+            }
+            Self::BackdropFilter => {
+                if let Some(filters) = v.to_filters() {
+                    c.paint.backdrop_filters = filters.into();
+                }
+            }
+            Self::BackdropBlur => c.paint.backdrop_blur = at(0),
+            Self::Glass => {
+                c.paint.glass = Some(Glass {
+                    refraction: at(0),
+                    thickness: at(1),
+                    dispersion: at(2),
+                    rim_light: at(3),
+                    noise: at(4),
+                });
+            }
+            Self::Mask => {
+                if let Some(mask) = v.to_background() {
+                    c.paint.mask = Some(mask);
+                }
+            }
+            Self::Width => c.layout.size.width = dimension(v, 0),
+            Self::Height => c.layout.size.height = dimension(v, 0),
+            Self::MinWidth => c.layout.min_size.width = lpa(v, 0),
+            Self::MinHeight => c.layout.min_size.height = lpa(v, 0),
+            Self::MaxWidth => c.layout.max_size.width = lpa(v, 0),
+            Self::MaxHeight => c.layout.max_size.height = lpa(v, 0),
+            Self::Basis => c.layout.flex_basis = dimension(v, 0),
+            Self::Grow => c.layout.flex_grow = at(0),
+            Self::Padding => c.layout.padding = rect(|i| lp(v, i)),
+            Self::Margin => c.layout.margin = rect(|i| lpa(v, i)),
+            Self::Gap => {
+                c.layout.gap = taffy::geometry::Size {
+                    width: lp(v, 0),
+                    height: lp(v, 1),
+                };
+            }
+            Self::Inset => c.layout.inset = rect(|i| lpa(v, i)),
+            Self::FontSize => c.text.size = Some(at(0)),
+            Self::LetterSpacing => c.text.letter_spacing = Some(at(0)),
+            Self::TextFill => {
+                if let Some(fill) = v.to_background() {
+                    c.look.fill = Some(fill);
+                }
+            }
+            Self::TextStrokeWidth => stroke_of(c).width = at(0),
+            Self::TextStrokePaint => {
+                if let Some(paint) = v.to_background() {
+                    stroke_of(c).paint = paint;
+                }
+            }
+            Self::TextShadow => {
+                if let Some(shadows) = v.to_shadows() {
+                    c.look.shadows = Some(shadows);
+                }
+            }
+        }
+    }
+}

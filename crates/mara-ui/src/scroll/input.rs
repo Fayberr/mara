@@ -1,0 +1,376 @@
+//! Wheel, scrollbar dragging, keyboard scrolling and revealing elements.
+
+use super::Command;
+use super::bar::{self, BarPart};
+use super::state::Drag;
+use crate::tree::NodeId;
+use crate::ui::Ui;
+use mara_types::{Insets, Key, KeyEvent, Point, PointerId, Rect, Size};
+use taffy::style::Overflow;
+
+/// How far an arrow key moves.
+const ARROW: f32 = 40.0;
+
+impl Ui {
+    fn scrolls(&self, id: NodeId) -> (bool, bool) {
+        self.tree.nodes.get(id).map_or((false, false), |n| {
+            let o = n.computed.layout.overflow;
+            (o.x == Overflow::Scroll, o.y == Overflow::Scroll)
+        })
+    }
+
+    /// Scrolls the nearest containers that can still move. A positive delta
+    /// moves toward the start, as wheel events do.
+    pub(crate) fn wheel_scroll(&mut self, target: NodeId, delta: Point, smooth: bool) -> bool {
+        self.chain_scroll(target, Point::new(-delta.x, -delta.y), smooth)
+    }
+
+    /// Moves toward the end for positive values. Each axis goes to the first
+    /// container from `target` upward that has room left that way.
+    pub(crate) fn chain_scroll(&mut self, target: NodeId, delta: Point, smooth: bool) -> bool {
+        let (mut x, mut y) = (delta.x, delta.y);
+        let mut moved = false;
+        let mut next = Some(target);
+        while let Some(id) = next {
+            let Some(node) = self.tree.nodes.get(id) else {
+                break;
+            };
+            next = node.parent;
+            let max = node.scroll_max;
+            let (sx, sy) = self.scrolls(id);
+            let at = self.tree.scroll_target(id);
+            let mut to = at;
+            if sx && x != 0.0 {
+                let new = (at.x + x).clamp(0.0, max.x);
+                if new != at.x {
+                    to.x = new;
+                    x = 0.0;
+                }
+            }
+            if sy && y != 0.0 {
+                let new = (at.y + y).clamp(0.0, max.y);
+                if new != at.y {
+                    to.y = new;
+                    y = 0.0;
+                }
+            }
+            if to != at {
+                moved |= self.tree.scroll_to(id, to, smooth);
+            }
+        }
+        moved
+    }
+
+    /// Where the pointer is along a container, in its own coordinates.
+    fn bar_of(&self, id: NodeId, vertical: bool) -> Option<bar::Bar> {
+        let node = self.tree.nodes.get(id)?;
+        let l = &node.layout;
+        bar::bar(
+            vertical,
+            Size::new(l.size.width, l.size.height),
+            Insets::new(l.border.top, l.border.right, l.border.bottom, l.border.left),
+            node.scroll,
+            node.scroll_max,
+            true,
+        )
+    }
+
+    /// A press on a scrollbar. Returns whether it was one.
+    pub(crate) fn scrollbar_press(&mut self, pointer: PointerId, at: Point) -> bool {
+        let Some((id, part)) = self.display.part_at(at) else {
+            return false;
+        };
+        let Some(local) = self.display.local(id, at) else {
+            return false;
+        };
+        let vertical = matches!(
+            part,
+            BarPart::Thumb { vertical: true } | BarPart::Track { vertical: true }
+        );
+        let Some(bar) = self.bar_of(id, vertical) else {
+            return false;
+        };
+        let along = if vertical { local.y } else { local.x };
+        let offset = self.tree.scroll_target(id);
+        match part {
+            BarPart::Thumb { .. } => {
+                let from = if vertical { offset.y } else { offset.x };
+                self.tree.scroll_to(id, offset, false);
+                if let Some(scroller) = self.tree.scroller(id) {
+                    scroller.drag = Some(Drag {
+                        vertical,
+                        grab: along,
+                        from,
+                        ratio: bar.ratio,
+                    });
+                }
+                self.dragging = Some((pointer, id));
+                self.tree.paint_dirty = true;
+            }
+            // A page toward the pointer.
+            BarPart::Track { .. } => {
+                let (start, view) = if vertical {
+                    (bar.thumb.y, bar.track.height)
+                } else {
+                    (bar.thumb.x, bar.track.width)
+                };
+                let page = if along < start { -view } else { view } * 0.9;
+                let to = if vertical {
+                    Point::new(offset.x, offset.y + page)
+                } else {
+                    Point::new(offset.x + page, offset.y)
+                };
+                self.tree.scroll_to(id, to, true);
+            }
+        }
+        true
+    }
+
+    /// Follows a held thumb. Returns whether one is held.
+    pub(crate) fn scrollbar_drag(&mut self, pointer: PointerId, at: Point) -> bool {
+        let Some((_, id)) = self.dragging.filter(|d| d.0 == pointer) else {
+            return false;
+        };
+        let local = self.display.local(id, at);
+        let drag = self.tree.scroller(id).and_then(|s| s.drag);
+        let (Some(local), Some(drag)) = (local, drag) else {
+            self.dragging = None;
+            return false;
+        };
+        let along = if drag.vertical { local.y } else { local.x };
+        let new = drag.from + (along - drag.grab) * drag.ratio;
+        let current = self.tree.scroll_target(id);
+        let to = if drag.vertical {
+            Point::new(current.x, new)
+        } else {
+            Point::new(new, current.y)
+        };
+        self.tree.scroll_to(id, to, false);
+        true
+    }
+
+    /// Lets go of a thumb held by `pointer`, or by any with `None`.
+    pub(crate) fn scrollbar_release(&mut self, pointer: Option<PointerId>) -> bool {
+        let Some((_, id)) = self.dragging.take_if(|d| pointer.is_none_or(|p| d.0 == p)) else {
+            return false;
+        };
+        if let Some(scroller) = self.tree.scroller(id) {
+            scroller.drag = None;
+            scroller.wake(None);
+        }
+        self.tree.paint_dirty = true;
+        true
+    }
+
+    /// Shows the bars of containers whose edge the pointer is near.
+    pub(crate) fn scrollbar_hover(&mut self, under: Option<NodeId>, at: Option<Point>) {
+        let path = under.map_or_else(Vec::new, |n| self.tree.path_to(n));
+        let mut over = Vec::new();
+        for &id in &path {
+            let (sx, sy) = self.scrolls(id);
+            if !(sx || sy) {
+                continue;
+            }
+            let Some(local) = at.and_then(|at| self.display.local(id, at)) else {
+                continue;
+            };
+            let within = |bar: Option<bar::Bar>| bar.is_some_and(|b| b.track.contains(local));
+            let vertical = sy && within(self.bar_of(id, true));
+            let horizontal = sx && within(self.bar_of(id, false));
+            if vertical || horizontal {
+                over.push((id, vertical, horizontal));
+            }
+        }
+        // Those hovered before but not now, then the ones hovered now.
+        let mut changed: Vec<(NodeId, bool, bool)> = self
+            .bar_hover
+            .iter()
+            .filter(|id| !over.iter().any(|o| o.0 == **id))
+            .map(|&id| (id, false, false))
+            .collect();
+        changed.extend(over.iter().copied());
+        self.bar_hover = over.iter().map(|o| o.0).collect();
+        for (id, vertical, horizontal) in changed {
+            let Some(scroller) = self.tree.scroller(id) else {
+                continue;
+            };
+            if (scroller.hover_vertical, scroller.hover_horizontal) == (vertical, horizontal) {
+                continue;
+            }
+            scroller.hover_vertical = vertical;
+            scroller.hover_horizontal = horizontal;
+            scroller.wake(None);
+            self.tree.paint_dirty = true;
+        }
+    }
+
+    /// The first container that scrolls, in tree order.
+    fn first_scroll_container(&self) -> Option<NodeId> {
+        // Not behind a dialog that keeps the keyboard.
+        let mut stack = self.tab_roots();
+        stack.reverse();
+        while let Some(id) = stack.pop() {
+            let (sx, sy) = self.scrolls(id);
+            let can = self
+                .tree
+                .nodes
+                .get(id)
+                .is_some_and(|n| n.scroll_max != Point::ZERO);
+            if (sx || sy) && can && self.tree.is_present(id) {
+                return Some(id);
+            }
+            if let Some(node) = self.tree.nodes.get(id) {
+                stack.extend(node.layout_children.iter().rev());
+            }
+        }
+        None
+    }
+
+    /// Arrows, Page Up and Down, Home, End and Space.
+    pub(crate) fn scroll_key(&mut self, key: &KeyEvent) -> bool {
+        if key.modifiers.control || key.modifiers.alt || key.modifiers.super_key {
+            return false;
+        }
+        // From the focused element, else what the pointer is over, else the
+        // main content.
+        let Some(from) = self
+            .input
+            .focus
+            .or_else(|| self.input.hover.last().copied())
+            .filter(|&n| self.scrolling_ancestor(n).is_some())
+            .or_else(|| self.first_scroll_container())
+        else {
+            return false;
+        };
+        let Some(container) = self.scrolling_ancestor(from) else {
+            return false;
+        };
+        let page = self
+            .tree
+            .nodes
+            .get(container)
+            .map_or(0.0, |n| (n.layout.size.height - ARROW).max(ARROW));
+        let far = 1.0e9;
+        let delta = match key.key {
+            Key::ArrowUp => Point::new(0.0, -ARROW),
+            Key::ArrowDown => Point::new(0.0, ARROW),
+            Key::ArrowLeft => Point::new(-ARROW, 0.0),
+            Key::ArrowRight => Point::new(ARROW, 0.0),
+            Key::PageUp => Point::new(0.0, -page),
+            Key::PageDown => Point::new(0.0, page),
+            Key::Space if key.modifiers.shift => Point::new(0.0, -page),
+            Key::Space => Point::new(0.0, page),
+            Key::Home => Point::new(0.0, -far),
+            Key::End => Point::new(0.0, far),
+            _ => return false,
+        };
+        self.chain_scroll(from, delta, true)
+    }
+
+    fn scrolling_ancestor(&self, from: NodeId) -> Option<NodeId> {
+        let mut next = Some(from);
+        while let Some(id) = next {
+            let (sx, sy) = self.scrolls(id);
+            let node = self.tree.nodes.get(id)?;
+            if (sx || sy) && node.scroll_max != Point::ZERO {
+                return Some(id);
+            }
+            next = node.parent;
+        }
+        None
+    }
+
+    /// Scrolls every container around `id` as little as needed to show it.
+    /// With `only`, just that container.
+    pub(crate) fn reveal(&mut self, id: NodeId, only: Option<NodeId>, smooth: bool) {
+        let path = self.tree.path_to(id);
+        // What inner containers are about to move the element by.
+        let mut shift = Point::ZERO;
+        for &container in path.iter().rev().skip(1) {
+            let (sx, sy) = self.scrolls(container);
+            if !(sx || sy) || only.is_some_and(|o| o != container) {
+                continue;
+            }
+            let (Some(rect), Some(around)) =
+                (self.tree.window_rect(id), self.tree.window_rect(container))
+            else {
+                continue;
+            };
+            let Some(node) = self.tree.nodes.get(container) else {
+                continue;
+            };
+            let b = node.layout.border;
+            let view = around.inset(Insets::new(b.top, b.right, b.bottom, b.left));
+            let rect = rect.translate(Point::new(-shift.x, -shift.y));
+            let need = |start: f32, end: f32, from: f32, to: f32| {
+                if start < from {
+                    start - from
+                } else if end > to {
+                    // A too large element shows its beginning.
+                    (end - to).min(start - from)
+                } else {
+                    0.0
+                }
+            };
+            let current = node.scroll;
+            let dx = if sx {
+                need(rect.x, Rect::right(rect), view.x, view.right())
+            } else {
+                0.0
+            };
+            let dy = if sy {
+                need(rect.y, rect.bottom(), view.y, view.bottom())
+            } else {
+                0.0
+            };
+            if dx == 0.0 && dy == 0.0 {
+                continue;
+            }
+            self.tree.scroll_to(
+                container,
+                Point::new(current.x + dx, current.y + dy),
+                smooth,
+            );
+            let new = self.tree.scroll_target(container);
+            shift = Point::new(shift.x + new.x - current.x, shift.y + new.y - current.y);
+        }
+    }
+
+    /// Runs what handles asked for, now that sizes are known.
+    pub(crate) fn run_scroll_commands(&mut self) -> bool {
+        let commands = self.tree.take_commands();
+        let any = !commands.is_empty();
+        for (id, command) in commands {
+            let at = self.tree.scroll_target(id);
+            let max = self
+                .tree
+                .nodes
+                .get(id)
+                .map_or(Point::ZERO, |n| n.scroll_max);
+            let (to, smooth, to_end) = match command {
+                Command::To(p) => (p, true, false),
+                Command::Jump(p) => (p, false, false),
+                Command::By(d) => (Point::new(at.x + d.x, at.y + d.y), true, false),
+                Command::ToStart => (Point::ZERO, true, false),
+                Command::JumpToStart => (Point::ZERO, false, false),
+                Command::ToEnd => (max, true, true),
+                Command::JumpToEnd => (max, false, true),
+                Command::ToIndex(index, align) => {
+                    self.tree.scroll_to_row(id, index, align);
+                    continue;
+                }
+                Command::Reveal(element) => {
+                    if let Some(element) = element.get() {
+                        self.reveal(element, Some(id), true);
+                    }
+                    continue;
+                }
+            };
+            self.tree.scroll_to(id, to, smooth);
+            if to_end {
+                self.tree.seek_end(id);
+            }
+        }
+        any
+    }
+}

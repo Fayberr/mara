@@ -1,0 +1,308 @@
+//! The result of applying an element's properties: what layout and paint read.
+
+use super::shared::Shared;
+use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
+use crate::anim::Transition;
+use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
+use crate::tree::NodeId;
+use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use std::rc::Rc;
+
+/// Properties of one node after states are applied.
+#[derive(Clone, Debug)]
+pub(crate) struct Computed {
+    pub layout: Shared<taffy::Style>,
+    pub paint: Shared<PaintStyle>,
+    pub text: Shared<TextProps>,
+    pub visible: Option<bool>,
+    pub pointer_events: Option<bool>,
+    pub disabled: bool,
+    pub focusable: Option<bool>,
+    pub tab_stop: Option<bool>,
+    pub cursor: Option<CursorIcon>,
+    pub touch_action: Option<TouchAction>,
+    pub selectable: Option<bool>,
+    pub look: Shared<Look>,
+    pub meta: Shared<Meta>,
+    pub transitions: Shared<Vec<Transition>>,
+}
+
+thread_local! {
+    static UNSET: Computed = Computed {
+        layout: Shared::new(taffy::Style {
+            position: taffy::Position::Relative,
+            ..taffy::Style::DEFAULT
+        }),
+        paint: Shared::new(PaintStyle::default()),
+        text: Shared::default(),
+        visible: None,
+        pointer_events: None,
+        disabled: false,
+        focusable: None,
+        tab_stop: None,
+        cursor: None,
+        touch_action: None,
+        selectable: None,
+        look: Shared::default(),
+        meta: Shared::default(),
+        transitions: Shared::default(),
+    };
+}
+
+impl Default for Computed {
+    fn default() -> Self {
+        UNSET.with(Clone::clone)
+    }
+}
+
+/// Everything that changes pixels but not sizes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PaintStyle {
+    pub bg: Option<Background>,
+    pub radius: Corners,
+    pub smoothing: f32,
+    /// Sides without a color use the text color.
+    pub border_colors: [Option<Color>; 4],
+    pub border_style: BorderStyle,
+    pub shadows: Shadows,
+    pub opacity: f32,
+    pub blend: BlendMode,
+    pub filters: Filters,
+    pub backdrop_filters: Filters,
+    pub backdrop_blur: f32,
+    pub glass: Option<Glass>,
+    pub mask: Option<Background>,
+    pub translate: Point,
+    pub scale: (f32, f32),
+    /// Degrees, clockwise.
+    pub rotate: f32,
+    /// Degrees around the horizontal and vertical axes.
+    pub rotate_x: f32,
+    pub rotate_y: f32,
+    /// Camera distance for the 3D rotations; zero means none.
+    pub perspective: f32,
+    pub transform: Option<Transform3d>,
+    /// Fractions of the box.
+    pub origin: (f32, f32),
+    pub z_index: Option<i32>,
+    pub scrollbar: bool,
+    pub stick_to_end: bool,
+}
+
+impl Default for PaintStyle {
+    fn default() -> Self {
+        Self {
+            bg: None,
+            radius: Corners::ZERO,
+            smoothing: 0.0,
+            border_colors: [None; 4],
+            border_style: BorderStyle::Solid,
+            shadows: Shadows::default(),
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            filters: Filters::default(),
+            backdrop_filters: Filters::default(),
+            backdrop_blur: 0.0,
+            glass: None,
+            mask: None,
+            translate: Point::ZERO,
+            scale: (1.0, 1.0),
+            rotate: 0.0,
+            rotate_x: 0.0,
+            rotate_y: 0.0,
+            perspective: 0.0,
+            transform: None,
+            origin: (0.5, 0.5),
+            z_index: None,
+            scrollbar: true,
+            stick_to_end: false,
+        }
+    }
+}
+
+impl PaintStyle {
+    pub fn has_transform(&self) -> bool {
+        self.translate != Point::ZERO
+            || self.scale != (1.0, 1.0)
+            || self.rotate != 0.0
+            || self.rotate_x != 0.0
+            || self.rotate_y != 0.0
+            || self.transform.is_some()
+    }
+
+    pub fn has_backdrop(&self) -> bool {
+        self.backdrop_blur > 0.0 || !self.backdrop_filters.0.is_empty() || self.glass.is_some()
+    }
+}
+
+/// Text properties set on this node. Unset ones are inherited.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TextProps {
+    pub color: Option<Color>,
+    pub size: Option<f32>,
+    pub weight: Option<u16>,
+    pub family: Option<SharedStr>,
+    pub italic: Option<bool>,
+    pub line_height: Option<LineHeight>,
+    pub letter_spacing: Option<f32>,
+    pub align: Option<TextAlign>,
+    pub wrap: Option<bool>,
+    pub wrap_style: Option<WrapStyle>,
+    pub tabular_nums: Option<bool>,
+    pub max_lines: Option<u32>,
+    pub ellipsis: Option<bool>,
+}
+
+/// Inherited properties that few elements set, kept apart so that the others share one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Look {
+    pub selection_color: Option<Color>,
+    pub selection_text: Option<Color>,
+    pub fill: Option<Background>,
+    pub stroke: Option<TextStroke>,
+    pub shadows: Option<Shadows>,
+}
+
+impl Look {
+    fn is_unset(&self) -> bool {
+        self.selection_color.is_none()
+            && self.selection_text.is_none()
+            && self.fill.is_none()
+            && self.stroke.is_none()
+            && self.shadows.is_none()
+    }
+
+    pub fn selection_color(&self) -> Color {
+        self.selection_color
+            .unwrap_or(Color::rgba8(0x25, 0x63, 0xeb, 0x4c))
+    }
+
+    pub fn selection_text(&self) -> Color {
+        self.selection_text.unwrap_or(Color::hex(0x111827))
+    }
+
+    /// Whether text has to be painted in any other way than with its color.
+    pub fn styles_text(&self) -> bool {
+        self.fill.is_some() || self.stroke.is_some() || self.shadows.is_some()
+    }
+
+    /// What the children of an element with `own` see, under `parent`. A color of its
+    /// own takes an inherited fill away.
+    fn extend(parent: &Shared<Look>, own: &Look, own_color: bool) -> Shared<Look> {
+        if own.is_unset() && !(own_color && parent.fill.is_some()) {
+            return parent.clone();
+        }
+        Shared::new(Look {
+            selection_color: own.selection_color.or(parent.selection_color),
+            selection_text: own.selection_text.or(parent.selection_text),
+            fill: own
+                .fill
+                .clone()
+                .or_else(|| if own_color { None } else { parent.fill.clone() }),
+            stroke: own.stroke.clone().or_else(|| parent.stroke.clone()),
+            shadows: own.shadows.clone().or_else(|| parent.shadows.clone()),
+        })
+    }
+}
+
+/// Values a node passes on to its children.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Inherited {
+    pub text: TextStyle,
+    pub visible: bool,
+    pub pointer_events: bool,
+    pub disabled: bool,
+    pub cursor: Option<CursorIcon>,
+    pub selectable: bool,
+    pub look: Shared<Look>,
+}
+
+impl Default for Inherited {
+    fn default() -> Self {
+        Self {
+            text: TextStyle::default(),
+            visible: true,
+            pointer_events: true,
+            disabled: false,
+            cursor: None,
+            selectable: false,
+            look: Shared::default(),
+        }
+    }
+}
+
+impl Inherited {
+    /// What the children of a node with these properties see. A node that sets
+    /// none of them shares its parent's values.
+    pub fn extend(self: &Rc<Self>, own: &Computed) -> Rc<Inherited> {
+        if *own.text == TextProps::default()
+            && own.visible.is_none()
+            && own.pointer_events.is_none()
+            && !own.disabled
+            && own.cursor.is_none()
+            && own.selectable.is_none()
+            && own.look.is_unset()
+        {
+            return self.clone();
+        }
+        let t = &own.text;
+        let parent = &self.text;
+        let text = TextStyle {
+            family: t.family.clone().unwrap_or_else(|| parent.family.clone()),
+            size: t.size.unwrap_or(parent.size),
+            weight: t.weight.unwrap_or(parent.weight),
+            italic: t.italic.unwrap_or(parent.italic),
+            line_height: t.line_height.unwrap_or(parent.line_height),
+            letter_spacing: t.letter_spacing.unwrap_or(parent.letter_spacing),
+            color: t.color.unwrap_or(parent.color),
+            align: t.align.unwrap_or(parent.align),
+            wrap: t.wrap.map_or(parent.wrap, |wrap| {
+                if wrap {
+                    TextWrap::Wrap
+                } else {
+                    TextWrap::NoWrap
+                }
+            }),
+            wrap_style: t.wrap_style.unwrap_or(parent.wrap_style),
+            tabular_nums: t.tabular_nums.unwrap_or(parent.tabular_nums),
+            max_lines: t.max_lines.or(parent.max_lines),
+            ellipsis: t.ellipsis.unwrap_or(parent.ellipsis),
+        };
+        Rc::new(Inherited {
+            text,
+            visible: own.visible.unwrap_or(self.visible),
+            pointer_events: own.pointer_events.unwrap_or(self.pointer_events),
+            disabled: self.disabled || own.disabled,
+            cursor: own.cursor.or(self.cursor),
+            selectable: own.selectable.unwrap_or(self.selectable),
+            look: Look::extend(&self.look, &own.look, t.color.is_some()),
+        })
+    }
+}
+
+/// Names and roles for tests and assistive technology.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Meta {
+    pub test_id: Option<SharedStr>,
+    /// What a rebuilt element is recognized by, over its `test_id`.
+    pub focus_key: Option<SharedStr>,
+    pub role: Option<Role>,
+    pub label: Option<SharedStr>,
+    pub value: Option<SharedStr>,
+    pub secret: bool,
+    /// Whether an editable control accepts multiple lines.
+    pub multiline: bool,
+    /// Whether an option/item is currently highlighted or selected.
+    pub selected: bool,
+    /// Caret/selection byte offsets `(anchor, focus)` for assistive technology.
+    pub selection: Option<(usize, usize)>,
+    /// Owned/controlled element (such as an autocomplete popup list box).
+    pub controls: Option<NodeId>,
+    /// Active descendant option within a list box or owned popup.
+    pub active_descendant: Option<NodeId>,
+    /// Misspelled byte ranges `(start, end)` within `value`.
+    pub invalid_ranges: Vec<(usize, usize)>,
+    /// What is copied for the whole element, when it is selected.
+    pub copy_text: Option<SharedStr>,
+}

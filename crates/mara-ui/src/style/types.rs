@@ -1,0 +1,390 @@
+//! Values for visual style properties: backgrounds, shadows, filters, borders.
+
+use mara_scene::{ColorSpace, Filter, GradientStop};
+use mara_types::{Color, Point};
+use std::sync::Arc;
+
+/// Evenly spaced or explicitly placed gradient colors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stops(pub(crate) Arc<[GradientStop]>);
+
+impl<const N: usize> From<[Color; N]> for Stops {
+    fn from(colors: [Color; N]) -> Self {
+        let last = N.saturating_sub(1).max(1) as f32;
+        Self(
+            colors
+                .iter()
+                .enumerate()
+                .map(|(i, &color)| GradientStop::new(i as f32 / last, color))
+                .collect(),
+        )
+    }
+}
+
+impl<const N: usize> From<[(f32, Color); N]> for Stops {
+    /// Offsets run from 0 to 1.
+    fn from(stops: [(f32, Color); N]) -> Self {
+        Self(
+            stops
+                .iter()
+                .map(|&(offset, color)| GradientStop::new(offset, color))
+                .collect(),
+        )
+    }
+}
+
+impl From<Vec<(f32, Color)>> for Stops {
+    fn from(stops: Vec<(f32, Color)>) -> Self {
+        Self(
+            stops
+                .into_iter()
+                .map(|(offset, color)| GradientStop::new(offset, color))
+                .collect(),
+        )
+    }
+}
+
+/// The geometry of a gradient, relative to the box it paints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GradientKind {
+    /// CSS angle in degrees: 0 points up, 90 points right.
+    Linear { angle: f32 },
+    /// Center as fractions of the box, radius as a fraction of the distance to the farthest corner.
+    Radial { center: (f32, f32), radius: f32 },
+    /// Center as fractions of the box, start angle in CSS degrees.
+    Conic { center: (f32, f32), angle: f32 },
+}
+
+/// A gradient that fits itself to whatever box it paints.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    pub(crate) kind: GradientKind,
+    pub(crate) stops: Stops,
+    pub(crate) space: ColorSpace,
+}
+
+impl Gradient {
+    /// Interpolate in OKLCH, which avoids muddy middle tones.
+    pub fn oklch(mut self) -> Self {
+        self.space = ColorSpace::Oklch;
+        self
+    }
+
+    fn new(kind: GradientKind, stops: impl Into<Stops>) -> Self {
+        Self {
+            kind,
+            stops: stops.into(),
+            space: ColorSpace::Srgb,
+        }
+    }
+}
+
+/// A CSS style linear gradient. `angle` is in degrees, 90 points right.
+///
+/// ```
+/// use mara_ui::{Color, linear_gradient};
+/// let sunset = linear_gradient(90.0, [Color::hex(0xff7e5f), Color::hex(0xfeb47b)]);
+/// ```
+pub fn linear_gradient(angle: f32, stops: impl Into<Stops>) -> Gradient {
+    Gradient::new(GradientKind::Linear { angle }, stops)
+}
+
+/// A circular gradient from the middle of the box to its farthest corner.
+pub fn radial_gradient(stops: impl Into<Stops>) -> Gradient {
+    Gradient::new(
+        GradientKind::Radial {
+            center: (0.5, 0.5),
+            radius: 1.0,
+        },
+        stops,
+    )
+}
+
+/// A gradient sweeping clockwise around the middle of the box, starting at `angle` degrees.
+pub fn conic_gradient(angle: f32, stops: impl Into<Stops>) -> Gradient {
+    Gradient::new(
+        GradientKind::Conic {
+            center: (0.5, 0.5),
+            angle,
+        },
+        stops,
+    )
+}
+
+/// What fills a box. Colors, gradients and images convert into it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Background {
+    Color(Color),
+    Gradient(Gradient),
+    /// Stretched over the box, cropping to keep the aspect ratio.
+    Image(mara_scene::Image),
+}
+
+impl From<Color> for Background {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
+    }
+}
+
+impl From<Gradient> for Background {
+    fn from(gradient: Gradient) -> Self {
+        Self::Gradient(gradient)
+    }
+}
+
+impl From<mara_scene::Image> for Background {
+    fn from(image: mara_scene::Image) -> Self {
+        Self::Image(image)
+    }
+}
+
+/// One box shadow, in CSS order: offset, blur radius, color.
+///
+/// ```
+/// use mara_ui::{Color, Shadow};
+/// let soft = Shadow::new(0.0, 4.0, 12.0, Color::rgba8(0, 0, 0, 40)).spread(-2.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub offset: Point,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+    pub inset: bool,
+}
+
+impl Shadow {
+    pub const fn new(x: f32, y: f32, blur: f32, color: Color) -> Self {
+        Self {
+            offset: Point::new(x, y),
+            blur,
+            spread: 0.0,
+            color,
+            inset: false,
+        }
+    }
+
+    /// Grow or shrink the shadow before blurring.
+    pub const fn spread(mut self, spread: f32) -> Self {
+        self.spread = spread;
+        self
+    }
+
+    /// Draw inside the box instead of behind it.
+    pub const fn inset(mut self) -> Self {
+        self.inset = true;
+        self
+    }
+}
+
+/// An outline around the letters of text, for
+/// [`text_stroke`](crate::Styled::text_stroke), like CSS `-webkit-text-stroke`.
+///
+/// The line is `width` wide and centered on the edge of each letter, with round joins. It is
+/// painted over the fill, which eats half of it into the letter; [`behind`](Self::behind)
+/// paints it under the fill. Color emoji are not outlined.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let title = text("Aurora").font_size(48.0).text_stroke((2.0, Color::BLACK));
+/// // Only the outline: see-through letters.
+/// let hollow = text("Aurora")
+///     .color(Color::TRANSPARENT)
+///     .text_stroke(TextStroke::new(1.5, Color::hex(0x2563eb)));
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStroke {
+    /// Logical pixels. 0 draws nothing, which takes an inherited outline away.
+    pub width: f32,
+    /// Fits the box of each text element, like a fill.
+    pub paint: Background,
+    /// Painted under the fill, as CSS `paint-order: stroke`, so letters keep their weight.
+    pub behind: bool,
+}
+
+impl TextStroke {
+    pub fn new(width: f32, paint: impl Into<Background>) -> Self {
+        Self {
+            width,
+            paint: paint.into(),
+            behind: false,
+        }
+    }
+
+    /// Paints the outline under the fill, so only its outer half shows.
+    pub fn behind(mut self) -> Self {
+        self.behind = true;
+        self
+    }
+}
+
+impl From<(f32, Color)> for TextStroke {
+    fn from((width, color): (f32, Color)) -> Self {
+        Self::new(width, color)
+    }
+}
+
+/// A list of shadows. The first one is on top, as in CSS. The empty list takes
+/// a widget's own shadow away:
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let flat = row().shadow(Shadows::default());
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shadows(pub(crate) Arc<[Shadow]>);
+
+impl From<Shadow> for Shadows {
+    fn from(shadow: Shadow) -> Self {
+        Self(Arc::from([shadow]))
+    }
+}
+
+impl<const N: usize> From<[Shadow; N]> for Shadows {
+    fn from(shadows: [Shadow; N]) -> Self {
+        Self(Arc::from(shadows))
+    }
+}
+
+impl From<Vec<Shadow>> for Shadows {
+    fn from(shadows: Vec<Shadow>) -> Self {
+        Self(shadows.into())
+    }
+}
+
+/// A chain of filters applied in order. Blur radii are logical pixels.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filters(pub(crate) Arc<[Filter]>);
+
+impl From<Filter> for Filters {
+    fn from(filter: Filter) -> Self {
+        Self(Arc::from([filter]))
+    }
+}
+
+impl<const N: usize> From<[Filter; N]> for Filters {
+    fn from(filters: [Filter; N]) -> Self {
+        Self(Arc::from(filters))
+    }
+}
+
+impl From<Vec<Filter>> for Filters {
+    fn from(filters: Vec<Filter>) -> Self {
+        Self(filters.into())
+    }
+}
+
+/// Border colors in top, right, bottom, left order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderColors(pub [Color; 4]);
+
+impl From<Color> for BorderColors {
+    fn from(color: Color) -> Self {
+        Self([color; 4])
+    }
+}
+
+impl From<[Color; 4]> for BorderColors {
+    fn from(colors: [Color; 4]) -> Self {
+        Self(colors)
+    }
+}
+
+/// How an image fills an element of a different shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageFit {
+    /// Fill the box, cropping the image.
+    #[default]
+    Cover,
+    /// Show the whole image, leaving empty space.
+    Contain,
+    /// Stretch to the box.
+    Fill,
+}
+
+/// What an element means to assistive technology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Role {
+    Button,
+    Checkbox,
+    Switch,
+    Slider,
+    TextInput,
+    Link,
+    List,
+    ListItem,
+    Image,
+    Heading,
+    Dialog,
+    Menu,
+    MenuItem,
+    Tab,
+    TabList,
+    Group,
+    Radio,
+    RadioGroup,
+    ProgressBar,
+    ComboBox,
+    ListBox,
+    ListOption,
+    AlertDialog,
+    Status,
+    /// A region of links or places to go, such as a sidebar of channels.
+    Navigation,
+    /// The main content of the window.
+    Main,
+    /// The region that searches, with its field and results.
+    Search,
+    /// A list whose items nest; its items are [`TreeItem`](Self::TreeItem)s.
+    Tree,
+    /// One entry of a [`Tree`](Self::Tree).
+    TreeItem,
+    /// Entries that arrive over time, newest last, such as messages. What is
+    /// added is read out when the reader is idle.
+    Log,
+}
+
+/// Which finger drags on an element the system-like gestures may take, as
+/// CSS `touch-action` does. The rest belong to the element.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// // A horizontal slider: up and down still scrolls the page around it.
+/// let slider = row().touch_action(TouchAction::PanY);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TouchAction {
+    /// Drags scroll in any direction and two fingers pinch.
+    #[default]
+    Auto,
+    /// Only sideways drags scroll; up and down belongs to the element.
+    PanX,
+    /// Only up and down scrolls; sideways belongs to the element.
+    PanY,
+    /// Every finger movement belongs to the element, as on a drawing canvas.
+    None,
+}
+
+impl TouchAction {
+    /// Whether a drag along x or y may scroll.
+    pub(crate) fn allows(self, horizontal: bool) -> bool {
+        match self {
+            Self::Auto => true,
+            Self::PanX => horizontal,
+            Self::PanY => !horizontal,
+            Self::None => false,
+        }
+    }
+}
+
+/// Common font weights for `font_weight`.
+pub mod weight {
+    pub const THIN: u16 = 100;
+    pub const LIGHT: u16 = 300;
+    pub const NORMAL: u16 = 400;
+    pub const MEDIUM: u16 = 500;
+    pub const SEMIBOLD: u16 = 600;
+    pub const BOLD: u16 = 700;
+    pub const BLACK: u16 = 900;
+}

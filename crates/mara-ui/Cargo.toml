@@ -1,0 +1,28 @@
+[package]
+name = "mara-ui"
+description = "Mara's retained node tree, style, layout, painting and input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+native-view = ["mara-scene/native-view"]
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene.workspace = true
+mara-text.workspace = true
+taffy.workspace = true
+slotmap.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+mara-cpu.workspace = true
+mara-testing.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true

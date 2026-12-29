@@ -1,0 +1,469 @@
+use crate::events::{EventTranslator, map_cursor_icon, map_resize_edge};
+#[cfg(not(windows))]
+use crate::options::Decorations;
+use crate::options::WindowId;
+use crate::popup::Popups;
+use crate::presenter::{Drawn, Presenter};
+use crate::scheduler::WindowScheduler;
+#[cfg(not(windows))]
+use crate::titlebar::{
+    CSD_RESIZE_BORDER, DoubleClickTracker, hit_test_resize_edge, resize_edge_cursor,
+};
+#[cfg(not(windows))]
+use mara_scene::host::TitlebarRegions;
+use mara_scene::host::{HostRequest, WindowContent};
+use mara_types::{
+    ClipboardImage, CursorIcon, DragRequest, FileDropEvent, Point, PointerEvent, PointerEventKind,
+    SharedStr, WindowBounds, WindowEvent,
+};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::window::{Fullscreen, Window};
+
+pub(crate) struct ManagedWindow {
+    #[cfg(all(windows, feature = "native-view"))]
+    pub(crate) native_views: crate::native_view::NativeViews,
+    pub(crate) id: WindowId,
+    pub(crate) window: Arc<Window>,
+    pub(crate) content: Box<dyn WindowContent>,
+    pub(crate) presenter: Presenter,
+    pub(crate) translator: EventTranslator,
+    pub(crate) scheduler: WindowScheduler,
+    #[cfg(not(windows))]
+    pub(crate) decorations: Decorations,
+    #[cfg(not(windows))]
+    pub(crate) resizable: bool,
+    pub(crate) maximized: bool,
+    pub(crate) fullscreen: bool,
+    pub(crate) ime_allowed: bool,
+    pub(crate) cursor_icon: CursorIcon,
+    pub(crate) cursor_visible: bool,
+    pub(crate) csd_override_cursor: Option<CursorIcon>,
+    #[cfg(not(windows))]
+    pub(crate) titlebar: TitlebarRegions,
+    #[cfg(not(windows))]
+    pub(crate) double_click: DoubleClickTracker,
+    /// The scale changed and no resize may follow: tell the size again.
+    pub(crate) report_size: bool,
+    pub(crate) dragging_files: bool,
+    pub(crate) pending_drag: Option<DragRequest>,
+    pub(crate) close_requested: bool,
+    /// X11 keeps the mark in the taskbar until the window takes it back.
+    pub(crate) wants_attention: bool,
+    /// The last place reported to the content.
+    pub(crate) bounds: Option<WindowBounds>,
+    /// A position to check once the window is on screen.
+    pub(crate) restore: Option<PhysicalPosition<i32>>,
+    #[cfg(any(windows, feature = "access"))]
+    pub(crate) access: crate::access::AccessBridge,
+    #[cfg(windows)]
+    pub(crate) win32_state: Option<crate::win32::Win32WindowState>,
+    #[cfg(windows)]
+    pub(crate) _drop_target: Option<crate::drag::win32_target::DropTargetGuard>,
+}
+
+#[cfg(windows)]
+impl Drop for ManagedWindow {
+    fn drop(&mut self) {
+        // Clear the raw content pointer stored in the Win32 subclass before `content` drops.
+        self.access.clear_content();
+    }
+}
+
+impl ManagedWindow {
+    pub(crate) fn sync_cursor(&mut self) {
+        let desired = self.csd_override_cursor.unwrap_or(self.cursor_icon);
+        match map_cursor_icon(desired) {
+            None => {
+                if self.cursor_visible {
+                    self.window.set_cursor_visible(false);
+                    self.cursor_visible = false;
+                }
+            }
+            Some(icon) => {
+                if !self.cursor_visible {
+                    self.window.set_cursor_visible(true);
+                    self.cursor_visible = true;
+                }
+                self.window.set_cursor(icon);
+            }
+        }
+    }
+
+    /// Translates a touch. X11 moves the pointer along with the first finger
+    /// and winit reports that just before the touch; delivered, it would leave
+    /// a mouse hover behind.
+    pub(crate) fn translate_touch(&mut self, touch: winit::event::Touch) -> PointerEvent {
+        let event = self.translator.touch(touch);
+        if cfg!(not(windows)) {
+            self.scheduler.drop_move_at(event.position);
+        }
+        event
+    }
+
+    pub(crate) fn flush_pending_move(&mut self) -> bool {
+        let Some(pos) = self.scheduler.take_pending_move() else {
+            return false;
+        };
+        #[cfg(not(windows))]
+        if self.decorations == Decorations::Custom {
+            let size = self.translator.to_logical_size(self.window.inner_size());
+            let can_resize = self.resizable && !self.maximized && !self.fullscreen;
+            let edge = hit_test_resize_edge(pos, size, CSD_RESIZE_BORDER, can_resize);
+            let next_override = edge.map(resize_edge_cursor);
+            if next_override != self.csd_override_cursor {
+                self.csd_override_cursor = next_override;
+                self.sync_cursor();
+            }
+        }
+        let ev = self.translator.pointer_event(PointerEventKind::Move, pos);
+        let result = self.content.handle(WindowEvent::Pointer(ev));
+        if result.redraw {
+            self.scheduler.needs_redraw = true;
+        }
+        result.redraw
+    }
+
+    pub(crate) fn apply_requests(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
+        // Guard against unbounded request loops if content responds to ClipboardText with ReadClipboard.
+        for _ in 0..8 {
+            let requests = self.content.take_requests();
+            if requests.is_empty() {
+                break;
+            }
+            for req in requests {
+                match req {
+                    HostRequest::SetCursor(icon) => {
+                        if icon != self.cursor_icon {
+                            self.cursor_icon = icon;
+                            self.sync_cursor();
+                        }
+                    }
+                    HostRequest::SetTitle(title) => {
+                        self.window.set_title(&title);
+                        #[cfg(any(windows, feature = "access"))]
+                        self.access.set_title(title.to_string());
+                    }
+                    HostRequest::WriteClipboard(text) => {
+                        if let Some(cb) = ensure_clipboard(clipboard) {
+                            let _ = cb.set_text(text.to_string());
+                        }
+                    }
+                    HostRequest::ReadClipboard => {
+                        let text = ensure_clipboard(clipboard)
+                            .and_then(|cb| cb.get_text().ok())
+                            .map(SharedStr::from);
+                        let res = self.content.handle(WindowEvent::ClipboardText(text));
+                        if res.redraw {
+                            self.scheduler.needs_redraw = true;
+                        }
+                    }
+                    HostRequest::WriteClipboardImage(image) => {
+                        write_clipboard_image(clipboard, &image);
+                    }
+                    HostRequest::ReadClipboardImage => {
+                        let image = read_clipboard_image(clipboard);
+                        let res = self.content.handle(WindowEvent::ClipboardImage(image));
+                        if res.redraw {
+                            self.scheduler.needs_redraw = true;
+                        }
+                    }
+                    HostRequest::SetImeArea(area) => match area {
+                        None => {
+                            if self.ime_allowed {
+                                self.window.set_ime_allowed(false);
+                                self.ime_allowed = false;
+                            }
+                        }
+                        Some(rect) => {
+                            if !self.ime_allowed {
+                                self.window.set_ime_allowed(true);
+                                self.ime_allowed = true;
+                            }
+                            self.window.set_ime_cursor_area(
+                                LogicalPosition::new(rect.x, rect.y),
+                                LogicalSize::new(rect.width.max(1.0), rect.height.max(1.0)),
+                            );
+                        }
+                    },
+                    HostRequest::StartDrag(request) => {
+                        self.pending_drag = Some(request);
+                    }
+                    HostRequest::DragWindow => {
+                        let _ = self.window.drag_window();
+                    }
+                    HostRequest::DragResize(edge) => {
+                        let _ = self.window.drag_resize_window(map_resize_edge(edge));
+                    }
+                    HostRequest::SetTitlebar(regions) => {
+                        #[cfg(windows)]
+                        if let Some(state) = &self.win32_state {
+                            state.set_titlebar(regions);
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            self.titlebar = regions;
+                        }
+                    }
+                    HostRequest::Minimize => {
+                        self.window.set_minimized(true);
+                        self.set_minimized(true);
+                    }
+                    HostRequest::ToggleMaximize => {
+                        let next = !self.window.is_maximized();
+                        self.window.set_maximized(next);
+                        self.maximized = next;
+                        #[cfg(windows)]
+                        if let Some(state) = &self.win32_state {
+                            state.set_maximized(next);
+                        }
+                    }
+                    HostRequest::SetFullscreen(on) => {
+                        self.fullscreen = on;
+                        let target = on.then_some(Fullscreen::Borderless(None));
+                        self.window.set_fullscreen(target);
+                        #[cfg(windows)]
+                        if let Some(state) = &self.win32_state {
+                            state.set_fullscreen(on);
+                        }
+                    }
+                    HostRequest::Close => {
+                        self.close_requested = true;
+                    }
+                    HostRequest::BringToFront => {
+                        crate::front::bring_to_front(&self.window);
+                        if self.window.is_minimized() != Some(true) {
+                            self.set_minimized(false);
+                        }
+                    }
+                    HostRequest::RequestAttention(attention) => {
+                        crate::front::request_attention(&self.window, attention);
+                        self.wants_attention = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// A file drag is over the window.
+    pub(crate) fn file_hovered(
+        &mut self,
+        path: PathBuf,
+        clipboard: &mut Option<arboard::Clipboard>,
+    ) {
+        self.dragging_files = true;
+        let position = self.file_position();
+        self.file_drop(
+            FileDropEvent::Enter {
+                position,
+                paths: vec![path],
+            },
+            clipboard,
+        );
+    }
+
+    /// The file drag left without dropping.
+    pub(crate) fn file_left(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
+        self.dragging_files = false;
+        self.file_drop(FileDropEvent::Leave, clipboard);
+    }
+
+    /// A file was dropped.
+    pub(crate) fn file_dropped(
+        &mut self,
+        path: PathBuf,
+        clipboard: &mut Option<arboard::Clipboard>,
+    ) {
+        self.dragging_files = false;
+        let position = self.file_position();
+        self.file_drop(
+            FileDropEvent::Drop {
+                position,
+                paths: vec![path],
+            },
+            clipboard,
+        );
+    }
+
+    /// Where a file drag is: on Windows the drop target noted it, elsewhere
+    /// it is the last pointer position.
+    fn file_position(&mut self) -> Point {
+        #[cfg(windows)]
+        if let Some(at) = crate::drag::win32_target::file_point() {
+            self.translator.cursor_position = at;
+        }
+        self.translator.cursor_position
+    }
+
+    fn file_drop(&mut self, event: FileDropEvent, clipboard: &mut Option<arboard::Clipboard>) {
+        if self.content.handle(WindowEvent::FileDrop(event)).redraw {
+            self.scheduler.needs_redraw = true;
+        }
+        self.apply_requests(clipboard);
+    }
+
+    /// Tells the content where the window is, when that changed.
+    pub(crate) fn report_bounds(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
+        if self.fullscreen {
+            return;
+        }
+        let bounds = crate::front::normal_bounds(&self.window);
+        if bounds.is_none() || bounds == self.bounds {
+            return;
+        }
+        self.bounds = bounds;
+        if let Some(bounds) = bounds {
+            if self.content.handle(WindowEvent::Bounds(bounds)).redraw {
+                self.scheduler.needs_redraw = true;
+            }
+            self.apply_requests(clipboard);
+        }
+    }
+
+    pub(crate) fn render_and_present(
+        &mut self,
+        now: Instant,
+        force_full: bool,
+        clipboard: &mut Option<arboard::Clipboard>,
+        popups: &mut Popups,
+    ) {
+        if self.scheduler.is_hidden_from_compositor() {
+            #[cfg(all(windows, feature = "native-view"))]
+            self.native_views.hide();
+            return;
+        }
+        let phys = self.window.inner_size();
+        if phys.width == 0 || phys.height == 0 {
+            return;
+        }
+
+        // Deliver any coalesced pointer move before painting so hover/drag state is current.
+        self.flush_pending_move();
+
+        let first = !self.scheduler.first_frame_presented;
+        popups.provide_if_needed(self, now);
+        let frame = self.content.frame(now);
+        let drawn = self
+            .presenter
+            .draw(&self.window, frame, force_full || first);
+        if drawn == Drawn::Failed {
+            return;
+        }
+
+        // Update wakeup and drain any requests generated during frame().
+        self.scheduler.wakeup = self.content.next_wakeup();
+        self.scheduler.finish_frame(now, drawn == Drawn::Presented);
+        if let Drawn::Later(delay) = drawn {
+            self.scheduler.retry_at(now + delay);
+        }
+        self.apply_requests(clipboard);
+        #[cfg(any(windows, feature = "access"))]
+        self.access
+            .push_update(self.content.as_mut(), self.window.scale_factor());
+
+        // Reveal the window only after its first complete frame is presented.
+        // A screen that cannot take it yet must not keep the window hidden.
+        if first && matches!(drawn, Drawn::Presented | Drawn::Later(_)) {
+            self.window.set_visible(true);
+            // Window managers take a position asked for at creation as a wish.
+            if let Some(wanted) = self.restore.take()
+                && !self.window.is_maximized()
+                && self.window.outer_position().is_ok_and(|p| p != wanted)
+            {
+                self.window.set_outer_position(wanted);
+            }
+            #[cfg(feature = "dev")]
+            crate::dev::shown(self.id, &self.window);
+            self.report_bounds(clipboard);
+        }
+        #[cfg(all(windows, feature = "native-view"))]
+        self.native_views
+            .sync(&self.window, self.content.native_views());
+    }
+
+    pub(crate) fn update_refresh_rate(&mut self) {
+        let mhz = self
+            .window
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz());
+        self.scheduler.refresh_interval = WindowScheduler::refresh_interval_from_mhz(mhz);
+    }
+
+    pub(crate) fn check_minimized_state(&mut self) {
+        if let Some(min) = self.window.is_minimized() {
+            self.set_minimized(min);
+        }
+    }
+
+    /// Tells the content too: not every system reports a minimized window as
+    /// occluded, and content such as video stops work while it is unseen.
+    pub(crate) fn set_minimized(&mut self, minimized: bool) {
+        if self.scheduler.minimized == minimized {
+            return;
+        }
+        self.scheduler.minimized = minimized;
+        let hidden = self.scheduler.is_hidden_from_compositor();
+        #[cfg(all(windows, feature = "native-view"))]
+        if hidden {
+            self.native_views.hide();
+        }
+        let res = self.content.handle(WindowEvent::Occluded(hidden));
+        if !hidden && res.redraw {
+            self.scheduler.needs_redraw = true;
+        }
+    }
+}
+
+fn ensure_clipboard(slot: &mut Option<arboard::Clipboard>) -> Option<&mut arboard::Clipboard> {
+    if slot.is_none() {
+        *slot = arboard::Clipboard::new().ok();
+    }
+    slot.as_mut()
+}
+
+#[cfg(feature = "clipboard-image")]
+fn write_clipboard_image(clipboard: &mut Option<arboard::Clipboard>, image: &ClipboardImage) {
+    if image.has_valid_len()
+        && let Some(cb) = ensure_clipboard(clipboard)
+    {
+        let _ = cb.set_image(arboard::ImageData {
+            width: image.width as usize,
+            height: image.height as usize,
+            bytes: std::borrow::Cow::Borrowed(&image.rgba),
+        });
+    }
+}
+
+#[cfg(feature = "clipboard-image")]
+fn read_clipboard_image(clipboard: &mut Option<arboard::Clipboard>) -> Option<ClipboardImage> {
+    let data = ensure_clipboard(clipboard)?.get_image().ok()?;
+    let image = ClipboardImage {
+        width: u32::try_from(data.width).ok()?,
+        height: u32::try_from(data.height).ok()?,
+        rgba: std::sync::Arc::from(data.bytes.into_owned()),
+    };
+    image.has_valid_len().then_some(image)
+}
+
+#[cfg(not(feature = "clipboard-image"))]
+fn write_clipboard_image(_: &mut Option<arboard::Clipboard>, _: &ClipboardImage) {
+    missing_clipboard_image_feature();
+}
+
+#[cfg(not(feature = "clipboard-image"))]
+fn read_clipboard_image(_: &mut Option<arboard::Clipboard>) -> Option<ClipboardImage> {
+    missing_clipboard_image_feature();
+    None
+}
+
+/// Says once why nothing happened, so that a missing feature is not a silent failure.
+#[cfg(not(feature = "clipboard-image"))]
+fn missing_clipboard_image_feature() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        eprintln!("mara: images on the clipboard need the `clipboard-image` feature of `mara`");
+    });
+}

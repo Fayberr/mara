@@ -1,0 +1,397 @@
+# Mara architecture
+
+This file is the contract between crates. Code that disagrees with it is a bug in one of the two.
+
+This page describes how Mara is built today. For where it is headed, see the [vision](VISION.md). Anything missing here has not been ruled out.
+
+## Goals
+1. **Show anything.** No visual ceiling, and not just app windows: overlays and parts of the desktop too.
+2. **0% CPU when idle.** The loop sleeps in the OS until input, a timer or a wakeup arrives.
+3. **Low memory.** Below comparable toolkits. The default CPU tier loads no GPU driver; a small window takes about 10 MB.
+4. **Fast builds.** Few dependencies, small crates, no proc macros in the public API.
+5. **Pay only for what is used.** Heavy capabilities sit behind features and load nothing until they are needed.
+6. **Easy to write**, for people and for AI agents: plain functions, concrete types, readable errors.
+
+Windows and Linux (Wayland and X11) are first class. macOS is deferred; keep OS-specific code behind modules.
+
+## Crates
+
+```
+mara-types     geometry, color, SharedStr, input event types          (no dependencies)
+mara-reactive  signals, memos, effects, scopes, UI-thread tasks       (no Mara dependencies)
+mara-scene     display list, layers, damage, GlyphSource trait        -> types
+mara-text      Parley layout, fonts, glyph rasterizers                -> types, scene
+mara-cpu       CPU renderer (RenderMode::LowRam)                      -> types, scene
+mara-gpu       GPU renderer (RenderMode::LowCpu)                      -> types, scene, cpu (coverage masks)
+mara-media     image decoding, animated images, bounded cache          -> types, scene
+mara-ui        node tree, style, layout, input, animation             -> types, reactive, scene, text
+mara-widgets   buttons, inputs, menus, dialogs, lists, theme          -> ui and below, public API only
+mara-platform  winit windows, event loop, presentation, OS hooks      -> types, scene, cpu, gpu (optional)
+mara-webview   optional embedded system browser and fallback          -> ui, widgets, scene
+mara-testing   headless app driver and PNG snapshots                  -> ui, cpu, text
+mara-headless  optional CLI, daemon, scripts, strips, video           -> ui, cpu, testing, png, [gpu]
+mara-picture   picture elements and simple SVG icons                  -> ui, media
+mara-lottie    a player for part of the Lottie format                 -> types, scene
+mara-desktop   tray, notifications, shortcuts, install, updates       -> types, reactive
+mara-dev       live reload while developing                           -> used by mara with `dev`
+mara-ship      packaging, installers, release signing (a tool)        -> desktop
+mara-visuals   picture comparison with a browser (tests only)         -> testing
+mara           facade: App, Window, prelude                           -> ui, widgets, media, platform
+```
+
+Renderers never depend on `mara-ui` or `mara-text`. `mara-ui` never depends on a renderer or on winit,
+so the whole UI runs headless in tests. `mara-gpu` is an optional feature of `mara` (`gpu`): an app
+that does not enable it compiles no GPU code.
+
+## Coordinates and pixels
+- `mara-ui` works in **logical** pixels (f32). The paint step multiplies by the window scale factor.
+- A `Scene` is in **physical** pixels. Renderers never see the scale factor.
+- The paint step snaps box edges to whole physical pixels. Border widths snap to at least 1 physical
+  pixel when non-zero. Text baselines snap to whole pixels unless the text is inside a
+  running transform. Horizontal glyph positions keep quarter-pixel precision.
+- Origin top left, y down.
+
+## Color
+- `Color` is straight-alpha, sRGB-encoded, `f32` per channel.
+- **All blending happens in sRGB-encoded space**, like browsers. Translucent borders and shadows copied
+  from CSS must look the same.
+- Gradients interpolate in premultiplied sRGB by default; `ColorSpace::Oklch` is opt-in per gradient.
+- Glyph coverage gets a contrast/gamma correction based on text color luminance before blending.
+
+## mara-types
+
+```rust
+pub struct Point { pub x: f32, pub y: f32 }
+pub struct Size { pub width: f32, pub height: f32 }
+pub struct Rect { pub x: f32, pub y: f32, pub width: f32, pub height: f32 }
+//  from_ltrb, right(), bottom(), center(), contains(Point), intersect -> Option<Rect>, union,
+//  inset(Insets), outset(f32), is_empty(), round_out()
+pub struct IntRect { pub x: i32, pub y: i32, pub width: i32, pub height: i32 }
+pub struct Insets { pub top: f32, pub right: f32, pub bottom: f32, pub left: f32 } // From<f32>, From<(f32, f32)>
+pub struct Corners { pub top_left: f32, pub top_right: f32, pub bottom_right: f32, pub bottom_left: f32 } // From<f32>
+pub struct Affine(pub [f32; 6]);       // a b c d e f, x' = a x + c y + e, y' = b x + d y + f
+pub struct Homography(pub [f32; 9]);   // row major, a 3D transform applied to a flat layer
+pub struct Transform3d { .. }          // builder: perspective, rotate_x/y/z, translate, scale -> Homography
+pub struct Color { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+//  const rgb8, const rgba8, const hex(u32) (0xRRGGBB), parse("#rgb[a]" | "#rrggbb[aa]"), oklch, with_alpha,
+//  mix (sRGB), mix_oklch, luminance, to_premul_bgra8() -> u32 (0xAARRGGBB)
+pub struct SharedStr;                   // cheap Clone: &'static str or Arc<str>; From<&'static str>, From<String>
+```
+
+Input types (`PointerEvent`, `KeyEvent`, `Key`, `KeyCode`, `Modifiers`, `WheelDelta`, `ImeEvent`,
+`CursorIcon`, `WindowEvent`) also live here so `mara-ui` does not need winit. Printable input is carried
+as text from the OS, never rebuilt from key codes (AltGr, dead keys and IME depend on it).
+
+## mara-scene
+
+A `Scene` is a flat list of ops. Layers are push/pop pairs. Clone is cheap (`Arc` payloads).
+
+```rust
+pub struct Scene { pub size: (u32, u32), pub clear: Color, ops: Vec<Op> }
+
+pub enum Op {
+    Rect(RectOp), Border(BorderOp), Shadow(ShadowOp), Path(PathOp), Glyphs(GlyphRun), Image(ImageOp),
+    Shader(ShaderOp), Video(VideoOp), PushLayer(Layer), PopLayer,
+}
+
+pub struct Shape { pub rect: Rect, pub radii: Corners, pub smoothing: f32 } // smoothing 0 = circle arc, 1 = full squircle
+pub enum Brush { Solid(Color), Linear(Arc<LinearGradient>), Radial(Arc<RadialGradient>), Conic(Arc<ConicGradient>), Image(Arc<ImagePattern>) }
+
+pub struct RectOp   { pub shape: Shape, pub brush: Brush, pub transform: Affine }
+pub struct BorderOp { pub shape: Shape, pub widths: Insets, pub brushes: [Brush; 4], pub style: BorderStyle, pub transform: Affine }
+pub struct ShadowOp { pub shape: Shape, pub color: Color, pub offset: Point, pub blur: f32, pub spread: f32, pub inset: bool, pub transform: Affine }
+pub struct PathOp   { pub path: Arc<Path>, pub paint: PathPaint, pub brush: Brush, pub transform: Affine } // fill rule or stroke with caps, joins, dashes
+pub struct ImageOp  { pub image: Image, pub dest: Shape, pub src: Option<Rect>, pub quality: Sampling, pub opacity: f32, pub transform: Affine }
+pub struct GlyphRun { pub font: FontId, pub size: f32, pub brush: Brush, pub glyphs: Arc<[Glyph]>, pub transform: Affine, pub coords: Arc<[i16]>, pub skew: f32, pub embolden: bool }
+pub struct Glyph    { pub id: u32, pub x: f32, pub y: f32 }
+
+pub struct VideoOp  { pub id: VideoId, pub revision: u64, pub frame: Arc<VideoFrame>, pub dest: Shape, pub src: Option<Rect>, pub mirror: bool, pub opacity: f32, pub transform: Affine }
+
+pub struct Layer {
+    pub bounds: Rect,                 // device space, content outside is clipped away
+    pub clip: Option<Clip>,           // Shape or Path, antialiased
+    pub opacity: f32,                 // applied to the group as a whole
+    pub blend: BlendMode,             // CSS separable and non-separable modes
+    pub filters: Arc<[Filter]>,       // Blur(f32), Brightness, Contrast, Saturate, HueRotate, Grayscale, Invert, DropShadow
+    pub backdrop: Option<Arc<Backdrop>>,
+    pub mask: Option<Mask>,           // brush (gradient) or image, alpha or luminance
+    pub projection: Option<Homography>,
+}
+
+pub struct Backdrop {
+    pub shape: Shape,
+    pub filters: Arc<[Filter]>,       // usually Blur + Saturate
+    pub glass: Option<Glass>,         // edge refraction, thickness, dispersion, rim light, noise
+    pub shader: Option<ShaderEffect>, // reads the filtered backdrop
+}
+```
+
+- A layer with only a `clip` and default everything else must not allocate an off-screen buffer.
+- `Image` is a cheap handle: id, size, revision, premultiplied BGRA8 pixels behind `Arc`. Animated
+  images publish a new revision under the same id.
+
+**Video.** A `VideoFrame` is a single immutable decoded picture: NV12, I420 or BGRA planes (the decoder's
+buffers behind `Arc`) or a shared GPU texture, with color matrix, range, rotation and timestamp.
+Constructors check the size (1 to 16384 a side) and every plane; renderers check again before reading.
+Both tiers take the fixed point matrix, the coordinate mapping, the texel clamps and the tap count from
+`mara-scene`, so they draw the same pixels. `VideoSource` is the `Send` hand-over: one picture, newest
+wins, no queue, one wake per watcher until it has looked, and none for watchers that are not on screen.
+Frames are dropped outside its lock, because dropping one may run the app's buffer return. Damage
+compares `(id, revision)`: equal numbers mean equal pixels.
+- `ShaderEffect { wgsl, uniforms, cpu: Option<CpuShader> }`. On the CPU tier the `cpu` function runs per
+  pixel; without one the effect is skipped and its layer content still draws.
+- `Scene::validate()` reports unbalanced layers. Builders assert it in debug builds.
+
+- `ShadowOp.blur` is the CSS blur radius in physical pixels: sigma = blur / 2. `Filter::Blur` is sigma.
+- `Layer.bounds`, `clip` and `mask` are in the layer's own space, before `projection`.
+
+**Damage.** `DamageTracker::update(&Scene) -> Damage` compares the new op list against the previous one
+using per-op bounds and content hashes. It returns `Damage::None`, `Damage::Full` or a short list of
+`IntRect`. Any damage touching a layer with a blur, filter or backdrop grows to include every pixel that
+effect could change (three sigma for blurs). False positives are fine; a missed pixel is a bug.
+The key test: rendering with damage into the previous frame equals a full render, on random scenes.
+
+`DamageTracker::update_scrolling(&Scene) -> Update` also recognizes content that moved by
+whole pixels inside an upright clip layer, such as a scrolled list. It returns a `Move` (copy the
+pixels of `Move::source()` to `Move::area`) and the damage that remains after the copy. A renderer
+that keeps the previous frame copies first (`mara_cpu::shift`), then paints the damage.
+`Update::then` composes the updates of several frames for a buffer that is older than one.
+Pixels are left to the copy only if every op reaching them is the same drawing moved by exactly that
+distance, or one color covering both places; gradients, patterns, shaders and effects never move.
+So a list over a gradient repaints, and `mara-ui` moves scrolled content by whole device pixels.
+
+**Glyphs.** Renderers ask for bitmaps through this trait, and own their own cache or atlas:
+
+```rust
+pub trait GlyphSource {
+    fn rasterize(&mut self, key: &GlyphKey) -> Option<GlyphBitmap>;
+}
+pub struct GlyphKey { pub font: FontId, pub glyph: u32, pub size: FixedSize, pub subpixel_x: u8 /* 0..4 */, pub mode: GlyphMode /* Gray | Lcd */, .. }
+pub struct GlyphBitmap { pub left: i32, pub top: i32, pub width: u32, pub height: u32, pub format: GlyphFormat /* A8 | Lcd (RGB per pixel) | Bgra */, pub data: Vec<u8> }
+```
+
+LCD mode is used only when the destination is known opaque and there is no rotation or projection.
+Otherwise grayscale. The choice is made per run by the renderer, never per glyph.
+
+## mara-cpu
+- Draws straight into the window buffer (`&mut [u32]`, `0xAARRGGBB` premultiplied), so there is no
+  second full-size copy. Off-screen buffers exist only for layers that need them, are sized to the
+  visible damage, and come from a small pool that shrinks again.
+- Entry point: `CpuRenderer::render(&mut self, &Scene, &Damage, &mut dyn GlyphSource, &mut Target)`.
+- Fast paths for opaque rects, rounded rects (analytic coverage), glyph blits and 1:1 images.
+  Arbitrary paths use device-space curve flattening and a shared analytic scanline coverage module.
+- Shadows of rounded rects use a closed form or a cached nine-patch; other shapes use mask plus blur.
+- Blur is three box passes at small radii and a downsampled version at large radii. The result must
+  change smoothly with radius: animating 0 to 40 px shows no visible steps.
+- Glass, blend modes, masks and projections all work here. They cost CPU only while something under
+  them changes.
+- Caches have byte limits and are exposed through `CpuRenderer::memory() -> MemoryStats`.
+- Video is sampled and converted a row at a time straight into the window buffer. The covered middle
+  is copied; only edges compute coverage.
+
+## mara-gpu
+- One renderer, two thin devices. Scene walking, batching, atlases, passes and caches exist once and talk to
+  an internal `Device` (buffers, textures, pipelines, passes, present). Two implementations: Direct3D 11 through the
+  `windows` crate on Windows, wgpu with only the Vulkan backend on Linux. Reason: `probes/RESULTS.md`.
+- **All shaders are written once, in WGSL.** For D3D11 naga translates them to HLSL (shader model 5.0). Built-in shaders are
+  translated ahead of time and checked in next to a test that proves they are current. App shaders are translated at run time.
+- Same output contract as `mara-cpu`: sRGB blending in non-sRGB (`UNORM`) targets, same coverage, shadow and blur definitions, same
+  glyph contrast step. Every scene in the shared test set is compared with the CPU tier: at most a small difference per
+  channel, listed per scene, never a visible one.
+- Nothing is drawn when nothing changed. Damage limits the work through scissor rectangles.
+- A lost device is rebuilt without the app noticing. If no usable GPU exists the window falls back to the CPU tier.
+- Off-screen textures come from a pool that shrinks when idle. Budgets are visible through `MemoryStats`.
+- Video keeps one texture per plane and source, refilled when the revision changes. A frame larger
+  than the GPU's textures, or a shared texture that cannot be opened, is left out and reported by
+  `Gpu::video_error`; it never fails the frame.
+
+### Edge quality
+
+- Both renderers must pass the same coverage sweep in `crates/mara-cpu/tests/edges.rs`.
+  Compare edge pixels against at least 32x32 supersampling or an equivalently accurate reference.
+  Mean absolute coverage error must be below 0.5%, and the worst pixel below 3%.
+- Apply fill rules to geometry before integrating coverage. Strokes thinner than a device pixel
+  retain their position and area as they move. Quantize only after integrating a pixel.
+- Treat a box fill or image and its adjacent matching border as one surface. Integrate the interior and
+  the rim separately and composite once at the outer edge. Opaque borders at least one device
+  pixel wide can also cover a fill inset to their midpoint. Applying a clip that repeats an
+  existing silhouette must preserve its coverage.
+
+## mara-text
+- Parley for shaping, bidi, line breaking, styled spans, inline boxes and editing. Fontique for system
+  fonts and fallback.
+- `TextSystem` owns fonts and scratch space. `TextSystem::layout(&RichText, &TextStyle, Constraints)`
+  returns `TextLayout`: size, lines, glyph runs, inline box positions, hit testing, caret and selection
+  rects, ellipsis with a maximum line count.
+
+```rust
+pub struct TextSystem;
+impl TextSystem {
+    pub fn new() -> TextSystem;                               // system fonts
+    pub fn with_fonts_only(fonts: Vec<Vec<u8>>) -> TextSystem; // tests: nothing from the system
+    pub fn register_font(&mut self, data: Vec<u8>) -> Vec<SharedStr>; // family names
+    pub fn layout(&mut self, text: &RichText, style: &TextStyle, c: Constraints) -> TextLayout;
+}
+pub struct RichText { pub text: SharedStr, pub spans: Vec<Span>, pub boxes: Vec<InlineBox> } // From<&'static str>, From<String>, From<SharedStr>
+pub struct Span { pub range: Range<usize>, pub style: SpanStyle }    // every field Option: color, background, weight, italic, size, family, underline, strikethrough, letter_spacing, link id
+pub struct InlineBox { pub index: usize, pub id: u64, pub width: f32, pub height: f32 }
+pub struct TextStyle { pub family: SharedStr, pub size: f32, pub weight: u16, pub italic: bool, pub line_height: LineHeight, pub letter_spacing: f32, pub color: Color, pub align: TextAlign, pub wrap: TextWrap, pub max_lines: Option<u32>, pub ellipsis: bool }
+pub struct Constraints { pub max_width: Option<f32>, pub scale: f32 } // sizes in and out are logical, shaping happens at size * scale
+
+impl TextLayout {   // cheap Clone (Arc inside)
+    pub fn size(&self) -> Size;  pub fn min_content_width(&self) -> f32;  pub fn first_baseline(&self) -> f32;
+    pub fn is_truncated(&self) -> bool;
+    pub fn paint(&self, origin_px: Point, out: &mut Scene);   // physical origin; glyph runs plus decorations
+    pub fn hit_test(&self, p: Point) -> TextPosition;         // byte index + affinity, on grapheme boundaries
+    pub fn caret_rect(&self, pos: TextPosition) -> Rect;
+    pub fn selection_rects(&self, range: Range<usize>) -> Vec<Rect>;
+    pub fn boxes(&self) -> &[PlacedBox];                      // id + rect
+    pub fn link_at(&self, p: Point) -> Option<u64>;
+}
+```
+
+- `TextSystem::layout_paragraphs` shapes and caches each paragraph on its own and stacks them behind the same
+  `TextLayout`, so that editing shapes only the paragraph typed in. Editors use it; labels use `layout`.
+- `TextSystem` implements `GlyphSource`. Rasterizers: **FreeType** (the system library) on Linux, **DirectWrite** on Windows.
+  Color glyphs are drawn from the font tables by shared code on both.
+  Hinting is on for unrotated text. Color emoji works.
+
+## mara-media
+- Decodes PNG, JPEG, WebP and GIF (static and animated) from bytes or files to `Image`. Format is
+  detected from content, never from the file name.
+- `ImageLoader` decodes on a small lazily started thread pool that ends when idle, can decode straight to a
+  target size, deduplicates equal requests, supports cancellation, and calls back with a `Send` closure.
+- `ImageCache` holds decoded pixels up to a byte limit (default 32 MB), least recently used first out.
+- Hostile files give an error: limits on dimensions, frame count and total memory.
+- Animated images decode frames on demand and keep at most a few; `Animation::frame_at(time)` gives the
+  image and when the next one is due.
+
+## mara-reactive
+- One runtime per UI thread. `Signal<T>` and `Memo<T>` are `Copy`, `!Send`, and point into a
+  generational arena.
+- Everything reactive belongs to a `Scope`. Disposing a scope disposes its children, effects, signals,
+  tasks, then runs `on_cleanup` callbacks. Unmounting a subtree disposes its scope.
+- `get()` on a disposed signal panics and names the place the signal was created. `try_get()` returns
+  `Option`. `set()` and `update()` on a disposed signal do nothing and return `false`.
+- Reads inside an effect or memo subscribe; `get_untracked()` and `untrack()` do not.
+- Writes are glitch free: an effect never sees a half-updated graph and runs at most once per flush.
+  `batch(|| ..)` groups writes. Event handlers are batched automatically.
+- Memos are lazy and stop propagation when the value is equal.
+- Event handlers run with the scope of their node as owner, so a signal created there is released on
+  unmount.
+- `Signal::sender() -> SignalSender<T>` is `Send`: it queues a write to the UI thread and wakes the
+  loop. Late writes to a disposed signal are dropped.
+- `cx.spawn(future)` runs on the UI thread with a tiny built-in executor and is cancelled with its
+  scope. There is no async runtime dependency.
+- `set()` does not run effects. They run at `Runtime::flush()` or when the outermost `batch` ends, in
+  creation order. `set()` notifies even for an equal value; only memos compare.
+- `mara-ui` runs handlers as `with_owner(scope, || batch(handler))`, and on every wake-up calls
+  `poll_tasks()`, then `flush()`. Per-item scopes for `each` are children of the list's scope, not of
+  the effect that updates it (an effect disposes what it created before each run).
+- An effect cycle panics after 100 rounds and names the effects.
+- The host installs one wake function: `Runtime::set_waker(Arc<dyn Fn() + Send + Sync>)`.
+
+## mara-ui
+
+**Elements.** `Element` is a concrete, owned description. Functions build it, mounting consumes it into
+the retained node tree. Nothing re-runs a view function: updates change nodes in place through signals.
+
+```rust
+fn row_view(cx: Scope, item: Signal<Item>) -> Element
+row() column() stack() grid() text(..) text_rx(..) image(..) svg_path(..) canvas(..)   // -> Element
+button(..) text_input(..) checkbox(..) switch(..) slider(..) select(..) scroll(..)      // -> their builder
+show(cond, |cx| ..)  show_else(..)  each(items, key, |cx, item| ..)  dynamic(|cx| ..)  virtual_list(..)
+```
+
+- Containers use `.child(impl IntoElement)` and `.children(iter)`.
+- Shared style methods live in one trait, `Styled`, implemented by `Element` and every widget builder.
+- **Static and reactive setters are separate:** `.bg(color)` takes a value, `.bg_rx(source)` takes a
+  `Signal<T>`, `Memo<T>` or closure through `trait Reactive<T>`. There is no blanket conversion.
+- State styles: `.hover(|s| s.bg(..))`, `.active(..)`, `.focus_visible(..)`, `.disabled_style(..)`.
+- Transitions: `.transition(Transition::new([Prop::Bg, Prop::Transform], ms(150), Ease::OUT))`, springs with
+  `Spring::new(stiffness, damping)`. Interrupting an animation continues from the current value and
+  velocity. Enter and exit animations delay unmount until they finish.
+- Lengths: plain `f32` is logical px; `pct(50.0)`, `auto()`, `fr(1.0)`.
+
+**Tree.** Generational arena of nodes: style, computed style, layout, paint cache, handlers, scope.
+Dirty flags (style, layout, paint) go up the tree, so an unchanged subtree costs nothing.
+
+**Layout.** Taffy: flex, grid, block, absolute, scroll containers. Text measures through `mara-text`.
+
+**Input.** Hit testing respects transforms, clips, rounded corners and `z_index`. Events capture down and
+bubble up, with `stop_propagation()` and pointer capture. Focus: Tab order, focus trap, `focus_visible`
+only from the keyboard. Overlays (menus, tooltips, dialogs, popovers) render above everything in the
+window with collision-aware placement.
+
+- Positive `WheelDelta` y scrolls toward the top.
+- `absolute` is relative to the direct parent.
+- The waker is per UI thread and wakes the event loop, which then asks every window for its next frame.
+
+**Host interface.** `Ui::new(root, UiConfig)` builds a tree. It implements `WindowContent`, the trait a
+platform or a test drives. The trait lives in `mara-scene::host`, so `mara-platform` does not depend on
+`mara-ui`:
+
+```rust
+pub trait WindowContent {
+    fn handle(&mut self, event: WindowEvent) -> EventResult;
+    fn frame(&mut self, now: Instant) -> Frame<'_>;     // flush effects, tick animations, layout, paint
+    fn next_wakeup(&self) -> Wakeup;                    // Idle | At(Instant) | NextFrame
+    fn take_requests(&mut self) -> Vec<HostRequest>;    // cursor, clipboard, IME area, window commands
+    fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>);
+}
+pub struct Frame<'a> { pub scene: &'a Scene, pub glyphs: &'a mut dyn GlyphSource }
+```
+
+`Wakeup::Idle` is the normal state. Only a running animation returns `NextFrame`. A blinking caret uses `At`.
+
+**Accessibility.** Widgets set a role, name, value and actions on their node from the start. AccessKit
+connects them to the OS behind the `access` feature.
+
+## mara-widgets
+- Built only on the public API of `mara-ui`. If a widget needs something private, the public API is
+  missing something and gets extended.
+- `Theme` is a plain struct of tokens (colors, radii, spacing, type scale, motion) provided through
+  context as a signal, with a light and a dark default. Switching it updates in place.
+- Every widget is a builder that implements `Styled`, so an app can restyle any of them.
+- Every widget works fully by keyboard, sets its accessibility role, and has a visible keyboard focus.
+  The ring is two bands, `Theme::focus_ring`: the theme's color outside white or black. While the two
+  contrast 9:1, one of them has 3:1 against any background, so it holds over pictures and glass.
+
+## mara-platform
+- winit for windows and input, softbuffer for the CPU tier. The CPU tier honors buffer age, copies
+  scrolled pixels within the buffer and presents only what changed. The GPU tier paints damage only.
+- Windows hook: frameless window with real shadow, resize borders, Snap Layouts on the maximize button,
+  dark title bar, no white flash before the first frame.
+- The window is shown only after its first frame is ready.
+- `RenderMode::{LowRam, LowCpu, Auto}` is chosen at startup. `Auto` starts as `LowRam` and promotes if a
+  window needs a GPU-only shader. Without the `gpu` feature `LowCpu` returns a clear error.
+- The GPU tier compiles exactly one backend per OS: Direct3D 11 on Windows, wgpu with Vulkan on Linux.
+
+## mara-webview
+
+- The opt-in facade feature adds WebView2 on Windows and a browser fallback
+  on Linux. No browser engine runs or loads when a leaf is constructed.
+- The optional native-view host contract exports physical window-space
+  placement, visibility and focus from UI layout. The platform attaches
+  a child only when first visible, updates its clipping and focus on the
+  window thread, and closes it before destroying the window. Native views
+  are outside the renderer's display list and consume no renderer state.
+- Windowed WebView2 keeps mouse, touch, keyboard and IME handling in the
+  system. DirectComposition hosting requires manual event forwarding,
+  pointer capture and cursor integration, and composition with both Mara
+  presenters. It would also require a plan for effects that read back the
+  main surface. A clipped HWND plus a temporary preview for overlapping
+  inline overlays keeps those contracts separate.
+- A Linux helper could isolate a separately installed engine but would
+  still need a cross-process texture, input, IME and accessibility protocol
+  under Wayland. Embedding a foreign X11 window does not give that contract
+  on Wayland. The supported Linux integration is the system browser, with
+  an app-owned loopback callback where the identity provider supports it.
+  Mara links no WebKitGTK.
+
+
+## Testing
+- `mara-testing::TestApp` mounts a view headless with a fake clock: `click("Save")`, `type_text`, `key`,
+  `advance(ms)`, `snapshot("name")`. Queries go by text, role or `test_id`.
+- Tests use fonts checked into `assets/test-fonts` (OFL licensed), never system fonts.
+- Headless tests are a safety net. Visible work is only finished once it has been looked at on a real screen.

@@ -1,0 +1,240 @@
+//! A virtual list in the node tree: taking new data and choosing which rows to
+//! mount.
+
+use super::heights::Anchor;
+use super::view::{Seek, Window};
+use super::{Heights, RowAlign, Rows, ViewHook, VirtualSpec};
+use crate::tree::{NodeId, NodeKind, Tree};
+use mara_types::Point;
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+/// Rows this far outside the view are mounted too.
+const OVERSCAN: f32 = 200.0;
+
+pub(crate) enum VirtualUpdate {
+    Attach(Rc<RefCell<dyn Rows>>),
+    /// The rows that follow belong to something else: start over.
+    Reset,
+    Rows(Vec<u64>),
+}
+
+pub(crate) struct VirtualState {
+    pub heights: Heights,
+    source: Option<Rc<RefCell<dyn Rows>>>,
+    pub mounted: Range<usize>,
+    /// The data changed, so the mounted rows must be listed again.
+    stale: bool,
+    /// Taken before the data changed, for the next layout.
+    pub anchor: Option<Anchor>,
+    /// Sent to the end, which moves as rows there get measured.
+    pub seek_end: bool,
+    /// Just reset: the next rows are not anchored to the old ones.
+    reset: bool,
+    /// A row being scrolled to.
+    seek: Option<Seek>,
+    pub hook: Option<ViewHook>,
+    /// The ids of the first and last row last reported, and where the first was.
+    pub reported: Option<(Option<u64>, Option<u64>, f32)>,
+}
+
+impl VirtualState {
+    pub fn new(spec: &VirtualSpec) -> Self {
+        Self {
+            heights: Heights::new(spec.estimate),
+            source: None,
+            mounted: 0..0,
+            stale: false,
+            anchor: None,
+            seek_end: false,
+            reset: false,
+            seek: None,
+            hook: spec.seen.clone(),
+            reported: None,
+        }
+    }
+}
+
+impl VirtualState {
+    pub fn source(&self) -> Option<Rc<RefCell<dyn Rows>>> {
+        self.source.clone()
+    }
+}
+
+impl Tree {
+    /// An update from the rows fragment, which belongs to the list above it.
+    pub fn apply_virtual(&mut self, fragment: NodeId, update: VirtualUpdate) {
+        let Some(list) = self.nodes.get(fragment).and_then(|n| n.parent) else {
+            return;
+        };
+        let Some(node) = self.nodes.get_mut(list) else {
+            return;
+        };
+        let scroll = node.scroll.y;
+        let NodeKind::VirtualList(state) = &mut node.kind else {
+            return;
+        };
+        match update {
+            VirtualUpdate::Attach(source) => {
+                state.source = Some(source);
+                self.virtual_lists.insert(list);
+            }
+            VirtualUpdate::Reset => {
+                state.heights = Heights::new(state.heights.estimate());
+                state.anchor = None;
+                state.seek_end = false;
+                state.seek = None;
+                state.reported = None;
+                state.reset = true;
+                node.scroll = Point::ZERO;
+                if let Some(scroller) = &mut node.scroller {
+                    scroller.stop();
+                    // A list that follows its end starts there again.
+                    scroller.settled = false;
+                }
+                self.mark_layout(list);
+            }
+            VirtualUpdate::Rows(ids) => {
+                if !std::mem::take(&mut state.reset) && state.anchor.is_none() {
+                    state.anchor = state.heights.anchor(scroll);
+                }
+                state.heights.set_rows(ids);
+                state.stale = true;
+                self.mark_layout(list);
+            }
+        }
+    }
+
+    /// Mounts the rows each list now shows. Returns whether any list changed.
+    pub fn mount_rows(&mut self, window_height: f32) -> bool {
+        let lists: Vec<NodeId> = self.virtual_lists.iter().copied().collect();
+        let mut changed = false;
+        for id in lists {
+            let Some(node) = self.nodes.get_mut(id) else {
+                self.virtual_lists.remove(&id);
+                continue;
+            };
+            let mut scroll = node.scroll.y;
+            let max = node.scroll_max.y;
+            let seeking = matches!(&node.kind, NodeKind::VirtualList(s) if s.seek_end);
+            let glide = node.scroller.as_ref().and_then(|s| s.target());
+            if seeking {
+                if let Some(target) = glide {
+                    // Gliding there: aim at where the end has moved to.
+                    if (target.y - max).abs() > 0.5 {
+                        self.scroll_to(id, Point::new(target.x, max), true);
+                        changed = true;
+                    }
+                } else if scroll < max - 0.5 {
+                    scroll = max;
+                    node.scroll.y = max;
+                    self.paint_dirty = true;
+                    changed = true;
+                }
+            }
+            let Some(node) = self.nodes.get_mut(id) else {
+                continue;
+            };
+            let gliding = node.scroller.as_ref().is_some_and(|s| s.target().is_some());
+            // A list as tall as its content would otherwise mount everything.
+            let view = node.layout.size.height.min(window_height);
+            let layout = node.layout;
+            let padding = layout.padding.top;
+            let NodeKind::VirtualList(state) = &mut node.kind else {
+                continue;
+            };
+            // A row being scrolled to moves as the rows around it are measured.
+            let mut seek = state.seek.take();
+            let window = Window {
+                height: layout.size.height - layout.border.top - layout.border.bottom,
+                padding_top: padding,
+                padding_bottom: layout.padding.bottom,
+            };
+            let target = seek
+                .as_mut()
+                .and_then(|seek| seek.target(&state.heights, window, max));
+            let arrived = target.is_none_or(|t| (t - scroll).abs() <= 0.5);
+            if let Some(target) = target.filter(|_| !arrived) {
+                scroll = target;
+                node.scroll.y = target;
+                self.paint_dirty = true;
+                changed = true;
+            }
+            let count = state.heights.len();
+            let range = if count == 0 {
+                0..0
+            } else {
+                // Row positions count from below the padding.
+                let from = f64::from((scroll - padding - OVERSCAN).max(0.0));
+                let to = f64::from((scroll - padding + view + OVERSCAN).max(0.0));
+                state.heights.index_at(from)..state.heights.index_at(to) + 1
+            };
+            if !arrived || state.stale || range != state.mounted {
+                state.seek = seek.filter(|_| target.is_some());
+            }
+            if !state.stale && range == state.mounted {
+                // Everything at the end has been measured by now.
+                state.seek_end &= gliding || scroll < max - 0.5;
+                continue;
+            }
+            state.stale = false;
+            state.mounted = range.clone();
+            if let Some(source) = state.source.clone() {
+                source.borrow_mut().mount(range);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Before a list is scrolled: whether to jump instead of gliding, and
+    /// whether the target is the end.
+    pub fn aim_list(&mut self, id: NodeId, offset: Point) -> bool {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return false;
+        };
+        let (current, max, height) = (node.scroll.y, node.scroll_max.y, node.layout.size.height);
+        let NodeKind::VirtualList(state) = &mut node.kind else {
+            return false;
+        };
+        state.seek = None;
+        state.seek_end = offset.y >= max - 0.5 && offset.y > current;
+        // Rows far away are not there to be seen passing, and have only
+        // estimated heights.
+        (offset.y - current).abs() > 2.0 * height.max(1.0)
+    }
+
+    /// Keeps a list at its end while the rows there are measured.
+    pub fn seek_end(&mut self, id: NodeId) {
+        if let Some(NodeKind::VirtualList(state)) = self.nodes.get_mut(id).map(|n| &mut n.kind) {
+            state.seek_end = true;
+            self.paint_dirty = true;
+        }
+    }
+
+    /// Jumps to a row. Not a glide: rows on the way have only estimated heights.
+    pub fn scroll_to_row(&mut self, id: NodeId, index: usize, align: RowAlign) {
+        let Some(node) = self.nodes.get_mut(id) else {
+            return;
+        };
+        let NodeKind::VirtualList(state) = &mut node.kind else {
+            return;
+        };
+        let Some(row) = state
+            .heights
+            .id(index.min(state.heights.len().saturating_sub(1)))
+        else {
+            return;
+        };
+        state.seek = Some(Seek::new(row, align));
+        state.seek_end = false;
+        state.anchor = None;
+        if let Some(scroller) = &mut node.scroller {
+            scroller.stop();
+            scroller.wake(None);
+        }
+        // The offset is set once the list next chooses its rows.
+        self.paint_dirty = true;
+    }
+}

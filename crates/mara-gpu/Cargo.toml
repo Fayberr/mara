@@ -1,0 +1,52 @@
+[package]
+name = "mara-gpu"
+description = "Mara's GPU renderer: Direct3D 11 on Windows, wgpu with Vulkan elsewhere"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-scene.workspace = true
+# Path and dash coverage: the same code, so that both tiers draw the same edges.
+mara-cpu.workspace = true
+# Window handles for swapchains and surfaces.
+raw-window-handle.workspace = true
+
+# wgpu brings naga, which also validates app shaders with line numbers.
+[target.'cfg(not(windows))'.dependencies]
+wgpu.workspace = true
+naga = { workspace = true, features = ["wgsl-in"] }
+
+# Direct3D 11 directly; naga translates app shaders to HLSL at run time.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_LibraryLoader",
+] }
+naga = { workspace = true, features = ["wgsl-in", "hlsl-out"] }
+
+[dev-dependencies]
+png.workspace = true
+
+# The test that checked-in HLSL is current runs on every platform.
+[target.'cfg(not(windows))'.dev-dependencies]
+naga = { workspace = true, features = ["wgsl-in", "hlsl-out"] }
+
+# examples/compile_shaders calls the HLSL compiler directly; the shared
+# texture test stands in for a decoder, whose NT handles need Win32_Security.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Security",
+] }
+
+[lints]
+workspace = true

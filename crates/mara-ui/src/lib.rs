@@ -1,0 +1,139 @@
+//! Mara's UI layer: elements, the retained node tree, style, layout, painting
+//! and input. It draws into a [`mara_scene::Scene`] and knows nothing about
+//! windows or renderers.
+//!
+//! A view is a plain function that returns an [`Element`]. It runs once; later
+//! changes reach the tree through signals.
+//!
+//! ```
+//! use mara_reactive::Scope;
+//! use mara_ui::prelude::*;
+//!
+//! fn counter(cx: Scope) -> Element {
+//!     let count = cx.signal(0);
+//!     column()
+//!         .padding(16.0)
+//!         .gap(8.0)
+//!         .child(text_rx(move || format!("Count: {}", count.get())).font_size(24.0))
+//!         .child(
+//!             row()
+//!                 .padding((8.0, 12.0))
+//!                 .radius(8.0)
+//!                 .bg(Color::hex(0x2563eb))
+//!                 .color(Color::WHITE)
+//!                 .hover(|s| s.bg(Color::hex(0x1d4ed8)))
+//!                 .on_click(move || count.update(|c| *c += 1))
+//!                 .child("Increment"),
+//!         )
+//! }
+//!
+//! let ui = Ui::new(counter, UiConfig::default());
+//! assert!(ui.find_text("Count: 0").is_some());
+//! ```
+
+mod access;
+mod anim;
+mod bounds;
+mod element;
+mod events;
+mod file_drop;
+mod focus_restore;
+mod fonts;
+mod host;
+mod input;
+mod inspect;
+mod layout;
+mod leaf;
+#[cfg(feature = "native-view")]
+mod native_view;
+mod overlay;
+mod paint;
+mod port;
+mod query;
+mod scroll;
+mod selection;
+mod style;
+mod text;
+mod tree;
+mod ui;
+mod units;
+mod views;
+mod virtual_list;
+
+pub use access::{AccessAction, AccessNode, AccessRole, AccessScroll, AccessState, AccessTree};
+pub use anim::{
+    Animatable, Animated, Ease, Keyframes, Prop, Spring, Timing, Transition, animated, ms,
+};
+pub use bounds::BoundsRef;
+pub use element::{Element, Interactive, IntoElement};
+pub use events::{Event, FocusExt, FocusHandle};
+pub use fonts::font_families;
+pub use inspect::{NodeInspect, NodeKindInfo, TextLayoutInfo, TextLineInfo};
+pub use leaf::{Leaf, LeafCx, leaf};
+pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
+pub use paint::Painter;
+pub use port::{
+    copy_to_clipboard, focus, high_contrast, reduced_motion, set_reduced_motion, set_zoom,
+};
+pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo};
+pub use style::{
+    Background, BorderColors, Filters, Gradient, ImageFit, Role, Shadow, Shadows, StateStyle,
+    Stops, StyleParts, Styled, TextStroke, TouchAction, conic_gradient, linear_gradient,
+    radial_gradient, weight,
+};
+pub use text::{
+    BoxAlign, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign, TextStyle, TextWrap,
+    WrapStyle,
+};
+pub use tree::NodeId;
+pub use ui::{Ui, UiConfig, UiStats};
+pub use units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
+pub use units::{auto, fr, grid_span, pct};
+pub use views::*;
+pub use virtual_list::{RowAlign, RowsInView, virtual_list};
+
+#[cfg(unix)]
+pub use mara_scene::DmaBufPlane;
+pub use mara_scene::{
+    BlendMode, BorderStyle, ColorMatrix, ColorRange, Filter, Glass, Image, ImageId, LineCap,
+    LineJoin, Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor,
+    VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
+};
+pub use mara_types::{
+    ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest, DragResult,
+    FileDropEvent, ImeEvent, Key, KeyCode, KeyEvent, Modifiers, Point, PointerButton, PointerType,
+    Rect, SharedStr, Size, Transform3d, WheelDelta,
+};
+
+/// Everything a view function usually needs.
+pub mod prelude {
+    pub use crate::BoundsRef;
+    pub use crate::TextStroke;
+    pub use crate::font_families;
+    pub use crate::{
+        Align, Background, BlendMode, BorderStyle, ClipboardImage, Color, Corners, CursorIcon,
+        DataDropEvent, DragData, DragRequest, DragResult, Edges, Element, Event, FileDropEvent,
+        Filter, Glass, Image, ImageFit, ImageId, ImeEvent, Interactive, IntoElement, Justify, Key,
+        KeyCode, KeyEvent, Length, LineHeight, Modifiers, NodeId, Overflow, Point, PointerButton,
+        PointerType, Position, Rect, Role, Shadow, Shadows, SharedStr, Size, StateStyle, Styled,
+        TextAlign, TouchAction, Tracks, Transform3d, Ui, UiConfig, WheelDelta, auto, canvas,
+        column, conic_gradient, divider, dynamic, each, fr, grid, grid_span, image, image_rx,
+        inline, linear_gradient, path, pct, radial_gradient, rich_text, rich_text_rx, row, show,
+        show_else, spacer, span, stack, svg_path, text, text_rx, video, video_rx, weight,
+    };
+    pub use crate::{
+        Animated, Ease, FocusExt, FocusHandle, Keyframes, Prop, Spring, Timing, Transition,
+        animated, ms,
+    };
+    pub use crate::{Leaf, LeafCx, leaf};
+    pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
+    pub use crate::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
+    pub use crate::{RichText, Span, SpanStyle, TextStyle, TextWrap, WrapStyle};
+    pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};
+    pub use crate::{VideoFrame, VideoPlane, VideoSource};
+    pub use mara_reactive::{
+        Memo, Reactive, Scope, Signal, SignalSender, TimerHandle, batch, channel, effect, memo,
+        on_cleanup, oneshot, provide_context, signal, sleep, spawn, untrack, use_context,
+        with_owner,
+    };
+}

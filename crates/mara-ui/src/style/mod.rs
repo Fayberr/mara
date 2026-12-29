@@ -1,0 +1,45 @@
+//! Style properties: what elements declare and what layout and paint read.
+
+mod computed;
+mod parts;
+mod shared;
+mod table;
+mod types;
+
+pub(crate) use computed::{Computed, Inherited, PaintStyle};
+pub use parts::StyleParts;
+pub(crate) use table::Setting;
+pub use table::Styled;
+pub(crate) use types::GradientKind;
+pub use types::*;
+
+/// Which interaction state a set of properties belongs to, in the order they apply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum StateKind {
+    Hover,
+    Focus,
+    FocusVisible,
+    Active,
+    Disabled,
+    /// Where an element comes from when it appears.
+    Enter,
+    /// Where it goes before it is removed.
+    Exit,
+}
+
+/// The argument of `hover`, `active` and the other state styles.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let item = row().hover(|s| s.bg(Color::hex(0xf1f5f9)).radius(6.0));
+/// ```
+#[derive(Debug, Default)]
+pub struct StateStyle {
+    pub(crate) parts: StyleParts,
+}
+
+impl Styled for StateStyle {
+    fn style_parts(&mut self) -> &mut StyleParts {
+        &mut self.parts
+    }
+}

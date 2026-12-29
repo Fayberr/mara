@@ -1,0 +1,53 @@
+//! Mara's themed widgets.
+//!
+//! Every widget is a builder that takes [`Styled`](mara_ui::Styled) calls, works
+//! by keyboard and reads its colors from the [`Theme`] in context, so switching
+//! the theme restyles it in place.
+
+mod button;
+mod dialog;
+mod display;
+mod field;
+pub mod icons;
+mod items;
+mod menu;
+mod popover;
+mod reorder;
+mod select;
+mod slider;
+mod style;
+mod surface;
+mod tabs;
+mod theme;
+mod toast;
+mod toggle;
+mod tooltip;
+
+pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
+pub use dialog::{Confirm, Dialog, confirm, dialog};
+pub use display::{
+    Avatar, Badge, Card, Link, Spinner, Tone, avatar, badge, card, divider, label, link, progress,
+    spinner,
+};
+pub use field::{
+    Insertion, SpellCheck, Suggestion, SuggestionReply, Suggestions, TextArea, TextHandle,
+    TextHandleExt, TextInput, rich_text_area, text_area, text_input,
+};
+pub use items::{EmptyState, ListItem, empty_state, kbd, list_item, sidebar_item};
+/// The content of a [`rich_text_area`].
+pub use mara_text::{Document, OBJECT, Piece, TextObject};
+/// What [`TextArea::highlight`] returns.
+pub use mara_text::{Span, SpanStyle};
+pub use menu::{ContextMenu, Menu, MenuItem, MenuItems, context_menu, menu, menu_item, menu_items};
+pub use popover::{Popover, popover};
+pub use reorder::{Move, Reorder};
+pub use select::{Combobox, Select, combobox, select};
+pub use slider::{Slider, slider};
+pub use tabs::{Segmented, Tabs, segmented, tabs};
+pub use theme::{
+    ControlHeights, Motion, Palette, Radii, Spacing, Theme, TypeScale, provide_theme, themed,
+    use_theme,
+};
+pub use toast::{Toast, ToastId, Toasts, toast, toaster};
+pub use toggle::{Checkbox, RadioGroup, Switch, checkbox, radio_group, switch};
+pub use tooltip::{tooltip, tooltip_with_keys};

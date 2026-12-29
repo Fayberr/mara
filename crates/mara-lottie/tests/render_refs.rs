@@ -1,0 +1,162 @@
+use mara_cpu::{CpuRenderer, Damage, Target};
+use mara_lottie::Lottie;
+use mara_scene::{GlyphBitmap, GlyphKey, GlyphSource, Scene, SceneBuilder};
+use mara_types::{Color, Rect};
+
+struct NoGlyphs;
+impl GlyphSource for NoGlyphs {
+    fn rasterize(&mut self, _key: &GlyphKey) -> Option<GlyphBitmap> {
+        None
+    }
+}
+
+fn render_to_rgba(lottie: &Lottie, frame: f32, w: u32, h: u32) -> Vec<u8> {
+    let mut scene = Scene::new((w, h), Color::rgb8(10, 10, 20));
+    lottie.render_frame(frame, Rect::new(0.0, 0.0, w as f32, h as f32), &mut scene);
+    let _ = std::mem::size_of::<SceneBuilder>();
+    let mut pixels = vec![0u32; (w * h) as usize];
+    let mut renderer = CpuRenderer::new();
+    let mut target = Target::new(&mut pixels, w, h);
+    renderer.render(&scene, &Damage::Full, &mut NoGlyphs, &mut target);
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for px in pixels {
+        let a = ((px >> 24) & 0xFF) as u8;
+        let r = ((px >> 16) & 0xFF) as u8;
+        let g = ((px >> 8) & 0xFF) as u8;
+        let b = (px & 0xFF) as u8;
+        rgba.extend_from_slice(&[r, g, b, a]);
+    }
+    rgba
+}
+
+fn px(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * w + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+}
+
+#[test]
+fn eased_moving_circle_matches_reference_positions() {
+    let json = r##"{
+        "w": 100, "h": 100, "fr": 60, "ip": 0, "op": 60,
+        "layers": [{
+            "ty": 4, "ind": 1, "ip": 0, "op": 60,
+            "ks": {
+                "a": {"a": 0, "k": [0, 0]},
+                "p": {
+                    "a": 1,
+                    "k": [
+                        {"t": 0, "s": [20, 50], "e": [80, 50], "o": {"x": 0.42, "y": 0.0}, "i": {"x": 0.58, "y": 1.0}},
+                        {"t": 60, "s": [80, 50]}
+                    ]
+                },
+                "s": {"a": 0, "k": [100, 100]},
+                "r": {"a": 0, "k": 0},
+                "o": {"a": 0, "k": 100}
+            },
+            "shapes": [{
+                "ty": "gr",
+                "it": [
+                    {"ty": "el", "p": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [24, 24]}},
+                    {"ty": "fl", "c": {"a": 0, "k": [1, 0, 0, 1]}, "o": {"a": 0, "k": 100}},
+                    {"ty": "tr", "a": {"a": 0, "k": [0, 0]}, "p": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}
+                ]
+            }]
+        }]
+    }"##;
+    let lottie = Lottie::parse(json).unwrap();
+    let f0 = render_to_rgba(&lottie, 0.0, 100, 100);
+    let f30 = render_to_rgba(&lottie, 30.0, 100, 100);
+    let f59 = render_to_rgba(&lottie, 59.99, 100, 100);
+    let f60 = render_to_rgba(&lottie, 60.0, 100, 100);
+
+    // At frame 0 circle is centered at (20, 50).
+    assert_eq!(px(&f0, 100, 20, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&f0, 100, 80, 50), [10, 10, 20, 255]);
+
+    // Symmetric ease-in-out at t=0.5 puts circle exactly at (50, 50).
+    assert_eq!(px(&f30, 100, 50, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&f30, 100, 20, 50), [10, 10, 20, 255]);
+
+    // Just before exclusive out-point 60, circle is centered at (80, 50).
+    assert_eq!(px(&f59, 100, 80, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&f59, 100, 20, 50), [10, 10, 20, 255]);
+
+    // At exclusive out-point 60, layer is hidden.
+    assert_eq!(px(&f60, 100, 80, 50), [10, 10, 20, 255]);
+}
+
+#[test]
+fn trim_path_gradient_and_mask_render_expected_pixels() {
+    let json = r##"{
+        "w": 100, "h": 100, "fr": 60, "ip": 0, "op": 60,
+        "layers": [
+            {
+                "ty": 4, "ind": 1, "ip": 0, "op": 60,
+                "ks": {"p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}},
+                "shapes": [{
+                    "ty": "gr",
+                    "it": [
+                        {"ty": "sh", "ks": {"a": 0, "k": {"c": false, "v": [[10, 85], [90, 85]], "i": [[0,0],[0,0]], "o": [[0,0],[0,0]]}}},
+                        {"ty": "tm", "s": {"a": 0, "k": 0}, "e": {"a": 0, "k": 50}, "o": {"a": 0, "k": 0}},
+                        {"ty": "st", "c": {"a": 0, "k": [0, 1, 0, 1]}, "o": {"a": 0, "k": 100}, "w": {"a": 0, "k": 6}},
+                        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}}
+                    ]
+                }]
+            },
+            {
+                "ty": 4, "ind": 2, "ip": 0, "op": 60,
+                "masksProperties": [{
+                    "mode": "a",
+                    "pt": {"a": 0, "k": {"c": true, "v": [[0, 0], [50, 0], [50, 60], [0, 60]], "i": [[0,0],[0,0],[0,0],[0,0]], "o": [[0,0],[0,0],[0,0],[0,0]]}},
+                    "o": {"a": 0, "k": 100}
+                }],
+                "ks": {"p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}},
+                "shapes": [{
+                    "ty": "gr",
+                    "it": [
+                        {"ty": "rc", "p": {"a": 0, "k": [50, 30]}, "s": {"a": 0, "k": [80, 40]}, "r": {"a": 0, "k": 0}},
+                        {"ty": "gf", "t": 1, "s": {"a": 0, "k": [10, 30]}, "e": {"a": 0, "k": [90, 30]}, "g": {"p": 2, "k": {"a": 0, "k": [0, 1, 0, 0, 1, 0, 0, 1]}}, "o": {"a": 0, "k": 100}},
+                        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}}
+                    ]
+                }]
+            }
+        ]
+    }"##;
+    let lottie = Lottie::parse(json).unwrap();
+    let img = render_to_rgba(&lottie, 0.0, 100, 100);
+
+    // Trim 0..50% draws left half of line (x=30) and leaves right half (x=70) empty.
+    assert_eq!(px(&img, 100, 30, 85), [0, 255, 0, 255]);
+    assert_eq!(px(&img, 100, 70, 85), [10, 10, 20, 255]);
+
+    // Masked linear gradient: inside mask (x=15, y=30) is mostly red; outside mask (x=80, y=30) is background.
+    let left_grad = px(&img, 100, 15, 30);
+    assert!(left_grad[0] > 200 && left_grad[2] < 60, "got {left_grad:?}");
+    assert_eq!(px(&img, 100, 80, 30), [10, 10, 20, 255]);
+}
+
+#[test]
+fn precomp_and_malformed_json_behave_safely() {
+    let json = r##"{
+        "w": 64, "h": 64, "fr": 30, "ip": 0, "op": 30,
+        "assets": [{
+            "id": "comp_0",
+            "layers": [{
+                "ty": 1, "sc": "#0000ff", "sw": 20, "sh": 20, "ip": 0, "op": 30,
+                "ks": {"p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}
+            }]
+        }],
+        "layers": [{
+            "ty": 0, "refId": "comp_0", "ip": 0, "op": 30,
+            "ks": {"p": {"a": 0, "k": [20, 20]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}
+        }]
+    }"##;
+    let lottie = Lottie::parse(json).unwrap();
+    let img = render_to_rgba(&lottie, 0.0, 64, 64);
+    assert_eq!(px(&img, 64, 30, 30), [0, 0, 255, 255]);
+    assert_eq!(px(&img, 64, 5, 5), [10, 10, 20, 255]);
+
+    assert!(Lottie::parse("").is_err());
+    assert!(Lottie::parse("{bad").is_err());
+    assert!(Lottie::parse(&"[".repeat(120)).is_err());
+}

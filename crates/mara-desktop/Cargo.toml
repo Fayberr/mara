@@ -1,0 +1,54 @@
+[package]
+name = "mara-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "update_flow"
+required-features = ["update"]
+
+[features]
+default = []
+# Opt-in signed auto-update flow (audited Ed25519 + SHA-256 crates).
+update = ["dep:ed25519-dalek", "dep:sha2"]
+# Default HTTPS transport for `mara_desktop::update` (uses OS TLS: Schannel on Windows, OpenSSL on Linux).
+update-http = ["update", "dep:ureq"]
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
+sha2 = { version = "0.10", default-features = false, features = ["std"], optional = true }
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "gzip"], optional = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { workspace = true, features = ["randr", "screensaver"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Foundation_Collections",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

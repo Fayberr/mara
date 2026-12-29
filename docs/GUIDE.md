@@ -1,0 +1,2217 @@
+# Mara Guide
+
+Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is for: [VISION.md](VISION.md). A view function runs once to build an `Element` tree. After that, signal updates modify mounted nodes in place.
+
+## Contents
+
+- [From an empty project to a reading list](#from-an-empty-project-to-a-reading-list)
+- [Signals and ownership](#signals-and-ownership)
+- [Layout](#layout)
+- [Styling and state styles](#styling-and-state-styles)
+- [Theme](#theme)
+- [Lists](#lists)
+- [Text and rich text](#text-and-rich-text)
+- [Input and focus](#input-and-focus)
+- [Touch, touchpad and pen](#touch-touchpad-and-pen)
+- [Several monitors](#several-monitors)
+- [Rich text editing with objects](#rich-text-editing-with-objects)
+- [Animation](#animation)
+- [Overlays](#overlays)
+- [Async work and threads](#async-work-and-threads)
+- [Custom drawing with canvas](#custom-drawing-with-canvas)
+- [Video](#video)
+- [Testing](#testing)
+- [Performance and memory](#performance-and-memory)
+- [Build speed](#build-speed)
+- [Desktop integration](#desktop-integration)
+- [Live reload](#live-reload)
+- [Accessibility (screen readers)](#accessibility-screen-readers)
+- [Dragging data out](#dragging-data-out)
+- [Ship your app](#ship-your-app)
+- [Web view](#web-view)
+
+## From an empty project to a reading list
+
+Start a new binary crate and add `mara`:
+
+```text
+cargo new reading-list
+cd reading-list
+```
+
+In `Cargo.toml`, depend on `mara` and, if you want headless tests, add `mara-testing` as a dev-dependency. Mara is not on crates.io yet, so point at the repository (or at a local checkout with `path`):
+
+```toml
+[dependencies]
+mara = { git = "https://github.com/Fayberr/mara" }
+
+[dev-dependencies]
+mara-testing = { git = "https://github.com/Fayberr/mara" }
+```
+
+The finished reading list app supports adding books, filtering by status and search text, inline editing (with Save, Cancel, and Escape), deleting, switching between light and dark themes, and saving to a JSON-like text file with hand-written serialization and parsing (no extra dependencies).
+
+Key ideas in the app:
+
+- `Store` groups `Copy` signal handles so row views and buttons share state without `Rc<RefCell<...>>`.
+- `format_books` and `parse_books` read and write one JSON object per line with string escaping and no `unwrap()`.
+- `cx.effect` saves whenever `books` changes.
+- `each(visible, |b| b.id, ...)` keeps mounted rows alive across edits and filters.
+- `book_row` returns `impl IntoElement` because `card()` returns `Card`, not `Element`.
+- `themed(theme, ...)` provides the theme signal and paints the window background and base text styles.
+
+Full app (`crates/mara/examples/guide_reading_list.rs`):
+
+```rust
+//! Reading list app from docs/GUIDE.md.
+//!
+//! Run with: `cargo run -p mara --example guide_reading_list`
+
+use mara::prelude::*;
+use mara::reactive::untrack;
+use mara::types::Key;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Book {
+    pub id: u64,
+    pub title: String,
+    pub author: String,
+    pub done: bool,
+}
+
+pub fn default_books() -> Vec<Book> {
+    vec![
+        Book {
+            id: 1,
+            title: "The Rust Programming Language".into(),
+            author: "Klabnik and Nichols".into(),
+            done: false,
+        },
+        Book {
+            id: 2,
+            title: "Crafting Interpreters".into(),
+            author: "Robert Nystrom".into(),
+            done: true,
+        },
+        Book {
+            id: 3,
+            title: "Designing Data-Intensive Applications".into(),
+            author: "Martin Kleppmann".into(),
+            done: false,
+        },
+    ]
+}
+
+fn escape_str(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub fn format_books(books: &[Book]) -> String {
+    let mut out = String::from("[\n");
+    for (i, book) in books.iter().enumerate() {
+        let comma = if i + 1 < books.len() { "," } else { "" };
+        out.push_str(&format!(
+            "  {{\"id\":{},\"title\":\"{}\",\"author\":\"{}\",\"done\":{}}}{comma}\n",
+            book.id,
+            escape_str(&book.title),
+            escape_str(&book.author),
+            book.done,
+        ));
+    }
+    out.push(']');
+    out.push('\n');
+    out
+}
+
+fn take_quoted(input: &str) -> Option<(String, &str)> {
+    let rest = input.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.char_indices();
+    while let Some((idx, ch)) = chars.next() {
+        match ch {
+            '"' => return Some((out, &rest[idx + 1..])),
+            '\\' => {
+                let (_, escaped) = chars.next()?;
+                match escaped {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    other => out.push(other),
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    None
+}
+
+fn parse_book_line(line: &str) -> Option<Book> {
+    let rest = line.trim().trim_end_matches(',');
+    let rest = rest.strip_prefix('{')?.strip_suffix('}')?.trim();
+    let mut id = None;
+    let mut title = None;
+    let mut author = None;
+    let mut done = None;
+    let mut cursor = rest;
+    while !cursor.is_empty() {
+        let (key, after_key) = take_quoted(cursor.trim_start())?;
+        let after_colon = after_key.trim_start().strip_prefix(':')?.trim_start();
+        let next = match key.as_str() {
+            "id" => {
+                let end = after_colon
+                    .find(|c: char| !c.is_ascii_digit())
+                    .unwrap_or(after_colon.len());
+                id = after_colon[..end].parse::<u64>().ok();
+                &after_colon[end..]
+            }
+            "title" => {
+                let (val, tail) = take_quoted(after_colon)?;
+                title = Some(val);
+                tail
+            }
+            "author" => {
+                let (val, tail) = take_quoted(after_colon)?;
+                author = Some(val);
+                tail
+            }
+            "done" => {
+                if let Some(tail) = after_colon.strip_prefix("true") {
+                    done = Some(true);
+                    tail
+                } else {
+                    let tail = after_colon.strip_prefix("false")?;
+                    done = Some(false);
+                    tail
+                }
+            }
+            _ => return None,
+        };
+        cursor = next.trim_start().strip_prefix(',').unwrap_or(next).trim();
+    }
+    Some(Book {
+        id: id?,
+        title: title?,
+        author: author?,
+        done: done?,
+    })
+}
+
+pub fn parse_books(text: &str) -> Vec<Book> {
+    text.lines().filter_map(parse_book_line).collect()
+}
+
+pub fn load_books(path: &Path) -> Vec<Book> {
+    match fs::read_to_string(path) {
+        Ok(text) => parse_books(&text),
+        Err(_) => default_books(),
+    }
+}
+
+pub fn save_books(path: &Path, books: &[Book]) -> std::io::Result<()> {
+    fs::write(path, format_books(books))
+}
+
+#[derive(Clone, Copy)]
+struct Store {
+    books: Signal<Vec<Book>>,
+    next_id: Signal<u64>,
+    editing: Signal<Option<u64>>,
+    status: Signal<String>,
+}
+
+impl Store {
+    fn add(self, title: Signal<String>, author: Signal<String>) {
+        let t = title.get_untracked().trim().to_owned();
+        let a = author.get_untracked().trim().to_owned();
+        if t.is_empty() {
+            self.status.set("Enter a title first.".into());
+            return;
+        }
+        let id = self.next_id.get_untracked();
+        self.next_id.set(id + 1);
+        self.books.update(|list| {
+            list.push(Book {
+                id,
+                title: t,
+                author: a,
+                done: false,
+            });
+        });
+        title.set(String::new());
+        author.set(String::new());
+        self.status.set("Added book.".into());
+    }
+
+    fn toggle(self, id: u64) {
+        self.books.update(|list| {
+            if let Some(book) = list.iter_mut().find(|b| b.id == id) {
+                book.done = !book.done;
+            }
+        });
+    }
+
+    fn update_book(self, id: u64, title: String, author: String) {
+        let t = title.trim().to_owned();
+        let a = author.trim().to_owned();
+        if t.is_empty() {
+            self.status.set("Title cannot be empty.".into());
+            return;
+        }
+        self.books.update(|list| {
+            if let Some(book) = list.iter_mut().find(|b| b.id == id) {
+                book.title = t;
+                book.author = a;
+            }
+        });
+        self.editing.set(None);
+        self.status.set("Saved changes.".into());
+    }
+
+    fn remove(self, id: u64) {
+        self.books.update(|list| list.retain(|b| b.id != id));
+        if self.editing.get_untracked() == Some(id) {
+            self.editing.set(None);
+        }
+        self.status.set("Removed book.".into());
+    }
+}
+
+fn book_row(cx: Scope, item: Signal<Book>, store: Store) -> impl IntoElement {
+    let theme = use_theme();
+    let id = item.with_untracked(|b| b.id);
+    let is_editing = cx.memo(move || store.editing.get() == Some(id));
+    let done = cx.signal(item.with_untracked(|b| b.done));
+    // Keep the checkbox signal aligned when the list item updates.
+    cx.effect(move || {
+        let latest = item.with(|b| b.done);
+        untrack(|| {
+            if done.get_untracked() != latest {
+                done.set(latest);
+            }
+        });
+    });
+
+    card()
+        .padding((10.0, 12.0))
+        .test_id(format!("book-{id}"))
+        .child(show_else(
+            is_editing,
+            move |edit_cx| {
+                let draft_title = edit_cx.signal(item.with_untracked(|b| b.title.clone()));
+                let draft_author = edit_cx.signal(item.with_untracked(|b| b.author.clone()));
+                let save = move || {
+                    store.update_book(
+                        id,
+                        draft_title.get_untracked(),
+                        draft_author.get_untracked(),
+                    )
+                };
+                row()
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .on_key_down(move |e| {
+                        if matches!(e.key().map(|k| &k.key), Some(Key::Escape)) {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            store.editing.set(None);
+                        }
+                    })
+                    .child(
+                        text_input(draft_title)
+                            .placeholder("Title")
+                            .test_id("edit-title")
+                            .grow(1.0)
+                            .autofocus()
+                            .on_submit(move |_| save()),
+                    )
+                    .child(
+                        text_input(draft_author)
+                            .placeholder("Author")
+                            .test_id("edit-author")
+                            .width(180.0)
+                            .on_submit(move |_| save()),
+                    )
+                    .child(button("Save").primary().small().on_click(save))
+                    .child(
+                        button("Cancel")
+                            .ghost()
+                            .small()
+                            .on_click(move || store.editing.set(None)),
+                    )
+            },
+            move |_| {
+                row()
+                    .gap(10.0)
+                    .align(Align::Center)
+                    .child(
+                        checkbox(done)
+                            .aria_label(format!("Mark book {id} done"))
+                            .on_change(move |_| store.toggle(id)),
+                    )
+                    .child(
+                        column()
+                            .grow(1.0)
+                            .min_width(0.0)
+                            .gap(2.0)
+                            .child(
+                                text_rx(move || item.with(|b| b.title.clone()))
+                                    .font_weight(weight::SEMIBOLD)
+                                    .color_rx(move || {
+                                        let finished = item.with(|b| b.done);
+                                        theme.with(|t| {
+                                            if finished {
+                                                t.colors.text_muted
+                                            } else {
+                                                t.colors.text
+                                            }
+                                        })
+                                    }),
+                            )
+                            .child(
+                                text_rx(move || item.with(|b| b.author.clone()))
+                                    .font_size_rx(move || theme.with(|t| t.text.small))
+                                    .color_rx(move || theme.with(|t| t.colors.text_muted)),
+                            ),
+                    )
+                    .child(show(
+                        move || item.with(|b| b.done),
+                        |_| badge("Done").tone(Tone::Success),
+                    ))
+                    .child(
+                        button("Edit")
+                            .ghost()
+                            .small()
+                            .test_id(format!("edit-{id}"))
+                            .on_click(move || store.editing.set(Some(id))),
+                    )
+                    .child(
+                        icon_button(icons::TRASH, format!("Delete book {id}"))
+                            .test_id(format!("delete-{id}"))
+                            .on_click(move || store.remove(id)),
+                    )
+            },
+        ))
+}
+
+pub fn app_with_store(cx: Scope, file: Option<PathBuf>) -> Element {
+    let initial = match &file {
+        Some(path) => load_books(path),
+        None => default_books(),
+    };
+    let next = initial.iter().map(|b| b.id).max().unwrap_or(0) + 1;
+    let books = cx.signal(initial);
+    let next_id = cx.signal(next);
+    let editing = cx.signal(None);
+    let status = cx.signal(String::new());
+    let store = Store {
+        books,
+        next_id,
+        editing,
+        status,
+    };
+
+    let dark = cx.signal(false);
+    let theme = cx.signal(Theme::light());
+    cx.effect(move || {
+        let next_theme = if dark.get() {
+            Theme::dark()
+        } else {
+            Theme::light()
+        };
+        theme.set(next_theme);
+    });
+
+    if let Some(path) = file {
+        cx.effect(move || {
+            let snapshot = books.get();
+            if let Err(err) = save_books(&path, &snapshot) {
+                untrack(|| status.set(format!("Could not save: {err}")));
+            }
+        });
+    }
+
+    let filter = cx.signal(0usize);
+    let query = cx.signal(String::new());
+    let new_title = cx.signal(String::new());
+    let new_author = cx.signal(String::new());
+
+    let visible = cx.memo(move || {
+        let needle = query.get().trim().to_lowercase();
+        let mode = filter.get();
+        books.with(|list| {
+            list.iter()
+                .filter(|b| match mode {
+                    1 => !b.done,
+                    2 => b.done,
+                    _ => true,
+                })
+                .filter(|b| {
+                    needle.is_empty()
+                        || b.title.to_lowercase().contains(&needle)
+                        || b.author.to_lowercase().contains(&needle)
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+
+    let summary = cx.memo(move || {
+        books.with(|list| {
+            let done = list.iter().filter(|b| b.done).count();
+            format!("{} of {} finished", done, list.len())
+        })
+    });
+
+    themed(theme, move |_| {
+        let t = use_theme();
+        column()
+            .grow(1.0)
+            .padding(24.0)
+            .gap(16.0)
+            .max_width(760.0)
+            .width(pct(100.0))
+            .margin_x(auto())
+            .child(
+                row()
+                    .align(Align::Center)
+                    .justify(Justify::SpaceBetween)
+                    .child(
+                        column()
+                            .gap(2.0)
+                            .child(
+                                text("Reading List")
+                                    .font_size_rx(move || t.with(|th| th.text.heading))
+                                    .font_weight(weight::BOLD),
+                            )
+                            .child(
+                                text_rx(summary)
+                                    .font_size_rx(move || t.with(|th| th.text.small))
+                                    .color_rx(move || t.with(|th| th.colors.text_muted)),
+                            ),
+                    )
+                    .child(switch(dark).label("Dark mode").test_id("theme-switch")),
+            )
+            .child(
+                card().child(
+                    row()
+                        .gap(8.0)
+                        .align(Align::Center)
+                        .child(
+                            text_input(new_title)
+                                .placeholder("Book title")
+                                .test_id("new-title")
+                                .grow(1.0)
+                                .on_submit(move |_| store.add(new_title, new_author)),
+                        )
+                        .child(
+                            text_input(new_author)
+                                .placeholder("Author")
+                                .test_id("new-author")
+                                .width(180.0)
+                                .on_submit(move |_| store.add(new_title, new_author)),
+                        )
+                        .child(
+                            button("Add")
+                                .primary()
+                                .icon(icons::PLUS)
+                                .on_click(move || store.add(new_title, new_author)),
+                        ),
+                ),
+            )
+            .child(
+                row()
+                    .gap(12.0)
+                    .align(Align::Center)
+                    .child(segmented(filter, ["All", "Reading", "Done"]))
+                    .child(
+                        text_input(query)
+                            .placeholder("Filter by title or author")
+                            .test_id("filter-input")
+                            .grow(1.0),
+                    ),
+            )
+            .child(
+                column()
+                    .grow(1.0)
+                    .gap(8.0)
+                    .overflow_y(Overflow::Scroll)
+                    .child(each(
+                        visible,
+                        |b| b.id,
+                        move |rcx, item| book_row(rcx, item, store),
+                    )),
+            )
+            .child(show(
+                move || !status.with(String::is_empty),
+                move |_| {
+                    text_rx(status)
+                        .font_size_rx(move || t.with(|th| th.text.small))
+                        .color_rx(move || t.with(|th| th.colors.text_muted))
+                },
+            ))
+    })
+}
+
+pub fn view(cx: Scope) -> Element {
+    app_with_store(cx, None)
+}
+
+fn main() -> mara::Result<()> {
+    let path = PathBuf::from("reading-list.json");
+    App::new()
+        .window(
+            Window::new("Reading List")
+                .size(720.0, 560.0)
+                .min_size(520.0, 360.0),
+            move |cx| app_with_store(cx, Some(path)),
+        )
+        .run()
+}
+```
+
+Run it with:
+
+```text
+cargo run -p mara --example guide_reading_list
+```
+
+## Signals and ownership
+
+`Signal<T>` and `Memo<T>` are `Copy`, `!Send` handles owned by a `Scope`. Calling `get()` or `with()` inside an effect or memo subscribes; `get_untracked()` and `untrack()` do not. `set()` queues a notification without running effects immediately; effects run at `Runtime::flush()` or when the outermost `batch` ends. Event handlers are already wrapped in `batch` and run with their node's scope as owner.
+
+```rust
+//! Signals, memos, effects, batching, cleanup, and ownership.
+
+use mara::prelude::*;
+use mara::reactive::{Runtime, batch, untrack};
+
+pub fn view(cx: Scope) -> Element {
+    let first = cx.signal(String::from("Ada"));
+    let last = cx.signal(String::from("Lovelace"));
+    let full = cx.memo(move || format!("{} {}", first.get(), last.get()));
+    let runs = cx.signal(0u32);
+
+    cx.effect(move || {
+        let _name = full.get();
+        untrack(|| {
+            runs.update(|n| *n += 1);
+        });
+    });
+
+    cx.on_cleanup(|| {
+        // Runs when this view unmounts.
+    });
+
+    column()
+        .padding(20.0)
+        .gap(10.0)
+        .child(text_rx(full).font_size(20.0))
+        .child(text_rx(move || format!("Effect runs: {}", runs.get())))
+        .child(button("Rename").primary().on_click(move || {
+            batch(|| {
+                first.set("Grace".into());
+                last.set("Hopper".into());
+            });
+        }))
+}
+
+pub fn run_headless() {
+    let mut app = mara_testing::TestApp::new(view);
+    assert!(app.find("Ada Lovelace").is_some());
+    assert!(app.find("Effect runs: 1").is_some());
+    app.click("Rename");
+    Runtime::flush();
+    assert!(app.find("Grace Hopper").is_some());
+    assert!(app.find("Effect runs: 2").is_some());
+    app.advance(500);
+    app.assert_idle();
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Signals").size(400.0, 220.0), view)
+        .run()
+}
+```
+
+**Common mistake:** calling `cx.signal(...)` with a parent scope inside a `show` or `each` callback leaks the signal until the parent unmounts. Always use the branch or row `Scope` parameter passed to the closure.
+
+## Layout
+
+Layout runs through Taffy. Containers are `row()`, `column()`, `stack()`, and `grid()`. Plain `f32` lengths are logical pixels; `pct(50.0)`, `auto()`, and `fr(1.0)` express percentages, automatic sizing, and grid fractions. `absolute()` places a child relative to its direct parent.
+
+```rust
+//! Flex, grid, stack, sizing units, and scrolling.
+
+use mara::prelude::*;
+
+pub fn view(_cx: Scope) -> Element {
+    column()
+        .full()
+        .padding(16.0)
+        .gap(12.0)
+        .child(
+            row()
+                .gap(8.0)
+                .align(Align::Center)
+                .child(text("Workspace").bold())
+                .child(spacer())
+                .child(badge("v0.1")),
+        )
+        .child(
+            grid()
+                .grid_columns([pct(25.0), fr(1.0), fr(1.0)])
+                .gap(8.0)
+                .child(
+                    column()
+                        .padding(12.0)
+                        .radius(8.0)
+                        .bg(Color::hex(0xe2e8f0))
+                        .child("Sidebar"),
+                )
+                .child(
+                    column()
+                        .grid_column(grid_span(2))
+                        .padding(12.0)
+                        .radius(8.0)
+                        .bg(Color::hex(0xdbeafe))
+                        .child("Main area spanning two columns"),
+                ),
+        )
+        .child(
+            stack()
+                .height(64.0)
+                .radius(8.0)
+                .bg(Color::hex(0xf1f5f9))
+                .center()
+                .child(text("Centered in stack"))
+                .child(
+                    text("Corner")
+                        .absolute()
+                        .top(6.0)
+                        .right(8.0)
+                        .font_size(11.0),
+                ),
+        )
+        .child(
+            column()
+                .grow(1.0)
+                .min_height(0.0)
+                .overflow_y(Overflow::Scroll)
+                .padding(8.0)
+                .gap(4.0)
+                .bg(Color::hex(0xf8fafc))
+                .children((1..=20).map(|i| format!("Row {i}"))),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Layout").size(520.0, 420.0), view)
+        .run()
+}
+```
+
+**Common mistake:** forgetting `.min_height(0.0)` (or `.min_width(0.0)` in a row) on a growing scroll container. Without it, flex minimum sizing prevents the box from shrinking to trigger scrolling.
+
+## Styling and state styles
+
+Every element and widget implements `Styled` and `Interactive`. Static setters (`bg`) and reactive setters (`bg_rx`) are separate. Later calls override earlier ones. State styles (`hover`, `active`, `focus`, `focus_visible`, `disabled_style`) take a closure transforming `StateStyle`.
+
+```rust
+//! Gradients, squircle radii, shadows, state styles, and glass.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let locked = cx.signal(false);
+    let backdrop = linear_gradient(135.0, [Color::hex(0x0ea5e9), Color::hex(0x8b5cf6)]).oklch();
+
+    stack().full().center().bg(backdrop).child(
+        column()
+            .width(280.0)
+            .padding(20.0)
+            .gap(12.0)
+            .radius(18.0)
+            .smoothing(0.8)
+            .bg(Color::rgba8(255, 255, 255, 190))
+            .backdrop_blur(12.0)
+            .glass(Glass {
+                refraction: 6.0,
+                thickness: 14.0,
+                dispersion: 1.5,
+                rim_light: 0.5,
+                noise: 0.02,
+            })
+            .border(1.0, Color::rgba8(255, 255, 255, 200))
+            .shadow(Shadow::new(0.0, 10.0, 28.0, Color::rgba8(15, 23, 42, 65)))
+            .child(text("Styled Card").bold().font_size(18.0))
+            .child(
+                row()
+                    .padding((10.0, 16.0))
+                    .center()
+                    .radius(10.0)
+                    .role(Role::Button)
+                    .focusable(true)
+                    .cursor(CursorIcon::Pointer)
+                    .disabled_rx(locked)
+                    .bg(Color::hex(0x1d4ed8))
+                    .color(Color::WHITE)
+                    .hover(|s| s.bg(Color::hex(0x1e40af)))
+                    .active(|s| s.scale(0.97))
+                    .focus_visible(|s| s.border(2.0, Color::hex(0xfacc15)))
+                    .disabled_style(|s| s.opacity(0.45))
+                    .on_click(move || locked.set(true))
+                    .child("Lock action"),
+            ),
+    )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Styling").size(480.0, 320.0), view)
+        .run()
+}
+```
+
+**Common mistake:** passing a signal to `.bg(sig)` instead of `.bg_rx(sig)`. Mara has no blanket conversion from signals to static setter types. Also, `border(w, c)` takes two arguments, while `border_rx` takes a tuple `(f32, Color)`.
+
+## Theme
+
+`Theme` is a plain struct of colors, radii, spacing, type scale, control heights, motion timings, and font list. Widgets read it from context via `use_theme()`. Put `themed(theme, ...)` at the root (or call `provide_theme(Theme::light())` once) so switching the signal restyles every widget in place.
+
+```rust
+//! Customizing themes and switching between light and dark in place.
+
+use mara::prelude::*;
+
+fn brand_theme(dark: bool) -> Theme {
+    let mut theme = if dark { Theme::dark() } else { Theme::light() };
+    theme.colors.accent = Color::hex(0x0f766e);
+    theme.colors.accent_hover = Color::hex(0x115e59);
+    theme.colors.accent_active = Color::hex(0x134e4a);
+    theme.radius.md = 10.0;
+    theme
+}
+
+pub fn view(cx: Scope) -> Element {
+    let dark = cx.signal(false);
+    let theme = cx.signal(brand_theme(false));
+    cx.effect(move || {
+        theme.set(brand_theme(dark.get()));
+    });
+
+    themed(theme, move |_| {
+        let t = use_theme();
+        column().padding(24.0).gap(12.0).child(
+            card()
+                .child(text("Theme tokens").font_weight(weight::SEMIBOLD))
+                .child(
+                    text("Switching updates colors and radii in place.")
+                        .color_rx(move || t.with(|th| th.colors.text_muted)),
+                )
+                .child(
+                    row()
+                        .gap(12.0)
+                        .align(Align::Center)
+                        .child(button("Primary action").primary())
+                        .child(switch(dark).label("Dark mode")),
+                ),
+        )
+    })
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Theme").size(460.0, 260.0), view)
+        .run()
+}
+```
+
+**Common mistake:** calling `use_theme()` outside `themed(...)` (or before `provide_theme(...)`). That reads a fallback light theme that never updates when you switch your own theme signal.
+
+## Lists
+
+Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.
+
+```rust
+//! Keyed dynamic lists with `each` and large lists with `virtual_list`.
+
+use mara::prelude::*;
+
+#[derive(Clone, PartialEq)]
+struct Task {
+    id: u32,
+    title: String,
+    done: bool,
+}
+
+fn task_row(_cx: Scope, item: Signal<Task>, tasks: Signal<Vec<Task>>) -> Element {
+    let id = item.with_untracked(|t| t.id);
+    row()
+        .padding((6.0, 10.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .radius(6.0)
+        .bg(Color::hex(0xf8fafc))
+        .child(text_rx(move || {
+            item.with(|t| if t.done { "[x]" } else { "[ ]" })
+        }))
+        .child(text_rx(move || item.with(|t| t.title.clone())).grow(1.0))
+        .child(button("Toggle").small().on_click(move || {
+            tasks.update(|list| {
+                if let Some(t) = list.iter_mut().find(|t| t.id == id) {
+                    t.done = !t.done;
+                }
+            });
+        }))
+}
+
+pub fn view(cx: Scope) -> Element {
+    let tasks = cx.signal(vec![
+        Task {
+            id: 1,
+            title: "Write docs".into(),
+            done: false,
+        },
+        Task {
+            id: 2,
+            title: "Run checks".into(),
+            done: true,
+        },
+    ]);
+    let big_items = cx.signal(
+        (0..10_000)
+            .map(|i| format!("Item #{i}"))
+            .collect::<Vec<_>>(),
+    );
+    let scroll = cx.scroll_handle();
+
+    column()
+        .full()
+        .padding(16.0)
+        .gap(12.0)
+        .child(text("Small keyed list (each)").bold())
+        .child(column().gap(6.0).child(each(
+            tasks,
+            |t| t.id,
+            move |rcx, item| task_row(rcx, item, tasks),
+        )))
+        .child(divider())
+        .child(
+            row()
+                .align(Align::Center)
+                .justify(Justify::SpaceBetween)
+                .child(text("Large list (virtual_list)").bold())
+                .child(
+                    button("Jump to #500")
+                        .small()
+                        .on_click(move || scroll.scroll_to_index(500)),
+                ),
+        )
+        .child(
+            virtual_list(
+                big_items,
+                32.0,
+                |name| name.clone(),
+                |_, name| {
+                    row()
+                        .height(32.0)
+                        .padding_x(10.0)
+                        .align(Align::Center)
+                        .child(text_rx(name))
+                },
+            )
+            .grow(1.0)
+            .min_height(0.0)
+            .scroll_handle(scroll),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Lists").size(500.0, 440.0), view)
+        .run()
+}
+```
+
+A virtual list also says what can be seen and goes to a row wherever you want it:
+
+- `.on_rows_in_view(|rows: RowsInView<K>| ...)` is called with the keys of the first and last row on
+  screen, and where the first one starts, whenever that changes. `K` is what the list's `key`
+  returns. Use it to mark exactly what was seen, or to stop work for what is off screen.
+- `scroll.scroll_to_index_aligned(index, RowAlign::Center)` shows a row at the start, middle or end
+  of the view and keeps it there while the rows around it are measured.
+- To show a list as it was, keep the `RowsInView` it last reported and later call
+  `scroll_to_index_aligned(index_of(rows.first), RowAlign::At(rows.first_top))`. Keys and `At` work
+  when pixel offsets would not, because rows are measured only once they are on screen.
+
+### Reordering by dragging
+
+`Reorder::new(cx, order)` lets people drag rows into another order, where `order` names every row's
+key from top to bottom. Wrap each row with `reorder.item(cx, key, row, preview)` and the list with
+`reorder.area(list)`; the area draws a small preview at the pointer, a line where the row would land
+and scrolls the list at its edges. A finger holds a row, then drags (letting go without moving opens
+the row's context menu); the keyboard uses Ctrl+Shift+Space, the arrows, Enter and Escape, and
+Ctrl+Alt+Up and Down to move a row by one place. The widget never changes your data:
+`on_move(|Move { key, before }|)` says what was asked, and `can_drag` and `accepts(moved, before)`
+say what may be picked up and where it may land. Build the preview from values that outlive the row,
+since a long drag can scroll the row itself out of the list.
+
+**Common mistake:** using `dynamic(...)` to render a list, or omitting a bounded height (`height(...)` or `grow(1.0)` with `min_height(0.0)`) on `virtual_list`. `dynamic` throws away every row's nodes and state on every update, and an unbounded `virtual_list` tries to measure every row.
+
+## Text and rich text
+
+Use `text(...)` for static strings, `text_rx(...)` for reactive values implementing `Display`, `rich_text([...])` for mixed styles, inline elements (`inline(...)`), and clickable links (`span(...).link(id)` plus `.on_link(...)`), and `rich_text_rx(...)` when the spans themselves react to signals. Use `.color_rx(...)` on a `TextRun` so theme switches update colors in place without rebuilding the paragraph. Add `.selectable()` to text or a container (and `.unselectable()` on buttons or avatars inside it) for cross-element selection and `Ctrl+C` copy.
+
+```rust
+//! Static text, reactive text, rich text spans, inline elements, and links.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let clicked = cx.signal(String::from("none"));
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(headline())
+        .child(
+            text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
+                .max_lines(2)
+                .ellipsis(true)
+                .line_height(1.4),
+        )
+        .child(
+            rich_text([
+                span("Read the ").color(Color::hex(0x475569)),
+                span("release notes").bold().link(1).underline(),
+                span(" "),
+                inline(badge("new").tone(Tone::Accent)),
+                span(" or ").color(Color::hex(0x475569)),
+                span("changelog").italic().link(2).color(Color::hex(0x2563eb)),
+                span("."),
+            ])
+            .on_link(move |id| {
+                let label = if id == 1 { "release notes" } else { "changelog" };
+                clicked.set(label.into());
+            }),
+        )
+        .child(text_rx(move || format!("Last link: {}", clicked.get())))
+}
+
+/// Text filled with a gradient, outlined and shadowed.
+fn headline() -> Element {
+    let gold = linear_gradient(90.0, [Color::hex(0xfacc15), Color::hex(0xf97316)]);
+    let blue = linear_gradient(90.0, [Color::hex(0x2563eb), Color::hex(0x7c3aed)]);
+    column()
+        .font_size(32.0)
+        .font_weight(800)
+        .child(rich_text([span("Read at "), span("night").fill(blue)]))
+        .child(
+            text("Outlined")
+                .text_fill(gold)
+                .text_stroke(TextStroke::new(3.0, Color::hex(0x1e293b)).behind())
+                .text_shadow(Shadow::new(0.0, 3.0, 6.0, Color::rgba8(0, 0, 0, 90))),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Text").size(460.0, 340.0), view)
+        .run()
+}
+```
+
+Letters can be filled, outlined and shadowed. `.text_fill(...)` takes a color, gradient or picture and is inherited like
+`color`; it fits the box of each text element, and a `.color(...)` set later or on a descendant wins again. `span(...).fill(...)`
+does the same for one part of a paragraph, fitted to that part. `.text_stroke(...)` draws an outline centered on the letter's
+edge, over the fill; `TextStroke::behind()` puts it under the fill, so letters keep their weight, and a transparent `color` leaves
+only the outline. `.text_shadow(...)` takes one or several `Shadow`s, the first on top; `spread` and `inset` mean nothing for text
+and are ignored. Color emoji keep their own colors. All three move with `transition` (`Prop::Color` for fill and outline,
+`Prop::Shadow` for shadows), and changing them does not lay the text out again.
+
+`font_family` takes a CSS list of names. A font file names its family itself ("Inter Variable", not
+"Inter"), so `font_families()` lists what the fonts given with `Window::font` are called. A name no
+font has is reported once in `Ui::diagnostics` and on standard error in debug builds, unless the list
+has a generic family such as `sans-serif`, which makes it a chain of fallbacks. A font you register
+takes the place of an installed family of the same name.
+
+**Common mistake:** calling `.child(...)` on a `text(...)` element. Text nodes cannot take normal children (it records a diagnostic and drops them); use `rich_text` with `inline(...)` instead.
+
+## Input and focus
+
+Events capture down from the root and bubble back up. Clickable elements are focusable by default; other elements need `.focusable(true)`. Call `e.prevent_default()` in `on_key_down` or `on_wheel` when you handle an event so defaults (like Tab movement, Escape closing overlays, or container scrolling) do not also run. Move focus programmatically with `cx.focus_handle()` and `e.focus(handle)`.
+
+```rust
+//! Keyboard shortcuts, prevent_default, FocusHandle, pointer capture, and paste.
+
+use mara::prelude::*;
+use mara::types::Key;
+
+pub fn view(cx: Scope) -> Element {
+    let draft = cx.signal(String::new());
+    let log = cx.signal(String::from("Press Ctrl+K or click the box"));
+    let input_focus = cx.focus_handle();
+
+    column()
+        .padding(20.0)
+        .gap(12.0)
+        .on_key_down(move |e| {
+            let Some(k) = e.key() else {
+                return;
+            };
+            if k.modifiers.control && matches!(&k.key, Key::Character(c) if c.as_str() == "k") {
+                e.prevent_default();
+                e.stop_propagation();
+                e.focus(input_focus);
+                log.set("Focused input with Ctrl+K".into());
+            }
+        })
+        .child(
+            text_input(draft)
+                .placeholder("Type here...")
+                .focus_handle(input_focus)
+                .test_id("input")
+                .on_key_down(move |e| {
+                    if matches!(e.key().map(|k| &k.key), Some(Key::Escape)) {
+                        e.prevent_default();
+                        draft.set(String::new());
+                        log.set("Cleared on Escape".into());
+                    }
+                }),
+        )
+        .child(
+            row()
+                .height(48.0)
+                .padding(12.0)
+                .radius(8.0)
+                .bg(Color::hex(0xe2e8f0))
+                .focusable(true)
+                .on_pointer_down(move |e| {
+                    e.capture_pointer();
+                    let p = e.local_position();
+                    log.set(format!("Pointer down at ({:.0}, {:.0})", p.x, p.y));
+                })
+                .on_wheel(move |e| {
+                    e.prevent_default();
+                    log.set(format!("Wheel dy={:.0}", e.delta().y));
+                })
+                .child("Drag or scroll pad"),
+        )
+        .child(text_rx(log))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Input").size(460.0, 260.0), view)
+        .run()
+}
+```
+
+When a focused element is built again, by `dynamic` or a rebuilt list row, the keyboard goes to the new one with the same `.focus_key(..)`, or else the same `test_id`, inside what stayed. So give such a button a key that is unique there: `dynamic(move |_| button(label()).focus_key("like"))`. Without a key, or with two elements sharing it, focus is not guessed.
+
+Code with no event to hand, such as a menu action, a timer or a task, uses `mara::ui::focus(handle)` and `mara::ui::copy_to_clipboard(text)`. `mara::ui::set_zoom(1.25)` scales the whole window, text included. In a list that should be one Tab stop, give every row `.focusable(true)` and only one of them `.tab_stop(true)` (`.tab_stop_rx(..)`); arrow keys then move with `e.focus(handle)`. A handler of yours runs before a widget's own, so `e.prevent_default()` in `on_key_down` stops a text field from editing with that key. A picture on the clipboard comes with `e.request_paste_image()` and `.on_paste_image(..)` (with the `clipboard-image` feature).
+
+**Common mistake:** expecting `on_key_down` to make an element focusable, or forgetting `e.prevent_default()` when intercepting keys like Space, arrows, Tab, or Escape. Also, `WheelDelta` uses positive `y` to scroll toward the top.
+
+## Touch, touchpad and pen
+
+Views written for a mouse work under a finger without changes:
+
+- A **tap** clicks. Focus, the on screen caret and text selection follow the tap, not the first contact, and nothing stays hovered afterwards.
+- A **drag** scrolls what is under the finger, keeps the content under it, and glides on when it is lifted. It stops at the ends without a rubber band. Touching a glide only stops it.
+- A **long press** (half a second) runs `on_long_press`; without one it acts as a right click, so context menus open; over selectable text or in a field it selects the word; otherwise it shows the tooltip. There are no selection handles yet: dragging on from the long press extends the selection by words.
+- A **second finger** pinches: `on_pinch` gets `e.pinch_scale()` and the movement of the middle in `e.delta()`. Where nothing listens, two fingers scroll. A touchpad pinch on Windows (Ctrl+wheel) arrives the same way.
+- Controls smaller than 44 by 44 pixels are also hit from just beside them. Nothing is drawn differently.
+
+An element that captures the pointer keeps the finger, so dragging it does not scroll the page. Say which direction should still scroll with `touch_action`: the slider uses `TouchAction::PanY`, so sideways slides it and up and down scrolls past it.
+
+```rust,ignore
+// A row that a swipe scrolls past and a long press picks up.
+row()
+    .on_pointer_down(|e| {
+        if e.pointer_type() == PointerType::Mouse {
+            e.capture_pointer();
+        }
+    })
+    .on_long_press(|e| e.capture_pointer())
+```
+
+Two things to mind in your own handlers. `on_wheel` also receives finger drags (with `e.pointer_type()` not `Mouse`), so a wheel handler that zooms should look at it. And start drags to other apps from `on_long_press` for fingers, not from `on_pointer_down`, or a swipe over the element starts a drag instead of scrolling.
+
+Touchpads report exact pixels, which Mara follows without adding momentum to the system's, and a mostly straight swipe stays on its axis. A pen acts like a finger when it touches and like a mouse while it hovers; `e.pressure()` and `e.tilt()` give what the system reports.
+
+| Platform | Touch | Pen |
+| --- | --- | --- |
+| Windows | Through winit's pointer messages | Type, pressure and tilt; barrel button and eraser are not passed on |
+| X11 | XInput 2 touch events, no pressure | The system presents it as a mouse, without pressure or tilt |
+| Wayland, macOS | Whatever winit reports, never run | Not supported |
+
+All of this is tested with synthetic events (`app.tap`, `app.long_press`, `app.swipe`, `app.touch_down` and friends in `mara-testing`). No finger or pen has touched it yet.
+
+A pinch zooms nothing by itself. To zoom the whole interface, pass it on to `set_zoom`:
+
+```rust,ignore
+let zoom = cx.signal(1.0_f32);
+column().on_pinch(move |e| {
+    zoom.set((zoom.get_untracked() * e.pinch_scale()).clamp(0.5, 3.0));
+    mara::ui::set_zoom(zoom.get_untracked());
+})
+```
+
+## Several monitors
+
+Sizes are logical pixels, so a window that moves to a monitor with another scale keeps its size in them and redraws sharp at the new scale. A maximized window keeps its physical pixels instead, and `use_window().size()` follows. Popups open inside the work area of the monitor that holds the middle of their anchor, painted at their window's scale.
+
+For windows that should come back where they were, `mara::desktop` has `save_placement`, `load_placement` and `clamp_to_monitors`, which moves a window whose monitor is gone onto the primary one. These are physical pixels of the virtual desktop. There is no call yet that reads a window's position or puts it at a physical one, and `Window::position` takes logical pixels, so restoring across monitors of different scale is not there.
+
+On X11 the scale is one value for the whole desktop on most setups (`Xft.dpi`), and a change is picked up where a settings daemon announces it (XSETTINGS, as GNOME and Xfce do); a change of the resource database alone is not noticed until the next start.
+
+## Rich text editing with objects
+
+`text_area` edits a `Signal<String>`. `rich_text_area` edits a `Signal<Document>`: text plus atomic objects such as mentions and custom emoji, each a `TextObject` with a kind, an id and a plain form. An object is one step for the caret and one unit for deletion, copies as its plain form and pastes back as itself. `object_view(...)` shows each one as any element or image.
+
+Four optional hooks, each for both kinds of area:
+
+- `submit_on_enter(true)`: Enter sends, Shift+Enter breaks the line, never while an input method composes.
+- `highlight(|paragraph| spans)`: styles while typing. It gets one paragraph and returns byte ranges in it, and is asked again only about paragraphs that changed (and about all of them when the theme changes).
+- `completion(sign, |query| suggestions)`: a popup at the caret after `@`, `#`, `:` or any other sign. Arrows move, Enter and Tab choose, Escape closes. `completion_at_start` is for slash commands. Return `Suggestions::later(...)` to answer from a thread or task; answers to an older query are dropped. `suggestion_view(...)` draws your own rows.
+- `spell_check(checker)`: wavy underlines, with corrections on right click or Shift+F10. A checker runs on its own thread after typing rests, only on changed paragraphs. Mara brings no dictionary.
+
+```rust
+//! A message composer: objects, styles while typing, completion and spelling.
+
+use mara::prelude::*;
+use mara::reactive::signal;
+use mara::ui::{Span, SpanStyle};
+use std::ops::Range;
+
+/// The `kind` of a mention in the draft.
+const PERSON: u32 = 1;
+
+/// Words between stars are bold; the stars stay.
+fn bold_words(paragraph: &str) -> Vec<Span> {
+    let at: Vec<usize> = paragraph.match_indices('*').map(|(i, _)| i).collect();
+    at.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[open, close]| Span {
+            range: open..close + 1,
+            style: SpanStyle {
+                weight: Some(700),
+                ..SpanStyle::default()
+            },
+        })
+        .collect()
+}
+
+struct Typos;
+
+impl SpellCheck for Typos {
+    fn check(&self, paragraph: &str) -> Vec<Range<usize>> {
+        paragraph
+            .match_indices("teh")
+            .map(|(at, word)| at..at + word.len())
+            .collect()
+    }
+
+    fn suggestions(&self, _word: &str) -> Vec<String> {
+        vec!["the".into()]
+    }
+}
+
+fn people(query: &str) -> Vec<Suggestion> {
+    ["Maya", "Sam"]
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.to_lowercase().starts_with(&query.to_lowercase()))
+        .map(|(id, name)| {
+            Suggestion::new(*name).object(TextObject::new(PERSON, id as u64, format!("@{name}")))
+        })
+        .collect()
+}
+
+/// Names that a slow search finds on another thread.
+fn files(query: &str) -> Suggestions {
+    let query = query.to_owned();
+    Suggestions::later(move |reply| {
+        std::thread::spawn(move || {
+            let found = Suggestion::new(format!("{query}.txt"));
+            reply.send(vec![found]);
+        });
+    })
+}
+
+pub fn view(_cx: Scope) -> Element {
+    let draft = signal(Document::default());
+    let sent = signal(String::new());
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(text_rx(move || format!("Sent: {}", sent.get())))
+        .child(
+            rich_text_area(draft)
+                .placeholder("Try @, #, a *bold* word or teh")
+                .rows(1, 5)
+                .submit_on_enter(true)
+                .on_submit(move |plain| {
+                    sent.set(plain.to_owned());
+                    draft.set(Document::default());
+                })
+                .highlight(bold_words)
+                .completion('@', people)
+                .completion('#', files)
+                .spell_check(Typos),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Composer").size(460.0, 320.0), view)
+        .run()
+}
+```
+
+The chat example (`crates/mara/examples/chat/composer.rs`) uses all of it, with a small Markdown highlighter.
+
+To reach a field from code, give it a handle: `let field = cx.text_handle();` and `rich_text_area(draft).handle(field)` (every kind of field has `handle`). Then an emoji picker or a "mention" button can type at the caret with `field.insert("...")` or `field.insert_object(object)` and hand the keyboard back with `field.focus()`. `field.selection()` and `field.set_selection(3..8)` count bytes of the plain text, and reading the selection in a view or an effect follows the caret. What a handle types reaches the signal and `on_change`, keeps to `max_length` and can be undone.
+
+**Common mistake:** appending to the draft signal (`draft.update(|d| d.push_str(..))`) for a picker. That writes at the end and moves the caret there.
+
+Only the paragraph you type in is laid out again, so a long message stays quick. A single enormous paragraph is shaped whole on each key.
+
+**Common mistake:** writing signals inside `highlight`. It runs during layout.
+
+## Animation
+
+Mara supports style transitions (`Transition::new`, `Transition::spring`), mount and unmount animations (`enter`, `exit`), reactive smoothing (`animated(source, timing)`), and looping scripts (`Keyframes`). Interrupted animations keep their current value and velocity.
+
+```rust
+//! Transitions, springs, enter/exit styles, `animated`, and `Keyframes`.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let expanded = cx.signal(false);
+    let level = cx.signal(0.25_f32);
+    let smooth_level = animated(level, Spring::new(220.0, 26.0));
+    let spin = Keyframes::new(ms(1200), [(0.0, 0.0), (1.0, 360.0)])
+        .forever()
+        .play();
+
+    column()
+        .padding(24.0)
+        .gap(14.0)
+        .child(
+            row()
+                .gap(12.0)
+                .align(Align::Center)
+                .child(
+                    column()
+                        .size(24.0)
+                        .radius(6.0)
+                        .bg(Color::hex(0x6366f1))
+                        .rotate_rx(spin),
+                )
+                .child(
+                    button("Toggle panel")
+                        .primary()
+                        .on_click(move || expanded.update(|v| *v = !*v)),
+                )
+                .child(button("Boost bar").on_click(move || {
+                    level.update(|v| *v = if *v > 0.7 { 0.25 } else { 0.9 });
+                })),
+        )
+        .child(
+            row()
+                .height(10.0)
+                .width(pct(100.0))
+                .radius(5.0)
+                .bg(Color::hex(0xe2e8f0))
+                .child(
+                    column()
+                        .height(10.0)
+                        .radius(5.0)
+                        .bg(Color::hex(0x16a34a))
+                        .width_rx(move || pct(smooth_level.get() * 100.0)),
+                ),
+        )
+        .child(show(expanded, |_| {
+            column()
+                .padding(14.0)
+                .radius(10.0)
+                .bg(Color::hex(0xf1f5f9))
+                .transition(Transition::new(
+                    [Prop::Opacity, Prop::Transform],
+                    ms(180),
+                    Ease::OUT,
+                ))
+                .enter(|s| s.opacity(0.0).translate(0.0, -8.0))
+                .exit(|s| s.opacity(0.0).translate(0.0, 8.0))
+                .child("Animated panel content")
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Animation").size(460.0, 280.0), view)
+        .run()
+}
+```
+
+### Reduced motion and high contrast
+
+Both follow the system while the window is open. With reduced motion, transitions and springs arrive at once, a finite script shows its end and a repeating one its first value; nothing to do for an app. To offer your own switch, call `mara::ui::set_reduced_motion(Some(true))` or `Some(false)`; `None` follows the system again. Each window is told for itself, so set it from an `effect` where the window is built.
+
+`mara::ui::reduced_motion()` and `high_contrast()` are reactive. Read the second one where you pick colors: in high contrast mode, use the strongest text and line colors your surfaces allow. The built-in widget themes do not switch by themselves.
+
+In a test, `app.window_event(WindowEvent::HighContrastChanged(true))` does what the system would.
+
+**Common mistake:** calling `animated(...)` or `Keyframes::play()` inside an event handler, or asserting `app.assert_idle()` while a `Keyframes::forever()` animation is mounted.
+
+## Overlays
+
+Overlays render above the window content with collision-aware placement. Use `overlay(open, options, view)` for declarative popovers and dialogs, `cx.node_ref()` to anchor to a specific element, and `.tooltip(...)` for delayed hover/focus hints. Anchored overlays follow their opener's visibility (hidden when the opener is hidden, scrolled away, or clipped, and closed when an anchor unmounts). Escape and outside presses dismiss popovers and dialogs automatically by setting `open` to `false`.
+
+```rust
+//! Popovers anchored to a NodeRef, modal dialogs, and tooltips.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let anchor = cx.node_ref();
+    let menu_open = cx.signal(false);
+    let dialog_open = cx.signal(false);
+    let chosen = cx.signal(String::from("none"));
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(
+            row()
+                .gap(8.0)
+                .child(
+                    button("Actions")
+                        .node_ref(anchor)
+                        .on_click(move || menu_open.update(|v| *v = !*v))
+                        .tooltip(|_| {
+                            row()
+                                .padding((4.0, 8.0))
+                                .radius(6.0)
+                                .bg(Color::hex(0x0f172a))
+                                .color(Color::WHITE)
+                                .font_size(12.0)
+                                .child("Open menu")
+                        }),
+                )
+                .child(
+                    button("Delete...")
+                        .danger()
+                        .on_click(move || dialog_open.set(true)),
+                ),
+        )
+        .child(text_rx(move || format!("Action: {}", chosen.get())))
+        .child(overlay(
+            menu_open,
+            Overlay::popover()
+                .anchor(anchor)
+                .placement(Placement::BottomStart)
+                .match_anchor_width(true),
+            move |_| {
+                column()
+                    .padding(6.0)
+                    .gap(2.0)
+                    .radius(8.0)
+                    .bg(Color::WHITE)
+                    .border(1.0, Color::hex(0xcbd5e1))
+                    .shadow(Shadow::new(0.0, 6.0, 18.0, Color::rgba8(0, 0, 0, 35)))
+                    .child(button("Rename").ghost().on_click(move || {
+                        chosen.set("Rename".into());
+                        menu_open.set(false);
+                    }))
+                    .child(button("Duplicate").ghost().on_click(move || {
+                        chosen.set("Duplicate".into());
+                        menu_open.set(false);
+                    }))
+            },
+        ))
+        .child(overlay(dialog_open, Overlay::dialog(), move |_| {
+            column()
+                .width(320.0)
+                .padding(20.0)
+                .gap(12.0)
+                .radius(12.0)
+                .bg(Color::WHITE)
+                .shadow(Shadow::new(0.0, 12.0, 32.0, Color::rgba8(0, 0, 0, 60)))
+                .child(text("Confirm delete").bold().font_size(16.0))
+                .child(text("This removes the item permanently."))
+                .child(
+                    row()
+                        .gap(8.0)
+                        .justify(Justify::End)
+                        .child(button("Cancel").on_click(move || dialog_open.set(false)))
+                        .child(button("Confirm").danger().on_click(move || {
+                            chosen.set("Deleted".into());
+                            dialog_open.set(false);
+                        })),
+                )
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Overlays").size(480.0, 320.0), view)
+        .run()
+}
+```
+
+**Common mistake:** expecting a dismissed dialog to vanish in zero milliseconds. Dialogs fade out, so tests should call `app.advance(400)` before asserting the dialog text is gone.
+
+### Popups past the window edge
+
+A menu, submenu, select, popover or tooltip that does not fit its window leaves it, in a small window of its own. The app writes nothing for this: it stays one view, with one focus, keyboard, theme and set of signals. A drag may start on an element in a popup, and a file or text dropped on a popup reaches it like any other. The popup never takes focus from the window, and it closes on a press outside, Escape, or when the window moves, is minimized or loses focus. Dialogs and toasts belong to the window and never leave it.
+
+Opt out where an overlay must stay on the window, for example because it is drawn over something inside it:
+
+```rust,ignore
+overlay(open, Overlay::popover().anchor(anchor).inside_window(), view)
+```
+
+| Platform | Popups |
+| --- | --- |
+| Windows | Owned layered windows, translucent shadow |
+| X11 with a compositor | Override-redirect windows, translucent shadow |
+| X11 without a compositor | The same, clipped to their shape: no shadow |
+| Wayland, macOS | Not yet: overlays stay inside the window |
+
+Popups are painted by the CPU renderer at the scale of their main window, so a custom shader of the `gpu` feature does not draw in them.
+
+A host of your own that wraps another `WindowContent` forwards `popup_content`, or its overlays stay inside:
+
+```rust,ignore
+fn popup_content(&mut self) -> Option<&mut dyn PopupContent> {
+    self.inner.popup_content()
+}
+```
+
+To test them, give `TestApp` a screen larger than the window:
+
+```rust,ignore
+let mut app = TestApp::builder()
+    .size(260.0, 150.0)
+    .screen(Rect::new(-300.0, -200.0, 1280.0, 720.0)) // relative to the window
+    .build(view);
+app.click(role_name(Role::Button, "File"));
+assert_eq!(app.popups().len(), 1);
+let (pixels, window_at) = app.screen_pixels(Color::hex(0x286e8c));
+```
+
+`app.move_window()`, `app.focus_window(false)` and `app.set_screens(..)` do what the system would.
+
+## Async work and threads
+
+`Signal<T>` is `!Send`. To update UI state from a worker thread, call `signal.sender()` to get a `Send + Clone` `SignalSender<T>` and call `.set(value)`. For async state machines on the UI thread, call `cx.spawn(future)`. There is no built-in async runtime or sleep helper; any standard `Future` that wakes its `Waker` works, and disposing the scope cancels the task.
+
+```rust
+//! Background threads with `Signal::sender()` and UI-thread futures with `cx.spawn`.
+
+use mara::prelude::*;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+use std::thread;
+
+type Slot<T> = Arc<Mutex<(Option<T>, Option<Waker>)>>;
+
+struct OnceChannel<T> {
+    state: Slot<T>,
+}
+
+impl<T> OnceChannel<T> {
+    fn new() -> (Self, Slot<T>) {
+        let state = Arc::new(Mutex::new((None, None)));
+        (
+            Self {
+                state: state.clone(),
+            },
+            state,
+        )
+    }
+}
+
+impl<T> Future for OnceChannel<T> {
+    type Output = T;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let Ok(mut guard) = self.state.lock() else {
+            return Poll::Pending;
+        };
+        if let Some(value) = guard.0.take() {
+            Poll::Ready(value)
+        } else {
+            guard.1 = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
+
+pub fn view(cx: Scope) -> Element {
+    let status = cx.signal(String::from("Idle"));
+    let async_status = cx.signal(String::from("No task yet"));
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(text_rx(status))
+        .child(button("Run worker thread").primary().on_click(move || {
+            status.set("Working...".into());
+            let sender = status.sender();
+            thread::spawn(move || {
+                let sum: u64 = (1..=100).sum();
+                sender.set(format!("Thread result: {sum}"));
+            });
+        }))
+        .child(text_rx(async_status))
+        .child(button("Run UI task").on_click(move || {
+            async_status.set("Waiting...".into());
+            let (rx, slot) = OnceChannel::new();
+            thread::spawn(move || {
+                let value = 42u32;
+                if let Ok(mut guard) = slot.lock() {
+                    guard.0 = Some(value);
+                    if let Some(waker) = guard.1.take() {
+                        waker.wake();
+                    }
+                }
+            });
+            cx.spawn(async move {
+                let value = rx.await;
+                async_status.set(format!("Async result: {value}"));
+            });
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Async").size(420.0, 240.0), view)
+        .run()
+}
+```
+
+**Common mistake:** trying to move a `Signal<T>` into `std::thread::spawn`, or expecting `sender.update(...)` to exist. `SignalSender<T>` only exposes `set(value)`.
+
+## Custom drawing with canvas
+
+`canvas(|p, size| ...)` runs in a reactive effect with a `Painter` and the element's logical size. Whenever the box resizes or a signal read inside the closure changes, it repaints. Import `Path` from `mara::scene::Path` (the prelude only exports the `path()` element constructor).
+
+```rust
+//! Custom 2D vector drawing with `canvas`, `Painter`, and `Path`.
+
+use mara::prelude::*;
+use mara::scene::Path;
+
+pub fn view(cx: Scope) -> Element {
+    let progress = cx.signal(0.65_f32);
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(
+            canvas(move |p, size| {
+                let p_val = progress.get().clamp(0.0, 1.0);
+                let bg_rect = Rect::new(0.0, 0.0, size.width, size.height);
+                p.fill_rounded(bg_rect, 12.0, Color::hex(0xf1f5f9));
+
+                // Draw a reactive bar.
+                let bar = Rect::new(16.0, 24.0, (size.width - 32.0) * p_val, 16.0);
+                p.shadow(
+                    bar,
+                    8.0,
+                    Shadow::new(0.0, 2.0, 6.0, Color::rgba8(37, 99, 235, 70)),
+                );
+                p.fill_rounded(
+                    bar,
+                    8.0,
+                    linear_gradient(90.0, [Color::hex(0x2563eb), Color::hex(0x38bdf8)]),
+                );
+
+                // Draw a sparkline path.
+                let mut line = Path::new();
+                line.move_to(Point::new(16.0, 100.0))
+                    .line_to(Point::new(76.0, 72.0))
+                    .line_to(Point::new(136.0, 86.0))
+                    .line_to(Point::new(size.width - 16.0, 56.0));
+                p.stroke_path(line, 2.5, Color::hex(0x0f766e));
+                p.circle(
+                    Point::new(size.width - 16.0, 56.0),
+                    5.0,
+                    Color::hex(0x0f766e),
+                );
+            })
+            .width(320.0)
+            .height(120.0),
+        )
+        .child(slider(progress).range(0.0, 1.0).width(320.0))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Canvas").size(400.0, 220.0), view)
+        .run()
+}
+```
+
+**Common mistake:** leaving a `canvas` without an explicit width/height or `grow(1.0)`. Its intrinsic size is zero, so the closure never runs.
+
+## Video
+
+For calls and clips. Mara has no codec: the app decodes, wraps the decoder's buffers in a `VideoFrame` without copying them, and pushes it into a `VideoSource`. A `video(&source)` element shows the newest picture.
+
+- `VideoFrame::nv12`, `i420`, `bgra` or `shared` check the size and every plane against its stride and refuse a frame that does not fit. `with_color` picks BT.601 or BT.709 and limited or full range, `with_rotation` turns it, `with_timestamp` lets a source refuse frames that arrive late.
+- `source.push` is `Send`, never blocks on the screen and keeps one picture, not a queue. `source.stats()` counts pushed, shown, dropped and late.
+- The box is 320 by 180 unless styled and never depends on the picture, so a stream that changes size moves nothing. `fit`, `radius`, `mirror` (own camera) and `placeholder` work on it; a border is drawn over the edge of the picture.
+- A new picture repaints only that box. A video that is hidden, scrolled away or in a minimized window causes no work, and `source.is_visible()` lets a producer pause or ask for a smaller stream.
+- `video_rx` follows a signal, for "whoever is speaking".
+
+```rust
+//! A video tile: frames pushed from a thread, a placeholder while the camera
+//! is off, and a border as the speaking line.
+
+use mara::prelude::*;
+use mara::ui::{ImageFit, VideoFrame, VideoPlane, VideoSource};
+use std::thread;
+use std::time::Duration;
+
+/// One gray picture, as a decoder would hand it over: NV12 planes.
+pub fn frame(level: u8) -> Option<VideoFrame> {
+    let (width, height) = (320, 180);
+    let luma = VideoPlane::new(vec![level; 320 * 180], 320);
+    let chroma = VideoPlane::new(vec![128; 320 * 90], 320);
+    VideoFrame::nv12(width, height, luma, chroma).ok()
+}
+
+pub fn view(cx: Scope) -> Element {
+    let camera = VideoSource::new();
+    let speaking = cx.signal(false);
+    let source = camera.clone();
+    let off = camera.clone();
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(
+            video(&camera)
+                .fit(ImageFit::Cover)
+                .width(320.0)
+                .height(180.0)
+                .radius(12.0)
+                .bg(Color::hex(0xe2e8f0))
+                .mirror(true)
+                .placeholder(column().grow(1.0).center().child("Camera off"))
+                .border_rx(move || match speaking.get() {
+                    true => (2.0, Color::hex(0x2fd39a)),
+                    false => (2.0, Color::TRANSPARENT),
+                }),
+        )
+        .child(button("Start camera").primary().on_click(move || {
+            let producer = source.clone();
+            speaking.set(true);
+            thread::spawn(move || {
+                // Pushing never blocks on the screen: the newest picture wins.
+                for level in (40..200).step_by(4) {
+                    let Some(picture) = frame(level) else { return };
+                    producer.push(picture);
+                    thread::sleep(Duration::from_millis(33));
+                }
+            });
+        }))
+        .child(button("Turn camera off").on_click(move || {
+            speaking.set(false);
+            off.clear();
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Video").size(368.0, 320.0), view)
+        .run()
+}
+```
+
+### How far each tier goes
+
+The CPU tier costs about 7.5 ns per pixel shown, whatever the size of the source (one core of a Ryzen 7 5700X3D). At 30 pictures a second that is under 10 % of a core up to about 850x480 of video on screen, 20 % for 1280x720 and 45 % for 1920x1080. Full screen at 2560x1440 takes 28 ms a frame, so it tops out around 34 a second. For a few small tiles the CPU tier is fine; for a full-screen call, many tiles or 60 pictures a second use the `gpu` feature and `RenderMode::LowCpu`. `RenderMode::Auto` does not promote for video alone, only for shared textures. The Windows software rasterizer (WARP) is not an option for video.
+
+### Textures from a hardware decoder
+
+`VideoFrame::shared` takes a texture the GPU already holds, so nothing passes through main memory. Only the GPU tier can show it, and not inside a popup window, which is painted by the CPU renderer.
+
+- Windows: a D3D11 NT handle of an NV12 or BGRA texture on the same adapter, synchronized by a keyed mutex, a fence, or by the producer finishing before it pushes.
+- Linux: dma-buf planes (one for BGRA, two for NV12, each with its offset and stride). wgpu cannot import a multi-planar image as one, wait on a producer's sync_file or take ownership from another queue family, so the producer must have finished writing before it pushes. This path has only been tried with buffers that must be refused, never with a real decoder.
+
+## Testing
+
+`mara_testing::TestApp` mounts a view headless with embedded OFL test fonts, a fake clock, automatic damage verification (compares every incremental frame with `Damage::Full`), and PNG snapshots. Use `app.settle()` to run animations and near-future timers (within 5 s) until idle; it fails loudly after 600 frames or 10 s on endless animations or short intervals.
+
+```rust
+//! Headless testing with `TestApp`, queries, actions, and `assert_idle`.
+
+use mara::prelude::*;
+use mara_testing::{TestApp, role_name, test_id, text_contains};
+
+pub fn view(cx: Scope) -> Element {
+    let name = cx.signal(String::new());
+    let saved = cx.signal(String::from("Unsaved"));
+
+    column()
+        .padding(24.0)
+        .gap(12.0)
+        .child(text_input(name).placeholder("Name").test_id("name-input"))
+        .child(button("Save").primary().on_click(move || {
+            saved.set(format!("Saved: {}", name.get_untracked()));
+        }))
+        .child(text_rx(saved))
+}
+
+pub fn run_headless() {
+    let mut app = TestApp::builder().size(360.0, 200.0).scale(1.0).build(view);
+
+    app.click(test_id("name-input"));
+    app.type_text("Ada");
+    app.click(role_name(Role::Button, "Save"));
+
+    assert!(app.find(text_contains("Saved: Ada")).is_some());
+    app.advance(500);
+    app.assert_idle();
+    let _dump = app.tree();
+}
+
+fn main() -> mara::Result<()> {
+    run_headless();
+    App::new()
+        .window(Window::new("Testing").size(360.0, 200.0), view)
+        .run()
+}
+```
+
+**Common mistake:** importing `mara_testing::query::text` alongside `mara::prelude::*` (it collides with `mara_ui::text`), or querying ambiguous text like `"Done"` instead of `role_name(Role::Tab, "Done")`.
+
+## Performance and memory
+
+Inspect `Ui::stats()` (live node count, restyles, layout passes, paint passes, fragments rebuilt), `Runtime::stats()` (scopes, reactive nodes, tasks, subscriptions), `app.last_damage()`, and in renderer code `CpuRenderer::memory()` (`MemoryStats`). Keep updates narrow: bind `_rx` setters to specific nodes instead of wrapping large trees in `dynamic`, and use `virtual_list` for long lists.
+
+```rust
+//! Measuring layout, paint, reactive counts, and frame damage.
+
+use mara::prelude::*;
+use mara::reactive::Runtime;
+use mara_testing::{Damage, TestApp};
+
+pub fn view(cx: Scope) -> Element {
+    let count = cx.signal(0);
+    column()
+        .padding(20.0)
+        .gap(10.0)
+        .child(text_rx(move || format!("Count: {}", count.get())))
+        .child(
+            button("Increment")
+                .primary()
+                .on_click(move || count.update(|n| *n += 1)),
+        )
+}
+
+pub fn run_headless() {
+    let mut app = TestApp::builder().size(320.0, 160.0).build(view);
+    app.assert_idle();
+
+    let before_ui = app.stats();
+    let before_rt = Runtime::stats();
+    app.click("Increment");
+    let after_ui = app.stats();
+    let after_rt = Runtime::stats();
+
+    assert_eq!(after_rt.nodes, before_rt.nodes);
+    assert!(after_ui.paint_passes >= before_ui.paint_passes);
+    assert_ne!(*app.last_damage(), Damage::Full);
+    app.advance(500);
+    app.assert_idle();
+}
+
+fn main() -> mara::Result<()> {
+    run_headless();
+    println!("ui: {:?}", mara::reactive::Runtime::stats());
+    Ok(())
+}
+```
+
+**Common mistake:** creating a `memo` or `effect` inside a frequently re-run closure without owning it in a child scope, which inflates `Runtime::stats().nodes`, or leaving an unguarded `backdrop_blur` / `filter` over an animated region, which expands damage rects to include the blur radius.
+
+## Build speed
+
+Most of a rebuild after a one-line edit is the linker: in a debug build of a small app it is about
+four fifths of the work (`tools/compare build mara` records the numbers).
+
+- On ARM64 Linux, `rustc` still links with GNU ld. Linking with lld instead did about a quarter of
+  the work in our measurement (876 against 3936 million instructions). Install `lld` and add to
+  `.cargo/config.toml`:
+
+  ```toml
+  [target.aarch64-unknown-linux-gnu]
+  rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+  ```
+
+  On x86-64 Linux `rustc` already uses lld, so there is nothing to do.
+- Mara's pixel loops are very slow without optimization. Optimize dependencies in debug builds, and
+  drop their debug info to keep the build folder small:
+
+  ```toml
+  [profile.dev]
+  debug = "line-tables-only"
+
+  [profile.dev.package."*"]
+  opt-level = 2
+  debug = false
+  ```
+
+## Desktop integration
+
+Images on the clipboard are opt-in, because they bring in the `image` crate: enable the
+`clipboard-image` feature of `mara`. Without it, clipboard image requests do nothing and say so once
+on standard error.
+
+Enable the optional `desktop` feature on `mara` to access `mara::desktop` (crate `mara-desktop`):
+
+```toml
+mara = { path = "../mara/crates/mara", features = ["desktop"] }
+```
+
+Create event channels with `event_channel(cx)` and bind handlers with `rx.on_event(cx, |ev| ...)` so OS background threads wake the UI thread through `SignalSender` without dropping events:
+
+```text
+let (tray_tx, tray_rx) = event_channel(cx);
+let tray = TrayIcon::new(config, tray_tx)?;
+tray_rx.on_event(cx, |ev| match ev {
+    TrayEvent::Click => window.bring_to_front(),
+    TrayEvent::MenuToggle { id, checked } => { /* toggle setting */ }
+    _ => {}
+});
+```
+
+Available modules: `TrayIcon` (menu with check items and separators, badge/overlay, tooltip, click and double click), `Notifier` (title, body, image, buttons, inline reply where supported, grouping, silent), `Taskbar` (badge, progress, flash), `SingleInstance` (with argv forwarding), `deeplink` (per-user URL schemes), `autostart`, `GlobalShortcuts` (with key-up for push-to-talk), `system_idle_time`, `prevent_display_sleep`, and `window_state` (`list_monitors`, `clamp_to_monitors`, `save_placement`, `load_placement`). See `crates/mara/examples/desktop.rs` for a complete runnable app.
+
+Platform summary:
+- **Windows:** `Shell_NotifyIconW`, WinRT Toast (`AppUserModelID`), `ITaskbarList3` + `FlashWindowEx`, named mutex + pipe, `HKCU` registry, `RegisterHotKey` (plus temporary `WH_KEYBOARD_LL` only while a push-to-talk key is held), `GetLastInputInfo`, `SetThreadExecutionState`, `EnumDisplayMonitors`.
+- **Linux:** custom zero-dependency D-Bus v1 wire client for `StatusNotifierItem` + `dbusmenu`, `org.freedesktop.Notifications` (inline reply when daemon advertises `inline-reply`), `com.canonical.Unity.LauncherEntry`, `org.freedesktop.ScreenSaver`, `org.gnome.Mutter.IdleMonitor`, and `org.freedesktop.portal.GlobalShortcuts` (Wayland, compositor dependent); X11 fallback via `x11rb` for global shortcuts (with key-up and auto-repeat filtering), idle time, and RandR monitor listing; Unix socket for single instance; XDG `.desktop` files for deep links and autostart.
+
+**Common mistake:** dropping the `TrayIcon`, `SingleInstance`, `GlobalShortcuts`, or `SleepGuard` handle immediately after creating it. Each handle owns the OS registration and tears it down on `Drop`.
+
+### The window itself
+
+`use_window()` gives the handle of the window a view is mounted in.
+
+```rust
+use mara::prelude::*;
+
+fn home(cx: Scope) -> Element {
+    let window = use_window();
+    // Save this and `window.maximized()` whenever they change.
+    let bounds = window.bounds();
+    cx.effect(move || println!("window at {:?}", bounds.get()));
+    let incoming = window.clone();
+    column()
+        .padding(24.0)
+        .gap(8.0)
+        .child(text("Come back").on_click(move || window.bring_to_front()))
+        .child(text("Ring").on_click(move || incoming.request_attention(Attention::Urgent)))
+}
+
+fn main() -> mara::Result<()> {
+    // As loaded from your own settings file.
+    let saved = WindowBounds {
+        position: Some((120, 80)),
+        size: Size::new(960.0, 640.0),
+    };
+    App::new()
+        .window(Window::new("Home").bounds(saved), home)
+        .run()
+}
+```
+
+`bring_to_front` is for what the user just asked for: a tray click, a notification click or a second
+launch (`SingleInstance` reports every later launch, also one without arguments). The system has the
+last word. Windows marks the taskbar button instead if the app has no right to the foreground, an X11
+window manager applies its own rules, and Wayland only lets an app ask for attention.
+
+`bounds` is the window's place while it is neither maximized, fullscreen nor minimized, so saving it
+together with `maximized` is all that is needed. The position is in physical desktop pixels and is
+`None` on Wayland. `Window::bounds` uses a saved position only if a screen still shows the title bar.
+
+## Live reload
+
+Mara uses **hot restart** instead of dynamic libraries. Run your app through `mara-dev`:
+
+```text
+cargo run -p mara-dev -- run -p my-app
+cargo run -p mara-dev -- run -p mara --example chat
+```
+
+`mara-dev` watches source files with inotify on Linux, `ReadDirectoryChangesW` on Windows, or a polling fallback (`--poll` or `MARA_DEV_POLL=1`). Target directories, `.git`, and editor temporary files are ignored, and saves are debounced into one batch. When a source file changes, `mara-dev` rebuilds in the background while your current window stays open, starts the new process at the same position and size, and only closes the old process after the new one presents its first frame (passing focus only if the old window had it).
+
+If a package defines a `dev` feature, `mara-dev` enables it automatically (pass `--no-dev-feature` to opt out). On `mara` itself, the `dev` feature enables `cx.keep`, `mara::tweak!`, `mara::live`, and the build error overlay. Without the `dev` feature, `cx.keep` compiles to `cx.signal`, `mara::tweak!` expands directly to its literal, `mara::live` returns the view as-is, and no `mara-dev` code or strings are linked into the binary.
+
+```rust
+//! Live reload with kept state, tweakable literals, and live views.
+
+use mara::prelude::*;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Filter {
+    query: String,
+    only_open: bool,
+}
+mara::keep_struct!(Filter { query, only_open });
+
+pub fn view(cx: Scope) -> Element {
+    let count = cx.keep("count", 0i32);
+    let filter = cx.keep(
+        "filter",
+        Filter {
+            query: String::new(),
+            only_open: false,
+        },
+    );
+    column()
+        .padding(mara::tweak!(20.0))
+        .gap(mara::tweak!(10.0))
+        .bg_rx(move || mara::tweak!(Color::hex(0xf8fafc)))
+        .child(text_rx(move || format!("Count: {}", count.get())))
+        .child(
+            button("Increment")
+                .primary()
+                .on_click(move || count.update(|n| *n += 1)),
+        )
+        .child(text_input(cx.keep("draft", String::new())).test_id("draft"))
+        .child(text_rx(move || {
+            format!("Open only: {}", filter.with(|f| f.only_open))
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(
+            Window::new("Live Reload").size(480.0, 320.0),
+            mara::live(view),
+        )
+        .run()
+}
+```
+
+### Keeping state across restarts
+- `cx.keep("name", initial)` returns a `Signal<T>` whose value survives restarts. Built-in support covers numbers, `bool`, `char`, `String`, `SharedStr`, `Option`, `Vec`, and tuples up to 6 elements. For structs, use `mara::keep_struct!(MyStruct { field_a, field_b });`. If a type or struct shape changes between builds, `cx.keep` logs a warning and falls back to `initial`.
+- Scroll offsets, focus, and non-empty `TextInput` contents marked with `.test_id(...)` carry over automatically across restarts.
+
+### Changing values without compiling
+- `mara::tweak!(literal)` supports numbers, `bool`, string literals, and `Color::hex(0xRRGGBB)`.
+- Inside a reactive closure (`bg_rx`, `text_rx`, canvas) or a `mara::live(view)` view, saving a changed literal updates the running window in place within one frame without running cargo.
+- Outside a reactive closure and outside `mara::live`, `mara-dev` restarts the existing binary without rebuilding so the new value still shows immediately.
+
+### Error and crash overlay
+- On a build error, the last good window stays alive and displays the first compiler error (file, line, readable plain-text body) in a dismissable overlay. The next good build clears it automatically.
+- If the new build panics or exits before showing its first frame, `mara-dev` keeps the last good window open and shows the panic message in the same overlay.
+
+### Keeping the loop fast
+The workspace `[profile.dev]` uses `debug = "line-tables-only"` with `opt-level = 2` and `debug = false` for dependencies, keeping incremental rebuilds small while pixel loops stay fast. On Linux, selecting `lld` (`RUSTFLAGS="-C link-arg=-fuse-ld=lld"`) dominates the win because linking is most of a small edit: on `chat` (`--features dev`) a one-line edit dropped from **3.75 s** (default linker) to **1.10 s** (with `lld`) at load ~4.2, and `tweak!` updates in **~1.3 ms** with no compile. Handoff from finished build to new pixels takes **~50-60 ms**.
+
+**Common mistake:** reusing the same `cx.keep` name for two live signals at once (for example inside `each` without including the item ID in the name). Only one value survives a restart per name.
+
+## Accessibility (screen readers)
+
+`mara-ui` always tracks roles, names, values, states, bounds, and actions for its own tests and keyboard navigation. To expose that tree to OS screen readers:
+
+- **Windows (on by default):** `mara-platform` enables `accesskit_windows` automatically on Windows with no extra feature flag needed and zero D-Bus crates. A lightweight `WM_GETOBJECT` subclass ([access_win.rs](../crates/mara-platform/src/access_win.rs)) avoids calling `UIAutomationCore` (`UiaLookupId`) until an assistive tool requests the UIA root, and returns the initial tree synchronously on that first request so `FromHandle` never sees a placeholder pane.
+- **Linux (opt-in feature):** enable `access` on `mara` to include `accesskit_unix` (AT-SPI). It stays off by default on Linux because `accesskit_unix` pulls in **+88 crates** (`zbus`, `atspi`, `async-io`) and **+5.44 MiB** debug binary size on `counter`. At rest, a zero-dependency, zero-thread `org.a11y.Status` watcher ([access_status.rs](../crates/mara-platform/src/access_status.rs)) keeps overhead at **+0 threads**, **+108 kB** anonymous memory, and **0** idle CPU until `IsEnabled` or `ScreenReaderEnabled` becomes `true`.
+
+```toml
+mara = { path = "../mara/crates/mara", features = ["access"] }
+```
+
+With `access` enabled:
+
+- **Lazy and incremental:** nothing is converted or cached until an assistive tool connects and requests the initial tree. After that only changed nodes are sent, and deactivating drops the cached snapshot. Idle CPU stays at 0.
+- **Covered semantics:** window title, focus following, text fields with caret/selection/value and `SetTextSelection`, multiline inputs, composer autocomplete popups (`aria_controls`, `aria_selected`, `aria_active_descendant`), spelling marks (`Invalid::Spelling` text runs), mentions and emoji as readable text inside `value`, virtual lists (`position_in_set`, `size_of_set`, and `ScrollToIndex` inside `mara-ui`), menus, dialogs, modal state, toasts (`Role::Status` mapped to polite live regions), disabled and hidden nodes, and actions (click, focus, set value, scroll, increment/decrement).
+- **Passwords stay local:** nodes marked with `aria_secret(true)` are exposed as `Role::PasswordInput` (`IsPassword = true` on UIA) with no value, no text selection, and no child text runs.
+
+**Common mistake:** using `text(...)` inside a secret container without `aria_secret(true)` on the field, or forgetting that AccessKit itself has no `ScrollToIndex` action (screen readers navigate mounted items via `ScrollIntoView` or container scroll actions).
+
+## Dragging data out
+
+Start an outgoing OS drag-and-drop operation from a pointer handler using `Event::start_drag` with a `DragRequest` carrying files, UTF-8 text, or a straight-alpha RGBA8 image (optionally with a drag preview bitmap and hotspot):
+
+```text
+row()
+    .on_pointer_down(move |e| {
+        let req = DragRequest::text("Dragged note").with_image(preview_img.clone());
+        e.start_drag(req);
+    })
+    .on_drag_end(|e| {
+        if e.drag_result() == Some(DragResult::Completed) {
+            // drop target accepted the payload
+        }
+    })
+```
+
+To receive dragged text, images, or files dropped between Mara windows, attach `on_data_drop_enter`, `on_data_drop_over`, `on_data_drop_leave`, and `on_data_drop`, and read `e.data_drop()` or `e.drag_data()`. File drops from external applications continue to arrive through `on_file_drop_*`.
+
+Platform status:
+- **Linux X11:** XDND v5 source using `x11rb` (`text/uri-list`, `UTF8_STRING` / `text/plain`, `image/png` / `image/x-rgba`) with an override-redirect preview window and in-process Mara-to-Mara `LocalDrop` routing.
+- **Linux Wayland:** `winit 0.30.13` only exposes `xdg_toplevel()` and does not expose `wl_seat`, `wl_data_device_manager`, or the button-press serial required by `wl_data_device.start_drag`, so external drag-out logs a one-time warning and returns `DragResult::Cancelled`.
+- **Windows:** OLE `DoDragDrop` with `IDataObject` (`CF_HDROP`, `CF_UNICODETEXT`, `PNG`, `CF_DIB`), `IDropSource`, `IDragSourceHelper` preview bitmap, and an `IDropTarget` wrapper that keeps `winit`'s `CF_HDROP` file drops while adding text and image drops (for both external and Mara-to-Mara drags).
+
+**Common mistake:** expecting `on_data_drop` to receive external OS file drops. External files arrive on `on_file_drop`; `on_data_drop` carries intra-app `DragData` payloads between Mara windows.
+
+## Ship your app
+
+The `mara-ship` crate (CLI + tiny `build.rs` helper) and runtime modules in `mara-desktop` cover everything between running locally and shipping a user install: project scaffolding, icons, Windows PE metadata and manifests, per-user installers, Linux packages, signed updates, crash reports, and code-signing hooks. No external resource compilers (`rc.exe`, `windres`), `dpkg-deb`, NSIS, or WiX toolchains are required.
+
+### Start a new app
+
+```text
+mara-ship new field-notes --mara-path /path/to/mara --company "Northwind"
+```
+
+This creates a project that builds and passes its tests immediately:
+- `Cargo.toml` with the workspace-recommended dev and release profiles (`debug = "line-tables-only"`, optimized dependencies, `lto = "thin"`, `panic = "abort"`, `strip = true`). Mara is not on crates.io yet, so pass `--mara-path` or `--mara-git`.
+- `.cargo/config.toml` with commented linker settings (`lld` on Linux, `lld-link` on Windows).
+- `mara-ship.toml` holding display name, binary name, `app_id`, version, company, description, icon path, optional deep-link scheme, update manifest settings, and optional code-signing command.
+- `build.rs` calling `mara_ship::build::run()` to embed Windows resources automatically on Windows targets (and do nothing on Linux).
+- `assets/icon.svg`, `src/lib.rs`, `src/main.rs`, `tests/app.rs` (a `TestApp` test asserting `app.lint().is_clean()`), and a `.gitignore` that excludes `*.key` and `update-signing.key`.
+
+### Icons, version info, and Windows manifests
+
+From a single `.svg` or `.png` source, `mara-ship` generates:
+- **Windows:** multi-size `.ico` (`16, 24, 32, 48, 64, 128, 256` PNG frames), binary `VS_VERSIONINFO` (`CompanyName`, `FileDescription`, `FileVersion`, `InternalName`, `OriginalFilename`, `ProductName`, `ProductVersion`), and a UTF-8 XML application manifest enabling **Per-Monitor DPI v2**, **long paths**, **UTF-8 active code page**, **Common Controls v6 visual styles**, and `asInvoker` (no UAC prompt).
+- **Direct COFF emission:** `mara-ship` writes `.rsrc$01` (sorted resource directory + `ADDR32NB` relocations) and `.rsrc$02` (aligned payloads) straight into a linkable `.obj` file. Both `link.exe` and `lld-link` consume it natively, so cross-building on Linux for Windows works with zero external tools.
+- **Linux:** hicolor PNGs (`16` to `512`, plus `scalable/` SVG), freedesktop `.desktop` entry (including `MimeType=x-scheme-handler/...` when configured), and AppStream `.metainfo.xml`.
+
+```text
+mara-ship icon --input assets/icon.svg --out-ico dist/app.ico --out-linux-dir dist/icons --app-id dev.mara.app
+mara-ship resources --config mara-ship.toml --arch x86_64 --out-res dist/app.res --out-coff dist/app.obj
+mara-ship inspect-pe target/x86_64-pc-windows-msvc/release/app.exe
+```
+
+For the runtime window and taskbar icon on X11 and Windows, pass `Window::new(...).icon(WindowIcon::from_rgba(...))`.
+
+### Installers and packages
+
+- **Windows per-user installer (self-made stub vs MSI):** MSI requires either WiX on Windows (blocking Linux cross-builds) or hand-encoding Microsoft's compound binary OLE file and relational SQL database. Instead, `mara-ship` appends a deflate-compressed, SHA-256-verified `MARA_INST_V1` payload to the tiny `mara-setup-stub` executable. It installs under `%LOCALAPPDATA%\Programs\<Name>` without admin rights, registers the Start Menu `.lnk` shortcut (encoded directly in pure Rust), `HKCU\...\Uninstall\<app_id>`, optional deep-link scheme, and optional autostart through `mara_desktop::install`, and uninstalls cleanly with user choice to keep or remove user data. Pass `--fake-root <dir>` during automated tests to route all registrations into a temporary directory.
+- **Linux:** `mara-ship linux` produces both a per-user `.tar.gz` bundle (with POSIX `install.sh` and `uninstall.sh --remove-data`) and a pure-Rust `.deb` archive (`!<arch>\n`, `debian-binary`, `control.tar.gz`, `data.tar.gz`). Plain `.tar.gz` avoids AppImage's FUSE2 runtime requirement and external `appimagetool`.
+
+```text
+mara-ship linux --config mara-ship.toml --binary target/release/app --arch x86_64 --out-dir dist/linux
+mara-ship windows-installer --config mara-ship.toml --binary target/x86_64-pc-windows-msvc/release/app.exe --stub target/x86_64-pc-windows-msvc/release/mara-setup-stub.exe --out dist/app-setup.exe
+```
+
+### Signed updates (opt-in, no TLS unless requested)
+
+Mara runs no update server and makes no background network calls on its own. Enable the optional `update` feature (`mara = { ..., features = ["update"] }` or `mara-desktop = { ..., features = ["update"] }`), which pulls in audited `ed25519-dalek` (`verify_strict`) and `sha2` crates; apps without `update` pay zero crypto compile time or binary size. An app opts in by creating an `Updater` (`mara_desktop::update`) with its own HTTPS manifest URL and embedded Ed25519 public key:
+
+```text
+mara-ship keygen --out secrets/
+mara-ship sign --key secrets/update-signing.key --app dev.mara.app --version 0.2.0 --platform windows-x86_64 --url https://example.com/app-0.2.0.exe --file dist/app.exe --notes "Bug fixes" --out dist/manifest.txt
+```
+
+**Never commit `update-signing.key`** (on Unix `keygen` writes it with mode `0600`). At runtime:
+1. Call `begin_launch(&state_dir, &current_exe)` at startup before opening the window. If a newly swapped update failed to reach its first frame twice in a row, it restores the backup binary and returns `LaunchStatus::RolledBack`.
+2. After presenting the first frame, call `mark_first_frame(&state_dir)`.
+3. Call `updater.check()` explicitly; if newer, `updater.download_in_background(info, on_progress)` streams into a `.part` file, verifies byte size and SHA-256, and returns a `StagedUpdate`.
+4. Call `updater.stage_swap(&current_exe, &staged)` to back up the current binary, swap in the new one (moving the running executable aside on Windows), and arm the rollback watchdog.
+
+HTTP goes through the small `HttpClient` trait so apps can bring their own transport with zero TLS overhead. Enable the optional `update-http` feature (`mara = { ..., features = ["update-http"] }` or `mara-desktop = { ..., features = ["update-http"] }`) to use the built-in `UreqHttpClient` backed by OS TLS (Schannel on Windows, OpenSSL on Linux). Redirects are followed manually and rejected if any hop leaves `https://`.
+
+### Crash reports
+
+Install the panic hook once at startup with `mara_desktop::crash::install_hook(CrashConfig::new(name, version, dir))`. It chains with any existing panic hook and writes a small readable `.txt` report containing app name, version, OS, architecture, thread, panic location/message, and backtrace (no user data, no environment variables, and home directory paths shortened to `~`). On the next launch, call `pending_reports(&dir)` to offer sending or clearing them via `dismiss_report` or `clear_reports`. POSIX fatal signals (`SIGSEGV`/`SIGABRT`) are intentionally not formatted in-handler because `Backtrace` capture is not async-signal-safe.
+
+### Measured sizes (stripped release, Linux aarch64 / Windows x86_64)
+
+| Artifact | Size |
+| --- | --- |
+| `mara-setup-stub` (Linux aarch64 / Windows x86_64 with COFF resources) | 453 KB / 283 KB |
+| `counter` binary / `.tar.gz` / `.deb` / setup bundle | 7.0 MB / 3.2 MB / 3.2 MB / 3.6 MB |
+| `chat` binary / `.tar.gz` / `.deb` / setup bundle | 8.3 MB / 3.8 MB / 3.8 MB / 4.1 MB |
+| `mara_desktop::update` delta (no TLS, `ed25519-dalek` + `sha2`) | +64 KB (+65,544 bytes) |
+| `mara_desktop::update` + `update-http` delta (`ureq` + native TLS) | +704 KB vs base (+640 KB for HTTP + TLS) |
+
+### Code signing and SmartScreen
+
+Configure `[signing]` in `mara-ship.toml` (or pass `--sign-cmd`):
+
+```toml
+[signing]
+command = "signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a {file}"
+```
+
+`mara-ship windows-installer` runs this command on the app executable and again on the finished setup executable (replacing `{file}` / `{path}` with the target path). An **unsigned** Windows installer triggers Microsoft Defender SmartScreen ("Windows protected your PC" / "Unknown publisher"), requiring users to click "More info" and "Run anyway", and browsers may warn before downloading. For public Windows releases, sign with an Authenticode certificate (OV/EV certificate or Azure Trusted Signing).
+
+
+
+## Web view
+
+Enable the facade feature `webview` to use `webview("https://…")` or
+`webview(Source::html(markup))`. The element takes normal layout styles.
+Keep its `handle()` to navigate, observe `status()`, send a string to an
+allowed origin, or request `clear_data()`. Use `on_event` for navigation,
+titles, messages, and the result of clearing data. Windows MSVC uses the
+installed WebView2 Runtime with a statically linked loader. Linux and
+Windows without a usable runtime provide an **Open in browser** button.
+[WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+
+The local example runs with
+`scripts/cargo run -p mara --features webview --example webview_local`.
+
+Windows starts with a private temporary profile. Its directory is removed
+when WebView2 reports that its process has released the files. A crash or
+forced termination can leave temporary files. Use
+`Profile::Persistent(app_data.join("web"))` for a dedicated absolute path
+when the app needs sessions across restarts. Clearing data affects the
+current WebView2 profile. Set permissions and message origins explicitly.
+Navigation policies cover top-level pages, frames and popup attempts.
+Approved, user-initiated popups open in the system browser. Web messages are
+strings from an explicitly allowed HTTP(S) origin. HTML strings have an
+opaque origin. Treat received strings as untrusted and keep document-start
+scripts free of secrets, since they run in every document and frame.
+[WebView2 security guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security)
+
+The system browser manages its own profile, permissions and navigation. Mara
+cannot report its page title, loading state, navigation events or messages,
+and cannot dispose of its data. Inline HTML in the fallback uses a one-shot,
+sandboxed loopback page. For an OAuth provider that supports a loopback
+redirect, the app can use its own OAuth library and pass the authorization
+URL to `open_in_browser`. The library owns the callback, state and PKCE.
+Sign-in providers can require the external browser.
+[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html)
+
+On Windows, a live native child covers ordinary Mara pixels at its position.
+When an in-window overlay overlaps it, Mara hides the child and uses a
+snapshot of the page if capture succeeds. The snapshot is static while the
+overlay is open. An OS popup can sit above the child as its own window.
+Rotation and 3D projection hide the live child. Native rounded clipping uses
+a pixel region. CSS effects applied by Mara to neighboring elements do not
+sample the WebView2 surface.

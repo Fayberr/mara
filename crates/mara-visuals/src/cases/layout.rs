@@ -1,0 +1,312 @@
+use crate::{Case, Limits, case};
+use mara_testing::{TestApp, test_id};
+use mara_ui::prelude::*;
+
+pub const CASES: &[Case] = &[case(
+    "flex-row",
+    view,
+    r#"
+    <div style="margin: 12px; display:flex; justify-content:space-between; align-items:center;
+                width: 156px; height: 70px; padding: 8px; background: #ebeff2">
+      <div style="width: 24px; height: 30px; background: #b74546"></div>
+      <div style="width: 40px; height: 46px; background: #2f6091"></div>
+      <div style="width: 18px; height: 20px; background: #55834d"></div>
+    </div>
+"#,
+)
+.size(180, 94),
+
+    case("layout-flex-flow", flex_flow, r#"
+<style>
+  .flow { margin: 8px; display:flex; flex-direction:column; gap:8px; align-items:start }
+  .flow > div { background:#ebeff2; display:flex; gap:8px; align-items:start }
+  .flow i { display:block }
+  .flow i:nth-child(3n+1) { background:#b74546 }
+  .flow i:nth-child(3n+2) { background:#2f6091 }
+  .flow i:nth-child(3n+3) { background:#55834d }
+</style>
+<div class="flow">
+  <div style="width:184px">
+    <i style="flex:1 1 32px;height:20px"></i><i style="flex:2 1 48px;height:32px"></i><i style="width:40px;height:24px"></i>
+  </div>
+  <div style="width:128px">
+    <i style="width:80px;height:16px"></i><i style="width:80px;height:24px"></i>
+  </div>
+  <div style="width:152px;flex-wrap:wrap">
+    <i style="width:56px;height:16px"></i><i style="width:72px;height:24px"></i><i style="width:52px;height:28px"></i>
+  </div>
+</div>
+"#).scale(1.25),
+    case("layout-baseline-axes", baseline_axes, r#"
+<div style="margin:12px;width:188px;height:72px;display:flex;align-items:baseline;justify-content:space-between;background:#ebeff2">
+  <div style="font-size:14px;line-height:1;background:#bed9bb">Small</div>
+  <div style="font-size:30px;line-height:1;background:#bacfe3">Big</div>
+  <div style="align-self:end;width:24px;height:18px;background:#b74546"></div>
+</div>
+"#).text().loosen(Limits { off_pixels: 0.0085, mean: 0.65 },
+    "The colored boxes and text baselines coincide. Inter's subpixel glyph coverage changes the colored fringes on the LCD glyph edges."),
+    case("layout-grid-resize", grid_resize, r#"
+<style>
+  .cards { margin:12px; display:grid; grid-template-columns:repeat(auto-fill, minmax(60px,1fr));
+           grid-auto-rows:24px; gap:8px; background:#ebeff2 }
+</style>
+<div class="cards">
+  <div style="grid-column:span 2;background:#b74546"></div><div style="background:#2f6091"></div>
+  <div style="background:#55834d"></div><div style="background:#2f6091"></div>
+  <div style="background:#b74546"></div>
+</div>
+"#).size(220, 100),
+    case("layout-overlap-order", overlap_order, r#"
+<div style="position:relative;margin:12px;width:172px;height:116px;background:#ebeff2;display:flex;flex-direction:column">
+  <div style="width:108px;height:56px;background:#b74546"></div>
+  <div style="position:relative;z-index:2;margin:-12px 0 0 32px;width:100px;height:52px;background:#2f6091"></div>
+  <div style="position:absolute;z-index:1;right:12px;top:24px;width:72px;height:64px;background:#55834d"></div>
+</div>
+"#),
+    case("layout-fixed-edge", fixed_edge, r#"
+<style>
+  .fixed-scroll { height:160px; overflow:auto; scroll-snap-type:y mandatory }
+  .fixed-scroll > div { height:64px }
+</style>
+<div class="fixed-scroll">
+  <div style="background:#b74546"></div>
+  <div style="background:#2f6091;scroll-snap-align:start"></div>
+  <div style="background:#55834d"></div>
+  <div style="background:#ebeff2"></div>
+</div>
+<div style="position:fixed;right:12px;bottom:16px;width:52px;height:28px;border-radius:8px;background:#202632"></div>
+"#).prepare(scroll_fixed_edge),
+    case("layout-anchors", anchors, r#"
+<div style="anchor-name:--upper;position:absolute;left:20px;top:20px;width:76px;height:24px;background:#b74546"></div>
+<div style="position:absolute;position-anchor:--upper;left:anchor(left);top:calc(anchor(bottom) + 4px);width:64px;height:36px;background:#2f6091"></div>
+<div style="anchor-name:--lower;position:absolute;right:20px;bottom:16px;width:80px;height:24px;background:#b74546"></div>
+<div style="position:absolute;position-anchor:--lower;right:anchor(right);top:calc(anchor(bottom) + 4px);position-try-fallbacks:flip-block;width:64px;height:36px;background:#55834d"></div>
+"#),
+];
+
+// Used by the flaw-sheet registry when the case groups are combined.
+#[allow(dead_code)]
+pub const FLAWS: &[Case] = &[case(
+    "layout-sizing-limits",
+    sizing_limits,
+    r#"
+<div style="width:176px;margin:12px;display:flex;flex-direction:column;align-items:start;gap:8px;background:#ebeff2">
+  <div style="width:25%;min-width:60px;aspect-ratio:3;background:#b74546"></div>
+  <div style="width:75%;max-width:100px;aspect-ratio:2;background:#2f6091"></div>
+  <div style="width:50%;aspect-ratio:4;background:#55834d"></div>
+</div>
+"#,
+)];
+
+fn tile(width: f32, height: f32, color: u32) -> Element {
+    row().width(width).height(height).bg(Color::hex(color))
+}
+
+fn flex_flow(_: Scope) -> Element {
+    column()
+        .padding(8.0)
+        .gap(8.0)
+        .align(Align::Start)
+        .child(
+            row()
+                .width(184.0)
+                .gap(8.0)
+                .align(Align::Start)
+                .bg(Color::hex(0xebeff2))
+                .child(tile(32.0, 20.0, 0xb74546).basis(32.0).grow(1.0))
+                .child(tile(48.0, 32.0, 0x2f6091).basis(48.0).grow(2.0))
+                .child(tile(40.0, 24.0, 0x55834d)),
+        )
+        .child(
+            row()
+                .width(128.0)
+                .gap(8.0)
+                .align(Align::Start)
+                .bg(Color::hex(0xebeff2))
+                .child(tile(80.0, 16.0, 0xb74546).shrink(1.0))
+                .child(tile(80.0, 24.0, 0x2f6091).shrink(1.0)),
+        )
+        .child(
+            row()
+                .width(152.0)
+                .gap(8.0)
+                .align(Align::Start)
+                .wrap(true)
+                .bg(Color::hex(0xebeff2))
+                .child(tile(56.0, 16.0, 0xb74546))
+                .child(tile(72.0, 24.0, 0x2f6091))
+                .child(tile(52.0, 28.0, 0x55834d)),
+        )
+}
+
+fn baseline_axes(_: Scope) -> Element {
+    column().padding(12.0).child(
+        row()
+            .width(188.0)
+            .height(72.0)
+            .align(Align::Baseline)
+            .justify(Justify::SpaceBetween)
+            .bg(Color::hex(0xebeff2))
+            .child(
+                text("Small")
+                    .font_size(14.0)
+                    .line_height(1.0)
+                    .bg(Color::hex(0xbed9bb)),
+            )
+            .child(
+                text("Big")
+                    .font_size(30.0)
+                    .line_height(1.0)
+                    .bg(Color::hex(0xbacfe3)),
+            )
+            .child(tile(24.0, 18.0, 0xb74546).align_self(Align::End)),
+    )
+}
+
+fn grid_resize(_: Scope) -> Element {
+    column().padding(12.0).child(
+        grid()
+            .grid_columns(Tracks::auto_fill(60.0))
+            .grid_auto_rows([24.0])
+            .gap(8.0)
+            .bg(Color::hex(0xebeff2))
+            .child(row().bg(Color::hex(0xb74546)).grid_column(grid_span(2)))
+            .child(row().bg(Color::hex(0x2f6091)).test_id("after-span"))
+            .children([0x55834d, 0x2f6091, 0xb74546].map(|color| row().bg(Color::hex(color)))),
+    )
+}
+
+fn overlap_order(_: Scope) -> Element {
+    column().padding(12.0).child(
+        column()
+            .width(172.0)
+            .height(116.0)
+            .bg(Color::hex(0xebeff2))
+            .child(tile(108.0, 56.0, 0xb74546))
+            .child(
+                tile(100.0, 52.0, 0x2f6091)
+                    .margin_top(-12.0)
+                    .margin_left(32.0)
+                    .z_index(2),
+            )
+            .child(
+                tile(72.0, 64.0, 0x55834d)
+                    .absolute()
+                    .right(12.0)
+                    .top(24.0)
+                    .z_index(1),
+            ),
+    )
+}
+
+fn fixed_edge(_: Scope) -> Element {
+    column()
+        .child(
+            column()
+                .full()
+                .overflow_y(Overflow::Scroll)
+                .scrollbar(false)
+                .test_id("fixed-scroller")
+                .children(
+                    [0xb74546, 0x2f6091, 0x55834d, 0xebeff2]
+                        .map(|color| row().height(64.0).shrink(0.0).bg(Color::hex(color))),
+                ),
+        )
+        .child(
+            tile(52.0, 28.0, 0x202632)
+                .radius(8.0)
+                .absolute()
+                .right(12.0)
+                .bottom(16.0)
+                .test_id("fixed-badge"),
+        )
+}
+
+fn scroll_fixed_edge(app: &mut TestApp) {
+    app.scroll(test_id("fixed-scroller"), Point::new(0.0, -64.0));
+    app.settle();
+}
+
+fn anchors(cx: Scope) -> Element {
+    let upper = cx.node_ref();
+    let lower = cx.node_ref();
+    let opened = cx.signal(true);
+    column()
+        .child(
+            tile(76.0, 24.0, 0xb74546)
+                .absolute()
+                .left(20.0)
+                .top(20.0)
+                .node_ref(upper),
+        )
+        .child(
+            tile(80.0, 24.0, 0xb74546)
+                .absolute()
+                .right(20.0)
+                .bottom(16.0)
+                .node_ref(lower),
+        )
+        .child(overlay(
+            opened,
+            Overlay::popover()
+                .inside_window()
+                .anchor(upper)
+                .placement(Placement::BottomStart)
+                .gap(4.0),
+            |_| tile(64.0, 36.0, 0x2f6091),
+        ))
+        .child(overlay(
+            opened,
+            Overlay::popover()
+                .inside_window()
+                .anchor(lower)
+                .placement(Placement::BottomEnd)
+                .gap(4.0),
+            |_| tile(64.0, 36.0, 0x55834d),
+        ))
+}
+
+fn sizing_limits(_: Scope) -> Element {
+    column().padding(12.0).child(
+        column()
+            .width(176.0)
+            .gap(8.0)
+            .align(Align::Start)
+            .bg(Color::hex(0xebeff2))
+            .child(
+                row()
+                    .width(pct(25.0))
+                    .min_width(60.0)
+                    .aspect_ratio(3.0)
+                    .bg(Color::hex(0xb74546)),
+            )
+            .child(
+                row()
+                    .width(pct(75.0))
+                    .max_width(100.0)
+                    .aspect_ratio(2.0)
+                    .bg(Color::hex(0x2f6091)),
+            )
+            .child(
+                row()
+                    .width(pct(50.0))
+                    .aspect_ratio(4.0)
+                    .bg(Color::hex(0x55834d)),
+            ),
+    )
+}
+
+fn view(_: Scope) -> Element {
+    column().padding(12.0).child(
+        row()
+            .justify(Justify::SpaceBetween)
+            .align(Align::Center)
+            .width(156.0)
+            .height(70.0)
+            .padding(8.0)
+            .bg(Color::hex(0xebeff2))
+            .child(row().width(24.0).height(30.0).bg(Color::hex(0xb74546)))
+            .child(row().width(40.0).height(46.0).bg(Color::hex(0x2f6091)))
+            .child(row().width(18.0).height(20.0).bg(Color::hex(0x55834d))),
+    )
+}

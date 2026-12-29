@@ -1,0 +1,33 @@
+[package]
+name = "mara-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-scene.workspace = true
+parley.workspace = true
+# Grapheme and word boundaries without a layout (already compiled for parley).
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Color glyph tables (COLR, CBDT, sbix), already compiled for parley.
+skrifa = "0.50"
+# Paints COLR color glyphs, which neither rasterizer does for us.
+tiny-skia.workspace = true
+# Decodes the PNG strikes of CBDT and sbix emoji.
+png.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+freetype-rs.workspace = true
+# Asks for single fonts by need (already compiled for fontique, which loads everything).
+yeslogic-fontconfig-sys = "6.0"
+# Scripts and emoji of characters that need a fallback font (already compiled for parley).
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_DirectWrite"] }
+
+[lints]
+workspace = true

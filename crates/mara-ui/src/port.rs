@@ -1,0 +1,169 @@
+//! What code outside an event handler can ask of its window: a menu action, a
+//! timer or a task has no [`Event`](crate::Event) to ask through.
+
+use crate::events::FocusHandle;
+use mara_reactive::{Scope, Signal, untrack};
+use mara_types::SharedStr;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+pub(crate) enum Command {
+    Copy(SharedStr),
+    Focus(FocusHandle),
+}
+
+/// Provided by a [`Ui`](crate::Ui) at its root.
+#[derive(Clone)]
+pub(crate) struct Port {
+    pub commands: Rc<RefCell<Vec<Command>>>,
+    zoom: Signal<f32>,
+    /// What an app decided about motion, over the system.
+    pub motion_override: Signal<Option<bool>>,
+    /// What holds now.
+    pub reduced_motion: Signal<bool>,
+    pub high_contrast: Signal<bool>,
+    waker: Rc<RefCell<Option<Wake>>>,
+}
+
+impl Port {
+    pub fn new(
+        root: Scope,
+        motion_override: Option<bool>,
+        reduced_motion: bool,
+        high_contrast: bool,
+    ) -> Port {
+        Port {
+            commands: Rc::default(),
+            zoom: root.signal(1.0),
+            motion_override: root.signal(motion_override),
+            reduced_motion: root.signal(reduced_motion),
+            high_contrast: root.signal(high_contrast),
+            waker: Rc::default(),
+        }
+    }
+
+    pub fn zoom(&self) -> f32 {
+        untrack(|| self.zoom.try_get()).unwrap_or(1.0)
+    }
+
+    pub fn has_pending(&self, applied_zoom: f32) -> bool {
+        self.zoom() != applied_zoom || !self.commands.borrow().is_empty()
+    }
+
+    pub fn set_waker(&self, wake: Wake) {
+        drop(self.waker.replace(Some(wake)));
+    }
+
+    fn wake(&self) {
+        let wake = self.waker.borrow().clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
+    /// The port of the window the running code belongs to.
+    pub(crate) fn current() -> Option<Port> {
+        Scope::current()?.use_context::<Port>()
+    }
+
+    /// Runs the event loop once more, so that a request made by a task is seen.
+    fn ask(command: Command) {
+        if let Some(port) = Port::current() {
+            port.commands.borrow_mut().push(command);
+            port.wake();
+        }
+    }
+}
+
+/// Writes text to the clipboard of the window this code belongs to. Does
+/// nothing outside a [`Ui`](crate::Ui).
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::copy_to_clipboard;
+/// let button = row().on_click(|| copy_to_clipboard("hello"));
+/// ```
+pub fn copy_to_clipboard(text: impl Into<SharedStr>) {
+    Port::ask(Command::Copy(text.into()));
+}
+
+/// Moves keyboard focus to the element of `handle`, if it can take it.
+/// [`Event::focus`](crate::Event::focus) is the same from inside a handler.
+///
+/// ```
+/// use mara_reactive::Scope;
+/// use mara_ui::prelude::*;
+/// use mara_ui::focus;
+/// let cx = Scope::new_root();
+/// let field = cx.focus_handle();
+/// cx.effect(move || focus(field));
+/// ```
+pub fn focus(handle: FocusHandle) {
+    Port::ask(Command::Focus(handle));
+}
+
+/// Scales everything in this window, text included, as browser zoom does. 1.0
+/// is the default; values are kept between 0.5 and 3.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::set_zoom;
+/// let larger = row().on_click(|| set_zoom(1.25)).child("Larger");
+/// ```
+pub fn set_zoom(zoom: f32) {
+    if let Some(port) = Port::current() {
+        let zoom = if zoom.is_finite() {
+            zoom.clamp(0.5, 3.0)
+        } else {
+            1.0
+        };
+        if zoom != port.zoom() && port.zoom.set(zoom) {
+            port.wake();
+        }
+    }
+}
+
+/// Turns animations off (`Some(true)`) or on in this window whatever the system
+/// says, or follows the system again (`None`), for an app's own setting.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::set_reduced_motion;
+/// let calm = row().on_click(|| set_reduced_motion(Some(true))).child("Less motion");
+/// ```
+pub fn set_reduced_motion(fixed: Option<bool>) {
+    if let Some(port) = Port::current()
+        && port.motion_override.set(fixed)
+    {
+        port.wake();
+    }
+}
+
+/// Whether motion is reduced in this window, by the system or by the app.
+/// Reactive. Transitions and animations obey by themselves; this is for what
+/// an app draws or times itself. `false` outside a window.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::reduced_motion;
+/// let label = text_rx(|| if reduced_motion() { "still" } else { "moving" }.to_owned());
+/// ```
+pub fn reduced_motion() -> bool {
+    Port::current().is_some_and(|port| port.reduced_motion.try_get().unwrap_or(false))
+}
+
+/// Whether the system's high contrast mode is on. Reactive. An app then uses
+/// its strongest colors. `false` outside a window.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::high_contrast;
+/// let edge = move || if high_contrast() { Color::BLACK } else { Color::hex(0xd0d0d4) };
+/// let card = row().border_width(1.0).border_color_rx(edge);
+/// ```
+pub fn high_contrast() -> bool {
+    Port::current().is_some_and(|port| port.high_contrast.try_get().unwrap_or(false))
+}

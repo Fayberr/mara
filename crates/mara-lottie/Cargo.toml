@@ -1,0 +1,18 @@
+[package]
+name = "mara-lottie"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-scene.workspace = true
+
+[dev-dependencies]
+mara-cpu.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true

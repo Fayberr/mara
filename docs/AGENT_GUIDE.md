@@ -1,0 +1,208 @@
+# Mara API cheat sheet
+
+A condensed reference for people and coding agents. The [guide](GUIDE.md) explains each topic properly.
+
+## Imports
+`use mara::prelude::*;` re-exports `App`, `Decorations`, `RenderMode`, `Window`, `open_window`, all of `mara_ui::prelude::*` (including `batch`, `untrack`, `on_cleanup`, `provide_context`, `use_context`, `effect`, `memo`, `signal`, `spawn`, `with_owner`, `SignalSender`, `TimerHandle`, `sleep`, `channel`, `oneshot`, `FocusExt`, `FocusHandle`, `Leaf`, `LeafCx`, `leaf`, `Painter`, `Path`, `Stroke`, `LineCap`, `LineJoin`, `ImageId`, `NodeId`, `RichText`, `Span`, `SpanStyle`, `TextStyle`, `TextWrap`, `KeyCode`, `KeyEvent`, `Modifiers`, `PointerButton`, `PointerType`, `ImeEvent`, `WheelDelta`), and themed widgets (`ButtonVariant`, `ControlSize`, `Theme`, `Tone`, `avatar`, `badge`, `button`, `card`, `checkbox`, `divider`, `icon_button`, `icons`, `label`, `link`, `progress`, `provide_theme`, `radio_group`, `segmented`, `slider`, `spinner`, `switch`, `tabs`, `text_area`, `text_input`, `themed`, `use_theme`). Note: prelude `divider` is the themed one.
+Not in `mara::prelude`:
+- `mara::reactive::{Runtime, RuntimeStats}`
+- `mara::{close_window, platform, reactive, scene, types, ui, widgets}`
+
+## API Reference by Task
+
+### App and Window
+```text
+App::new() -> App
+App::window<E: IntoElement + 'static, F: FnOnce(Scope) -> E + 'static>(self, Window, F) -> Self
+App::run(self) -> mara::Result<()>
+open_window<E: IntoElement + 'static, F: FnOnce(Scope) -> E + 'static>(Window, F) -> mara::Result<WindowId>
+close_window(WindowId) -> mara::Result<()>
+Window::new(impl Into<SharedStr>) -> Window
+  .size(w, h) .min_size(w, h) .max_size(w, h) .position(x, y) .resizable(bool)
+  .frameless(bool) .decorations(Decorations) .transparent(bool) .maximized(bool)
+  .always_on_top(bool) .icon(WindowIcon) .render_mode(RenderMode)
+  .bg(Color) .text_color(Color) .font_size(f32)
+```
+
+### Reactive (`mara_reactive`)
+```text
+Scope: Copy, !Send
+  Scope::new_root() -> Scope | Scope::current() -> Option<Scope>
+  .child_scope() -> Scope | .dispose() | .is_alive() -> bool
+  .signal<T: 'static>(T) -> Signal<T>
+  .memo<T: PartialEq + 'static>(impl FnMut() -> T + 'static) -> Memo<T>
+  .effect(impl FnMut() + 'static)
+  .on_cleanup(impl FnOnce() + 'static)
+  .provide_context<T: 'static>(T) | .use_context<T: Clone + 'static>() -> Option<T>
+  .spawn(impl Future<Output = ()> + 'static)
+Signal<T>: Copy, !Send (get/try_get/get_untracked require T: Clone)
+  .get() -> T | .get_untracked() -> T | .try_get() -> Option<T>
+  .with(|&T| -> R) -> R | .with_untracked(|&T| -> R) -> R | .try_with(|&T| -> R) -> Option<R>
+  .set(T) -> bool | .update(|&mut T|) -> bool
+  .sender() -> SignalSender<T>   // where T: Send + 'static
+SignalSender<T>: Clone, Send
+  .set(T) -> bool                // queues write + wakes UI; no .update()
+Memo<T>: Copy, !Send (same get/with/try_*/untracked methods as Signal; read-only)
+batch<R>(impl FnOnce() -> R) -> R | untrack<R>(impl FnOnce() -> R) -> R
+with_owner<R>(Scope, impl FnOnce() -> R) -> R
+Runtime::flush() | Runtime::poll_tasks() | Runtime::has_pending_work() -> bool
+Runtime::set_waker(Arc<dyn Fn() + Send + Sync>) | Runtime::stats() -> RuntimeStats
+```
+
+### Elements and Control Flow (`mara_ui`)
+```text
+row() column() stack() grid() spacer() divider() -> Element
+text(impl Into<SharedStr>) -> Element
+text_rx<T: Display + 'static>(impl Reactive<T>) -> Element
+rich_text(impl IntoIterator<Item = TextRun>) -> Element
+span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .letter_spacing .link(u64)
+inline(impl IntoElement) -> TextRun
+image(Image) -> Element | image_rx(impl Reactive<Image>) -> Element
+path(impl Into<Arc<Path>>) -> Element | svg_path(&str) -> Element
+Element inherent (debug warning once per site on wrong kind): .fit(ImageFit) .view_box(x,y,w,h) .fill(Color) .stroke(w, Color) .reset_on(source)
+Element: .child(impl IntoElement) .children(impl IntoIterator<Item = impl IntoElement>)
+canvas(impl FnMut(&mut Painter, Size) + 'static) -> Element
+leaf<T: 'static>(impl Leaf, impl Reactive<T>) -> Element
+show<E: IntoElement + 'static>(impl Reactive<bool>, impl Fn(Scope) -> E + 'static) -> Element
+show_else<A, B>(impl Reactive<bool>, impl Fn(Scope) -> A, impl Fn(Scope) -> B) -> Element
+each<T: Clone+PartialEq+'static, K: Hash+Eq+'static, E>(impl Reactive<Vec<T>>, impl Fn(&T)->K, impl Fn(Scope, Signal<T>)->E) -> Element
+dynamic<E: IntoElement + 'static>(impl Fn(Scope) -> E + 'static) -> Element
+virtual_list<T, K, E>(impl Reactive<Vec<T>>, est_h: f32, impl Fn(&T)->K, impl Fn(Scope, Signal<T>)->E) -> Element
+```
+
+### Styling (`Styled` trait, static / `_rx` twin)
+```text
+Units: f32 (logical px), pct(f32), auto(), fr(f32), grid_span(u16)
+Edges: From<f32> | From<Length> | From<(f32, f32)> (v,h) | From<(f32, f32, f32, f32)> (t,r,b,l)
+Tracks: From<u16> | From<[Length; N]> | From<[f32; N]> | From<Vec<Length>> | Tracks::auto_fill(min) | auto_fit(min)
+Size: width height size min_width min_height max_width max_height aspect_ratio
+Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,right,bottom,left} gap row_gap column_gap
+Flex: grow shrink basis wrap reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
+Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row
+Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
+Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
+  border_width(Edges) border_color(BorderColors) border_style(BorderStyle) shadow(Shadows)
+Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
+  letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)
+Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(Shadows; spread/inset ignored)
+  TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
+Compositing: opacity blend(BlendMode) filter(Filters) backdrop_filter backdrop_blur(f32) glass(Glass) mask(Background)
+Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate rotate_x rotate_y perspective transform(Transform3d) transform_origin(x,y)
+Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value
+Shortcuts: .full() .center() .absolute() .bold() .rounded_full()
+Color: Color::{TRANSPARENT,BLACK,WHITE,new,rgb8,rgba8,hex(0xRRGGBB),parse("#.."),oklch(l,c,h)} .with_alpha .mix .mix_oklch
+Gradients: linear_gradient(deg, stops) radial_gradient(stops) conic_gradient(deg, stops)  // .oklch()
+Shadow: Shadow::new(x, y, blur, color) .spread(f32) .inset()
+```
+
+### Interaction, Focus, Scroll (`Interactive` trait)
+```text
+States: .hover .active .focus .focus_visible .disabled_style .enter .exit   // |s: StateStyle| s...
+Click/Pointer: .on_click(|| R) .on_click_event(|&mut Event| R) .on_double_click .on_link(|u64| R)
+  .on_pointer_{down,down_capture,up,move,enter,leave} .on_wheel
+Keys/Focus/IME: .on_key_down .on_key_down_capture .on_key_up .on_focus .on_blur .on_ime .on_paste
+  .focus_handle(FocusHandle) .autofocus() .node_ref(NodeRef) .scroll_handle(ScrollHandle) .tooltip(|cx| E) .tooltip_after(Duration, |cx| E)
+Event: .position() .local_position() .button() .pointer_type() .modifiers() .click_count() .delta() .size()
+  .key() -> Option<&KeyEvent> | .link() -> Option<u64> | .ime() -> Option<&ImeEvent> | .pasted() -> Option<&str>
+  .stop_propagation() | .prevent_default() | .capture_pointer()
+  .copy_to_clipboard(impl Into<SharedStr>) | .request_paste() | .focus(FocusHandle)
+FocusHandle (cx.focus_handle(), Copy): .get() -> Option<NodeId>
+ScrollHandle (cx.scroll_handle()): .info() .offset() .scroll_to(Point) .scroll_by(Point) .to_start() .to_end() .jump_to(Point) .jump_to_start() .jump_to_end() .scroll_into_view(NodeRef) .scroll_to_index(usize) .scroll_to_index_aligned(usize, RowAlign::{Start,Center,End,At(y)}); on a virtual_list: .on_rows_in_view(|r: RowsInView<K>| r.first, r.last, r.first_top)
+Selection: .selectable() .unselectable() .selection_color(Color) .copy_text(impl Into<SharedStr>)
+```
+
+### Animation, Overlays, Widgets, Canvas
+```text
+Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier} | Spring::new(stiffness, damping)
+  Transition::new(props, dur, ease) | Transition::spring(props, spring) | Transition::timed(props, timing) | .delay(dur)
+  Prop::{Bg,Color,Border,Radius,Shadow,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All}
+  animated<T: Animatable>(impl Reactive<T>, impl Into<Timing>) -> Animated<T>
+  Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .play() -> Animated<T>
+  mara::ui::{reduced_motion() -> bool, high_contrast() -> bool} (reactive, follow the system) | set_reduced_motion(Option<bool>) (None: system)
+Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle (follows opener visibility; closes if anchor unmounts)
+  Overlay::{popover(), dialog(), at(Point), tooltip()} .anchor(NodeRef) .placement(Placement) .gap(f32)
+  .match_anchor_width(bool) .dismiss_on_outside_press(bool) .dismiss_on_escape(bool) .take_focus(bool) .trap_focus(bool) .modal(bool) .scrim(Color)
+  overlay(Signal<bool>, Overlay, |cx| E) -> Element | popover(Signal<bool>, |cx| E) -> Element
+  OverlayHandle: .close() | .is_open() -> bool
+Theme: Theme::light() | Theme::dark() | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
+  themed(Signal<Theme>, impl Fn(Scope) -> E + 'static) -> Element
+Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
+  button(label) icon_button(icon, name)   // .primary .secondary .ghost .danger .small .large .icon .loading .disabled .disabled_rx
+  checkbox(Signal<bool>)                  // .label .mixed .on_change(|bool| R)
+  switch(Signal<bool>)                    // .label .on_change(|bool| R)
+  radio_group(Signal<usize>, opts)        // .on_change(|usize| R)
+  slider(Signal<f32>)                     // .range(min, max) .step(f32) .on_change(|f32| R)
+  tabs(Signal<usize>)                     // .tab(title, |cx| E) .on_change(|usize| R)
+  segmented(Signal<usize>, opts)          // .on_change(|usize| R)
+  text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
+  text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
+  progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)
+  card().child(..).children(..) | label(text) -> Element | link(text) | divider() -> Element
+  Reorder::new(cx, order: impl Reactive<Vec<K>>)   // drag to reorder: .can_drag(|&K|) .accepts(|&K, Option<&K>|) .on_move(|Move{key, before}|)
+    .item(cx, key, row, preview) -> Element | .area(list) -> Element
+  menu_item(label).icon(icons::..) | .icon_view(|| element)
+  icons::{CHECK,MINUS,PLUS,CLOSE,SEARCH,TRASH,ARROW_RIGHT}
+Painter (canvas): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .stroke .stroke_path .line .shadow .image
+Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds()
+```
+
+## Core Rules
+- **Static vs `_rx`:** No blanket conversion exists. Static setters take `T` (or `impl Into<T>`); reactive setters take `impl Reactive<T>` (`Signal`, `Memo`, `Animated`, or `Fn() -> T + 'static`). Pair setters like `border(w, c)` take 2 args; `border_rx` takes a tuple `(w, c)`. Later calls win.
+- **Scopes:** Create signals/memos/effects on the innermost `Scope` (`show`, `each`, `dynamic` pass a branch/row scope). Unmounting disposes children, effects, signals, tasks, and runs `on_cleanup` newest first. Reading a disposed signal panics; `set`/`update` return `false`.
+- **When effects run:** `set()`/`update()` mark dirty without running effects. Effects run at `Runtime::flush()` or outermost `batch` end in creation order. Event handlers run inside `with_owner(node_scope, || batch(handler))`. `cx.effect` runs immediately on creation; `_rx` bindings run during mount inside `Ui::new`. `set()` notifies even for equal values; only `Memo` deduplicates via `PartialEq`.
+- **`each` vs `dynamic`:** `each(items, key, |cx, item_sig| ...)` keeps row nodes and local state alive and pushes updates through `item_sig`. `dynamic(|cx| ...)` destroys and rebuilds its entire subtree whenever any tracked read changes. Use `virtual_list` (with bounded height + `min_height(0.0)`) for large scrolling lists.
+- **`prevent_default` for keys:** Without `e.prevent_default()` in `on_key_down`, default actions still run after bubbling: `Escape` closes overlays, `Tab` moves focus, `Enter`/`Space` clicks focused clickable nodes, and arrows/PageUp/PageDown/Home/End/Space scroll. Note: `WheelDelta` y is positive toward the top (opposite of `tools/shot --scroll`).
+- **Widgets and theme:** Call `provide_theme` or wrap root in `themed(theme, ...)` so widgets share your theme signal instead of a disconnected fallback light theme.
+- **Build gate:** Always use `scripts/cargo` (never plain `cargo`), foreground only.
+
+## Verified Compile Errors
+
+| Code | Trigger | Fix |
+|------|---------|-----|
+| `E0308` | `fn v(cx: Scope) -> Element { card() }` (`expected Element, found Card`) | Return `impl IntoElement` or call `.into_element()`. |
+| `E0277` | `column().bg(color_sig)` (`Background: From<Signal<Color>>` not satisfied) | Use `.bg_rx(color_sig)`. |
+| `E0061`/`E0277` | `column().border_rx(w, Color::BLACK)` (`takes 1 argument`) | Pass tuple: `.border_rx(move \|\| (w.get(), Color::BLACK))`. |
+| `E0277` | `thread::spawn(move \|\| { sig.set(1); })` (`*const T` cannot be sent) | Clone `let tx = sig.sender();` and call `tx.set(1)`. |
+| `E0308` | `text("hi").text_wrap(TextWrap::NoWrap)` (`expected bool, found TextWrap`) | Pass a bool: `.text_wrap(false)`. |
+| `E0507` | Moving owned `String` inside `show(open, move \|_\| text(label))` | Keep data in a `Copy` `Signal`, or clone inside the `Fn` closure. |
+
+## Testing with `mara-testing`
+```text
+TestApp::new(view) | TestApp::builder().size(w,h).scale(s).clear(c).text_color(c).font_size(f).reduced_motion(b).verify_damage(b).snapshot_dir(p).snapshot_tolerance(u8).build(view)
+Queries: "&str" (exact text) | text_contains(s) | role(Role) | role_name(Role, name) | test_id(id)
+  (avoid importing mara_testing::query::text alongside mara_ui::text)
+Actions: click double_click right_click hover move_to(x,y) click_at(x,y) drag(from,to) scroll(q, delta)
+  key("Ctrl+Shift+A") type_text("hi") paste("txt") ime_preedit(s, range) ime_commit(s) advance(ms) settle() resize(w,h) set_scale(s)
+Checks: find(q)->Option<NodeId> find_all(q)->Vec<NodeId> assert_idle() snapshot("name") tree()->String
+  stats()->UiStats last_damage()->&Damage diagnostics()->&[SharedStr] requests()->&[HostRequest] clipboard()->Option<&str>
+System: window_event(WindowEvent::{ReducedMotionChanged(b),HighContrastChanged(b),ColorSchemeChanged(s)})
+```
+**Scroll sign:** `app.scroll(q, 40.0)` scrolls UP; negative `y` scrolls DOWN.
+**Reading `app.tree()`:** Starts with `viewport: WxH logical (scale S)`. Fragments are flattened. Each node prints:
+- Optional `>>> ` prefix marking ambiguous query matches.
+- Kind (`Root`, `Role` variant like `Button`/`Tab`/`TextInput`, `Text`, `Scroll`, or `Box`).
+- Optional fields: `id="..."` (`test_id`), `name="..."` (`aria_label`), `value="..."` (`aria_value`), `text="..."` (text node), `rect=(x, y, WxH)`.
+- Flags: `[focus]`, `[focus-visible]`, `[hover]`, `[disabled]`, `[hidden]`, `[scroll x,y/max_x,max_y]`.
+
+Set `MARA_UPDATE_SNAPSHOTS=1` to write or update `tests/snapshots/<name>.png`. Call `app.advance(400)` after closing a dialog or animating before checking removal or `assert_idle()`.
+
+## Visual Inspection with `tools/shot`
+```text
+tools/shot path/to/binary --out out.png
+tools/shot path/to/binary --click 200,72 --type "hello" --out after.png
+tools/shot path/to/binary --scroll 540,410,12 --out scrolled.png
+```
+Flags: `--wait ms` (350), `--settle ms` (200), `--timeout s` (10), `--screen WxHxD` (1280x960x24), `--move x,y`, `--click x,y`, `--scroll x,y,steps` (positive steps scroll DOWN, negative UP), `--type text`, `--no-xvfb`.
+Runs under `xvfb-run` using Python stdlib + `libX11`/`libXtst`; inspect the saved PNG directly.
+
+## Live Reload (`mara-dev` and `dev` feature)
+```text
+cargo run -p mara-dev -- run -p app [--bin name | --example name] [--features f] [--watch dir] [--poll] [--no-dev-feature] [-- <args>]
+cx.keep<T: Keep + 'static>(name: &str, initial: T) -> Signal<T>   // KeepExt is in prelude
+mara::keep_struct!(StructName { field_a, field_b });
+mara::tweak!(literal | Color::hex(0xRRGGBB))   // numbers, bool, &str, Color::hex; zero-cost without `dev`
+mara::live(view_fn)                            // rebuilds in place on tweak! changes under `dev`
+```
+- Hot restart keeps the old window open while building, hands over geometry/focus/kept state/test_id scroll+focus+input, and shows the first compile error or candidate crash in a dismissable overlay.
+- Without `--features dev`, `cx.keep` is `cx.signal`, `tweak!` is the literal, `live` is the view itself, and zero `mara-dev` code ships.
+- `tweak!` inside a reactive closure (`_rx`, canvas) or `mara::live` updates in ~1 frame without compiling; outside, `mara-dev` restarts the same binary without rebuilding.

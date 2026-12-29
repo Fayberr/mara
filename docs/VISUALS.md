@@ -1,0 +1,439 @@
+# What can be shown: the list against the web
+
+Everything a web page, and so Tauri, can show, and whether Mara can show it too. Matching this is the baseline set in the
+[vision](VISION.md) and step 1 of the [roadmap](ROADMAP.md). It is a list of abilities, not of programs.
+
+- **works**: an app can do it with Mara's calls. There is a test, and the picture was looked at enlarged, next to the same thing drawn by
+  Chromium where that makes sense. The third column names the test.
+- **missing**: an app has no sensible way to do it. The third column says what is in the way.
+- **not tested**: the calls seem to be there, but nobody has looked at the result yet.
+
+The pictures come from `crates/mara-visuals` and are drawn by the software renderer.
+
+A test keeps this page honest: counts and test names must be right.
+
+**Works 163, missing 127, not tested 8, together 298.**
+
+## Text
+
+Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Sizes from tiny to huge | works | `text-size-range`, `text-sizes`; 5 to 96 px |
+| Weights from thin to black | works | `text-weights` |
+| Italic, real and slanted | works | `text-italic`, `crates/mara-visuals/tests/fonts.rs::italic_takes_the_real_italic_face_when_the_app_brings_one`; a made-up slant is less steep than the browser's |
+| Condensed and wide letters (`font-stretch`) | missing | no call |
+| Several styles in one paragraph | works | `text-mixed-styles` |
+| Color per word | works | `text-word-colors` |
+| Tint behind words | works | `text-tint`; corners always round by 3 px |
+| Underline and strikethrough | works | `text-decorations`; 1 to 2 px from the browser's placement |
+| Underline with own color, thickness, distance | missing | only on or off |
+| Wavy, dotted, dashed, double underline | missing | only the spelling mark is wavy |
+| Line above text | missing | no call |
+| Text filled with a gradient | works | `text-fill-gradient`, `text-fill-word`, `text-fill-inherited`, `text-fill-emoji-underline`; letters keep colored subpixel edges, the browser turns them gray; a filled part that wraps gets one gradient over both lines, the browser cuts one gradient across them; emoji keep their colors, the browser fills them too |
+| Text filled with a picture or moving content | works | `text-fill-picture`, `crates/mara-ui/tests/text_paint.rs::a_new_fill_or_a_live_picture_repaints_without_layout`; a live picture through `text_fill_rx`, not a playing video |
+| Outlined text, with and without fill | works | `text-stroke`, `text-stroke-behind`, `text-stroke-only`, `text-paint-scaled`, `text-paint-turned`; corners are round, pointed in the browser; underline and strikethrough are not outlined |
+| Text shadow, one and several | works | `text-shadow`, `text-shadow-neon`; spread and inset have no meaning for text and are ignored |
+| Glowing text | works | `text-glow` |
+| Letter spacing | works | `text-letter-spacing` |
+| Word spacing | missing | no call |
+| Line height | works | `text-line-height` |
+| Tabs with a set width | missing | no call |
+| Left, center, right aligned | works | `text-align`; at scale 1.25 some lines sit 1 px off |
+| Justified text | works | `text-justify` |
+| First line indent and hanging indent | missing | no call |
+| Wrapping, balanced and pretty wrapping | works | `text-balance-pretty`, `text-wrap` |
+| Very long words break | works | `text-long-word`; addresses break after slashes, unlike the browser |
+| Choose where lines may break, soft hyphen | missing | only wrap on or off |
+| Automatic hyphenation | missing | no call |
+| Keep spaces and line breaks as typed | works | `text-keep-spaces` |
+| One line cut with an ellipsis | works | `text-ellipsis-line` |
+| Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
+| Superscript and subscript | missing | no call |
+| Capitals, small capitals, case change | missing | no call |
+| Big first letter over several lines | missing | needs text around a shape |
+| Text flowing around a picture or shape | missing | no call |
+| Text in columns | missing | no call |
+| Vertical text (Japanese) | missing | no call |
+| Turned text | works | `text-turned`; gray smoothing |
+| Text along a curve | missing | no call |
+| Right to left text and mixed directions | works | `text-bidi` |
+| Arabic joining, combining marks | works | `text-arabic` |
+| Small readings above letters (ruby) | missing | no call |
+| Emoji in color, inside text | works | `text-emoji` |
+| Pictures and elements inside a line | missing | flawed: a box or picture cannot stand on the baseline, it is always centered on the capitals (`text-inline-elements`, `text-inline-baseline`) |
+| Links inside text | works | `text-links`, `crates/mara-visuals/tests/text.rs::links_inside_text_report_which_one_was_clicked` |
+| Selected text with own colors | works | `text-selection`, `crates/mara-visuals/tests/text.rs::selection_uses_the_colors_of_each_text_and_copies_it_all` |
+| Marked search hits inside text | works | `text-search-hits` |
+| List markers and numbers | works | `text-lists`; the program builds them |
+| Emphasis dots beside letters | missing | no call |
+| Underline that skips the tails of letters | missing | drawn straight through |
+| No blank space above and below text (`text-box-trim`) | missing | no call |
+| Raise or lower text in a line | missing | pictures only |
+| Letters grown to fill the line | missing | no call |
+| Punctuation hanging past the edge, spacing between scripts | missing | no call |
+| Own ending for cut text, fade, cut by height | missing | only the ellipsis |
+| Error marks under words | works | `text-error-marks`, `crates/mara-visuals/tests/text.rs::misspelled_words_get_red_marks_and_others_do_not`; in text fields only, plain text has no call |
+| Own text cursor: shape, color, blinking | missing | no call |
+| Nested quotation marks and counters | works | `text-quotes-counters`; the program writes them |
+
+## Fonts
+
+Cases: `crates/mara-visuals/src/cases/fonts.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Own font files | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
+| Variable fonts: weight | works | `fonts-variable-weight`; weight 100 a little darker than the browser |
+| Variable fonts: any axis | missing | only weight, slant |
+| Font features: ligatures, alternates, fractions | missing | only equal width digits |
+| Equal width digits | works | `crates/mara-visuals/tests/fonts.rs::equal_width_digits_line_up_in_a_column`; the test skips where the font Lato is not installed |
+| Fallback for missing letters | works | `fonts-fallback`, `crates/mara-visuals/tests/fonts.rs::letters_the_named_font_lacks_come_from_another_font` |
+| Color fonts | works | `text-emoji`, `crates/mara-visuals/tests/fonts.rs::a_color_bitmap_font_keeps_its_own_colors`; two of the color font formats tried |
+| Icon fonts | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
+| Smooth text on any scale (1.25, 1.5, 2) | works | `fonts-scale-125`, `fonts-scale-150`, `fonts-scale-200`; at 1.25 some lines sit 1 px lower |
+| Color palettes of color fonts, emoji as plain text | missing | no call |
+| Kerning and optical size on or off | missing | no call |
+| Match a fallback font in size | missing | no call |
+| Bigger text by system setting | missing | not read |
+
+## Color
+
+Cases: `crates/mara-visuals/src/cases/color.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Solid and see-through colors | works | `color-alpha` |
+| OKLCH and mixed colors | works | `color-oklch` |
+| Wide color (Display P3) and HDR | missing | output is sRGB |
+| Light and dark theme, following the system | works | `color-theme`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program connects the system setting to the theme |
+| High contrast mode of the system | works | `color-high-contrast`, `crates/mara-visuals/tests/color.rs::a_view_follows_the_high_contrast_setting_both_ways`; the program reacts itself, widgets do not |
+| The accent color of the system | missing | not read from the system |
+| Text color chosen by contrast | works | `color-contrast`; calculated by the program |
+| Less transparency by system setting | missing | not read |
+
+## Boxes and backgrounds
+
+Cases: `crates/mara-visuals/src/cases/boxes.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Filled box | works | `boxes-filled` |
+| Same and different round corners | works | `boxes-corners` |
+| Oval corners (different radius across and down) | missing | one radius per corner |
+| Pill, circle, ellipse | missing | flawed: pill and circle are right, but there is no ellipse box; an ellipse can only be drawn as a path (`boxes-pill-circle`, `boxes-ellipse-path`) |
+| Squircle corners | works | `boxes-squircle` |
+| Cut, scooped and notched corners (`corner-shape`) | missing | no call |
+| Picture as background, filling the box | works | `boxes-picture-background` |
+| Background picture with own size and place | missing | always fills the box |
+| Repeating background pattern | missing | by hand with `leaf`, no simple call |
+| Several backgrounds on one box | missing | one per element; stacked elements help |
+| Background only behind the padding or the content | missing | no call |
+| Half pixel positions stay sharp | works | `boxes-half-pixels` |
+| Background that stays while content scrolls | works | `boxes-fixed-background`; as a layer behind |
+| Pattern with gaps or whole tiles | missing | no pattern call |
+| Two pictures fading into each other | works | `boxes-crossfade`; by stacking |
+
+## Borders and outlines
+
+Cases: `crates/mara-visuals/src/cases/borders.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Border on all or single sides | works | `borders-single-sides`, `rounded-border` |
+| Different color and width per side | works | `borders-per-side` |
+| Dashed and dotted | works | `borders-dashed-corner`, `borders-dashed-dotted`; spacing around curves differs slightly |
+| Double, groove, ridge, inset, outset | missing | no call |
+| Gradient border | missing | by hand with `leaf`, no simple call |
+| Picture border | missing | no call |
+| Outline outside the box with distance | missing | no call |
+| Hairline of one real pixel | works | `borders-hairline` |
+| See-through border over a background | works | `borders-see-through` |
+| Lines between rows and columns | missing | no call, extra elements help |
+| Border with a caption in a gap | missing | no call |
+| Moving dashes on a border | missing | no offset |
+
+## Shadows and glows
+
+Cases: `crates/mara-visuals/src/cases/shadows.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Soft shadow with offset and spread | works | `box-shadow`; a light fringe at round corners, see [STATE.md](STATE.md) |
+| Several shadows | works | `shadows-several` |
+| Shadow inside the box | works | `shadows-inset`; blur differs by a few levels |
+| Shadow on round corners | works | `shadows-round-corners`; light fringe at round corners |
+| Shadow following any shape or picture (`drop-shadow`) | works | `shadows-drop` |
+| Colored glow | works | `shadows-glow`; blur differs by a few levels |
+
+## Gradients
+
+Cases: `crates/mara-visuals/src/cases/gradients.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Linear, any angle | works | `linear-gradient` |
+| Several stops, hard edges between colors | works | `gradients-stops` |
+| Circle gradient from the middle | works | `gradients-radial` |
+| Circle gradient with own center and size | missing | by hand with `leaf`, no simple call |
+| Oval gradient | missing | no call |
+| Cone gradient | works | `gradients-conic`; hard edges not smoothed, as in the browser |
+| Cone gradient with own center | missing | by hand with `leaf`, no simple call |
+| Repeating gradients (stripes) | missing | by hand with `leaf`, no simple call |
+| Smooth color path (OKLCH) | works | `gradients-oklch` |
+| Fade to see-through without gray | works | `gradients-fade` |
+| Stops in pixels instead of shares | missing | only shares |
+| Several gradients layered | works | `gradients-layered`; by stacking |
+| Mesh gradient | missing | new for both renderers; the web only fakes it |
+| Focus off center, between two circles | missing | new for both renderers |
+| Other color paths, the long way around, midpoints | missing | only sRGB and OKLCH |
+
+## Cutting and masking
+
+Cases: `crates/mara-visuals/src/cases/clipping.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Cut content to a box | works | `clipping-box` |
+| Cut content to round corners | works | `clipping-round` |
+| Cut any element to a circle, polygon or free shape | missing | the engine can, no way for an app |
+| Cut to a shape with holes | missing | by hand with `leaf`, no simple call |
+| Clicks follow the cut shape | missing | with the cut itself |
+| Animated cut shape | missing | with the cut itself |
+| Fade out edges with a gradient mask | works | `clipping-fade-mask` |
+| Picture as a mask | works | `clipping-picture-mask` |
+| Brightness as a mask, several masks | missing | only the alpha of one |
+| Content cut to text | missing | gradients and pictures can fill letters (`text_fill`); elements and video cannot be cut to them |
+| Mask with own size, place and repeat | missing | always fills the box |
+| Cut a little outside the box | missing | no call |
+
+## Mixing and filters
+
+Cases: `crates/mara-visuals/src/cases/compositing.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| See-through group as a whole | works | `group-opacity` |
+| All 16 blend modes | works | `compositing-blend-modes` |
+| Blend mode of a background with its own color | missing | stacking elements helps |
+| Keep blending inside a group (`isolation`) | missing | no switch, only a trick with a neutral filter |
+| Blur | works | `compositing-blur`; a few levels off |
+| Brightness, contrast, saturation | works | `compositing-adjust` |
+| Gray, inverted, turned hue | works | `compositing-recolor` |
+| Sepia, own color matrix | missing | no filter for it |
+| Several filters in a row | works | `compositing-filter-chain` |
+| Blur what is behind (frosted glass) | works | `compositing-backdrop-blur`; a few levels off |
+| Color filters on what is behind | works | `compositing-backdrop-colors` |
+| Refracting glass | works | `compositing-glass`, `crates/mara-visuals/tests/compositing.rs::glass_bends_what_is_behind_it_near_its_edge_only`; bends at the rim only |
+| Distortion, turbulence, lighting (SVG filters) | missing | needs own effects, step 3 |
+| Film grain and noise | works | `compositing-noise`, `crates/mara-visuals/tests/compositing.rs::noise_grains_the_pane_more_when_it_is_stronger`; only as a glass pane |
+| Add light, erase, keep the overlap (`plus-lighter`, `xor`) | missing | new for both renderers |
+| Blur in one direction, grow or shrink a silhouette | missing | new for both renderers |
+
+## Moving and turning
+
+Cases: `crates/mara-visuals/src/cases/transforms.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Shift, scale, rotate | works | `transforms-shift-scale-rotate`, `rotated-box-quarter-turn` |
+| Skew and free matrix | missing | no skew call for elements |
+| Own turning point | works | `transforms-origin` |
+| Tilt in 3D with perspective | works | `transforms-tilt-3d`; always turns around x first |
+| Shared 3D space for several children (cube, card stack) | missing | each layer is flat on its own |
+| Hide the back side | missing | no call |
+| Move along a path | missing | no call |
+| Sharp text while scaled | works | `transforms-scaled-text` |
+| Mirrored | works | `transforms-mirrored`; gray smoothing |
+| Move the vanishing point | missing | no call |
+
+## Layout
+
+Cases: `crates/mara-visuals/src/cases/layout.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Rows and columns with gaps | works | `layout-flex-flow`, `flex-row` |
+| Growing, shrinking, wrapping | works | `layout-flex-flow` |
+| Alignment on both axes and on the baseline | works | `layout-baseline-axes`, `flex-row` |
+| Grid with tracks, spans, auto fill | works | `layout-grid-resize` |
+| Named grid areas, subgrid | missing | place by number instead |
+| Masonry | missing | no call |
+| Free placement over other content | works | `layout-overlap-order` |
+| Stays at a screen edge while scrolling (`fixed`) | works | `layout-fixed-edge`; placed outside the scrolled part |
+| Sticks to the edge of a scrolled area (`sticky`) | missing | no call |
+| Placed next to another element (anchor) | works | `layout-anchors` |
+| Layers with order | works | `layout-overlap-order` |
+| Min, max, percent, aspect ratio | missing | flawed: a column of boxes sized by aspect ratio comes out about 11 px too tall (`layout-sizing-limits`) |
+| Size by content, clamp and calculated sizes | missing | no calc |
+| Change by window size | works | `layout-grid-resize`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program reads the window size |
+| Change by the size of a parent (container query) | missing | the size cannot drive a style |
+| Right to left layout | missing | no call |
+| Tables with column widths by content | missing | no table layout |
+| Overlap with negative margins | works | `layout-overlap-order` |
+| Other order than in the code, reversed wrapping | missing | only reversed rows |
+| Fill holes in a grid | missing | no call |
+| Pages with headers and footers | missing | with printing |
+| Hide or flip when an anchor runs out of space | works | `layout-anchors`; flipping tried, hiding not |
+
+## Scrolling
+
+Cases: `crates/mara-visuals/src/cases/scrolling.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Scroll both ways | works | `scroll-both-axes` |
+| Smooth scrolling to a place | works | `scroll-pager-in-flight` |
+| Snap to items | missing | no call |
+| Own look for scrollbars | missing | on or off only |
+| Fading edges while scrolling | works | `scroll-linked-effects`; built from parts |
+| Endless and very long lists | works | `scroll-virtual-append` |
+| Effects tied to the scroll position | works | `scroll-linked-effects` |
+| Parallax | works | `scroll-linked-effects` |
+| Scroll inside scroll | works | `scroll-nested-handoff` |
+| Pull past the end (bounce) | missing | stops hard at the end |
+| Keep the place when content above grows | works | `scroll-virtual-append`; tried in the virtual list only |
+| Space kept free for the scrollbar | missing | it lies over the content |
+| Inner area does not move the outer one | missing | no switch |
+| Page dots and arrows | works | `scroll-pager-in-flight`; built from parts |
+| Appear when scrolled into view | works | `scroll-linked-effects`; the program compares the scroll position |
+
+## Pictures
+
+Cases: `crates/mara-visuals/src/cases/images.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| PNG, JPEG, WebP, GIF | works | `images-four-formats` |
+| AVIF, JPEG XL, HEIC, BMP, ICO | missing | no decoder |
+| SVG files | works | `images-svg-icon`; icons and simple drawings, no text, symbols or CSS |
+| Animated pictures | works | `images-animated-gif`, `crates/mara-visuals/tests/images.rs::gif_advances_to_distinct_frames_and_pauses` |
+| Fill, fit, stretch, own position | works | `images-fit-position` |
+| Original size, not scaled | works | `images-native-size` |
+| Sharp pixels when enlarged (pixel art) | missing | by hand with `leaf`, no simple call |
+| Clean when made much smaller | works | `images-heavy-minification` |
+| Round and cut pictures | works | `images-rounded-crop` |
+| Turned by camera data (EXIF) | works | `images-exif-turn` |
+| Placeholder and fade in | works | `images-placeholder-fade`, `crates/mara-visuals/tests/images.rs::decode_fades_from_the_placeholder_then_goes_idle` |
+| Pictures made by the program, changing live | works | `images-live-pixels`, `crates/mara-visuals/tests/images.rs::live_image_revision_repaints_without_replacing_the_view` |
+| Stretchable frame (nine parts) | missing | no call |
+| Sharper file for sharper screens | works | `images-higher-density`, `images-standard-density`; chosen by the program; fine stripes come out a little paler at 1.25 |
+| Show only a part of a picture | missing | by hand with `leaf`, no simple call |
+
+## Vector drawing
+
+Cases: `crates/mara-visuals/src/cases/vector.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Paths with curves | works | `vector-curves-gradient` |
+| Fill rules: holes | missing | only in SVG icons |
+| Lines: width, ends, corners | works | `vector-stroke-caps-joins` |
+| Dashed lines, moving dashes | works | `vector-moving-dashes-trace` |
+| Gradient fill on a shape | works | `vector-curves-gradient` |
+| Gradient or picture on a line | missing | by hand with `leaf`, no simple call |
+| Shape drawing itself (line grows) | works | `vector-moving-dashes-trace`; by dashes |
+| Shape turning into another shape | works | `vector-path-morph`; the program moves the points |
+| Text in a drawing | missing | by hand with `leaf`, no simple call |
+| Turn, scale, group and cut inside a drawing | missing | by hand with `leaf`, no simple call |
+| Blend and filters inside a drawing | missing | by hand with `leaf`, no simple call |
+| Thousands of shapes (charts) | works | `vector-many-marks` |
+| Click on a shape, not its box | missing | no call |
+| SVG symbols, markers, patterns | missing | skipped when reading an SVG |
+| Read pixels back, export a picture | missing | only in tests |
+| Line width that stays when zoomed | missing | no call |
+| Hard edges without smoothing | missing | always smooth |
+| Raw pixels drawn by the program | works | `vector-program-pixels`; as a picture |
+| Pattern turned and scaled on its own | missing | by hand with `leaf`, no simple call |
+
+## Movement
+
+Cases: `crates/mara-visuals/src/cases/animation.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Smooth change of color, size, place | works | `animation-transition`, `animation-halfway` |
+| Springs | works | `animation-springs`, `crates/mara-visuals/tests/animation.rs::a_loose_spring_passes_its_target_and_comes_back_to_it` |
+| Own speed curves | works | `animation-curves`, `crates/mara-visuals/tests/animation.rs::curve_positions_match_css_within_a_pixel` |
+| Speed in steps | missing | no call |
+| Many step animations (keyframes) | missing | flawed: motion from a keyframe script jumps in whole pixels where the browser moves smoothly (`animation-keyframes`, `animation-subpixel-motion`) |
+| Repeat, back and forth, delay | works | `animation-repeat`; positions right, snapped to whole pixels |
+| Pause, jump, reverse, change the speed of a running animation | missing | no control once started |
+| Appear and disappear | works | `animation-appear` |
+| Lists that glide when sorted | works | `animation-list-glide` |
+| One element turning into another (view transition) | missing | no call |
+| Staggered start | works | `animation-stagger` |
+| Typing, counting, shimmer, spinner | works | `animation-typing`, `animation-spinner`, `crates/mara-visuals/tests/animation.rs::the_spinner_keeps_turning` |
+| Tied to pointer movement | works | `animation-pointer` |
+| Less motion when the system asks | works | `animation-reduced-motion` |
+| Lottie animations | not tested | a part of the format |
+| Thousands of particles | works | `animation-particles` |
+| Several movements added up | missing | the last one wins |
+| From fixed size to the size of the content | missing | flawed: a change to `auto` height jumps; it glides only if the program measures the content itself (`animation-to-auto-height`, `animation-to-content-size`) |
+
+## Controls
+
+Cases: `crates/mara-visuals/src/cases/controls.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Button, link, all states | works | `controls-button-states`, `controls-button-states-dark`, `controls-button-hover`, `controls-button-pressed` |
+| Checkbox, radio, switch | works | `controls-toggles`, `controls-toggles-dark` |
+| Slider | works | `controls-slider` |
+| Slider with two handles, upright slider | missing | no call |
+| Text field, password, search | works | `controls-text-fields` |
+| Several lines of text | missing | flawed: a field that already holds more text than fits opens scrolled to its end (`controls-text-area`) |
+| Text with formatting while typing | works | `controls-highlight` |
+| Number, date, time, color fields | missing | no part for it |
+| Drop-down, also with search | works | `controls-select`, `controls-combobox` |
+| Progress, spinner, meter | works | `controls-progress`; no separate meter colors tried |
+| Tabs, segments | works | `controls-tabs` |
+| Fold open, accordion | works | `controls-accordion`; by hand |
+| Dialog, popover, tooltip, menu, toast | works | `controls-dialog`, `controls-popover`, `controls-tooltip`, `controls-menu`, `controls-toast` |
+| Table with fixed header, sorting | works | `controls-table`; by hand |
+| Tree | works | `controls-tree`; by hand |
+| Dragging to sort | works | `controls-drag-sort`, `crates/mara-widgets/tests/reorder.rs::a_dragged_row_shows_where_it_lands_and_moves_there` |
+| Focus ring from the keyboard | works | `controls-button-states` |
+| Split areas to drag | works | `controls-split`, `crates/mara-visuals/tests/controls.rs::dividers_move_to_where_they_are_dragged`; by hand |
+| Placeholder, invalid, required look | works | `controls-text-fields` |
+| Option list showing several rows | works | `controls-list-box`; by hand |
+| Marks and labels along a slider | missing | no call |
+| Field that grows with its text, corner to drag | not tested | growing works (`controls-text-area`); a corner to drag was not tried |
+| File field, file dialog | not tested | only the look of the field compared (`controls-file-field`); the dialog was not opened |
+| Preview that follows while dragging | works | `controls-drag-sort` |
+
+## Video, 3D and foreign content
+
+Cases: `crates/mara-visuals/src/cases/media.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| Video frames, cut and round | missing | flawed: frames are right (`media-video-frames`), but a round video without a picture yet shows a square placeholder (`media-video-placeholder-corners`) |
+| Playing video files, sound | missing | the app brings the decoder |
+| Camera and screen capture picture | works | `media-camera`; as video frames; no real camera or screen used |
+| Own effects on the graphics card (WebGL, WebGPU) | missing | step 3 |
+| Real 3D scene | missing | step 4 |
+| A web page inside | not tested | optional, Windows only |
+| PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
+| Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |
+| Pick a color from the screen | missing | no call |
+| VR and AR | missing | no call |
+
+## Pointer, window and page
+
+Cases: `crates/mara-visuals/src/cases/pointer.rs`
+
+| Thing | Status | Proof or note |
+| --- | --- | --- |
+| All mouse pointers | works | `crates/mara-visuals/tests/pointer.rs::every_pointer_shape_reaches_the_window`; checks what the window is asked to show, not the screen |
+| Own picture as pointer | missing | no call |
+| Look changes on hover, press, focus | works | `pointer-states`, `pointer-pressed`, `pointer-hover` |
+| Full screen | not tested |  |
+| Changes when the window is see-through | works | `crates/mara-visuals/tests/pointer.rs::a_see_through_window_keeps_its_alpha_while_things_change`; checked in memory, not on a desktop |
+| Zoom of everything | works | `pointer-zoom` |
+| Printing | missing | no call |
+| Small window above other programs (picture in picture) | not tested |  |
+| Own title bar with system buttons, area to drag | not tested |  |
+| Notifications, badge on the program icon | not tested |  |
+| Safe areas, on-screen keyboard | missing | no call |

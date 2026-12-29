@@ -1,0 +1,541 @@
+//! One table drives the property enum, every setter and every `_rx` twin, so
+//! they cannot drift apart. To add a property, add one row.
+//!
+//! Row modes: `val` takes the type itself, `into` takes `impl Into<T>`, and
+//! `pair` takes two arguments (its twin takes a tuple).
+
+use super::computed::Computed;
+use super::parts::StyleParts;
+use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
+use crate::anim::Transition;
+use crate::text::{LineHeight, TextAlign, WrapStyle};
+use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
+use mara_reactive::Reactive;
+use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use taffy::style as ts;
+
+macro_rules! setter_pair {
+    (val, [$($doc:tt)*], $variant:ident, $name:ident, $rx:ident, $ty:tt) => {
+        $($doc)*
+        fn $name(mut self, value: $ty) -> Self {
+            self.style_parts().push(Setting::$variant(value));
+            self
+        }
+
+        #[doc = concat!("Reactive [`", stringify!($name), "`](Self::", stringify!($name), "): follows a signal, memo or closure.")]
+        fn $rx(mut self, source: impl Reactive<$ty>) -> Self {
+            self.style_parts().bind(source, Setting::$variant);
+            self
+        }
+    };
+    (into, [$($doc:tt)*], $variant:ident, $name:ident, $rx:ident, $ty:tt) => {
+        $($doc)*
+        fn $name(mut self, value: impl Into<$ty>) -> Self {
+            self.style_parts().push(Setting::$variant(value.into()));
+            self
+        }
+
+        #[doc = concat!("Reactive [`", stringify!($name), "`](Self::", stringify!($name), "): follows a signal, memo or closure.")]
+        fn $rx<V: Into<$ty> + 'static>(mut self, source: impl Reactive<V>) -> Self {
+            self.style_parts()
+                .bind(source, |value: V| Setting::$variant(value.into()));
+            self
+        }
+    };
+    (pair, [$($doc:tt)*], $variant:ident, $name:ident, $rx:ident, ($a:ty, $b:ty)) => {
+        $($doc)*
+        fn $name(mut self, first: $a, second: $b) -> Self {
+            self.style_parts().push(Setting::$variant((first, second)));
+            self
+        }
+
+        #[doc = concat!("Reactive [`", stringify!($name), "`](Self::", stringify!($name), "): follows a source of both values as a tuple.")]
+        fn $rx(mut self, source: impl Reactive<($a, $b)>) -> Self {
+            self.style_parts().bind(source, Setting::$variant);
+            self
+        }
+    };
+}
+
+macro_rules! style_table {
+    ($(
+        $(#[$doc:meta])*
+        $variant:ident: $mode:ident $name:ident / $rx:ident $ty:tt => |$c:ident, $v:ident| $apply:expr;
+    )*) => {
+        /// One property with its value.
+        #[derive(Clone, Debug, PartialEq)]
+        pub(crate) enum Setting {
+            $($variant($ty),)*
+            /// A reactive property that has not produced its first value.
+            Unset,
+        }
+
+        impl Setting {
+            pub(crate) fn apply(&self, style: &mut Computed) {
+                match self {
+                    $(Setting::$variant($v) => {
+                        let $v = Clone::clone($v);
+                        let $c = style;
+                        $apply;
+                    })*
+                    Setting::Unset => {}
+                }
+            }
+        }
+
+        /// Style setters shared by every element and widget.
+        ///
+        /// Every setter has an `_rx` twin that follows a signal, memo or closure.
+        /// Later calls win over earlier ones, as in CSS.
+        ///
+        /// ```
+        /// use mara_reactive::Scope;
+        /// use mara_ui::prelude::*;
+        ///
+        /// let cx = Scope::new_root();
+        /// let selected = cx.signal(false);
+        /// let tile = row()
+        ///     .size(64.0)
+        ///     .radius(12.0)
+        ///     .bg_rx(move || if selected.get() { Color::hex(0x3b82f6) } else { Color::WHITE });
+        /// ```
+        pub trait Styled: Sized {
+            #[doc(hidden)]
+            fn style_parts(&mut self) -> &mut StyleParts;
+
+            $(setter_pair!($mode, [$(#[$doc])*], $variant, $name, $rx, $ty);)*
+
+            /// Lets one drag select the text of this element and everything
+            /// in it, in reading order, with double click for words, triple
+            /// click for lines, Shift+click, Ctrl+A and Ctrl+C. Elements in one
+            /// selectable chain select together, so put it on the container
+            /// that holds a conversation, not on each message.
+            ///
+            /// ```
+            /// use mara_ui::prelude::*;
+            /// let reply = column()
+            ///     .selectable()
+            ///     .child(text("Ada"))
+            ///     .child(row().copy_text(":tada:").size(16.0));
+            /// ```
+            fn selectable(self) -> Self {
+                self.user_select(true)
+            }
+
+            /// Leaves this part out of a selectable element, such as the
+            /// buttons under a message.
+            fn unselectable(self) -> Self {
+                self.user_select(false)
+            }
+
+            /// Width and height 100 percent.
+            fn full(self) -> Self {
+                self.width(Length::Pct(100.0)).height(Length::Pct(100.0))
+            }
+
+            /// Center children on both axes.
+            fn center(self) -> Self {
+                self.align(Align::Center)
+                    .justify(Justify::Center)
+                    .justify_items(Align::Center)
+            }
+
+            /// Take this element out of the flow and place it with insets.
+            fn absolute(self) -> Self {
+                self.position(Position::Absolute)
+            }
+
+            /// Bold text.
+            fn bold(self) -> Self {
+                self.font_weight(super::types::weight::BOLD)
+            }
+
+            /// Round into a pill or circle.
+            fn rounded_full(self) -> Self {
+                self.radius(Corners::from(1.0e6))
+            }
+
+            /// Balance wrapped line lengths without adding lines.
+            fn wrap_balance(self) -> Self {
+                self.wrap_style(WrapStyle::Balance)
+            }
+
+            /// Avoid a single leftover word on the last wrapped line.
+            fn wrap_pretty(self) -> Self {
+                self.wrap_style(WrapStyle::Pretty)
+            }
+        }
+    };
+}
+
+/// A color set after a fill wins over it.
+fn clear_fill(style: &mut Computed) {
+    if style.look.fill.is_some() {
+        style.look.fill = None;
+    }
+}
+
+fn border_side(style: &mut Computed, side: usize, (width, color): (f32, Color)) {
+    let width = ts::LengthPercentage::length(width);
+    let border = &mut style.layout.border;
+    match side {
+        0 => border.top = width,
+        1 => border.right = width,
+        2 => border.bottom = width,
+        _ => border.left = width,
+    }
+    style.paint.border_colors[side] = Some(color);
+}
+
+fn padding(style: &mut Computed, e: Edges) {
+    style.layout.padding = taffy::geometry::Rect {
+        left: e.left.lp(),
+        right: e.right.lp(),
+        top: e.top.lp(),
+        bottom: e.bottom.lp(),
+    };
+}
+
+fn margin(style: &mut Computed, e: Edges) {
+    style.layout.margin = taffy::geometry::Rect {
+        left: e.left.lpa(),
+        right: e.right.lpa(),
+        top: e.top.lpa(),
+        bottom: e.bottom.lpa(),
+    };
+}
+
+/// Helper aliases so `style_table!` can match `$ty:tt`.
+type OptSelection = Option<(usize, usize)>;
+type OptNodeId = Option<crate::tree::NodeId>;
+type ByteRanges = Vec<(usize, usize)>;
+
+style_table! {
+    // Size
+
+    /// Width. A number is logical pixels, also `pct(..)` and `auto()`.
+    Width: into width / width_rx Length => |s, v| s.layout.size.width = v.dimension();
+    /// Height. A number is logical pixels, also `pct(..)` and `auto()`.
+    Height: into height / height_rx Length => |s, v| s.layout.size.height = v.dimension();
+    /// Width and height to the same value.
+    Size: into size / size_rx Length => |s, v| s.layout.size = taffy::geometry::Size { width: v.dimension(), height: v.dimension() };
+    /// Lower bound of the width.
+    MinWidth: into min_width / min_width_rx Length => |s, v| s.layout.min_size.width = v.lpa();
+    /// Lower bound of the height.
+    MinHeight: into min_height / min_height_rx Length => |s, v| s.layout.min_size.height = v.lpa();
+    /// Upper bound of the width.
+    MaxWidth: into max_width / max_width_rx Length => |s, v| s.layout.max_size.width = v.lpa();
+    /// Upper bound of the height.
+    MaxHeight: into max_height / max_height_rx Length => |s, v| s.layout.max_size.height = v.lpa();
+    /// Width divided by height, used when one of them is `auto`.
+    AspectRatio: val aspect_ratio / aspect_ratio_rx f32 => |s, v| s.layout.aspect_ratio = (v > 0.0).then_some(v);
+
+    // Spacing
+
+    /// Space inside the border: one value, `(vertical, horizontal)` or all four sides.
+    Padding: into padding / padding_rx Edges => |s, v| padding(s, v);
+    /// Left and right padding.
+    PaddingX: into padding_x / padding_x_rx Length => |s, v| { s.layout.padding.left = v.lp(); s.layout.padding.right = v.lp() };
+    /// Top and bottom padding.
+    PaddingY: into padding_y / padding_y_rx Length => |s, v| { s.layout.padding.top = v.lp(); s.layout.padding.bottom = v.lp() };
+    /// Top padding.
+    PaddingTop: into padding_top / padding_top_rx Length => |s, v| s.layout.padding.top = v.lp();
+    /// Right padding.
+    PaddingRight: into padding_right / padding_right_rx Length => |s, v| s.layout.padding.right = v.lp();
+    /// Bottom padding.
+    PaddingBottom: into padding_bottom / padding_bottom_rx Length => |s, v| s.layout.padding.bottom = v.lp();
+    /// Left padding.
+    PaddingLeft: into padding_left / padding_left_rx Length => |s, v| s.layout.padding.left = v.lp();
+    /// Space outside the border. `auto()` absorbs free space.
+    Margin: into margin / margin_rx Edges => |s, v| margin(s, v);
+    /// Left and right margin.
+    MarginX: into margin_x / margin_x_rx Length => |s, v| { s.layout.margin.left = v.lpa(); s.layout.margin.right = v.lpa() };
+    /// Top and bottom margin.
+    MarginY: into margin_y / margin_y_rx Length => |s, v| { s.layout.margin.top = v.lpa(); s.layout.margin.bottom = v.lpa() };
+    /// Top margin.
+    MarginTop: into margin_top / margin_top_rx Length => |s, v| s.layout.margin.top = v.lpa();
+    /// Right margin.
+    MarginRight: into margin_right / margin_right_rx Length => |s, v| s.layout.margin.right = v.lpa();
+    /// Bottom margin.
+    MarginBottom: into margin_bottom / margin_bottom_rx Length => |s, v| s.layout.margin.bottom = v.lpa();
+    /// Left margin.
+    MarginLeft: into margin_left / margin_left_rx Length => |s, v| s.layout.margin.left = v.lpa();
+    /// Space between children, both axes.
+    Gap: into gap / gap_rx Length => |s, v| s.layout.gap = taffy::geometry::Size { width: v.lp(), height: v.lp() };
+    /// Space between rows.
+    RowGap: into row_gap / row_gap_rx Length => |s, v| s.layout.gap.height = v.lp();
+    /// Space between columns.
+    ColumnGap: into column_gap / column_gap_rx Length => |s, v| s.layout.gap.width = v.lp();
+
+    // Flex and alignment
+
+    /// Share of free space this element takes.
+    Grow: val grow / grow_rx f32 => |s, v| s.layout.flex_grow = v;
+    /// How readily this element shrinks. 0 keeps its size.
+    Shrink: val shrink / shrink_rx f32 => |s, v| s.layout.flex_shrink = v;
+    /// Size along the main axis before growing and shrinking.
+    Basis: into basis / basis_rx Length => |s, v| s.layout.flex_basis = v.dimension();
+    /// Let children flow onto new lines.
+    Wrap: val wrap / wrap_rx bool => |s, v| s.layout.flex_wrap = if v { ts::FlexWrap::Wrap } else { ts::FlexWrap::NoWrap };
+    /// Lay a row or column out from its far end.
+    Reverse: val reverse / reverse_rx bool => |s, v| s.layout.flex_direction = direction(s.layout.flex_direction, v);
+    /// Cross axis position of the children.
+    AlignChildren: val align / align_rx Align => |s, v| s.layout.align_items = v.taffy();
+    /// Main axis distribution of the children.
+    JustifyChildren: val justify / justify_rx Justify => |s, v| s.layout.justify_content = v.taffy();
+    /// Overrides the parent's `align` for this element.
+    AlignSelf: val align_self / align_self_rx Align => |s, v| s.layout.align_self = Some(v.taffy());
+    /// Overrides the parent's `justify_items` for this element (grid and stack).
+    JustifySelf: val justify_self / justify_self_rx Align => |s, v| s.layout.justify_self = Some(v.taffy());
+    /// Horizontal position of children inside grid areas and stacks.
+    JustifyItems: val justify_items / justify_items_rx Align => |s, v| s.layout.justify_items = v.taffy();
+    /// Distribution of wrapped lines or grid rows.
+    AlignContent: val align_content / align_content_rx Justify => |s, v| s.layout.align_content = v.taffy();
+
+    // Grid
+
+    /// Column sizes: a count, a list of lengths or `Tracks::auto_fill`.
+    GridColumns: into grid_columns / grid_columns_rx Tracks => |s, v| s.layout.grid_template_columns = v.template();
+    /// Row sizes.
+    GridRows: into grid_rows / grid_rows_rx Tracks => |s, v| s.layout.grid_template_rows = v.template();
+    /// Width of columns created by placement.
+    GridAutoColumns: into grid_auto_columns / grid_auto_columns_rx Tracks => |s, v| s.layout.grid_auto_columns = v.implicit();
+    /// Height of rows created by placement.
+    GridAutoRows: into grid_auto_rows / grid_auto_rows_rx Tracks => |s, v| s.layout.grid_auto_rows = v.implicit();
+    /// Columns this item covers: a start line, `(start, end)` or `grid_span(n)`.
+    GridColumn: into grid_column / grid_column_rx GridSpan => |s, v| s.layout.grid_column = v.taffy();
+    /// Rows this item covers.
+    GridRow: into grid_row / grid_row_rx GridSpan => |s, v| s.layout.grid_row = v.taffy();
+
+    // Position, overflow, order
+
+    /// In flow or absolute.
+    Position: val position / position_rx Position => |s, v| s.layout.position = v.taffy();
+    /// All four insets.
+    Inset: into inset / inset_rx Edges => |s, v| s.layout.inset = taffy::geometry::Rect { left: v.left.lpa(), right: v.right.lpa(), top: v.top.lpa(), bottom: v.bottom.lpa() };
+    /// Distance from the top edge.
+    Top: into top / top_rx Length => |s, v| s.layout.inset.top = v.lpa();
+    /// Distance from the right edge.
+    Right: into right / right_rx Length => |s, v| s.layout.inset.right = v.lpa();
+    /// Distance from the bottom edge.
+    Bottom: into bottom / bottom_rx Length => |s, v| s.layout.inset.bottom = v.lpa();
+    /// Distance from the left edge.
+    Left: into left / left_rx Length => |s, v| s.layout.inset.left = v.lpa();
+    /// Visible, hidden or scrolling, both axes.
+    Overflow: val overflow / overflow_rx Overflow => |s, v| s.layout.overflow = taffy::geometry::Point { x: v.taffy(), y: v.taffy() };
+    /// Horizontal overflow.
+    OverflowX: val overflow_x / overflow_x_rx Overflow => |s, v| s.layout.overflow.x = v.taffy();
+    /// Vertical overflow.
+    OverflowY: val overflow_y / overflow_y_rx Overflow => |s, v| s.layout.overflow.y = v.taffy();
+    /// Whether a scroll container draws scrollbars. They appear over the content.
+    Scrollbar: val scrollbar / scrollbar_rx bool => |s, v| s.paint.scrollbar = v;
+    /// Stay at the end while content is added there, as a chat does. Scrolling
+    /// away lets go; scrolling back to the end holds on again.
+    StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;
+    /// Paint order within the enclosing stacking context. Higher is on top.
+    ZIndex: val z_index / z_index_rx i32 => |s, v| s.paint.z_index = Some(v);
+
+    // Fill, border, shadow
+
+    /// Background: a color, gradient or image.
+    Bg: into bg / bg_rx Background => |s, v| s.paint.bg = Some(v);
+    /// Corner radius: one value or `Corners`.
+    Radius: into radius / radius_rx Corners => |s, v| s.paint.radius = v;
+    /// Corner smoothing: 0 is a circular arc, 1 a squircle.
+    Smoothing: val smoothing / smoothing_rx f32 => |s, v| s.paint.smoothing = v;
+    /// A border on all sides.
+    Border: pair border / border_rx (f32, Color) => |s, v| for side in 0..4 { border_side(s, side, v) };
+    /// Top border.
+    BorderTop: pair border_top / border_top_rx (f32, Color) => |s, v| border_side(s, 0, v);
+    /// Right border.
+    BorderRight: pair border_right / border_right_rx (f32, Color) => |s, v| border_side(s, 1, v);
+    /// Bottom border.
+    BorderBottom: pair border_bottom / border_bottom_rx (f32, Color) => |s, v| border_side(s, 2, v);
+    /// Left border.
+    BorderLeft: pair border_left / border_left_rx (f32, Color) => |s, v| border_side(s, 3, v);
+    /// Border widths without touching colors.
+    BorderWidth: into border_width / border_width_rx Edges => |s, v| s.layout.border = taffy::geometry::Rect { left: v.left.lp(), right: v.right.lp(), top: v.top.lp(), bottom: v.bottom.lp() };
+    /// Border colors: one, or top, right, bottom, left.
+    BorderColor: into border_color / border_color_rx BorderColors => |s, v| s.paint.border_colors = v.0.map(Some);
+    /// Solid, dashed or dotted.
+    BorderStyle: val border_style / border_style_rx BorderStyle => |s, v| s.paint.border_style = v;
+    /// Box shadows, first one on top.
+    Shadow: into shadow / shadow_rx Shadows => |s, v| s.paint.shadows = v;
+
+    // Text (inherited by descendants)
+
+    /// Text color.
+    Color: val color / color_rx Color => |s, v| { s.text.color = Some(v); clear_fill(s) };
+    /// A color, gradient or picture behind the letters' shape, like CSS
+    /// `background-clip: text`. Inherited like `color`, and fitted to the box of each
+    /// text element. A [`color`](Self::color) set later, or on a descendant, wins again.
+    /// Underline and strikethrough take the same fill; color emoji keep their colors.
+    /// Editable fields are not filled.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let title = text("Northern lights")
+    ///     .font_size(40.0)
+    ///     .text_fill(linear_gradient(90.0, [Color::hex(0x22c55e), Color::hex(0x6366f1)]));
+    /// ```
+    TextFill: into text_fill / text_fill_rx Background => |s, v| s.look.fill = Some(v);
+    /// An outline around the letters: `(width, color)` or a [`TextStroke`]. Inherited.
+    TextStroke: into text_stroke / text_stroke_rx TextStroke => |s, v| s.look.stroke = Some(v);
+    /// Shadows of the letters, first one on top, inherited. They follow the letters and
+    /// their outline. `spread` and `inset` do not exist for text and are ignored.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let sign = text("OPEN").text_shadow([
+    ///     Shadow::new(0.0, 0.0, 4.0, Color::hex(0xf0abfc)),
+    ///     Shadow::new(0.0, 0.0, 12.0, Color::hex(0xd946ef)),
+    /// ]);
+    /// ```
+    TextShadow: into text_shadow / text_shadow_rx Shadows => |s, v| s.look.shadows = Some(v);
+    /// Font size in logical pixels.
+    FontSize: val font_size / font_size_rx f32 => |s, v| s.text.size = Some(v);
+    /// Font weight, 100 to 900. See `weight::BOLD` and friends.
+    FontWeight: val font_weight / font_weight_rx u16 => |s, v| s.text.weight = Some(v);
+    /// Font family name.
+    FontFamily: into font_family / font_family_rx SharedStr => |s, v| s.text.family = Some(v);
+    /// Italic text.
+    Italic: val italic / italic_rx bool => |s, v| s.text.italic = Some(v);
+    /// Line height: a number is a multiple of the font size.
+    LineHeight: into line_height / line_height_rx LineHeight => |s, v| s.text.line_height = Some(v);
+    /// Extra space between letters.
+    LetterSpacing: val letter_spacing / letter_spacing_rx f32 => |s, v| s.text.letter_spacing = Some(v);
+    /// Horizontal alignment of lines.
+    TextAlign: val text_align / text_align_rx TextAlign => |s, v| s.text.align = Some(v);
+    /// Whether long lines wrap.
+    TextWrap: val text_wrap / text_wrap_rx bool => |s, v| s.text.wrap = Some(v);
+    /// How wrapped lines distribute words (`Normal`, `Balance` or `Pretty`).
+    WrapStyle: val wrap_style / wrap_style_rx WrapStyle => |s, v| s.text.wrap_style = Some(v);
+    /// Use tabular figures so digits share one advance width in columns and timers.
+    TabularNums: val tabular_nums / tabular_nums_rx bool => |s, v| s.text.tabular_nums = Some(v);
+    /// Cut the text after this many lines.
+    MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
+    /// End cut text with an ellipsis.
+    Ellipsis: val ellipsis / ellipsis_rx bool => |s, v| s.text.ellipsis = Some(v);
+
+    // Compositing
+
+    /// Opacity of the element and its children as a group.
+    Opacity: val opacity / opacity_rx f32 => |s, v| s.paint.opacity = v.clamp(0.0, 1.0);
+    /// How the element mixes with what is behind it.
+    Blend: val blend / blend_rx BlendMode => |s, v| s.paint.blend = v;
+    /// Filters on the element and its children.
+    Filter: into filter / filter_rx Filters => |s, v| s.paint.filters = v;
+    /// Filters on what is behind the element.
+    BackdropFilter: into backdrop_filter / backdrop_filter_rx Filters => |s, v| s.paint.backdrop_filters = v;
+    /// Blur what is behind the element (CSS `backdrop-filter: blur`).
+    BackdropBlur: val backdrop_blur / backdrop_blur_rx f32 => |s, v| s.paint.backdrop_blur = v.max(0.0);
+    /// Refracting glass over what is behind the element.
+    Glass: val glass / glass_rx Glass => |s, v| s.paint.glass = Some(v);
+    /// Fade the element by the alpha of a gradient or image.
+    Mask: into mask / mask_rx Background => |s, v| s.paint.mask = Some(v);
+
+    // Transforms (paint only, layout does not move)
+
+    /// Shift by logical pixels.
+    Translate: pair translate / translate_rx (f32, f32) => |s, v| s.paint.translate = Point::new(v.0, v.1);
+    /// Scale around the transform origin.
+    Scale: val scale / scale_rx f32 => |s, v| s.paint.scale = (v, v);
+    /// Separate horizontal and vertical scale.
+    ScaleXy: pair scale_xy / scale_xy_rx (f32, f32) => |s, v| s.paint.scale = v;
+    /// Rotate clockwise, in degrees.
+    Rotate: val rotate / rotate_rx f32 => |s, v| s.paint.rotate = v;
+    /// Tilt around the horizontal axis, in degrees.
+    RotateX: val rotate_x / rotate_x_rx f32 => |s, v| s.paint.rotate_x = v;
+    /// Turn around the vertical axis, in degrees.
+    RotateY: val rotate_y / rotate_y_rx f32 => |s, v| s.paint.rotate_y = v;
+    /// Camera distance for `rotate_x` and `rotate_y`; smaller looks deeper.
+    Perspective: val perspective / perspective_rx f32 => |s, v| s.paint.perspective = v.max(0.0);
+    /// A 3D transform, applied after translate, rotate and scale. A new matrix
+    /// takes effect at once; use `rotate_x`, `rotate_y` and `perspective` for
+    /// tilts that transitions can animate.
+    Transform: val transform / transform_rx Transform3d => |s, v| s.paint.transform = Some(v);
+    /// The fixed point of transforms, as fractions of the box. Default 0.5, 0.5.
+    TransformOrigin: pair transform_origin / transform_origin_rx (f32, f32) => |s, v| s.paint.origin = v;
+
+    // Motion
+
+    /// Let properties move smoothly to new values. Several calls add up; for
+    /// one property the last one wins.
+    Transition: val transition / transition_rx Transition => |s, v| s.transitions.push(v);
+
+    // Behavior
+
+    /// Which finger drags scroll the content around the element instead of
+    /// going to it. See [`TouchAction`].
+    TouchAction: val touch_action / touch_action_rx TouchAction => |s, v| s.touch_action = Some(v);
+    /// Mouse cursor over the element.
+    Cursor: val cursor / cursor_rx CursorIcon => |s, v| s.cursor = Some(v);
+    /// Hidden elements keep their space but are not drawn or clickable.
+    Visible: val visible / visible_rx bool => |s, v| s.visible = Some(v);
+    /// Whether the pointer can hit this element. Inherited.
+    PointerEvents: val pointer_events / pointer_events_rx bool => |s, v| s.pointer_events = Some(v);
+    /// Disabled elements ignore input. Inherited.
+    Disabled: val disabled / disabled_rx bool => |s, v| s.disabled = v;
+    /// Whether Tab and clicks can focus the element. Clickable elements are by default.
+    Focusable: val focusable / focusable_rx bool => |s, v| s.focusable = Some(v);
+    /// Whether Tab stops here. `false` keeps a focusable element out of the Tab
+    /// order while clicks, arrow keys and focus handles still reach it, as in a
+    /// list where only one row is a stop.
+    TabStop: val tab_stop / tab_stop_rx bool => |s, v| s.tab_stop = Some(v);
+
+    // Selection
+
+    /// Whether a drag can select the text in here. Inherited, and off until
+    /// set, usually with [`selectable`](Self::selectable).
+    UserSelect: val user_select / user_select_rx bool => |s, v| s.selectable = Some(v);
+    /// The highlight behind selected text. Inherited.
+    SelectionColor: val selection_color / selection_color_rx Color => |s, v| s.look.selection_color = Some(v);
+    /// Text color used inside a selection when the text's own color falls below 4.5:1 on it. Inherited.
+    SelectionText: val selection_text / selection_text_rx Color => |s, v| s.look.selection_text = Some(v);
+    /// What copying puts on the clipboard for this element instead of the text
+    /// inside, such as `:smile:` for a drawn emoji. It is selected as a whole,
+    /// and only takes effect where the element is selectable.
+    CopyText: into copy_text / copy_text_rx SharedStr => |s, v| s.meta.copy_text = Some(v);
+
+    // Semantics
+
+    /// Name used by tests to find the element.
+    TestId: into test_id / test_id_rx SharedStr => |s, v| s.meta.test_id = Some(v);
+    /// What this element is recognized by when it is built again, so that it
+    /// keeps the keyboard focus it had, for example through a `dynamic` rebuild
+    /// after Enter. `test_id` serves where no key is set. It has to be unique
+    /// inside whatever is rebuilt.
+    FocusKey: into focus_key / focus_key_rx SharedStr => |s, v| s.meta.focus_key = Some(v);
+    /// Accessibility role.
+    Role: val role / role_rx Role => |s, v| s.meta.role = Some(v);
+    /// Accessible name, when the visible text is not enough.
+    AriaLabel: into aria_label / aria_label_rx SharedStr => |s, v| s.meta.label = Some(v);
+    /// Accessible value, such as a slider position.
+    AriaValue: into aria_value / aria_value_rx SharedStr => |s, v| s.meta.value = Some(v);
+    /// Holds a secret, such as a password: the accessibility tree withholds its
+    /// value and the text inside.
+    AriaSecret: val aria_secret / aria_secret_rx bool => |s, v| s.meta.secret = v;
+    /// Marks a text input as multiline for assistive technology.
+    AriaMultiline: val aria_multiline / aria_multiline_rx bool => |s, v| s.meta.multiline = v;
+    /// Caret or selection range `(anchor, focus)` in UTF-8 byte offsets.
+    AriaSelection: val aria_selection / aria_selection_rx OptSelection => |s, v| s.meta.selection = v;
+    /// Marks an option or item as selected/active for assistive technology.
+    AriaSelected: val aria_selected / aria_selected_rx bool => |s, v| s.meta.selected = v;
+    /// Associates a control (such as a composer field) with an owned popup (such as suggestions).
+    AriaControls: val aria_controls / aria_controls_rx OptNodeId => |s, v| s.meta.controls = v;
+    /// Marks the active option inside a list box or controlled popup.
+    AriaActiveDescendant: val aria_active_descendant / aria_active_descendant_rx OptNodeId => |s, v| s.meta.active_descendant = v;
+    /// Marks misspelled byte ranges `(start, end)` inside the control's accessible value.
+    AriaInvalidRanges: val aria_invalid_ranges / aria_invalid_ranges_rx ByteRanges => |s, v| s.meta.invalid_ranges = v;
+}
+
+fn direction(current: ts::FlexDirection, reverse: bool) -> ts::FlexDirection {
+    use ts::FlexDirection as D;
+    match (current, reverse) {
+        (D::Row | D::RowReverse, false) => D::Row,
+        (D::Row | D::RowReverse, true) => D::RowReverse,
+        (D::Column | D::ColumnReverse, false) => D::Column,
+        (D::Column | D::ColumnReverse, true) => D::ColumnReverse,
+    }
+}

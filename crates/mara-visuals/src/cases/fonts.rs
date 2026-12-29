@@ -1,0 +1,137 @@
+use crate::{Case, Limits, case};
+use mara_ui::prelude::*;
+
+const RASTER: &str = "FreeType and Skia cover stroke edges differently and round glyph origins differently; glyphs, line breaks and positions match at 8x";
+const SNAP: &str = "at 1.25 the 22.5 px line boxes are rounded to whole device pixels differently, so some baselines differ by one device pixel";
+
+pub const CASES: &[Case] = &[
+    case(
+        "fonts-variable-weight",
+        variable_weight,
+        r#"
+        <div style="padding: 8px; font-size: 22px; line-height: 29px">
+          <div style="font-weight: 100">Weight 100 agfj</div>
+          <div style="font-weight: 250">Weight 250 agfj</div>
+          <div style="font-weight: 450">Weight 450 agfj</div>
+          <div style="font-weight: 650">Weight 650 agfj</div>
+          <div style="font-weight: 900">Weight 900 agfj</div>
+        </div>
+    "#,
+    )
+    .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0132,
+            mean: 1.35,
+        },
+        RASTER,
+    ),
+    case(
+        "fonts-fallback",
+        fallback,
+        r#"
+        <div style="padding: 10px; font-size: 17px; line-height: 28px; font-family: 'JetBrains Mono', 'Noto Sans Hebrew', 'Noto Sans Arabic', 'Noto Color Emoji'">
+          <div>mono שלום mono</div>
+          <div>mono مرحبا mono</div>
+          <div>mono 😀 🌈 mono</div>
+        </div>
+    "#,
+    )
+    .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0453,
+            mean: 4.51,
+        },
+        RASTER,
+    ),
+    case("fonts-scale-125", sample, SAMPLE)
+        .size(192, 112)
+        .scale(1.25)
+        .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0972,
+            mean: 8.18,
+        },
+        SNAP,
+    ),
+    case("fonts-scale-150", sample, SAMPLE)
+        .size(192, 112)
+        .scale(1.5)
+        .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0076,
+            mean: 1.16,
+        },
+        RASTER,
+    ),
+    case("fonts-scale-200", sample, SAMPLE)
+        .size(192, 112)
+        .scale(2.0)
+        .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0086,
+            mean: 1.12,
+        },
+        RASTER,
+    ),
+];
+
+pub const FLAWS: &[Case] = &[];
+
+const SAMPLE: &str = r#"
+    <div style="padding: 8px; line-height: 18px">
+      <div style="font-size: 9px">Nine: minimum 0123456789</div>
+      <div style="font-size: 12px">Twelve: Hamburgefonstiv</div>
+      <div style="font-size: 14px">Fourteen: illicit mimicry</div>
+      <div style="font-size: 17px; line-height: 24px; font-weight: 600">Seventeen AVAW</div>
+      <div style="font-size: 13px; font-family: 'JetBrains Mono'">mono_13 == != &lt;=</div>
+    </div>
+"#;
+
+fn sample(_: Scope) -> Element {
+    column()
+        .padding(8.0)
+        .align(Align::Start)
+        .line_height(LineHeight::Px(18.0))
+        .child(text("Nine: minimum 0123456789").font_size(9.0))
+        .child(text("Twelve: Hamburgefonstiv").font_size(12.0))
+        .child(text("Fourteen: illicit mimicry").font_size(14.0))
+        .child(
+            text("Seventeen AVAW")
+                .font_size(17.0)
+                .line_height(LineHeight::Px(24.0))
+                .font_weight(600),
+        )
+        .child(
+            text("mono_13 == != <=")
+                .font_size(13.0)
+                .font_family("JetBrains Mono"),
+        )
+}
+
+fn variable_weight(_: Scope) -> Element {
+    column()
+        .padding(8.0)
+        .font_size(22.0)
+        .line_height(LineHeight::Px(29.0))
+        .children(
+            [100, 250, 450, 650, 900]
+                .map(|weight| text(format!("Weight {weight} agfj")).font_weight(weight)),
+        )
+}
+
+fn fallback(_: Scope) -> Element {
+    column()
+        .padding(10.0)
+        .align(Align::Start)
+        .font_size(17.0)
+        .line_height(LineHeight::Px(28.0))
+        .font_family("JetBrains Mono, Noto Sans Hebrew, Noto Sans Arabic, Noto Color Emoji")
+        .child(text("mono שלום mono"))
+        .child(text("mono مرحبا mono"))
+        .child(text("mono 😀 🌈 mono"))
+}

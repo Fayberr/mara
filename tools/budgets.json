@@ -1,0 +1,145 @@
+{
+  "machine": "Linux aarch64",
+  "budgets": {
+    "app.counter_binary_bytes": {
+      "measured": 7366320.0,
+      "limit": 7734636
+    },
+    "app.crates": {
+      "measured": 173.0,
+      "limit": 173
+    },
+    "chat.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "chat.heap_kib": {
+      "measured": 9588.5,
+      "limit": 10548
+    },
+    "chat.hover_allocs": {
+      "measured": 365.9,
+      "limit": 385
+    },
+    "chat.hover_kinstr": {
+      "measured": 6457.1,
+      "limit": 7103
+    },
+    "chat.moving_allocs": {
+      "measured": 221.0,
+      "limit": 233
+    },
+    "chat.moving_kinstr": {
+      "measured": 1182.5,
+      "limit": 1301
+    },
+    "chat.scroll_allocs": {
+      "measured": 727.3,
+      "limit": 764
+    },
+    "chat.scroll_kinstr": {
+      "measured": 6645.0,
+      "limit": 7310
+    },
+    "chat.spinner_allocs": {
+      "measured": 239.1,
+      "limit": 252
+    },
+    "chat.spinner_kinstr": {
+      "measured": 1460.7,
+      "limit": 1607
+    },
+    "chat.start_allocs": {
+      "measured": 23764.0,
+      "limit": 24953
+    },
+    "chat.start_kinstr": {
+      "measured": 229334.1,
+      "limit": 252268
+    },
+    "chat.typing_allocs": {
+      "measured": 480.6,
+      "limit": 505
+    },
+    "chat.typing_kinstr": {
+      "measured": 1644.9,
+      "limit": 1810
+    },
+    "counter.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "counter.click_allocs": {
+      "measured": 131.7,
+      "limit": 139
+    },
+    "counter.click_kinstr": {
+      "measured": 290.0,
+      "limit": 319
+    },
+    "counter.heap_kib": {
+      "measured": 977.5,
+      "limit": 1076
+    },
+    "counter.hover_allocs": {
+      "measured": 27.1,
+      "limit": 29
+    },
+    "counter.hover_kinstr": {
+      "measured": 30.1,
+      "limit": 34
+    },
+    "counter.start_allocs": {
+      "measured": 713.0,
+      "limit": 749
+    },
+    "counter.start_kinstr": {
+      "measured": 5379.3,
+      "limit": 5918
+    },
+    "vault.heap_kib": {
+      "measured": 10144.8,
+      "limit": 11160
+    },
+    "vault.hover_allocs": {
+      "measured": 219.6,
+      "limit": 231
+    },
+    "vault.hover_kinstr": {
+      "measured": 2446.9,
+      "limit": 2692
+    },
+    "vault.moving_allocs": {
+      "measured": 1151.5,
+      "limit": 1210
+    },
+    "vault.moving_kinstr": {
+      "measured": 5778.2,
+      "limit": 6357
+    },
+    "vault.scroll_allocs": {
+      "measured": 613.7,
+      "limit": 645
+    },
+    "vault.scroll_kinstr": {
+      "measured": 4792.6,
+      "limit": 5272
+    },
+    "vault.start_allocs": {
+      "measured": 120574.0,
+      "limit": 126603
+    },
+    "vault.start_kinstr": {
+      "measured": 170840.1,
+      "limit": 187925
+    },
+    "vault.typing_allocs": {
+      "measured": 11551.2,
+      "limit": 12129
+    },
+    "vault.typing_kinstr": {
+      "measured": 7258.2,
+      "limit": 7985
+    }
+  }
+}

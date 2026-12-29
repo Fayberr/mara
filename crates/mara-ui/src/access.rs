@@ -1,0 +1,419 @@
+//! A read-only picture of the window for assistive technology and tools, and
+//! the way back: performing what it offers.
+//!
+//! This is what an adapter to the system's accessibility service needs. It
+//! builds nothing until asked for.
+
+mod actions;
+mod bridge;
+
+pub(crate) use bridge::{AccessBridge, apply_request};
+
+use crate::overlay::Placing;
+use crate::style::Role;
+use crate::tree::{Node, NodeId, NodeKind};
+use crate::ui::Ui;
+use actions::Context;
+use mara_types::{Point, Rect, SharedStr};
+use rustc_hash::FxHashMap;
+use taffy::style::Overflow;
+
+/// What kind of thing an [`AccessNode`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccessRole {
+    /// The root of the tree.
+    Window,
+    /// Text without a role of its own.
+    Text,
+    /// A scroll container without a role of its own.
+    ScrollArea,
+    /// Any other box.
+    Container,
+    /// What the element says it is with [`role`](crate::Styled::role).
+    Widget(Role),
+}
+
+/// Something that can be done to a node with
+/// [`Ui::perform_access_action`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccessAction {
+    Click,
+    Focus,
+    ScrollIntoView,
+    /// Scroll this container by most of its height or width.
+    ScrollUp,
+    ScrollDown,
+    ScrollLeft,
+    ScrollRight,
+    /// One step up or down, for sliders.
+    Increment,
+    Decrement,
+    /// Replaces the text value of an editable control.
+    SetValue,
+    /// Moves the caret or selection of an editable control.
+    SetTextSelection,
+    /// Scrolls a virtual list straight to an item index, mounted or not.
+    ScrollToIndex,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessState {
+    pub disabled: bool,
+    /// Not shown: invisible, cut off, or on its way out.
+    pub hidden: bool,
+    pub focusable: bool,
+    pub focused: bool,
+    /// Holds a secret, such as a password. Its value and text are withheld.
+    pub protected: bool,
+    /// An overlay that keeps input from everything behind it.
+    pub modal: bool,
+    /// Currently selected or active option/item.
+    pub selected: bool,
+}
+
+/// Where a scroll container is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccessScroll {
+    pub offset: Point,
+    pub max: Point,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessNode {
+    /// Stays the same for as long as the element is mounted.
+    pub id: NodeId,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub role: AccessRole,
+    /// The [`aria_label`](crate::Styled::aria_label), else the text of a text
+    /// node, else, for buttons and the like, the text inside.
+    pub name: SharedStr,
+    pub value: Option<SharedStr>,
+    pub state: AccessState,
+    /// In logical pixels of the window.
+    pub bounds: Rect,
+    /// Empty for what cannot be acted on now.
+    pub actions: Vec<AccessAction>,
+    pub scroll: Option<AccessScroll>,
+    pub test_id: Option<SharedStr>,
+    /// 1-based position within a virtual list.
+    pub position_in_set: Option<usize>,
+    /// Total item count of a virtual list or row inside one.
+    pub size_of_set: Option<usize>,
+    /// Caret or selection byte range `(anchor, focus)` for editable text; always `None` when protected.
+    pub text_selection: Option<(usize, usize)>,
+    /// Whether a text input accepts multiple lines.
+    pub multiline: bool,
+    /// Owned/controlled element (such as an autocomplete popup list box).
+    pub controls: Option<NodeId>,
+    /// Active descendant option within a list box or controlled popup.
+    pub active_descendant: Option<NodeId>,
+    /// Misspelled byte ranges `(start, end)` within `value`; empty when protected.
+    pub invalid_ranges: Vec<(usize, usize)>,
+}
+
+/// A snapshot of every element, parents before their children.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::{AccessAction, AccessRole};
+///
+/// let mut ui = Ui::new(
+///     |cx| {
+///         let count = cx.signal(0);
+///         row()
+///             .role(Role::Button)
+///             .on_click(move || count.update(|c| *c += 1))
+///             .child("Add")
+///     },
+///     UiConfig::default(),
+/// );
+/// let tree = ui.access_tree();
+/// let button = tree
+///     .iter()
+///     .find(|n| n.role == AccessRole::Widget(Role::Button))
+///     .unwrap();
+/// assert_eq!(button.name.as_str(), "Add");
+/// assert!(ui.perform_access_action(button.id, AccessAction::Click));
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessTree {
+    nodes: Vec<AccessNode>,
+    index: FxHashMap<NodeId, usize>,
+    focus: Option<NodeId>,
+}
+
+impl AccessTree {
+    /// The window.
+    pub fn root(&self) -> Option<&AccessNode> {
+        self.nodes.first()
+    }
+
+    pub fn get(&self, id: NodeId) -> Option<&AccessNode> {
+        self.nodes.get(*self.index.get(&id)?)
+    }
+
+    /// Every node, parents before their children.
+    pub fn iter(&self) -> std::slice::Iter<'_, AccessNode> {
+        self.nodes.iter()
+    }
+
+    /// The node with keyboard focus.
+    pub fn focus(&self) -> Option<NodeId> {
+        self.focus
+    }
+
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+}
+
+impl<'a> IntoIterator for &'a AccessTree {
+    type Item = &'a AccessNode;
+    type IntoIter = std::slice::Iter<'a, AccessNode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// Where each drawn node is, so that a snapshot does not search for every one.
+type Drawn = FxHashMap<NodeId, Rect>;
+
+/// What is the same for every node of one snapshot.
+struct Walk<'a> {
+    modal: Option<NodeId>,
+    drawn: &'a Drawn,
+}
+
+impl Ui {
+    /// Whether [`access_tree`](Self::access_tree) may differ from what it last
+    /// returned. Cheap enough to ask after every frame.
+    pub fn access_changed(&self) -> bool {
+        self.tree.access_changed.get()
+    }
+
+    /// The tree as of the last frame.
+    pub fn access_tree(&self) -> AccessTree {
+        self.tree.access_changed.set(false);
+        let mut drawn = Drawn::default();
+        for item in &self.display.items {
+            drawn.entry(item.node).or_insert_with(|| {
+                crate::paint::project_rect(item.forward, item.shape.rect, item.shape.rect)
+            });
+        }
+        let mut tree = AccessTree {
+            nodes: Vec::with_capacity(self.tree.nodes.len()),
+            index: FxHashMap::default(),
+            focus: self.input.focus,
+        };
+        let modal = self.modal_overlay(false);
+        let walk = Walk {
+            modal,
+            drawn: &drawn,
+        };
+        self.collect_access(
+            self.tree.root,
+            None,
+            Context::default(),
+            Placing::default(),
+            None,
+            &walk,
+            &mut tree,
+        );
+        tree
+    }
+
+    /// Adds `id` and what is below it. Fragments hand their children up.
+    #[allow(clippy::too_many_arguments)]
+    fn collect_access(
+        &self,
+        id: NodeId,
+        parent: Option<usize>,
+        above: Context,
+        mut placing: Placing,
+        set_pos: Option<(usize, usize)>,
+        walk: &Walk<'_>,
+        tree: &mut AccessTree,
+    ) {
+        let Some(node) = self.tree.nodes.get(id) else {
+            return;
+        };
+        if matches!(node.kind, NodeKind::Fragment { .. }) {
+            let vlist_info =
+                node.parent
+                    .and_then(|p| self.tree.nodes.get(p))
+                    .and_then(|p| match &p.kind {
+                        NodeKind::VirtualList(state) => {
+                            Some((state.mounted.start, state.heights.len()))
+                        }
+                        _ => None,
+                    });
+            for (i, &child) in node.children.iter().enumerate() {
+                let child_set_pos = vlist_info
+                    .map(|(start, len)| (start + i + 1, len))
+                    .or(set_pos);
+                self.collect_access(child, parent, above, placing, child_set_pos, walk, tree);
+            }
+            return;
+        }
+        let here = above.enter(self, id, node, walk.modal);
+        let rect = placing.enter(node);
+        // What was drawn is exact; the rest is placed as painting would.
+        let bounds = walk
+            .drawn
+            .get(&id)
+            .copied()
+            .unwrap_or_else(|| placing.to_window(rect));
+        let at = tree.nodes.len();
+        let parent_id = parent.and_then(|p| tree.nodes.get(p)).map(|p| p.id);
+        if let Some(parent) = parent.and_then(|p| tree.nodes.get_mut(p)) {
+            parent.children.push(id);
+        }
+        tree.index.insert(id, at);
+        let size_of_list = match &node.kind {
+            NodeKind::VirtualList(state) => Some(state.heights.len()),
+            _ => None,
+        };
+        let forward_set = set_pos.is_some()
+            && node.computed.meta.role.is_none()
+            && node.children.len() == 1
+            && self
+                .tree
+                .nodes
+                .get(node.children[0])
+                .is_some_and(|c| c.computed.meta.role.is_some());
+        let node_set = if forward_set {
+            (None, None)
+        } else {
+            match (set_pos, size_of_list) {
+                (Some((pos, total)), _) => (Some(pos), Some(total)),
+                (None, Some(total)) => (None, Some(total)),
+                (None, None) => (None, None),
+            }
+        };
+        let child_forward = if forward_set { set_pos } else { None };
+        tree.nodes
+            .push(self.describe(id, node, parent_id, here, bounds, node_set));
+        for &child in &node.children {
+            self.collect_access(child, Some(at), here, placing, child_forward, walk, tree);
+        }
+    }
+
+    fn describe(
+        &self,
+        id: NodeId,
+        node: &Node,
+        parent: Option<NodeId>,
+        here: Context,
+        bounds: Rect,
+        node_set: (Option<usize>, Option<usize>),
+    ) -> AccessNode {
+        let meta = &node.computed.meta;
+        let overflow = node.computed.layout.overflow;
+        let scrolls = overflow.x == Overflow::Scroll || overflow.y == Overflow::Scroll;
+        let role = match (meta.role, &node.kind) {
+            (Some(role), _) => AccessRole::Widget(role),
+            (None, NodeKind::Root) => AccessRole::Window,
+            (None, NodeKind::Text(_)) => AccessRole::Text,
+            (None, NodeKind::VirtualList(_)) => AccessRole::Widget(Role::List),
+            (None, _) if scrolls => AccessRole::ScrollArea,
+            _ => AccessRole::Container,
+        };
+        let name = match (&meta.label, &node.kind) {
+            (Some(label), _) => label.clone(),
+            _ if here.secret => SharedStr::default(),
+            (None, NodeKind::Text(text)) => text.content.text.clone(),
+            (None, _) if meta.role.is_some_and(named_by_content) => self.shown_text(id),
+            _ => SharedStr::default(),
+        };
+        AccessNode {
+            id,
+            parent,
+            children: Vec::new(),
+            role,
+            name,
+            value: meta.value.clone().filter(|_| !here.secret),
+            state: AccessState {
+                disabled: node.inherited.disabled,
+                hidden: here.hidden,
+                focusable: self.access_focusable(node, here),
+                focused: self.input.focus == Some(id),
+                protected: here.secret,
+                modal: matches!(&node.kind, NodeKind::Overlay(o) if o.options.modal),
+                selected: meta.selected,
+            },
+            bounds,
+            actions: self.access_actions(node, here),
+            scroll: scrolls.then_some(AccessScroll {
+                offset: node.scroll,
+                max: node.scroll_max,
+            }),
+            test_id: meta.test_id.clone(),
+            position_in_set: node_set.0,
+            size_of_set: node_set.1,
+            text_selection: meta.selection.filter(|_| !here.secret),
+            multiline: meta.multiline,
+            controls: meta.controls,
+            active_descendant: meta.active_descendant,
+            invalid_ranges: if here.secret {
+                Vec::new()
+            } else {
+                meta.invalid_ranges.clone()
+            },
+        }
+    }
+
+    /// The text of the shown, not secret, text nodes inside `id`.
+    fn shown_text(&self, id: NodeId) -> SharedStr {
+        let mut out = String::new();
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.tree.nodes.get(id) else {
+                continue;
+            };
+            if node.computed.meta.secret || node.suppressed || node.exiting {
+                continue;
+            }
+            if let NodeKind::Text(text) = &node.kind
+                && node.inherited.visible
+            {
+                // Separate texts are separate words to a screen reader.
+                let part: &str = &text.content.text;
+                if !out.is_empty()
+                    && !out.ends_with(char::is_whitespace)
+                    && !part.starts_with(char::is_whitespace)
+                {
+                    out.push(' ');
+                }
+                out.push_str(part);
+            }
+            stack.extend(node.children.iter().rev());
+        }
+        out.into()
+    }
+}
+
+/// Roles that are called what is written in them, as in ARIA.
+fn named_by_content(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Button
+            | Role::Link
+            | Role::Checkbox
+            | Role::Switch
+            | Role::Radio
+            | Role::Tab
+            | Role::MenuItem
+            | Role::ListItem
+            | Role::TreeItem
+            | Role::ListOption
+            | Role::Heading
+    )
+}

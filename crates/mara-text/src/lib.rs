@@ -1,0 +1,41 @@
+//! Text for Mara: layout through Parley, glyph bitmaps through FreeType or DirectWrite, and the
+//! editing state of text fields.
+//!
+//! Lengths are logical pixels unless a name says otherwise; [`TextSystem`] shapes at the scale
+//! given in [`Constraints`], so scenes receive physical pixels.
+//!
+//! ```
+//! use mara_scene::Scene;
+//! use mara_text::{Constraints, TextStyle, TextSystem};
+//! use mara_types::{Color, Point};
+//!
+//! let mut system = TextSystem::new();
+//! let layout = system.layout(&"Hello".into(), &TextStyle::default(), Constraints::width(200.0));
+//! let mut scene = Scene::new((200, 40), Color::WHITE);
+//! layout.paint(Point::new(4.0, 4.0), &mut scene);
+//! ```
+
+mod boxes;
+mod cache;
+mod editor;
+mod ellipsis;
+mod families;
+#[cfg(target_os = "linux")]
+mod fontconfig;
+mod fonts;
+mod layout;
+mod outline;
+mod paint;
+mod paragraphs;
+mod raster;
+mod shape;
+mod source;
+mod system;
+mod types;
+
+pub use editor::{Document, Motion, OBJECT, Piece, TextEditor, TextObject, word_at};
+pub use layout::{PaintLayer, TextLayout};
+pub use outline::GlyphShape;
+pub use paint::SpanPaint;
+pub use system::TextSystem;
+pub use types::*;

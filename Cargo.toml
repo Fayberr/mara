@@ -1,0 +1,85 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["probes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+mara = { path = "crates/mara" }
+mara-types = { path = "crates/mara-types" }
+mara-reactive = { path = "crates/mara-reactive" }
+mara-scene = { path = "crates/mara-scene" }
+mara-text = { path = "crates/mara-text" }
+mara-cpu = { path = "crates/mara-cpu" }
+mara-ui = { path = "crates/mara-ui" }
+mara-widgets = { path = "crates/mara-widgets" }
+mara-platform = { path = "crates/mara-platform" }
+mara-desktop = { path = "crates/mara-desktop" }
+mara-ship = { path = "crates/mara-ship" }
+mara-gpu = { path = "crates/mara-gpu" }
+mara-dev = { path = "crates/mara-dev" }
+mara-testing = { path = "crates/mara-testing" }
+mara-headless = { path = "crates/mara-headless" }
+mara-webview = { path = "crates/mara-webview" }
+
+winit = "0.30.13"
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+parley = "0.14"
+taffy = "0.17"
+tiny-skia = "0.12"
+png = "0.18"
+slotmap = "1.1"
+rustc-hash = "2.1"
+arboard = { version = "3.7", default-features = false }
+freetype-rs = "0.39"
+windows = "0.101"
+# Required directly by `windows::core::implement`, which expands to `::windows_core::...`.
+windows-core = "0.101"
+x11rb = "0.13.2"
+x11-dl = "2.21"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "vulkan"] }
+raw-window-handle = "0.6"
+naga = { version = "31.0.1", default-features = false }
+# Raw inotify and poll calls for the mara-dev file watcher.
+libc = "0.2"
+# Optional OS screen reader bridge (MIT / Apache-2.0). Direct platform adapters
+# avoid pulling D-Bus/zbus crates on Windows or spawning threads before needed on Linux.
+accesskit = "0.25.2"
+accesskit_unix = "0.24.2"
+accesskit_windows = "0.35.3"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+todo = "warn"
+dbg_macro = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Pixel loops are unusable at opt-level 0, and these crates change less often than app code.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+[profile.dev.package.mara-cpu]
+opt-level = 2
+[profile.dev.package.mara-text]
+opt-level = 1
+[profile.dev.package.mara-gpu]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
