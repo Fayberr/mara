@@ -86,29 +86,40 @@ fn with_layout(change: impl FnOnce(&mut taffy::Style)) -> Computed {
 /// Layout gets border widths as whole device pixels, the ones paint draws. A
 /// child then starts exactly where its parent's border ends, wherever the two
 /// land between pixels.
+///
+/// Reads first and writes only what changes: writing gives a node its own copy
+/// of the layout group, which nodes otherwise share.
 fn snap_borders(kind: &NodeKind, computed: &mut Computed, scale: f32) {
-    let snapped = |width: f32| snap_width(width, scale) / scale;
     let length = |raw: ts::CompactLength| {
-        (raw.tag() == ts::CompactLength::LENGTH_TAG).then(|| snapped(raw.value()))
+        let given = (raw.tag() == ts::CompactLength::LENGTH_TAG).then(|| raw.value())?;
+        let snapped = snap_width(given, scale) / scale;
+        (snapped != given).then_some(snapped)
     };
-    let border = &mut computed.layout.border;
-    for side in [
-        &mut border.left,
-        &mut border.right,
-        &mut border.top,
-        &mut border.bottom,
-    ] {
-        if let Some(width) = length(side.into_raw()) {
-            *side = ts::LengthPercentage::length(width);
-        }
+    let given = computed.layout.border;
+    let snap = |side: ts::LengthPercentage| {
+        length(side.into_raw()).map_or(side, ts::LengthPercentage::length)
+    };
+    let border = taffy::geometry::Rect {
+        left: snap(given.left),
+        right: snap(given.right),
+        top: snap(given.top),
+        bottom: snap(given.bottom),
+    };
+    if border != given {
+        computed.layout.border = border;
     }
     // A divider's own thickness is a line like any border.
     if matches!(kind, NodeKind::Divider) {
-        let min = &mut computed.layout.min_size;
-        for side in [&mut min.width, &mut min.height] {
-            if let Some(width) = length(side.into_raw()) {
-                *side = ts::LengthPercentageAuto::length(width);
-            }
+        let given = computed.layout.min_size;
+        let snap = |side: ts::LengthPercentageAuto| {
+            length(side.into_raw()).map_or(side, ts::LengthPercentageAuto::length)
+        };
+        let min = taffy::geometry::Size {
+            width: snap(given.width),
+            height: snap(given.height),
+        };
+        if min != given {
+            computed.layout.min_size = min;
         }
     }
 }
@@ -332,5 +343,33 @@ impl Tree {
         for child in children {
             self.restyle_node(child, &inherited, is_stack, force_children, start, restyled);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapping_borders_copies_the_layout_group_only_when_a_width_changes() {
+        for kind in [NodeKind::Box(BoxLayout::Column), NodeKind::Divider] {
+            let before = initial(&kind);
+            let mut after = before.clone();
+            snap_borders(&kind, &mut after, 1.0);
+            assert!(after.layout.shares(&before.layout));
+        }
+        let kind = NodeKind::Box(BoxLayout::Column);
+        let bare = initial(&kind);
+        let mut after = bare.clone();
+        snap_borders(&kind, &mut after, 1.25);
+        assert!(after.layout.shares(&bare.layout));
+
+        let mut lined = bare.clone();
+        lined.layout.border.top = ts::LengthPercentage::length(1.0);
+        let mut after = lined.clone();
+        snap_borders(&kind, &mut after, 1.0);
+        assert!(after.layout.shares(&lined.layout));
+        snap_borders(&kind, &mut after, 1.25);
+        assert_eq!(after.layout.border.top, ts::LengthPercentage::length(0.8));
     }
 }

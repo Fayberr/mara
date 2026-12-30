@@ -18,6 +18,12 @@ impl<T: Clone> Shared<T> {
     pub fn new(value: T) -> Self {
         Self(Rc::new(value))
     }
+
+    /// Whether both are one group in memory.
+    #[cfg(test)]
+    pub fn shares(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl<T: Clone> Deref for Shared<T> {
