@@ -277,7 +277,7 @@ impl Animation {
         target: Option<(u32, u32)>,
         limits: DecodeLimits,
     ) -> Result<Self, MediaError> {
-        let mut scanner = open_gif_decoder(&bytes, &limits, true)?;
+        let mut scanner = open_gif_decoder(Cursor::new(bytes.as_ref()), &limits, true)?;
         let size = (u32::from(scanner.width()), u32::from(scanner.height()));
         let mut frame_delays = Vec::new();
         while let Some(frame) = scanner.next_frame_info().map_err(gif_err)? {
@@ -545,15 +545,11 @@ impl Animation {
             _ => true,
         };
         if needs_reset {
-            let mut opts = gif::DecodeOptions::new();
-            opts.set_color_output(gif::ColorOutput::RGBA);
-            opts.check_frame_consistency(true);
-            if let Some(mem) = std::num::NonZeroU64::new(self.limits.max_memory_bytes.max(1)) {
-                opts.set_memory_limit(gif::MemoryLimit::Bytes(mem));
-            }
-            let dec = opts
-                .read_info(Cursor::new(ArcBytes(Arc::clone(&self.bytes))))
-                .map_err(gif_err)?;
+            let dec = open_gif_decoder(
+                Cursor::new(ArcBytes(Arc::clone(&self.bytes))),
+                &self.limits,
+                false,
+            )?;
             let compositor = GifCompositor::new(self.size.0, self.size.1, &self.limits)?;
             self.gif_decoder = Some(dec);
             self.state = DecoderState::Gif {
@@ -562,7 +558,6 @@ impl Animation {
             };
         }
 
-        let mut last_result = None;
         let dec = self
             .gif_decoder
             .as_mut()
@@ -576,31 +571,12 @@ impl Animation {
         };
 
         while *next_frame <= target_index {
-            let idx = *next_frame;
-            let frame = dec
-                .read_next_frame()
-                .map_err(gif_err)?
-                .ok_or(MediaError::EmptyAnimation)?;
-            compositor.apply_frame(frame);
+            compositor.read_frame(dec)?;
             *next_frame += 1;
-
-            if idx == target_index {
-                let (pixels, is_opaque) = compositor.snapshot_premul_bgra8();
-                let image = finalize_frame_image(
-                    pixels,
-                    self.size.0,
-                    self.size.1,
-                    Orientation::Normal,
-                    is_opaque,
-                    self.target,
-                    self.image_id,
-                    (idx as u64) + 1,
-                );
-                last_result = Some((idx, image, is_opaque));
-            }
         }
-        let (idx, image, is_opaque) = last_result.ok_or(MediaError::EmptyAnimation)?;
-        self.push_cache(idx, image.clone(), is_opaque);
+        let image = compositor.snapshot_image(self.target, self.image_id, target_index as u64 + 1);
+        let is_opaque = image.opaque;
+        self.push_cache(target_index, image.clone(), is_opaque);
         Ok((image, is_opaque))
     }
 

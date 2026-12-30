@@ -182,10 +182,22 @@ pub fn downscale_area_premul_bgra8(
         return (src.to_vec(), src_w, src_h);
     }
 
+    let mut out = vec![0u32; out_w * out_h];
+    resample_area_premul_bgra8(src, (sw, sh), &mut out, (out_w, out_h), opaque);
+    (out, out_w as u32, out_h as u32)
+}
+
+/// Area resampling into an already allocated, tightly packed destination.
+pub(crate) fn resample_area_premul_bgra8(
+    src: &[u32],
+    (sw, sh): (usize, usize),
+    out: &mut [u32],
+    (out_w, out_h): (usize, usize),
+    opaque: bool,
+) {
     let x_spans = build_area_spans(sw, out_w);
     let y_spans = build_area_spans(sh, out_h);
 
-    let mut out = vec![0u32; out_w * out_h];
     // Streaming vertical accumulator keeps peak scratch memory at O(out_w).
     let mut accum = vec![[0.0f32; 4]; out_w];
 
@@ -262,8 +274,6 @@ pub fn downscale_area_premul_bgra8(
             }
         }
     }
-
-    (out, out_w as u32, out_h as u32)
 }
 
 #[cfg(test)]

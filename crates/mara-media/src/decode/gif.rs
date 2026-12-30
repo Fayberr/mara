@@ -1,10 +1,10 @@
-use crate::decode::finalize_pixels;
-use crate::exif::Orientation;
-use crate::pixel::{pack_premul_bgra8, premul_u8};
+use crate::pixel::{fit_within, pack_premul_bgra8, resample_area_premul_bgra8};
 use crate::{DecodeLimits, DecodeOptions, DecodedImage, ImageFormat, MediaError};
 use gif::{ColorOutput, DecodeOptions as GifOptions, Decoder, DisposalMethod, Frame};
-use std::io::Cursor;
+use mara_scene::{Image, ImageId};
+use std::io::{BufRead, Cursor};
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Converts a GIF centisecond frame delay using browser rules: delays under 20 ms become 100 ms.
@@ -17,19 +17,19 @@ pub(crate) fn normalize_gif_delay(delay_cs: u16) -> Duration {
     }
 }
 
-pub(crate) fn open_gif_decoder<'a>(
-    bytes: &'a [u8],
+pub(crate) fn open_gif_decoder<R: BufRead>(
+    reader: R,
     limits: &DecodeLimits,
     skip_frame_decoding: bool,
-) -> Result<Decoder<Cursor<&'a [u8]>>, MediaError> {
+) -> Result<Decoder<R>, MediaError> {
     let mut opts = GifOptions::new();
-    opts.set_color_output(ColorOutput::RGBA);
+    opts.set_color_output(ColorOutput::Indexed);
     opts.check_frame_consistency(true);
     opts.skip_frame_decoding(skip_frame_decoding);
     if let Some(mem) = NonZeroU64::new(limits.max_memory_bytes.max(1)) {
         opts.set_memory_limit(gif::MemoryLimit::Bytes(mem));
     }
-    let decoder = opts.read_info(Cursor::new(bytes)).map_err(gif_err)?;
+    let decoder = opts.read_info(reader).map_err(gif_err)?;
     let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
     limits.check_dimensions(w, h)?;
     Ok(decoder)
@@ -39,7 +39,8 @@ pub(crate) fn open_gif_decoder<'a>(
 pub(crate) struct GifCompositor {
     width: usize,
     height: usize,
-    canvas: Vec<u8>,
+    canvas: Vec<u32>,
+    indices: Vec<u8>,
     pending_disposal: PendingDisposal,
 }
 
@@ -48,7 +49,7 @@ struct SavedRegion {
     top: usize,
     width: usize,
     height: usize,
-    pixels: Vec<u8>,
+    pixels: Vec<u32>,
 }
 
 enum PendingDisposal {
@@ -73,16 +74,39 @@ impl GifCompositor {
         limits.check_alloc(bytes, "GIF canvas")?;
         let len = usize::try_from(bytes).map_err(|_| MediaError::LimitExceeded {
             message: "GIF canvas size overflow".into(),
-        })?;
+        })? / size_of::<u32>();
         Ok(Self {
             width: width as usize,
             height: height as usize,
-            canvas: vec![0u8; len],
+            canvas: vec![0; len],
+            indices: Vec::new(),
             pending_disposal: PendingDisposal::None,
         })
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &Frame<'_>) {
+    pub(crate) fn read_frame(
+        &mut self,
+        decoder: &mut Decoder<impl BufRead>,
+    ) -> Result<(), MediaError> {
+        let frame = decoder
+            .next_frame_info()
+            .map_err(gif_err)?
+            .ok_or(MediaError::EmptyAnimation)?;
+        // Frame consistency checking keeps this within the checked canvas size.
+        // The GIF decoder handles interlacing while writing into this reused buffer.
+        self.indices
+            .resize(usize::from(frame.width) * usize::from(frame.height), 0);
+        decoder
+            .read_into_buffer(&mut self.indices)
+            .map_err(gif_err)?;
+        let frame = decoder
+            .current_frame_info()
+            .ok_or(MediaError::EmptyAnimation)?;
+        self.apply_frame(frame, decoder.global_palette());
+        Ok(())
+    }
+
+    fn apply_frame(&mut self, frame: &Frame<'_>, global_palette: Option<&[u8]>) {
         // Apply previous frame's disposal before drawing the new frame.
         match std::mem::replace(&mut self.pending_disposal, PendingDisposal::None) {
             PendingDisposal::None => {}
@@ -94,18 +118,16 @@ impl GifCompositor {
             } => {
                 // Modern browsers clear DisposalMethod::Background to transparent.
                 for y in top..top + height {
-                    let start = (y * self.width + left) * 4;
-                    let end = start + width * 4;
-                    self.canvas[start..end].fill(0);
+                    let start = y * self.width + left;
+                    self.canvas[start..start + width].fill(0);
                 }
             }
             PendingDisposal::RestorePrevious(saved) => {
                 for dy in 0..saved.height {
-                    let dst_start = ((saved.top + dy) * self.width + saved.left) * 4;
-                    let src_start = dy * saved.width * 4;
-                    let row_bytes = saved.width * 4;
-                    self.canvas[dst_start..dst_start + row_bytes]
-                        .copy_from_slice(&saved.pixels[src_start..src_start + row_bytes]);
+                    let dst_start = (saved.top + dy) * self.width + saved.left;
+                    let src_start = dy * saved.width;
+                    self.canvas[dst_start..dst_start + saved.width]
+                        .copy_from_slice(&saved.pixels[src_start..src_start + saved.width]);
                 }
             }
         }
@@ -124,13 +146,10 @@ impl GifCompositor {
             },
             DisposalMethod::Previous => match rect {
                 Some((left, top, width, height)) => {
-                    let mut pixels = vec![0u8; width * height * 4];
+                    let mut pixels = Vec::with_capacity(width * height);
                     for dy in 0..height {
-                        let src_start = ((top + dy) * self.width + left) * 4;
-                        let dst_start = dy * width * 4;
-                        let row_bytes = width * 4;
-                        pixels[dst_start..dst_start + row_bytes]
-                            .copy_from_slice(&self.canvas[src_start..src_start + row_bytes]);
+                        let start = (top + dy) * self.width + left;
+                        pixels.extend_from_slice(&self.canvas[start..start + width]);
                     }
                     PendingDisposal::RestorePrevious(SavedRegion {
                         left,
@@ -147,46 +166,64 @@ impl GifCompositor {
         let Some((left, top, draw_w, draw_h)) = rect else {
             return;
         };
-        let frame_w = usize::from(frame.width);
-        let src = &*frame.buffer;
-        for dy in 0..draw_h {
+        let mut palette = [0; 256];
+        let colors = frame
+            .palette
+            .as_deref()
+            .or(global_palette)
+            .unwrap_or_default();
+        for (dst, &[r, g, b]) in palette.iter_mut().zip(colors.as_chunks::<3>().0) {
+            *dst = pack_premul_bgra8(r, g, b, 255);
+        }
+        if let Some(transparent) = frame.transparent {
+            palette[usize::from(transparent)] = 0;
+        }
+        // Zero denotes a transparent or absent palette entry. GIF has binary
+        // alpha, so opaque palette colors already have their final BGRA value.
+        for (dy, src_row) in self
+            .indices
+            .chunks_exact(usize::from(frame.width))
+            .take(draw_h)
+            .enumerate()
+        {
             let dst_row = (top + dy) * self.width + left;
-            let src_row = dy * frame_w;
-            for dx in 0..draw_w {
-                let si = (src_row + dx).saturating_mul(4);
-                let Some(px) = src.get(si..si + 4) else {
-                    break;
-                };
-                if px[3] != 0 {
-                    let di = (dst_row + dx) * 4;
-                    self.canvas[di..di + 4].copy_from_slice(px);
+            for (dst, &index) in self.canvas[dst_row..dst_row + draw_w]
+                .iter_mut()
+                .zip(src_row)
+            {
+                let pixel = palette[usize::from(index)];
+                if pixel != 0 {
+                    *dst = pixel;
                 }
             }
         }
     }
 
-    /// Converts the current canvas to premultiplied BGRA8 `u32` pixels and reports opacity.
-    pub(crate) fn snapshot_premul_bgra8(&self) -> (Vec<u32>, bool) {
-        let mut out = Vec::with_capacity(self.width * self.height);
-        let mut opaque = true;
-        for px in self.canvas.as_chunks::<4>().0 {
-            let a = px[3];
-            if a == 255 {
-                out.push(pack_premul_bgra8(px[0], px[1], px[2], 255));
-            } else if a == 0 {
-                opaque = false;
-                out.push(0);
-            } else {
-                opaque = false;
-                out.push(pack_premul_bgra8(
-                    premul_u8(px[0], a),
-                    premul_u8(px[1], a),
-                    premul_u8(px[2], a),
-                    a,
-                ));
-            }
-        }
-        (out, opaque)
+    /// Publishes an immutable snapshot, writing pixels into the shared allocation.
+    pub(crate) fn snapshot_image(
+        &self,
+        target: Option<(u32, u32)>,
+        id: ImageId,
+        revision: u64,
+    ) -> Image {
+        let size = (self.width as u32, self.height as u32);
+        let out_size = target.map_or(size, |(w, h)| fit_within(size.0, size.1, w, h));
+        let opaque = !self.canvas.contains(&0);
+        let pixels: Arc<[u32]> = if out_size == size {
+            Arc::from(self.canvas.as_slice())
+        } else {
+            let out = (out_size.0 as usize, out_size.1 as usize);
+            let mut pixels: Arc<[u32]> = std::iter::repeat_n(0, out.0 * out.1).collect();
+            resample_area_premul_bgra8(
+                &self.canvas,
+                (self.width, self.height),
+                Arc::get_mut(&mut pixels).expect("a new snapshot is uniquely owned"),
+                out,
+                opaque,
+            );
+            pixels
+        };
+        Image::new(id, out_size, revision, pixels).with_opaque(opaque)
     }
 
     fn clipped_rect(&self, frame: &Frame<'_>) -> Option<(usize, usize, usize, usize)> {
@@ -210,25 +247,18 @@ pub(crate) fn decode_gif(
     bytes: &[u8],
     options: &DecodeOptions,
 ) -> Result<DecodedImage, MediaError> {
-    let mut decoder = open_gif_decoder(bytes, &options.limits, false)?;
+    let mut decoder = open_gif_decoder(Cursor::new(bytes), &options.limits, false)?;
     let width = u32::from(decoder.width());
     let height = u32::from(decoder.height());
-    let frame = decoder
-        .read_next_frame()
-        .map_err(gif_err)?
-        .ok_or(MediaError::EmptyAnimation)?;
     let mut compositor = GifCompositor::new(width, height, &options.limits)?;
-    compositor.apply_frame(frame);
-    let (pixels, is_opaque) = compositor.snapshot_premul_bgra8();
-    Ok(finalize_pixels(
-        pixels,
-        width,
-        height,
-        Orientation::Normal,
-        is_opaque,
-        ImageFormat::Gif,
-        options,
-    ))
+    compositor.read_frame(&mut decoder)?;
+    let image = compositor.snapshot_image(options.target, options.id, options.revision);
+    Ok(DecodedImage {
+        is_opaque: image.opaque,
+        image,
+        format: ImageFormat::Gif,
+        original_size: (width, height),
+    })
 }
 
 pub(crate) fn gif_err(err: gif::DecodingError) -> MediaError {
