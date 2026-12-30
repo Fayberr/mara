@@ -19,6 +19,7 @@ Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is
 - [Overlays](#overlays)
 - [Async work and threads](#async-work-and-threads)
 - [Custom drawing with canvas](#custom-drawing-with-canvas)
+- [Images](#images)
 - [Video](#video)
 - [Testing](#testing)
 - [Performance and memory](#performance-and-memory)
@@ -1679,6 +1680,18 @@ fn main() -> mara::Result<()> {
 ```
 
 **Common mistake:** leaving a `canvas` without an explicit width/height or `grow(1.0)`. Its intrinsic size is zero, so the closure never runs.
+
+## Images
+
+`mara_scene::Image` stores tightly packed, top-down, **premultiplied BGRA8** pixels packed numerically as `0xAARRGGBB` (blue in the low byte, alpha in the high byte, no row padding).
+
+Pick the constructor that matches what you have:
+
+- **`Image::from_straight_rgba8(width, height, bytes)`**: raw `[R, G, B, A]` bytes with unpremultiplied (straight) alpha, such as decoded PNGs, clipboard images, or canvas readbacks. Validates size with checked arithmetic, converts once into premultiplied `0xAARRGGBB` directly into the final `Arc<[u32]>`, derives `opaque` from the alpha channel, and assigns a fresh `ImageId`.
+- **`Image::from_premul_bgra8(width, height, pixels)`**: an existing `Arc<[u32]>` already in premultiplied `0xAARRGGBB` layout. Validates size, shares the `Arc` without copying, derives `opaque`, and assigns a fresh `ImageId`.
+- **`Image::new(id, (width, height), revision, pixels)`**: when you already manage your own `ImageId` and `revision` (for example, an image decoder or procedural texture that updates in place). `pixels` must already be tightly packed, top-down, premultiplied `0xAARRGGBB`, and `opaque` defaults to `false` unless you call `.with_opaque(true)`.
+
+Feeding straight RGBA8 bytes or unpremultiplied words directly into `Image::new` swaps red and blue and produces bright or dark fringes around translucent edges because renderers expect color channels already multiplied by alpha. Setting `.with_opaque(true)` on an image that contains any pixel with alpha below 255 lets renderers skip blending and corrupts the background behind it.
 
 ## Video
 
