@@ -21,7 +21,8 @@ pub struct Placement {
     pub focus_backward: bool,
 }
 
-/// A mounted leaf and its most recent placement. A hidden leaf has no placement.
+/// A mounted leaf and its most recent placement. A hidden leaf, or one placed
+/// under a non-rectangular, non-rounded path clip, has `placement: None`.
 #[derive(Debug)]
 pub struct MountedView {
     pub id: u64,

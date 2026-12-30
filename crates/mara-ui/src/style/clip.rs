@@ -59,6 +59,10 @@ impl PartialEq for ClipPathFn {
 /// or [`pct`](crate::pct); negative insets and coordinates outside the box
 /// expand the clipped region beyond the element's edges.
 ///
+/// A [`NativeView`](mara_scene::host::native::NativeView) placed under a
+/// non-rectangular, non-rounded path clip cannot be masked by the host and
+/// receives `placement: None` (hidden).
+///
 /// ```
 /// use mara_ui::prelude::*;
 /// let avatar = row().size(64.0).clip(ClipShape::circle(pct(50.0)));
@@ -224,8 +228,14 @@ impl ClipShape {
     }
 
     /// Resolves this clip in local logical coordinates for a box of `size`.
+    /// Returns `None` only when this clip is [`none`](Self::none) (uncut).
+    /// Empty or invalid (non-finite) shapes resolve to an empty rect so they
+    /// hide content instead of drawing uncut.
     pub(crate) fn resolve(&self, size: Size) -> Option<ResolvedClip> {
         let data = self.0.as_deref()?;
+        if !size.width.is_finite() || !size.height.is_finite() {
+            return Some(empty_clip());
+        }
         Some(match data {
             ClipData::Circle {
                 radius,
@@ -233,11 +243,11 @@ impl ClipShape {
             } => {
                 let ref_r = (size.width * size.width + size.height * size.height).sqrt()
                     * std::f32::consts::FRAC_1_SQRT_2;
-                let r = resolve_len(*radius, ref_r).max(0.0);
+                let r = resolve_len(*radius, ref_r);
                 let x = resolve_len(*cx, size.width);
                 let y = resolve_len(*cy, size.height);
-                if r <= 0.0 {
-                    ResolvedClip::Shape(Shape::rect(Rect::new(x, y, 0.0, 0.0)))
+                if !all_finite(&[r, x, y]) || r <= 0.0 {
+                    empty_clip()
                 } else {
                     ResolvedClip::Shape(Shape::rounded(
                         Rect::new(x - r, y - r, 2.0 * r, 2.0 * r),
@@ -250,12 +260,12 @@ impl ClipShape {
                 ry,
                 center: (cx, cy),
             } => {
-                let rx = resolve_len(*rx, size.width).max(0.0);
-                let ry = resolve_len(*ry, size.height).max(0.0);
+                let rx = resolve_len(*rx, size.width);
+                let ry = resolve_len(*ry, size.height);
                 let x = resolve_len(*cx, size.width);
                 let y = resolve_len(*cy, size.height);
-                if rx <= 0.0 || ry <= 0.0 {
-                    ResolvedClip::Shape(Shape::rect(Rect::new(x, y, 0.0, 0.0)))
+                if !all_finite(&[rx, ry, x, y]) || rx <= 0.0 || ry <= 0.0 {
+                    empty_clip()
                 } else if (rx - ry).abs() <= 1e-4 {
                     ResolvedClip::Shape(Shape::rounded(
                         Rect::new(x - rx, y - ry, 2.0 * rx, 2.0 * ry),
@@ -274,26 +284,35 @@ impl ClipShape {
                 let right = resolve_len(edges.right, size.width);
                 let bottom = resolve_len(edges.bottom, size.height);
                 let left = resolve_len(edges.left, size.width);
+                let rs = [
+                    radii.top_left,
+                    radii.top_right,
+                    radii.bottom_right,
+                    radii.bottom_left,
+                ];
+                if !all_finite(&[top, right, bottom, left, *smoothing]) || !all_finite(&rs) {
+                    return Some(empty_clip());
+                }
                 let w = size.width - left - right;
                 let h = size.height - top - bottom;
-                if w <= 0.0 || h <= 0.0 {
-                    ResolvedClip::Shape(Shape::rect(Rect::new(
-                        left + w * 0.5,
-                        top + h * 0.5,
-                        0.0,
-                        0.0,
-                    )))
+                if !all_finite(&[w, h]) || w <= 0.0 || h <= 0.0 {
+                    empty_clip()
                 } else {
                     ResolvedClip::Shape(Shape::new(Rect::new(left, top, w, h), *radii, *smoothing))
                 }
             }
             ClipData::Polygon { points, rule } => {
                 if points.len() < 3 {
-                    return Some(ResolvedClip::Shape(Shape::rect(Rect::ZERO)));
+                    return Some(empty_clip());
                 }
                 let mut path = Path::new();
                 for (i, &(x, y)) in points.iter().enumerate() {
-                    let p = Point::new(resolve_len(x, size.width), resolve_len(y, size.height));
+                    let px = resolve_len(x, size.width);
+                    let py = resolve_len(y, size.height);
+                    if !px.is_finite() || !py.is_finite() {
+                        return Some(empty_clip());
+                    }
+                    let p = Point::new(px, py);
                     if i == 0 {
                         path.move_to(p);
                     } else {
@@ -309,8 +328,8 @@ impl ClipShape {
             }
             ClipData::Path { build, rule } => {
                 let path = (build.0)(size);
-                if path.is_empty() {
-                    ResolvedClip::Shape(Shape::rect(Rect::ZERO))
+                if path.is_empty() || !path_is_finite(&path) {
+                    empty_clip()
                 } else if let Some(shape) = path.as_shape() {
                     ResolvedClip::Shape(shape)
                 } else {
@@ -319,6 +338,24 @@ impl ClipShape {
             }
         })
     }
+}
+
+fn empty_clip() -> ResolvedClip {
+    ResolvedClip::Shape(Shape::rect(Rect::ZERO))
+}
+
+fn all_finite(values: &[f32]) -> bool {
+    values.iter().all(|v| v.is_finite())
+}
+
+fn path_is_finite(path: &Path) -> bool {
+    use mara_scene::PathVerb;
+    path.verbs().iter().all(|verb| match *verb {
+        PathVerb::MoveTo(p) | PathVerb::LineTo(p) => p.x.is_finite() && p.y.is_finite(),
+        PathVerb::QuadTo(c, p) => all_finite(&[c.x, c.y, p.x, p.y]),
+        PathVerb::CubicTo(a, b, p) => all_finite(&[a.x, a.y, b.x, b.y, p.x, p.y]),
+        PathVerb::Close => true,
+    })
 }
 
 impl From<Option<ClipShape>> for ClipShape {

@@ -254,6 +254,9 @@ impl Tree {
                 old.align = inherited.text.align;
                 old != inherited.text
             };
+            if node.computed.paint.clip().is_some() && computed.paint.clip().is_none() {
+                self.clip_cache.remove(&id);
+            }
             force_children = inherited != node.inherited;
             node.computed = computed;
             node.inherited = inherited;

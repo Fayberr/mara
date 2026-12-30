@@ -436,7 +436,8 @@ style_table! {
     /// Fade the element by the alpha of a gradient or image.
     Mask: into mask / mask_rx Background => |s, v| s.paint.set_mask(Some(v));
     /// Cut the element and everything it draws to a shape (circle, ellipse,
-    /// inset with radii, polygon, or a function from size to path).
+    /// inset with radii, polygon, or a function from size to path). A native
+    /// child view under a non-rounded path clip is hidden (`placement: None`).
     Clip: into clip / clip_rx ClipShape => |s, v| s.paint.set_clip(if v.is_none() { None } else { Some(v) });
 
     // Transforms (paint only, layout does not move)
