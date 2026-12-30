@@ -16,6 +16,69 @@ impl GlyphSource for NoGlyphs {
     }
 }
 
+struct BoxGlyphs;
+impl GlyphSource for BoxGlyphs {
+    fn rasterize(&mut self, key: &GlyphKey) -> Option<GlyphBitmap> {
+        let w = 6usize;
+        let h = 9usize;
+        let mut data = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                if (x + y + key.glyph as usize) % 2 == 0 {
+                    data[y * w + x] = 220;
+                }
+            }
+        }
+        Some(GlyphBitmap {
+            width: w as u32,
+            height: h as u32,
+            left: 0,
+            top: 8,
+            format: GlyphFormat::A8,
+            data,
+        })
+    }
+}
+
+fn cards50_scene() -> Scene {
+    let mut s = Scene::new((1280, 960), Color::hex(0xf4f5f7));
+    let image = Image::new(
+        ImageId(9),
+        (64, 48),
+        0,
+        (0..64 * 48)
+            .map(|i| 0xff30_0000 | ((i * 733) & 0x00cf_ffff))
+            .collect::<Vec<_>>(),
+    );
+    for i in 0..50u32 {
+        let x = 16.0 + (i % 10) as f32 * 124.0;
+        let y = 16.0 + (i / 10) as f32 * 184.0;
+        let r = Rect::new(x, y, 112.0, 168.0);
+        let shape = Shape::rounded(r, 12.0);
+        let mut layer = Layer::new(r);
+        layer.clip = Some(Clip::Shape(shape));
+        s.push_layer(layer);
+        s.push(Op::Rect(RectOp::new(r, Color::WHITE)));
+        s.push(Op::Image(ImageOp::new(
+            image.clone(),
+            Rect::new(x, y, 112.0, 84.0),
+        )));
+        let glyphs: Vec<Glyph> = "Card title"
+            .chars()
+            .enumerate()
+            .map(|(k, c)| Glyph::new(c as u32, x + 8.0 + k as f32 * 8.0, y + 108.0))
+            .collect();
+        s.push(Op::Glyphs(GlyphRun::new(
+            FontId(1),
+            12.0,
+            Color::hex(0x0f172a),
+            glyphs,
+        )));
+        s.pop_layer();
+    }
+    s
+}
+
 fn pentagon(rect: Rect) -> Arc<Path> {
     let pts = [
         (0.5, 0.0),
@@ -127,6 +190,7 @@ fn build_scene(
                 Color::hex(0x2563eb),
             )));
         }
+        "cards50" => return cards50_scene(),
         other => panic!("unknown case: {other}"),
     }
     s
@@ -137,23 +201,30 @@ fn main() {
     let kind = args.get(1).map(String::as_str).unwrap_or("all");
     let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(100);
     let mode = args.get(3).map(String::as_str).unwrap_or("time");
-    let size = if kind == "large_rrect" {
-        (640, 440)
-    } else {
-        (400, 400)
+    let size = match kind {
+        "large_rrect" => (640, 440),
+        "cards50" => (1280, 960),
+        _ => (400, 400),
     };
     let r = Rect::new(50.0, 50.0, 300.0, 300.0);
     let penta = pentagon(r);
     let hole_p = hole(r);
     let mut renderer = CpuRenderer::new();
     let mut px = vec![0u32; (size.0 * size.1) as usize];
+    let mut box_glyphs = BoxGlyphs;
+    let mut no_glyphs = NoGlyphs;
+    let glyphs: &mut dyn GlyphSource = if kind == "cards50" {
+        &mut box_glyphs
+    } else {
+        &mut no_glyphs
+    };
     if mode == "count" {
         for f in 0..frames {
             let scene = build_scene(kind, f, &penta, &hole_p, size);
             renderer.render(
                 &scene,
                 &Damage::Full,
-                &mut NoGlyphs,
+                glyphs,
                 &mut Target::new(&mut px, size.0, size.1),
             );
         }
@@ -171,7 +242,7 @@ fn main() {
     renderer.render(
         &scene0,
         &Damage::Full,
-        &mut NoGlyphs,
+        glyphs,
         &mut Target::new(&mut px, size.0, size.1),
     );
     let mut samples = Vec::new();
@@ -186,7 +257,7 @@ fn main() {
             renderer.render(
                 &sc,
                 &Damage::Full,
-                &mut NoGlyphs,
+                glyphs,
                 &mut Target::new(&mut px, size.0, size.1),
             );
         }

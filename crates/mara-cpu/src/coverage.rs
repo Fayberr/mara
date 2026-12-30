@@ -262,6 +262,59 @@ pub fn shares_box(shape: Shape, transform: Affine, border: &BorderOp) -> bool {
     crate::border::shares_shape(shape, transform, border)
 }
 
+/// Classifies `tile` against a rounded shape clip (and optional fractional
+/// layer bounds): `0` = empty, `1` = fully covered, `2` = may have partial rim.
+pub fn shape_tile_kind(shape: Shape, edges: Option<mara_types::Rect>, tile: IntRect) -> u8 {
+    use crate::shape::Round;
+    use crate::storage::{bounds, point};
+    if tile.is_empty() {
+        return 0;
+    }
+    let round = Round::new(shape);
+    let edge = edges.map(|r| Round::new(r.into()));
+    let r = round.rect;
+    let b = bounds(r);
+    if tile.x >= b.right() || tile.right() <= b.x || tile.y >= b.bottom() || tile.bottom() <= b.y {
+        return 0;
+    }
+    if let Some(e) = edge {
+        let eb = bounds(e.rect);
+        if tile.x >= eb.right()
+            || tile.right() <= eb.x
+            || tile.y >= eb.bottom()
+            || tile.bottom() <= eb.y
+        {
+            return 0;
+        }
+    }
+    let full = (tile.y..tile.bottom()).all(|y| {
+        let (s0, s1) = round.solid_span(y);
+        s0 <= tile.x
+            && s1 >= tile.right()
+            && edge.is_none_or(|e| {
+                let (es0, es1) = e.solid_span(y);
+                es0 <= tile.x && es1 >= tile.right()
+            })
+    });
+    if full {
+        return 1;
+    }
+    let core_l = r.x + round.rx[0].max(round.rx[3]);
+    let core_r = r.right() - round.rx[1].max(round.rx[2]);
+    let tx0 = tile.x as f32 + 0.5;
+    let tx1 = (tile.right() - 1) as f32 + 0.5;
+    if tx1 < core_l || tx0 > core_r {
+        let empty = (tile.y..tile.bottom()).all(|y| {
+            round.coverage(point(tile.x, y), Affine::IDENTITY) == 0.0
+                && round.coverage(point(tile.right() - 1, y), Affine::IDENTITY) == 0.0
+        });
+        if empty {
+            return 0;
+        }
+    }
+    2
+}
+
 pub(crate) fn filled(winding: i32, rule: FillRule) -> bool {
     match rule {
         FillRule::NonZero => winding != 0,

@@ -184,7 +184,7 @@ impl<'a> ClipContext<'a> {
 }
 
 #[derive(Clone)]
-enum Coverage {
+pub(crate) enum Coverage {
     Full,
     Empty,
     Shape(Round, Option<Edges>),
@@ -192,9 +192,9 @@ enum Coverage {
 }
 
 pub(crate) struct ClipNode<'a> {
-    parent: Option<&'a ClipNode<'a>>,
-    coverage: Coverage,
-    bounds: Option<Round>,
+    pub(crate) parent: Option<&'a ClipNode<'a>>,
+    pub(crate) coverage: Coverage,
+    pub(crate) bounds: Option<Round>,
 }
 
 impl ClipNode<'_> {
@@ -241,7 +241,7 @@ impl ClipNode<'_> {
         (edge.0.max(clip.0), edge.1.min(clip.1))
     }
 
-    fn cover(&self, x: i32, y: i32) -> f32 {
+    pub(crate) fn cover(&self, x: i32, y: i32) -> f32 {
         let shape = |shape: Round| shape.coverage(point(x, y), Affine::IDENTITY);
         let edge = self.bounds.map_or(1.0, shape);
         let clip = match &self.coverage {
@@ -299,6 +299,19 @@ impl CpuRenderer {
                     let count = crate::draw::rect_batch(&ops[i..], dst, pass.clip);
                     if count == 0 {
                         self.rect(op, dst, pass.clip);
+                        if !pass.opaque
+                            && pass.clip.node.is_none()
+                            && image.is_empty()
+                            && matches!(op.brush, mara_scene::Brush::Solid(c) if c.a >= 1.0)
+                            && op.transform == Affine::IDENTITY
+                            && op.shape.radii == mara_types::Corners::ZERO
+                            && op.shape.rect.x.fract() == 0.0
+                            && op.shape.rect.y.fract() == 0.0
+                            && op.shape.rect.width.fract() == 0.0
+                            && op.shape.rect.height.fract() == 0.0
+                        {
+                            image = bounds(op.shape.rect);
+                        }
                     } else {
                         i += count;
                         continue;
@@ -437,6 +450,15 @@ impl CpuRenderer {
                     node: Some(&node),
                 }
             };
+            let desc = self.plans[start - 1].descendants;
+            if (!matches!(node.coverage, Coverage::Full) || node.bounds.is_some())
+                && !matches!(node.coverage, Coverage::Empty)
+                && desc.halo == 0
+                && !desc.unlimited
+                && self.try_rim_group(ops, start, dst, pass, rect, &node, frame)
+            {
+                return;
+            }
             self.draw_ops(ops, start, dst, Pass { clip, ..pass }, frame);
             return;
         }

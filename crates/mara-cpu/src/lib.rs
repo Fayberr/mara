@@ -16,6 +16,7 @@ mod patch;
 mod path;
 mod pixel;
 mod project;
+mod rim;
 mod round_cache;
 mod scroll;
 mod shadow;
@@ -128,6 +129,8 @@ pub struct CpuRenderer {
     plans: Vec<LayerPlan>,
     backdrop_reads: Vec<(IntRect, ReadRegion)>,
     stack: Vec<usize>,
+    rim_tiles: Vec<(IntRect, u8)>,
+    rim_saved: Vec<u32>,
     threads: usize,
     bands: bands::Bands,
     snapshot: Snapshot,
@@ -166,6 +169,8 @@ impl CpuRenderer {
             plans: Vec::new(),
             backdrop_reads: Vec::new(),
             stack: Vec::new(),
+            rim_tiles: Vec::new(),
+            rim_saved: Vec::new(),
             threads: 1,
             bands: bands::Bands::default(),
             snapshot: Snapshot::default(),
@@ -188,6 +193,8 @@ impl CpuRenderer {
             traversal_bytes: self.plans.capacity() * size_of::<LayerPlan>()
                 + self.backdrop_reads.capacity() * size_of::<(IntRect, ReadRegion)>()
                 + self.stack.capacity() * size_of::<usize>()
+                + self.rim_tiles.capacity() * size_of::<(IntRect, u8)>()
+                + self.rim_saved.capacity() * size_of::<u32>()
                 + self.pool.metadata_bytes()
                 + self.rows.bytes()
                 + self.bands.workers.capacity() * size_of::<bands::Worker>()

@@ -66,6 +66,7 @@ pub(crate) struct AlphaMask {
     pub rect: IntRect,
     pub alpha: Arc<Vec<u8>>,
     pub runs: Option<Arc<Vec<MaskRun>>>,
+    pub has_rim: bool,
 }
 
 impl AlphaMask {
@@ -73,6 +74,7 @@ impl AlphaMask {
         let w = rect.width as usize;
         let h = rect.height as usize;
         let mut runs = Vec::with_capacity(h);
+        let mut has_rim = false;
         for y in 0..h {
             let row = &alpha[y * w..(y + 1) * w];
             let Some(start) = row.iter().position(|&a| a != 0) else {
@@ -102,6 +104,9 @@ impl AlphaMask {
                         best_e = cur;
                     }
                 } else {
+                    if row[cur] != 0 {
+                        has_rim = true;
+                    }
                     cur += 1;
                 }
             }
@@ -116,6 +121,7 @@ impl AlphaMask {
             rect,
             alpha: Arc::new(alpha),
             runs: Some(Arc::new(runs)),
+            has_rim,
         }
     }
 
@@ -124,6 +130,7 @@ impl AlphaMask {
             rect,
             alpha,
             runs: None,
+            has_rim: true,
         }
     }
 
@@ -286,6 +293,7 @@ pub(crate) fn path_mask(
                     rect,
                     alpha: Arc::clone(&mask.alpha),
                     runs: mask.runs.clone(),
+                    has_rim: mask.has_rim,
                 })
             }
         });
