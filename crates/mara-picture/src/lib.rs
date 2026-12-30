@@ -4,6 +4,7 @@ mod animated;
 mod context;
 mod emoji;
 mod fit;
+mod loading;
 mod picture;
 mod sizes;
 mod source;

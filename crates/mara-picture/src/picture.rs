@@ -2,11 +2,12 @@
 
 use crate::context::{MediaContext, use_media_context};
 use crate::fit::{ObjectFit, ObjectPosition, compute_placement};
+use crate::loading::{DecodeDelivery, LoadPhase, PictureInner};
 use crate::sizes;
 use crate::source::{IntoPictureSource, PictureSource};
-use crate::target::{REDECODE_GROWTH_FACTOR, UNBOUNDED, decode_target, probe_side, sharp_enough};
-use mara_media::{DecodeLimits, DecodedImage, ImageKey, LoadHandle};
-use mara_reactive::{Scope, Signal, untrack};
+use crate::target::{UNBOUNDED, probe_side};
+use mara_media::DecodeLimits;
+use mara_reactive::{Scope, untrack};
 use mara_scene::{Filter, Image, ImageOp, Layer, Op, RectOp, Scene, Shape};
 use mara_types::{Color, Rect, SharedStr, Size};
 use mara_ui::{
@@ -16,7 +17,7 @@ use mara_ui::{
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Default quiet fade-in duration when a decoded image arrives from disk or bytes.
 pub const DEFAULT_FADE_IN: Duration = Duration::from_millis(180);
@@ -180,238 +181,6 @@ impl Styled for Picture {
 impl Interactive for Picture {
     fn element_mut(&mut self) -> &mut Element {
         &mut self.element
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LoadPhase {
-    Loading,
-    Ready,
-    Error,
-}
-
-#[derive(Clone)]
-struct DecodeDelivery {
-    generation: u64,
-    key: ImageKey,
-    target: (u32, u32),
-    result: Result<DecodedImage, SharedStr>,
-}
-
-struct PictureInner {
-    media: MediaContext,
-    source: PictureSource,
-    fit: ObjectFit,
-    position: ObjectPosition,
-    intrinsic_size: Option<Size>,
-    placeholder_color: Option<Color>,
-    preview: Option<Image>,
-    preview_blur: f32,
-    fade_in: Duration,
-    limits: DecodeLimits,
-    delivery: Signal<Option<DecodeDelivery>>,
-    phase: Signal<LoadPhase>,
-    revision: Signal<u64>,
-    generation: u64,
-    in_flight: Option<LoadHandle>,
-    in_flight_target: Option<(u32, u32)>,
-    /// The target of the last delivered decode. It is not requested twice, so
-    /// a limit or a full cache cannot keep the loader busy.
-    delivered_target: Option<(u32, u32)>,
-    image: Option<Image>,
-    original_size: Option<(u32, u32)>,
-    pending_fade: bool,
-    fade_start: Option<Instant>,
-    error_message: Option<SharedStr>,
-    /// The widest the layout would let the picture be, in logical pixels.
-    available_width: Option<f32>,
-}
-
-impl PictureInner {
-    /// Whether nothing says yet how large the picture is.
-    fn size_unknown(&self) -> bool {
-        self.intrinsic_size.is_none() && self.original_size.is_none() && self.image.is_none()
-    }
-
-    /// Takes over a decoded size, and lays out again if it is news.
-    fn learn_size(&mut self, size: (u32, u32)) {
-        sizes::remember(&self.source, size);
-        if self.original_size != Some(size) {
-            self.original_size = Some(size);
-            if self.intrinsic_size.is_none() {
-                self.revision.update(|r| *r = r.wrapping_add(1));
-            }
-        }
-    }
-
-    fn cancel_in_flight(&mut self) {
-        if let Some(handle) = self.in_flight.take() {
-            handle.cancel();
-        }
-        self.in_flight_target = None;
-    }
-
-    fn set_source(&mut self, source: PictureSource) {
-        if self.source == source {
-            return;
-        }
-        self.cancel_in_flight();
-        self.generation = self.generation.wrapping_add(1);
-        self.source = source;
-        self.image = None;
-        self.original_size = sizes::remembered(&self.source);
-        self.delivered_target = None;
-        self.pending_fade = false;
-        self.fade_start = None;
-        self.error_message = None;
-
-        if let PictureSource::Image(img) = &self.source {
-            self.image = Some(img.clone());
-            self.original_size = Some(img.size);
-            self.phase.set(LoadPhase::Ready);
-        } else {
-            self.phase.set(LoadPhase::Loading);
-        }
-        self.revision.update(|r| *r = r.wrapping_add(1));
-    }
-
-    fn apply_delivery(&mut self, delivery: DecodeDelivery) {
-        if delivery.generation != self.generation {
-            return;
-        }
-        self.in_flight = None;
-        self.in_flight_target = None;
-        match delivery.result {
-            Ok(decoded) => {
-                sizes::remember(&self.source, decoded.original_size);
-                let mut key = delivery.key;
-                // Cached under what a box of this size asks for, so that the
-                // picture finds it when it is mounted again.
-                if delivery.target.0 == UNBOUNDED || delivery.target.1 == UNBOUNDED {
-                    let fitted = decode_target(self.fit, delivery.target, decoded.original_size);
-                    key = self.source.cache_key(Some(fitted)).unwrap_or(key);
-                }
-                self.media.insert_cached(key, decoded.clone());
-                // The first decode guesses the size from the box alone. If the
-                // crop needs more pixels, keep the placeholder and ask again
-                // instead of showing a soft picture first.
-                if self.image.is_none() && self.original_size.is_none() {
-                    let need = decode_target(self.fit, delivery.target, decoded.original_size);
-                    if !sharp_enough(decoded.image.size, decoded.original_size, need) {
-                        self.original_size = Some(decoded.original_size);
-                        self.revision.update(|r| *r = r.wrapping_add(1));
-                        return;
-                    }
-                }
-                self.delivered_target = Some(delivery.target);
-                let first_ready = self.image.is_none();
-                self.image = Some(decoded.image);
-                self.original_size = Some(decoded.original_size);
-                self.error_message = None;
-                self.phase.set(LoadPhase::Ready);
-                if first_ready && !self.fade_in.is_zero() {
-                    self.pending_fade = true;
-                    self.fade_start = None;
-                }
-            }
-            Err(msg) => {
-                if self.image.is_none() {
-                    sizes::forget(&self.source);
-                    self.original_size = None;
-                    self.error_message = Some(msg);
-                    self.phase.set(LoadPhase::Error);
-                }
-            }
-        }
-        self.revision.update(|r| *r = r.wrapping_add(1));
-    }
-
-    fn ensure_loaded(&mut self, bounds: (u32, u32)) {
-        if matches!(self.source, PictureSource::Image(_)) {
-            return;
-        }
-        let mut target = match self.original_size {
-            Some(original) => decode_target(self.fit, bounds, original),
-            None => bounds,
-        };
-        if let (Some(img), Some(original)) = (&self.image, self.original_size)
-            && (sharp_enough(img.size, original, target) || self.delivered_target == Some(target))
-        {
-            return;
-        }
-        if let Some(pending) = self.in_flight_target {
-            let covers = (target.0 as f32) <= (pending.0 as f32) * REDECODE_GROWTH_FACTOR
-                && (target.1 as f32) <= (pending.1 as f32) * REDECODE_GROWTH_FACTOR;
-            if covers {
-                return;
-            }
-        }
-
-        let Some(mut key) = self.source.cache_key(Some(target)) else {
-            return;
-        };
-        if let Some(cached) = self.media.get_cached(&key) {
-            let need = decode_target(self.fit, bounds, cached.original_size);
-            let enough =
-                need == target || sharp_enough(cached.image.size, cached.original_size, need);
-            self.learn_size(cached.original_size);
-            if enough {
-                self.cancel_in_flight();
-                self.image = Some(cached.image);
-                self.delivered_target = Some(need);
-                self.pending_fade = false;
-                self.fade_start = None;
-                self.error_message = None;
-                self.phase.set(LoadPhase::Ready);
-                return;
-            }
-            target = need;
-            let Some(larger) = self.source.cache_key(Some(target)) else {
-                return;
-            };
-            key = larger;
-            if let Some(cached) = self.media.get_cached(&key) {
-                self.cancel_in_flight();
-                self.image = Some(cached.image);
-                self.delivered_target = Some(target);
-                self.pending_fade = false;
-                self.fade_start = None;
-                self.error_message = None;
-                self.phase.set(LoadPhase::Ready);
-                return;
-            }
-        }
-        if self.phase.get_untracked() == LoadPhase::Error && self.image.is_none() {
-            return;
-        }
-
-        self.cancel_in_flight();
-        self.in_flight_target = Some(target);
-        let generation = self.generation;
-        let sender = self.delivery.sender();
-        let limits = self.limits;
-        let cb_key = key.clone();
-        let callback = move |res: Result<DecodedImage, mara_media::MediaError>| {
-            let mapped = res.map_err(|err| SharedStr::from(err.to_string()));
-            sender.set(Some(DecodeDelivery {
-                generation,
-                key: cb_key,
-                target,
-                result: mapped,
-            }));
-        };
-        let handle = match &self.source {
-            PictureSource::Path(path) => {
-                self.media
-                    .load_file(path.clone(), Some(target), limits, callback)
-            }
-            PictureSource::Bytes(bytes) => {
-                self.media
-                    .load_bytes(Arc::clone(bytes), Some(target), limits, callback)
-            }
-            PictureSource::Image(_) => return,
-        };
-        self.in_flight = Some(handle);
     }
 }
 
