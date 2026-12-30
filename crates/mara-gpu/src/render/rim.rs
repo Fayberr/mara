@@ -4,10 +4,13 @@
 //! the layer is partitioned into disjoint rects: full interior strips draw
 //! directly with the parent's clip only (preserving LCD text), single-op rim
 //! tiles draw directly with the layer's clip, and multi-op rim tiles are
-//! rendered unclipped into one small pooled texture (bounded to 1 MB total
-//! across nesting depth) and composited once via `Builtin::Composite`.
-//! No shader changes are needed; if a layer exceeds the tile or memory cap,
-//! it falls back to direct drawing.
+//! drawn unclipped and put under the clip once, as a whole. `rim_atlas.rs`
+//! draws those tiles before the frame; one it leaves out is drawn here, into a
+//! small pooled texture of its own, and composited via `Builtin::Composite`.
+//! Both textures count against one budget of 1 MB. A layer over the tile or
+//! memory cap is drawn directly.
+
+use std::rc::Rc;
 
 use mara_cpu::coverage::{shape_tile_kind, shares_box};
 use mara_scene::{Brush, Clip, GlyphSource, Layer, Op, PathPaint, Shape};
@@ -24,16 +27,16 @@ use crate::device::{Blend, Device, Draw, GpuError, Pipeline};
 use crate::shader::Builtin;
 
 const TILE: i32 = 64;
-const RIM_TILE_MAX: i32 = 128;
+pub(super) const RIM_TILE_MAX: i32 = 128;
 const RIM_MAX_TILES: usize = 64;
-const RIM_BUDGET: u64 = 1024 * 1024;
+pub(super) const RIM_BUDGET: u64 = 1024 * 1024;
 
 #[derive(Clone, Copy)]
-struct Cell {
-    rect: IntRect,
+pub(super) struct Cell {
+    pub(super) rect: IntRect,
     /// `1` = full interior, `2` = rim.
-    kind: u8,
-    hits: u8,
+    pub(super) kind: u8,
+    pub(super) hits: u8,
 }
 
 fn is_int_rect(r: Rect) -> bool {
@@ -47,7 +50,7 @@ fn is_int_rect(r: Rect) -> bool {
         && r.height.fract() == 0.0
 }
 
-fn glyph_bounds(op: &mara_scene::GlyphRun, fallback: IntRect) -> IntRect {
+pub(super) fn glyph_bounds(op: &mara_scene::GlyphRun, fallback: IntRect) -> IntRect {
     if op.glyphs.is_empty() || !op.size.is_finite() || op.size <= 0.0 {
         return EMPTY;
     }
@@ -348,19 +351,16 @@ impl<D: Device> Renderer<D> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn try_rim_group(
+    fn rim_cells_with_hits(
         &mut self,
         layer: &Layer,
         ops: &[Op],
         start: usize,
-        context: Context,
         rect: IntRect,
         edges: Option<Rect>,
-        glyphs: &mut dyn GlyphSource,
-    ) -> Result<bool, GpuError> {
+    ) -> Result<Option<Vec<Cell>>, GpuError> {
         let Some(mut cells) = self.build_rim_cells(layer, rect, edges)? else {
-            return Ok(false);
+            return Ok(None);
         };
 
         // Count effective draws intersecting each rim cell (saturating at 2).
@@ -401,35 +401,92 @@ impl<D: Device> Renderer<D> {
             i += step;
         }
         if active_rim == 0 || active_rim > RIM_MAX_TILES {
-            return Ok(false);
+            return Ok(None);
         }
+        Ok(Some(cells))
+    }
 
-        let (mut max_w, mut max_h) = (0i32, 0i32);
-        for cell in &cells {
-            if cell.kind == 2 && cell.hits >= 2 {
-                max_w = max_w.max(cell.rect.width);
-                max_h = max_h.max(cell.rect.height);
-            }
+    /// The cells of a layer of which `rect` is drawn, computed once per frame.
+    ///
+    /// They are laid out and counted over the whole layer, so that a part
+    /// drawn again takes the same way, pixel for pixel, as the full picture.
+    pub(super) fn rim_cells(
+        &mut self,
+        layer: &Layer,
+        ops: &[Op],
+        start: usize,
+        rect: IntRect,
+        edges: Option<Rect>,
+    ) -> Result<Option<Rc<[Cell]>>, GpuError> {
+        let whole = intersect(bounds(layer.bounds), union(self.viewport, rect));
+        if let Some(cells) = self.rim_atlas.cells.get(&(start, whole)) {
+            return Ok(cells.clone());
         }
-        if max_w > RIM_TILE_MAX || max_h > RIM_TILE_MAX {
+        let cells: Option<Rc<[Cell]>> = self
+            .rim_cells_with_hits(layer, ops, start, whole, edges)?
+            .map(Rc::from);
+        self.rim_atlas.cells.insert((start, whole), cells.clone());
+        Ok(cells)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn try_rim_group(
+        &mut self,
+        layer: &Layer,
+        ops: &[Op],
+        start: usize,
+        context: Context,
+        rect: IntRect,
+        edges: Option<Rect>,
+        glyphs: &mut dyn GlyphSource,
+    ) -> Result<bool, GpuError> {
+        let Some(cells) = self.rim_cells(layer, ops, start, rect, edges)? else {
             return Ok(false);
-        }
-        let alloc_w = (max_w as u32).max(1).next_multiple_of(64);
-        let alloc_h = (max_h as u32).max(1).next_multiple_of(64);
-        let tile_bytes = u64::from(alloc_w) * u64::from(alloc_h) * 4;
-        if self.rim_live_bytes + tile_bytes > RIM_BUDGET {
-            return Ok(false);
-        }
+        };
+        // The cells that are being drawn, cut to `rect`.
+        let drawn = || {
+            cells.iter().filter_map(|&cell| {
+                let cut = intersect(cell.rect, rect);
+                (!cut.is_empty()).then_some(Cell { rect: cut, ..cell })
+            })
+        };
 
         let self_node = self.clip_record(context.node, layer.clip.as_ref(), rect, edges)?;
-        let (rim_tex, tex_w, tex_h) =
-            self.pool
+        let need_fallback = drawn()
+            .any(|c| c.kind == 2 && c.hits >= 2 && self.rim_atlas.slot(start, c.rect).is_none());
+
+        let fallback_tex = if need_fallback {
+            let (mut max_w, mut max_h) = (0i32, 0i32);
+            for cell in drawn() {
+                if cell.kind == 2
+                    && cell.hits >= 2
+                    && self.rim_atlas.slot(start, cell.rect).is_none()
+                {
+                    max_w = max_w.max(cell.rect.width);
+                    max_h = max_h.max(cell.rect.height);
+                }
+            }
+            if max_w > RIM_TILE_MAX || max_h > RIM_TILE_MAX {
+                return Ok(false);
+            }
+            let alloc_w = (max_w as u32).max(1).next_multiple_of(64);
+            let alloc_h = (max_h as u32).max(1).next_multiple_of(64);
+            let tile_bytes = u64::from(alloc_w) * u64::from(alloc_h) * 4;
+            if self.rim_live_bytes + tile_bytes > RIM_BUDGET {
+                return Ok(false);
+            }
+            let (tex, tw, th) = self
+                .pool
                 .take(&mut self.device, max_w as u32, max_h as u32)?;
-        let leased_bytes = u64::from(tex_w) * u64::from(tex_h) * 4;
-        self.rim_live_bytes += leased_bytes;
+            let leased = u64::from(tw) * u64::from(th) * 4;
+            self.rim_live_bytes += leased;
+            Some((tex, tw, th, leased))
+        } else {
+            None
+        };
 
         let result = (|| -> Result<(), GpuError> {
-            for cell in cells {
+            for cell in drawn() {
                 if cell.kind == 1 {
                     let inner = Context {
                         surface: context.surface,
@@ -447,46 +504,50 @@ impl<D: Device> Renderer<D> {
                     };
                     self.draw_ops(ops, start, inner, glyphs)?;
                 } else if cell.hits >= 2 {
-                    let rim_surface = Surface {
-                        texture: rim_tex,
-                        x: cell.rect.x,
-                        y: cell.rect.y,
-                        width: tex_w,
-                        height: tex_h,
-                    };
-                    if context.opaque {
-                        // Copy opaque parent pixels so LCD text stays exact inside the
-                        // tile; for opaque P (P.a == 1), (a * (C over P)) over P == (a * C) over P.
-                        self.enc.copy(
-                            context.surface.texture,
+                    if let Some(slot) = self.rim_atlas.slot(start, cell.rect) {
+                        self.emit_rim_tile(cell.rect, slot, self_node, context.surface)?;
+                    } else if let Some((rim_tex, tex_w, tex_h, _)) = fallback_tex {
+                        let rim_surface = Surface {
+                            texture: rim_tex,
+                            x: cell.rect.x,
+                            y: cell.rect.y,
+                            width: tex_w,
+                            height: tex_h,
+                        };
+                        if context.opaque {
+                            self.enc.copy(
+                                context.surface.texture,
+                                rim_tex,
+                                context.surface.scissor(cell.rect),
+                                [0, 0],
+                            );
+                        } else {
+                            self.enc.clear(rim_surface, [0.0; 4]);
+                        }
+                        let inner = Context {
+                            surface: rim_surface,
+                            clip: cell.rect,
+                            node: NONE,
+                            opaque: context.opaque,
+                        };
+                        self.draw_ops(ops, start, inner, glyphs)?;
+                        self.composite_rim_tile(
+                            cell.rect,
                             rim_tex,
-                            context.surface.scissor(cell.rect),
-                            [0, 0],
+                            self_node,
+                            layer.bounds,
+                            context.surface,
                         );
-                    } else {
-                        self.enc.clear(rim_surface, [0.0; 4]);
                     }
-                    let inner = Context {
-                        surface: rim_surface,
-                        clip: cell.rect,
-                        node: NONE,
-                        opaque: context.opaque,
-                    };
-                    self.draw_ops(ops, start, inner, glyphs)?;
-                    self.composite_rim_tile(
-                        cell.rect,
-                        rim_tex,
-                        self_node,
-                        layer.bounds,
-                        context.surface,
-                    );
                 }
             }
             Ok(())
         })();
 
-        self.rim_live_bytes = self.rim_live_bytes.saturating_sub(leased_bytes);
-        self.pool.give(rim_tex);
+        if let Some((rim_tex, _, _, leased)) = fallback_tex {
+            self.rim_live_bytes = self.rim_live_bytes.saturating_sub(leased);
+            self.pool.give(rim_tex);
+        }
         result?;
         Ok(true)
     }

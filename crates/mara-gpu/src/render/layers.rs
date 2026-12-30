@@ -48,6 +48,14 @@ pub(super) struct LayerPlan {
 /// A shape in device space: rect, radii and smoothing.
 type DeviceShape = ([f32; 4], [f32; 4], f32);
 
+/// The device areas of an offscreen layer.
+pub(super) struct Offscreen {
+    projection: Option<Projection>,
+    visible: IntRect,
+    /// What the layer's own target covers.
+    pub(super) work: IntRect,
+}
+
 /// A finished layer and where it goes.
 struct Composite<'a> {
     source: Surface,
@@ -213,6 +221,16 @@ impl<D: Device> Renderer<D> {
         })
     }
 
+    /// Whether the partly covered pixels of an in place layer may be grouped:
+    /// it has an edge of its own, draws twice and reads nothing behind it.
+    pub(super) fn groupable(&self, layer: &Layer, ops: &[Op], start: usize) -> bool {
+        let desc = self.plans[start - 1].descendants;
+        ops.len() >= 2
+            && (layer.clip.is_some() || Rect::from(bounds(layer.bounds)) != layer.bounds)
+            && desc.halo == 0
+            && !desc.unlimited
+    }
+
     pub(super) fn layer(
         &mut self,
         layer: &Layer,
@@ -232,12 +250,8 @@ impl<D: Device> Renderer<D> {
             if rect.is_empty() {
                 return Ok(());
             }
-            let desc = self.plans[start - 1].descendants;
             let edges = fractional.then_some(layer.bounds);
-            if ops.len() >= 2
-                && (layer.clip.is_some() || edges.is_some())
-                && desc.halo == 0
-                && !desc.unlimited
+            if self.groupable(layer, ops, start)
                 && self.try_rim_group(layer, ops, start, context, rect, edges, glyphs)?
             {
                 self.pinned.truncate(pinned);
@@ -254,29 +268,14 @@ impl<D: Device> Renderer<D> {
             return result;
         }
 
-        let projection = match layer.projection {
-            Some(transform) => match Projection::new(transform, layer.bounds, context.clip) {
-                Some(p) => Some(p),
-                None => return Ok(()),
-            },
-            None => None,
+        let Some(Offscreen {
+            projection,
+            visible,
+            work,
+        }) = self.offscreen_area(layer, start, context.clip)
+        else {
+            return Ok(());
         };
-        let visible = intersect(
-            context.clip,
-            projection.as_ref().map_or(layer_bounds, |p| p.output),
-        );
-        if visible.is_empty() {
-            return Ok(());
-        }
-        let needed = projection.as_ref().map_or(visible, |p| p.needed(visible));
-        let halo = filter_halo(&layer.filters).min(layer_bounds.width.max(layer_bounds.height));
-        let filtered = intersect(layer_bounds, outset(needed, halo));
-        let work = self.plans[start - 1]
-            .descendants
-            .apply(filtered, layer_bounds);
-        if work.is_empty() {
-            return Ok(());
-        }
         let surface = self.offscreen(work)?;
         self.enc.clear(surface, [0.0; 4]);
         if let Some(backdrop) = &layer.backdrop {
@@ -308,6 +307,39 @@ impl<D: Device> Renderer<D> {
         self.pool.give(surface.texture);
         self.pinned.truncate(pinned);
         Ok(())
+    }
+
+    /// Where an offscreen layer drawn under `clip` paints; `None` when nothing
+    /// of it shows. `start` is the index of its first op.
+    pub(super) fn offscreen_area(
+        &self,
+        layer: &Layer,
+        start: usize,
+        clip: IntRect,
+    ) -> Option<Offscreen> {
+        let layer_bounds = bounds(layer.bounds);
+        let projection = match layer.projection {
+            Some(transform) => Some(Projection::new(transform, layer.bounds, clip)?),
+            None => None,
+        };
+        let visible = intersect(
+            clip,
+            projection.as_ref().map_or(layer_bounds, |p| p.output),
+        );
+        if visible.is_empty() {
+            return None;
+        }
+        let needed = projection.as_ref().map_or(visible, |p| p.needed(visible));
+        let halo = filter_halo(&layer.filters).min(layer_bounds.width.max(layer_bounds.height));
+        let filtered = intersect(layer_bounds, outset(needed, halo));
+        let work = self.plans[start - 1]
+            .descendants
+            .apply(filtered, layer_bounds);
+        (!work.is_empty()).then_some(Offscreen {
+            projection,
+            visible,
+            work,
+        })
     }
 
     /// A pooled target covering `rect` in device coordinates.

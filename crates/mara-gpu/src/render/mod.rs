@@ -17,6 +17,7 @@ mod pool;
 mod project;
 mod records;
 mod rim;
+mod rim_atlas;
 mod video;
 
 use std::collections::HashMap;
@@ -163,6 +164,7 @@ pub(crate) struct Renderer<D: Device> {
     /// Path clips of live records and the record naming each, kept in the
     /// atlas across submissions.
     pinned: Vec<(MaskKey, u32)>,
+    rim_atlas: rim_atlas::RimAtlas,
     rim_live_bytes: u64,
     source: SourceId,
     viewport: IntRect,
@@ -197,6 +199,7 @@ impl<D: Device> Renderer<D> {
             stack: Vec::new(),
             ancestors: Vec::new(),
             pinned: Vec::new(),
+            rim_atlas: rim_atlas::RimAtlas::default(),
             rim_live_bytes: 0,
             source: 0,
             viewport: geom::EMPTY,
@@ -316,6 +319,7 @@ impl<D: Device> Renderer<D> {
         let result = self.render_regions(scene, damage, canvas, glyphs);
         if let Err(e) = result {
             // Drop the half recorded frame and hand back pooled targets.
+            self.release_rim_atlas();
             self.enc.reset();
             self.pool.clear(&mut self.device);
             return Err(e);
@@ -350,8 +354,14 @@ impl<D: Device> Renderer<D> {
             let all = regions.iter().copied().fold(geom::EMPTY, geom::union);
             regions = vec![all];
         }
-        for dirty in regions {
-            let work = self.read_region(dirty, viewport);
+        // All regions' rim tiles are drawn first, so that the passes into the
+        // canvas follow each other without a switch in between.
+        let works: Vec<(IntRect, IntRect)> = regions
+            .into_iter()
+            .map(|dirty| (dirty, self.read_region(dirty, viewport)))
+            .collect();
+        self.prepare_rim_atlas(scene.ops(), &works, opaque, glyphs)?;
+        for (dirty, work) in works {
             if work == dirty {
                 let context = Context {
                     surface: canvas,
@@ -395,6 +405,7 @@ impl<D: Device> Renderer<D> {
                 self.pool.give(texture);
             }
         }
+        self.release_rim_atlas();
         Ok(())
     }
 

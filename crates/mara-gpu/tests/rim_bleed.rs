@@ -326,15 +326,17 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     );
 
     for kind in ["circle_clip", "pentagon_clip", "hole_clip"] {
+        let mut isolated = Gpu::headless(Adapter::Software)?;
+        let mut iso_canvas = Canvas::default();
         let sc = clip_bench_scene(kind);
-        gpu.render(&mut canvas, &sc, &Damage::Full, &mut NoGlyphs)?;
-        let mem = gpu.memory();
+        isolated.render(&mut iso_canvas, &sc, &Damage::Full, &mut NoGlyphs)?;
+        let stats = isolated.stats();
+        let mem = isolated.memory();
         println!(
-            "{kind}: stats={:?} pooled={} mask={}",
-            gpu.stats(),
-            mem.pooled_bytes,
-            mem.mask_bytes
+            "{kind}: stats={stats:?} pooled={} mask={}",
+            mem.pooled_bytes, mem.mask_bytes
         );
+        assert!(stats.passes <= 3, "{kind} used {} passes > 3", stats.passes);
         assert!(
             mem.pooled_bytes <= 1024 * 1024,
             "{kind} exceeded 1 MB rim budget: {}",
@@ -344,12 +346,13 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
 
     let win = large_window_rrect();
     gpu.render(&mut canvas, &win, &Damage::Full, &mut NoGlyphs)?;
+    let stats = gpu.stats();
     let mem = gpu.memory();
     println!(
-        "window_1200x800_r14: stats={:?} pooled={}",
-        gpu.stats(),
+        "window_1200x800_r14: stats={stats:?} pooled={}",
         mem.pooled_bytes
     );
+    assert!(stats.passes <= 3, "window used {} passes > 3", stats.passes);
     assert!(
         mem.pooled_bytes <= 64 * 1024,
         "rounded window allocated too much: {}",
@@ -358,14 +361,12 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
 
     let cards = cards50();
     gpu.render(&mut canvas, &cards, &Damage::Full, &mut BoxGlyphs)?;
+    let stats = gpu.stats();
     let mem = gpu.memory();
-    println!(
-        "cards50: stats={:?} pooled={}",
-        gpu.stats(),
-        mem.pooled_bytes
-    );
+    println!("cards50: stats={stats:?} pooled={}", mem.pooled_bytes);
+    assert!(stats.passes <= 4, "cards50 used {} passes > 4", stats.passes);
     assert!(
-        mem.pooled_bytes <= 64 * 1024,
+        mem.pooled_bytes <= 256 * 1024,
         "cards50 allocated too much: {}",
         mem.pooled_bytes
     );

@@ -17,7 +17,7 @@ use crate::device::{Device, GpuError, Instance, TexId};
 
 const KIND_BORDER: u32 = 1;
 const KIND_SHADOW: u32 = 2;
-const KIND_GLYPH: u32 = 3;
+pub(super) const KIND_GLYPH: u32 = 3;
 const KIND_GLYPH_AFFINE: u32 = 4;
 pub(super) const KIND_IMAGE: u32 = 5;
 const KIND_MASK: u32 = 6;
@@ -30,7 +30,7 @@ pub(super) const NEAREST: u32 = 0x1000;
 const DASHED: u32 = 0x2000;
 const DOTTED: u32 = 0x4000;
 const FORMAT_LCD: u32 = 0x8000;
-const FORMAT_BGRA: u32 = 0x10000;
+pub(super) const FORMAT_BGRA: u32 = 0x10000;
 const LARGE: u32 = 0x20000;
 const FILL: u32 = 0x40000;
 const IMAGE_FILL: u32 = 0x80000;
@@ -266,12 +266,12 @@ fn contrast_gamma(color: Color) -> f32 {
     0.86 - 0.18 * level as f32 / 64.0
 }
 
-struct Raster {
-    axis: bool,
-    scale: f32,
+pub(super) struct Raster {
+    pub(super) axis: bool,
+    pub(super) scale: f32,
 }
 
-fn raster(run: &GlyphRun) -> Raster {
+pub(super) fn raster(run: &GlyphRun) -> Raster {
     let [a, b, c, d, _, _] = run.transform.0;
     let axis = b == 0.0 && c == 0.0 && a > 0.0 && a == d;
     let scale = if axis {
@@ -282,7 +282,7 @@ fn raster(run: &GlyphRun) -> Raster {
     Raster { axis, scale }
 }
 
-fn glyph_key(
+pub(super) fn glyph_key(
     run: &GlyphRun,
     id: u32,
     axis: bool,
@@ -749,7 +749,7 @@ impl<D: Device> Renderer<D> {
     }
 
     /// Looks up or rasterizes one glyph.
-    fn glyph(
+    pub(super) fn glyph(
         &mut self,
         source: &mut dyn GlyphSource,
         id: SourceId,
