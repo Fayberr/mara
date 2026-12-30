@@ -390,6 +390,23 @@ fn mipmaps(cache: &mut ImageCache, image: &Image, crop: IntRect) -> Arc<Mips> {
     Arc::clone(cache.insert(key, Arc::new(Mips { crop, levels: mips }), bytes))
 }
 
+pub(crate) struct VerticalPad<'a> {
+    stops: &'a [GradientStop],
+    space: ColorSpace,
+    y0: i32,
+    t0: f32,
+    dt_y: f32,
+}
+
+impl VerticalPad<'_> {
+    #[inline]
+    pub(crate) fn row(&self, x: i32, y: i32) -> [Pixel; 8] {
+        let t = self.t0 + (y - self.y0) as f32 * self.dt_y;
+        let sample = gradient_value_pad(t, self.stops, self.space);
+        std::array::from_fn(|i| sample.quantize(x + i as i32, y))
+    }
+}
+
 pub(crate) struct Paint<'a> {
     brush: &'a Brush,
     image: Option<ImageSampler<'a>>,
@@ -418,8 +435,42 @@ impl<'a> Paint<'a> {
         }
     }
 
+    #[inline(always)]
     pub fn sample(&self, device: Point, x: i32, y: i32) -> Pixel {
         let p = self.inverse.transform_point(device);
+        match self.brush {
+            Brush::Solid(color) => color.to_premul_bgra8(),
+            Brush::Linear(g) if g.extend == ExtendMode::Pad => {
+                let (dx, dy) = (g.end.x - g.start.x, g.end.y - g.start.y);
+                let length2 = dx * dx + dy * dy;
+                let t = if length2 > 0.0 {
+                    ((p.x - g.start.x) * dx + (p.y - g.start.y) * dy) / length2
+                } else {
+                    1.0
+                };
+                gradient_pad(t, &g.stops, g.space, x, y)
+            }
+            Brush::Radial(g) if g.extend == ExtendMode::Pad && g.aspect == 1.0 => {
+                let t = if g.radius > 0.0 {
+                    let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
+                    (dx * dx + dy * dy).sqrt() / g.radius
+                } else {
+                    1.0
+                };
+                gradient_pad(t, &g.stops, g.space, x, y)
+            }
+            Brush::Conic(g) if g.extend == ExtendMode::Pad => {
+                let t = ((p.y - g.center.y).atan2(p.x - g.center.x) - g.start_angle)
+                    .rem_euclid(TAU)
+                    / TAU;
+                gradient_pad(t, &g.stops, g.space, x, y)
+            }
+            _ => self.sample_slow(device, p, x, y),
+        }
+    }
+
+    #[inline(never)]
+    fn sample_slow(&self, device: Point, p: Point, x: i32, y: i32) -> Pixel {
         match self.brush {
             Brush::Solid(color) => color.to_premul_bgra8(),
             Brush::Linear(g) => {
@@ -430,9 +481,6 @@ impl<'a> Paint<'a> {
                 } else {
                     1.0
                 };
-                if g.extend == ExtendMode::Pad {
-                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
-                }
                 let [a, b, c, d, _, _] = self.inverse.0;
                 let (dt_dx, dt_dy) = if length2 > 0.0 {
                     ((dx * a + dy * b) / length2, (dx * c + dy * d) / length2)
@@ -442,11 +490,12 @@ impl<'a> Paint<'a> {
                 gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
             }
             Brush::Radial(g) => {
-                let (rx, ry) = (g.radius, g.radius_y);
+                let rx = g.radius;
+                let ry = rx * g.aspect;
                 let valid = rx > 0.0 && ry > 0.0 && rx.is_finite() && ry.is_finite();
                 let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
                 let t = if valid {
-                    if rx == ry {
+                    if g.aspect == 1.0 {
                         (dx * dx + dy * dy).sqrt() / rx
                     } else {
                         let (ux, uy) = (dx / rx, dy / ry);
@@ -456,7 +505,7 @@ impl<'a> Paint<'a> {
                     1.0
                 };
                 if g.extend == ExtendMode::Pad {
-                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
+                    return gradient_pad(t, &g.stops, g.space, x, y);
                 }
                 let [a, b, c, d, _, _] = self.inverse.0;
                 let (dt_dx, dt_dy) = if valid && t > 0.0 && t.is_finite() {
@@ -476,9 +525,6 @@ impl<'a> Paint<'a> {
                     dy.atan2(dx)
                 };
                 let t = (angle - g.start_angle).rem_euclid(TAU) / TAU;
-                if g.extend == ExtendMode::Pad {
-                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
-                }
                 let [a, b, c, d, _, _] = self.inverse.0;
                 let len2 = dx * dx + dy * dy;
                 let (dt_dx, dt_dy) = if len2 > 0.0 && len2.is_finite() {
@@ -497,6 +543,38 @@ impl<'a> Paint<'a> {
         }
     }
 
+    pub fn vertical_pad_span(&self, rect: IntRect) -> Option<VerticalPad<'_>> {
+        let Brush::Linear(g) = self.brush else {
+            return None;
+        };
+        if g.extend != ExtendMode::Pad {
+            return None;
+        }
+        let [a, b, c, d, e, f] = self.inverse.0;
+        if a * (g.end.x - g.start.x) != 0.0 || b * (g.end.y - g.start.y) != 0.0 {
+            return None;
+        }
+        let (dx, dy) = (g.end.x - g.start.x, g.end.y - g.start.y);
+        let length2 = dx * dx + dy * dy;
+        let _ = (rect, c, d, e, f);
+        let (t0, dt_y) = if length2 > 0.0 {
+            let py0 = d * (rect.y as f32 + 0.5) + f;
+            let px0 = c * (rect.y as f32 + 0.5) + e;
+            let t0 = ((px0 - g.start.x) * dx + (py0 - g.start.y) * dy) / length2;
+            let dt_y = (c * dx + d * dy) / length2;
+            (t0, dt_y)
+        } else {
+            (1.0, 0.0)
+        };
+        Some(VerticalPad {
+            stops: &g.stops,
+            space: g.space,
+            y0: rect.y,
+            t0,
+            dt_y,
+        })
+    }
+
     pub fn vertical_row(&self, device: Point, x: i32, y: i32) -> [Pixel; 8] {
         let Brush::Linear(g) = self.brush else {
             return [0; 8];
@@ -510,18 +588,33 @@ impl<'a> Paint<'a> {
             1.0
         };
         if g.extend != ExtendMode::Pad {
-            let [_, _, c, d, _, _] = self.inverse.0;
-            let dt_dy = if length2 > 0.0 {
-                (dx * c + dy * d) / length2
-            } else {
-                0.0
-            };
-            return std::array::from_fn(|i| {
-                gradient_aa(t, 0.0, dt_dy, &g.stops, g.space, g.extend, x + i as i32, y)
-            });
+            return self.vertical_row_aa(g, t, dx, dy, length2, x, y);
         }
-        let sample = gradient_value(t, &g.stops, g.space, g.extend);
+        let sample = gradient_value_pad(t, &g.stops, g.space);
         std::array::from_fn(|i| sample.quantize(x + i as i32, y))
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn vertical_row_aa(
+        &self,
+        g: &mara_scene::LinearGradient,
+        t: f32,
+        dx: f32,
+        dy: f32,
+        length2: f32,
+        x: i32,
+        y: i32,
+    ) -> [Pixel; 8] {
+        let [_, _, c, d, _, _] = self.inverse.0;
+        let dt_dy = if length2 > 0.0 {
+            (dx * c + dy * d) / length2
+        } else {
+            0.0
+        };
+        std::array::from_fn(|i| {
+            gradient_aa(t, 0.0, dt_dy, &g.stops, g.space, g.extend, x + i as i32, y)
+        })
     }
 
     pub fn is_vertical_gradient(&self) -> bool {
@@ -631,7 +724,36 @@ fn half_plane(distance: f32, x: f32, y: f32) -> f32 {
     if distance <= 0.0 { 1.0 - tail } else { tail }
 }
 
+#[inline(always)]
+fn gradient_pad(t: f32, stops: &[GradientStop], space: ColorSpace, x: i32, y: i32) -> Pixel {
+    gradient_value_pad(t, stops, space).quantize(x, y)
+}
+
+#[inline(always)]
+fn gradient_value_pad(t: f32, stops: &[GradientStop], space: ColorSpace) -> GradientValue {
+    let Some((first, last)) = stops.first().zip(stops.last()) else {
+        return GradientValue::Exact(0);
+    };
+    let hi = stops.partition_point(|stop| stop.offset <= t);
+    if hi == 0 {
+        return GradientValue::Exact(first.color.to_premul_bgra8());
+    }
+    if hi == stops.len() {
+        return GradientValue::Exact(last.color.to_premul_bgra8());
+    }
+    let (a, b) = (stops[hi - 1], stops[hi]);
+    let u = (t - a.offset) / (b.offset - a.offset);
+    if u == 0.0 || a.color == b.color {
+        return GradientValue::Exact(a.color.to_premul_bgra8());
+    }
+    GradientValue::Dither(match space {
+        ColorSpace::Srgb => lerp(premul(a.color), premul(b.color), u),
+        ColorSpace::Oklch => premul(a.color.mix_oklch(b.color, u)),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 fn gradient_aa(
     t: f32,
     dt_dx: f32,

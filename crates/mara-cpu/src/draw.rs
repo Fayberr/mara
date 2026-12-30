@@ -57,6 +57,39 @@ impl CpuRenderer {
             }
         }
         if clip.node.is_none() && geom.inverse == Affine::IDENTITY {
+            if let Some(vp) = brush.vertical_pad_span(rect) {
+                for y in rect.y..rect.bottom() {
+                    let edge = edges.as_ref().and_then(|edges| edges.row(y));
+                    let (l, r) = geom.round.solid_span(y);
+                    let row = dst.row_mut(rect.x, y, rect.width);
+                    let left = l.saturating_sub(rect.x).clamp(0, rect.width) as usize;
+                    let right = r.saturating_sub(rect.x).clamp(left as i32, rect.width) as usize;
+                    let (start, tail) = row.split_at_mut(left);
+                    let (middle, end) = tail.split_at_mut(right - left);
+                    let colors = vp.row(rect.x, y);
+                    let middle_colors = std::array::from_fn::<_, 8, _>(|i| colors[(left + i) & 7]);
+                    if middle_colors[0] >> 24 == 255 {
+                        let (chunks, tail) = middle.as_chunks_mut::<8>();
+                        chunks.fill(middle_colors);
+                        tail.copy_from_slice(&middle_colors[..tail.len()]);
+                    } else {
+                        for (i, dst) in middle.iter_mut().enumerate() {
+                            *dst = over(middle_colors[i & 7], *dst);
+                        }
+                    }
+                    for (offset, span) in [(0, start), (right, end)] {
+                        for (i, dst) in span.iter_mut().enumerate() {
+                            let col = offset + i;
+                            let p = point(rect.x + col as i32, y);
+                            let area = edge
+                                .as_ref()
+                                .map_or_else(|| geom.cover(p), |row| row.at(rect.x + col as i32));
+                            *dst = over(scale(colors[col & 7], byte(area)), *dst);
+                        }
+                    }
+                }
+                return;
+            }
             let vertical = brush.is_vertical_gradient();
             for y in rect.y..rect.bottom() {
                 let edge = edges.as_ref().and_then(|edges| edges.row(y));
