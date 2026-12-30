@@ -199,11 +199,17 @@ impl Tree {
         else {
             return;
         };
-        let (computed, anim, placed) = (old.computed.clone(), old.anim.take(), old.placed);
+        let (computed, anim, placed, uses_parent_size) = (
+            old.computed.clone(),
+            old.anim.take(),
+            old.placed,
+            old.uses_parent_size,
+        );
         if let Some(node) = self.nodes.get_mut(new)
             && !matches!(node.kind, NodeKind::Fragment { .. })
         {
             node.computed = computed;
+            node.uses_parent_size = uses_parent_size;
             node.anim = anim;
             node.placed = placed;
             node.styled = true;

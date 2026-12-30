@@ -18,6 +18,12 @@ use taffy::{
 };
 use taffy::{RequestedAxis, SizingMode};
 
+#[cfg(test)]
+mod tests;
+
+mod cache;
+pub(crate) use cache::uses_parent_size;
+
 pub(crate) struct LayoutTree<'a> {
     pub(crate) tree: &'a mut Tree,
     pub(crate) text: &'a mut TextSystem,
@@ -485,6 +491,8 @@ impl LayoutPartialTree for LayoutTree<'_> {
             return compute_hidden_layout(self, id);
         }
         compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+            #[cfg(test)]
+            tests::MISSES.set(tests::MISSES.get() + 1);
             let node = tree.node(id);
             if matches!(node.kind, NodeKind::VirtualList(_)) {
                 return tree.virtual_list(id, inputs);
@@ -532,11 +540,14 @@ impl LayoutContainingBlock for LayoutTree<'_> {
 
 impl CacheTree for LayoutTree<'_> {
     fn cache_get(&self, id: taffy::NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.node(id).cache.get(input)
+        let node = self.node(id);
+        node.cache.get(&node.cache_input(*input))
     }
 
     fn cache_store(&mut self, id: taffy::NodeId, input: &LayoutInput, output: LayoutOutput) {
-        self.node_mut(id).cache.store(input, output);
+        let node = self.node_mut(id);
+        let input = node.cache_input(*input);
+        node.cache.store(&input, output);
     }
 
     fn cache_clear(&mut self, id: taffy::NodeId) {

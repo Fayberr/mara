@@ -36,7 +36,7 @@ impl Memo {
     fn recall(&mut self, limit: f32) -> Option<Answer> {
         let len = usize::from(self.len);
         let answers = &mut self.answers[..len];
-        let at = answers.iter().position(|a| same_width(a.limit, limit))?;
+        let at = answers.iter().position(|a| a.limit == limit)?;
         answers[at..].rotate_left(1);
         answers.last().copied()
     }
@@ -168,7 +168,14 @@ impl TextNode {
         let constraints = Constraints { max_width, scale };
         let limit = limit_of(max_width);
         let next = match self.layout.take() {
-            Some(layout) if same_width(self.limit, limit) => layout,
+            Some(layout) if self.limit == limit => layout,
+            // A finite width can make trailing whitespace hang. A wider
+            // line then needs its own measurement even if the runs still fit.
+            Some(_) if limit > self.limit && self.content.text.ends_with(char::is_whitespace) => {
+                self.fitted = false;
+                self.limit = limit;
+                system.layout(&self.content, style, constraints)
+            }
             Some(layout) => {
                 self.fitted = false;
                 self.limit = limit;
@@ -267,8 +274,13 @@ impl TextNode {
         scale: f32,
     ) -> TextLayout {
         self.drop_stale(system, scale);
-        let layout = self.lines_at(system, style, Some(width.max(0.0)), scale);
-        let layout = layout.clone();
+        let width = width.max(0.0);
+        let layout = self
+            .layout
+            .as_ref()
+            .filter(|_| same_width(self.limit, width))
+            .cloned()
+            .unwrap_or_else(|| self.lines_at(system, style, Some(width), scale).clone());
         self.fitted = true;
         layout
     }

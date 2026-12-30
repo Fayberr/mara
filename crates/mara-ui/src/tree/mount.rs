@@ -96,6 +96,7 @@ impl Tree {
             placed: None,
             style_dirty: true,
             child_style_dirty: false,
+            uses_parent_size: false,
             paint_dirty: true,
             selected: None,
         })
