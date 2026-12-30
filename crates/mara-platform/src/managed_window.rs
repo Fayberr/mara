@@ -389,9 +389,11 @@ impl ManagedWindow {
                         w.apply_requests(clipboard);
                         popups.provide_if_needed(w, now);
                         let frame = w.content.frame(now);
-                        return w
-                            .presenter
-                            .draw(&w.window, frame, w.scheduler.full_redraw || first);
+                        return w.presenter.draw(
+                            &w.window,
+                            frame,
+                            w.scheduler.full_redraw || first,
+                        );
                     }
                 }
                 drawn

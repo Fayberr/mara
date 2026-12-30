@@ -499,7 +499,9 @@ impl App {
             self.windows.len(),
             self.initial_opens.len(),
             self.runner_handle.local_opens.borrow().len(),
-            self.runner_handle.pending_send_opens.load(Ordering::Acquire),
+            self.runner_handle
+                .pending_send_opens
+                .load(Ordering::Acquire),
         ) {
             event_loop.exit();
         }

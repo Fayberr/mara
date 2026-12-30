@@ -109,10 +109,7 @@ fn run() {
         let second_presented = second_presented.clone();
         let swapped = swapped.clone();
         move |frame: FramePresented| {
-            let handle = handle_slot
-                .borrow()
-                .clone()
-                .expect("runner handle");
+            let handle = handle_slot.borrow().clone().expect("runner handle");
             // Frame 1 runs inside `resumed`, which flushes opens right after creating the window.
             // Trigger a second frame so close-then-open runs during `about_to_wait`.
             if frame.frame_number == 1 {
@@ -170,8 +167,7 @@ fn run() {
                         requests: first_requests,
                     }) as Box<dyn WindowContent>
                 }
-            })
-                as Box<dyn FnOnce(WindowId, RunnerHandle) -> Box<dyn WindowContent>>,
+            }) as Box<dyn FnOnce(WindowId, RunnerHandle) -> Box<dyn WindowContent>>,
         ),
         Some(first_after),
     )])

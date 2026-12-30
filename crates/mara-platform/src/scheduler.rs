@@ -459,11 +459,12 @@ mod tests {
         assert_eq!(sched.evaluate(now), WindowAction::DrawNow);
         let out = sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
         assert!(!out.log_cpu_unavailable);
-        assert!(!sched.finish_draw(now, Drawn::CpuUnavailable).log_cpu_unavailable);
-        assert_eq!(
-            sched.evaluate(now),
-            WindowAction::WaitUntil(now + interval)
+        assert!(
+            !sched
+                .finish_draw(now, Drawn::CpuUnavailable)
+                .log_cpu_unavailable
         );
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
     }
 
     #[test]
@@ -516,17 +517,11 @@ mod tests {
 
         // Attempt 1 (if deferred via finish_draw) waits 1x refresh.
         sched.finish_draw(now, Drawn::SizeMismatch(surface));
-        assert_eq!(
-            sched.evaluate(now),
-            WindowAction::WaitUntil(now + interval)
-        );
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
         // Attempt 2 waits 1x refresh (the first backoff after the immediate retry).
         now += interval;
         sched.finish_draw(now, Drawn::SizeMismatch(surface));
-        assert_eq!(
-            sched.evaluate(now),
-            WindowAction::WaitUntil(now + interval)
-        );
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
         // Attempt 3 doubles to 2x refresh.
         now += interval;
         sched.finish_draw(now, Drawn::SizeMismatch(surface));
@@ -548,10 +543,7 @@ mod tests {
         let changed = (210, 100);
         assert!(!sched.resized(changed, false));
         sched.finish_draw(now, Drawn::SizeMismatch(changed));
-        assert_eq!(
-            sched.evaluate(now),
-            WindowAction::WaitUntil(now + interval)
-        );
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
     }
 
     #[test]
