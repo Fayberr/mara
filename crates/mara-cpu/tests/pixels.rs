@@ -703,3 +703,26 @@ fn a_background_that_covers_everything_needs_no_clear_under_it() {
         assert_eq!(draw(&scene), render(&scene), "{area:?} {color:?}");
     }
 }
+
+#[test]
+fn half_red_pixel_blends_correctly_over_white_and_black() {
+    let straight = Image::from_straight_rgba8(1, 1, &[255, 0, 0, 128]).expect("straight 1x1");
+    let packed = Image::from_premul_bgra8(1, 1, Arc::from([0x8080_0000])).expect("packed 1x1");
+    assert!(!straight.opaque);
+    assert!(!packed.opaque);
+    assert_eq!(straight.pixels.as_ref(), packed.pixels.as_ref());
+
+    for img in [straight, packed] {
+        let mut on_white = Scene::new((4, 4), Color::WHITE);
+        let mut op = ImageOp::new(img.clone(), rect(0.0, 0.0, 4.0, 4.0));
+        op.quality = Sampling::Nearest;
+        on_white.push(Op::Image(op));
+        assert_eq!(px(&render(&on_white), 4, 2, 2), 0xffff_7f7f);
+
+        let mut on_black = Scene::new((4, 4), Color::BLACK);
+        let mut op = ImageOp::new(img, rect(0.0, 0.0, 4.0, 4.0));
+        op.quality = Sampling::Nearest;
+        on_black.push(Op::Image(op));
+        assert_eq!(px(&render(&on_black), 4, 2, 2), 0xff80_0000);
+    }
+}
