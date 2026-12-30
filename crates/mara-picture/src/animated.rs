@@ -1,6 +1,7 @@
 //! Animated GIF and WebP element with exact `Wakeup::At` frame scheduling.
 
 use crate::fit::{ObjectFit, ObjectPosition, compute_placement};
+use crate::sizes;
 use crate::source::{IntoPictureSource, PictureSource};
 use mara_media::{Animation, DecodeLimits, MediaError};
 use mara_reactive::{Reactive, Scope, Signal, untrack};
@@ -251,6 +252,8 @@ struct AnimInner {
     cancel: Option<Arc<AtomicBool>>,
     animation: Option<Animation>,
     static_image: Option<Image>,
+    /// The size this source had the last time it was loaded.
+    remembered: Option<(u32, u32)>,
     elapsed: Duration,
     last_tick: Option<Instant>,
     error_message: Option<SharedStr>,
@@ -269,6 +272,7 @@ impl AnimInner {
         self.source = source.clone();
         self.animation = None;
         self.static_image = None;
+        self.remembered = sizes::remembered(&self.source);
         self.elapsed = Duration::ZERO;
         self.last_tick = None;
         self.error_message = None;
@@ -327,12 +331,15 @@ impl AnimInner {
         };
         match payload {
             LoadedAnim::Ready(anim) => {
+                sizes::remember(&self.source, anim.size());
                 self.animation = Some(*anim);
                 self.elapsed = Duration::ZERO;
                 self.last_tick = None;
                 self.phase.set(AnimPhase::Ready);
             }
             LoadedAnim::Err(msg) => {
+                sizes::forget(&self.source);
+                self.remembered = None;
                 self.error_message = Some(msg);
                 self.phase.set(AnimPhase::Error);
             }
@@ -365,7 +372,8 @@ impl Leaf for AnimLeaf {
                     .static_image
                     .as_ref()
                     .map(|i| Size::new(i.size.0 as f32, i.size.1 as f32))
-            });
+            })
+            .or_else(|| inner.remembered.map(|(w, h)| Size::new(w as f32, h as f32)));
         let Some(nat) = nat else {
             return Size::ZERO;
         };
@@ -527,6 +535,7 @@ impl IntoElement for AnimatedPicture {
                 cancel: None,
                 animation: None,
                 static_image: None,
+                remembered: None,
                 elapsed: Duration::ZERO,
                 last_tick: None,
                 error_message: None,

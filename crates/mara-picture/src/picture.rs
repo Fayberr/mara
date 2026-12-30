@@ -2,6 +2,7 @@
 
 use crate::context::{MediaContext, use_media_context};
 use crate::fit::{ObjectFit, ObjectPosition, compute_placement};
+use crate::sizes;
 use crate::source::{IntoPictureSource, PictureSource};
 use mara_media::{DecodeLimits, DecodedImage, ImageKey, LoadHandle};
 use mara_reactive::{Scope, Signal, untrack};
@@ -21,6 +22,14 @@ pub const DEFAULT_FADE_IN: Duration = Duration::from_millis(180);
 
 /// Only re-decode when the displayed physical size exceeds the current buffer by this ratio.
 const REDECODE_GROWTH_FACTOR: f32 = 1.25;
+
+/// A side of a decode target that the picture itself decides.
+const UNBOUNDED: u32 = u32::MAX;
+
+/// The box of a picture whose size is not known yet. Painting skips empty boxes,
+/// and painting is what asks for the content of a picture that can be seen, so it
+/// must not be empty.
+const PROBE: Size = Size::new(1.0, 1.0);
 
 type ViewFactory = Rc<dyn Fn(Scope) -> Element>;
 
@@ -224,9 +233,27 @@ struct PictureInner {
     pending_fade: bool,
     fade_start: Option<Instant>,
     error_message: Option<SharedStr>,
+    /// The widest the layout would let the picture be, in logical pixels.
+    available_width: Option<f32>,
 }
 
 impl PictureInner {
+    /// Whether nothing says yet how large the picture is.
+    fn size_unknown(&self) -> bool {
+        self.intrinsic_size.is_none() && self.original_size.is_none() && self.image.is_none()
+    }
+
+    /// Takes over a decoded size, and lays out again if it is news.
+    fn learn_size(&mut self, size: (u32, u32)) {
+        sizes::remember(&self.source, size);
+        if self.original_size != Some(size) {
+            self.original_size = Some(size);
+            if self.intrinsic_size.is_none() {
+                self.revision.update(|r| *r = r.wrapping_add(1));
+            }
+        }
+    }
+
     fn cancel_in_flight(&mut self) {
         if let Some(handle) = self.in_flight.take() {
             handle.cancel();
@@ -242,7 +269,7 @@ impl PictureInner {
         self.generation = self.generation.wrapping_add(1);
         self.source = source;
         self.image = None;
-        self.original_size = None;
+        self.original_size = sizes::remembered(&self.source);
         self.delivered_target = None;
         self.pending_fade = false;
         self.fade_start = None;
@@ -266,7 +293,15 @@ impl PictureInner {
         self.in_flight_target = None;
         match delivery.result {
             Ok(decoded) => {
-                self.media.insert_cached(delivery.key, decoded.clone());
+                sizes::remember(&self.source, decoded.original_size);
+                let mut key = delivery.key;
+                // Cached under what a box of this size asks for, so that the
+                // picture finds it when it is mounted again.
+                if delivery.target.0 == UNBOUNDED || delivery.target.1 == UNBOUNDED {
+                    let fitted = decode_target(self.fit, delivery.target, decoded.original_size);
+                    key = self.source.cache_key(Some(fitted)).unwrap_or(key);
+                }
+                self.media.insert_cached(key, decoded.clone());
                 // The first decode guesses the size from the box alone. If the
                 // crop needs more pixels, keep the placeholder and ask again
                 // instead of showing a soft picture first.
@@ -291,6 +326,8 @@ impl PictureInner {
             }
             Err(msg) => {
                 if self.image.is_none() {
+                    sizes::forget(&self.source);
+                    self.original_size = None;
                     self.error_message = Some(msg);
                     self.phase.set(LoadPhase::Error);
                 }
@@ -327,7 +364,7 @@ impl PictureInner {
             let need = decode_target(self.fit, bounds, cached.original_size);
             let enough =
                 need == target || sharp_enough(cached.image.size, cached.original_size, need);
-            self.original_size = Some(cached.original_size);
+            self.learn_size(cached.original_size);
             if enough {
                 self.cancel_in_flight();
                 self.image = Some(cached.image);
@@ -396,6 +433,10 @@ fn decode_target(fit: ObjectFit, bounds: (u32, u32), original: (u32, u32)) -> (u
     if width == 0 || height == 0 {
         return bounds;
     }
+    // The box takes the picture's proportions, so there is nothing to crop.
+    if (bounds.0 == UNBOUNDED || bounds.1 == UNBOUNDED) && fit != ObjectFit::None {
+        return mara_media::fit_within(width, height, bounds.0, bounds.1);
+    }
     match fit {
         ObjectFit::Contain | ObjectFit::ScaleDown => {
             mara_media::fit_within(width, height, bounds.0, bounds.1)
@@ -427,7 +468,10 @@ struct PictureLeaf {
 
 impl Leaf for PictureLeaf {
     fn measure(&mut self, _cx: &mut LeafCx<'_>, width: Option<f32>) -> Size {
-        let inner = self.inner.borrow();
+        let mut inner = self.inner.borrow_mut();
+        if let Some(width) = width.filter(|w| w.is_finite() && *w > PROBE.width) {
+            inner.available_width = Some(width);
+        }
         let size = inner
             .intrinsic_size
             .or_else(|| {
@@ -442,7 +486,10 @@ impl Leaf for PictureLeaf {
                     .map(|img| Size::new(img.size.0 as f32, img.size.1 as f32))
             });
         let Some(nat) = size else {
-            return Size::ZERO;
+            return match inner.phase.get_untracked() {
+                LoadPhase::Loading => PROBE,
+                LoadPhase::Ready | LoadPhase::Error => Size::ZERO,
+            };
         };
         match width {
             Some(max_w) if max_w.is_finite() && max_w > 0.0 && nat.width > max_w => {
@@ -458,11 +505,27 @@ impl Leaf for PictureLeaf {
             return;
         }
         let mut inner = self.inner.borrow_mut();
-        let target = (
+        let mut target = (
             rect.width.round().max(1.0) as u32,
             rect.height.round().max(1.0) as u32,
         );
+        let thin = |side: f32| side <= (PROBE.width * cx.scale).ceil();
+        let probing = inner.size_unknown() && (thin(rect.width) || thin(rect.height));
+        if probing {
+            if thin(rect.width) {
+                target.0 = inner
+                    .available_width
+                    .map_or(UNBOUNDED, |w| (w * cx.scale).round().max(1.0) as u32);
+            }
+            if thin(rect.height) {
+                target.1 = UNBOUNDED;
+            }
+        }
         inner.ensure_loaded(target);
+        // Nothing to show in a box that is only there to be asked.
+        if probing && inner.image.is_none() {
+            return;
+        }
 
         let image_opacity = if inner.image.is_some() {
             if inner.pending_fade {
@@ -568,7 +631,7 @@ impl IntoElement for Picture {
             let initial_source = untrack(|| source_fn());
             let (initial_image, initial_orig, initial_phase) = match &initial_source {
                 PictureSource::Image(img) => (Some(img.clone()), Some(img.size), LoadPhase::Ready),
-                _ => (None, None, LoadPhase::Loading),
+                _ => (None, sizes::remembered(&initial_source), LoadPhase::Loading),
             };
             let delivery = cx.signal::<Option<DecodeDelivery>>(None);
             let phase = cx.signal(initial_phase);
@@ -597,6 +660,7 @@ impl IntoElement for Picture {
                 pending_fade: false,
                 fade_start: None,
                 error_message: None,
+                available_width: None,
             }));
 
             // Cancel any in-flight decode when this picture unmounts.

@@ -5,6 +5,7 @@ mod context;
 mod emoji;
 mod fit;
 mod picture;
+mod sizes;
 mod source;
 mod svg_icon;
 mod viewer;
