@@ -346,6 +346,9 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Rows for Source<T, 
 /// they are when items are added or removed above them. State inside a row is
 /// lost when it scrolls far out of view, so keep what matters in the items.
 ///
+/// With `overflow_x(Overflow::Scroll)` it also scrolls sideways: each row then
+/// has its own width, as far as the widest mounted one.
+///
 /// The list needs a bounded height, from `height` or `grow`. `padding` is
 /// inside the scrolled content, so rows scroll under the top and bottom of it.
 /// Use [`reset_on`](Element::reset_on) when the items start to mean something

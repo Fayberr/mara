@@ -284,3 +284,33 @@ fn rows_keep_their_state_through_reorders_and_repeated_keys() {
     app.advance(50);
     assert_eq!(made.get(), 5);
 }
+
+#[test]
+fn a_list_that_scrolls_sideways_goes_as_far_as_its_widest_row() {
+    let out: Rc<Cell<Option<ScrollHandle>>> = Rc::default();
+    let sink = out.clone();
+    let mut app = TestApp::builder().size(200.0, 100.0).build(move |cx| {
+        let scroll = cx.scroll_handle();
+        sink.set(Some(scroll));
+        let items = cx.signal((0..1000_u32).collect::<Vec<_>>());
+        virtual_list(
+            items,
+            20.0,
+            |i| *i,
+            |_, i: Signal<u32>| {
+                let id = i.get_untracked();
+                row().width(500.0).height(20.0).test_id(format!("row-{id}"))
+            },
+        )
+        .height(100.0)
+        .overflow_x(Overflow::Scroll)
+        .scroll_handle(scroll)
+    });
+    let scroll = out.get().expect("built");
+    assert_eq!(scroll.info().max.x, 300.0);
+    scroll.jump_to(Point::new(120.0, 40.0));
+    app.render();
+    let row = app.find(test_id("row-2")).expect("mounted");
+    let bounds = app.ui().bounds(row).expect("laid out");
+    assert_eq!((bounds.x, bounds.y, bounds.width), (-120.0, 0.0, 500.0));
+}

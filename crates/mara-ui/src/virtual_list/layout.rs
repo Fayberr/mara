@@ -43,6 +43,8 @@ impl LayoutTree<'_> {
         // The view as it was last painted: what showed whole then is held.
         let painted = Window::of(&node.layout).height;
 
+        // A list that scrolls sideways leaves each row its own width.
+        let sideways = node.computed.layout.overflow.x == taffy::style::Overflow::Scroll;
         // Each mounted row, with its index.
         let rows = self.mounted_rows(key);
         let row_inputs = LayoutInput {
@@ -50,7 +52,7 @@ impl LayoutTree<'_> {
             sizing_mode: SizingMode::InherentSize,
             axis: RequestedAxis::Both,
             known_dimensions: Size {
-                width: Some(width),
+                width: (!sideways).then_some(width),
                 height: None,
             },
             known_dimensions_are_definite: Size {
@@ -129,6 +131,13 @@ impl LayoutTree<'_> {
         if let Some(offset) = restored {
             self.tree.shift_scroll(key, offset - scroll);
         }
+        let widest = if sideways {
+            measured
+                .iter()
+                .fold(width, |widest, (_, _, row, _)| widest.max(row.size.width))
+        } else {
+            width
+        };
         for ((row, index, child, _), y) in measured.into_iter().zip(places) {
             let mut layout = taffy::Layout::with_order(index as u32);
             layout.location = taffy::geometry::Point { x: left, y };
@@ -139,7 +148,7 @@ impl LayoutTree<'_> {
         output.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
             Rect {
                 left: 0.0,
-                right: left + width,
+                right: left + widest + if sideways { padding.right } else { 0.0 },
                 top: 0.0,
                 bottom: top + total + padding.bottom,
             },
