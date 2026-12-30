@@ -131,55 +131,91 @@ fn is_transparent_rect(op: &Op) -> bool {
         && r.shape.radii == Corners::ZERO && r.transform == Affine::IDENTITY)
 }
 
-/// Disjoint 9-slice partition (merged into up to 4 corners + 3 full strips)
-/// for an integer-aligned rounded rect with radii <= `TILE`.
+/// Disjoint 9-slice partition of a rounded or sharp rect with radii up to
+/// `TILE`: corner cells, edge strips as thin as the pixels they cut, and the
+/// full interior. `None` when no pixel is cut or the radii are larger.
 fn shape_nine_slice(shape: Shape, rect: IntRect) -> Option<Vec<Cell>> {
-    if !is_int_rect(shape.rect) {
-        return None;
-    }
     let c = shape.normalized_radii();
     let radii = [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
     if radii.iter().any(|&r| r > TILE as f32 || !r.is_finite()) {
         return None;
     }
-    if radii.iter().all(|&r| r <= 0.0) {
+    let r = shape.rect;
+    let cut = [r.x, r.y, r.right(), r.bottom()].map(|v| v.fract() != 0.0);
+    let [cut_left, cut_top, cut_right, cut_bottom] = cut;
+    if radii.iter().all(|&r| r <= 0.0) && !cut.contains(&true) {
         return None;
     }
-    let b = bounds(shape.rect);
-    let lw = c.top_left.max(c.bottom_left).ceil() as i32;
-    let rw = c.top_right.max(c.bottom_right).ceil() as i32;
-    let th = c.top_left.max(c.top_right).ceil() as i32;
-    let bh = c.bottom_left.max(c.bottom_right).ceil() as i32;
-    let (x0, x3) = (b.x, b.right());
-    let x1 = (x0 + lw).min(x3);
-    let x2 = (x3 - rw).max(x1);
-    let (y0, y3) = (b.y, b.bottom());
-    let y1 = (y0 + th).min(y3);
-    let y2 = (y3 - bh).max(y1);
-
-    let mut cells = Vec::with_capacity(7);
-    let mut push = |r: IntRect, kind: u8| {
-        let clipped = intersect(r, rect);
-        if !clipped.is_empty() {
-            cells.push(Cell {
-                rect: clipped,
-                kind,
-                hits: 0,
-            });
+    let b = bounds(r);
+    let (x0, x3, y0, y3) = (b.x, b.right(), b.y, b.bottom());
+    // How far the partly covered pixels of a side reach inwards.
+    let near = |edge: f32, radius: f32, cut: bool, side: i32| {
+        if radius > 0.0 {
+            (edge + radius).ceil() as i32 - side
+        } else {
+            i32::from(cut)
         }
     };
-    let tl_kind = if c.top_left > 0.0 { 2 } else { 1 };
-    let tr_kind = if c.top_right > 0.0 { 2 } else { 1 };
-    let bl_kind = if c.bottom_left > 0.0 { 2 } else { 1 };
-    let br_kind = if c.bottom_right > 0.0 { 2 } else { 1 };
+    let far = |edge: f32, radius: f32, cut: bool, side: i32| {
+        if radius > 0.0 {
+            side - (edge - radius).floor() as i32
+        } else {
+            i32::from(cut)
+        }
+    };
+    let x1 = (x0 + near(r.x, c.top_left.max(c.bottom_left), cut_left, x0)).min(x3);
+    let x2 = (x3 - far(r.right(), c.top_right.max(c.bottom_right), cut_right, x3)).max(x1);
+    let y1 = (y0 + near(r.y, c.top_left.max(c.top_right), cut_top, y0)).min(y3);
+    let y2 = (y3 - far(r.bottom(), c.bottom_left.max(c.bottom_right), cut_bottom, y3)).max(y1);
 
-    push(IntRect::from_ltrb(x0, y0, x1, y1), tl_kind);
-    push(IntRect::from_ltrb(x1, y0, x2, y1), 1);
-    push(IntRect::from_ltrb(x2, y0, x3, y1), tr_kind);
-    push(IntRect::from_ltrb(x0, y1, x3, y2), 1);
-    push(IntRect::from_ltrb(x0, y2, x1, y3), bl_kind);
-    push(IntRect::from_ltrb(x1, y2, x2, y3), 1);
-    push(IntRect::from_ltrb(x2, y2, x3, y3), br_kind);
+    let mut cells = Vec::with_capacity(9);
+    // Long strips are cut so that each piece fits a tile.
+    let mut push = |r: IntRect, rim: bool| {
+        let clipped = intersect(r, rect);
+        if clipped.is_empty() {
+            return;
+        }
+        let kind = if rim { 2 } else { 1 };
+        let step = if rim { RIM_TILE_MAX } else { i32::MAX };
+        let mut y = clipped.y;
+        while y < clipped.bottom() {
+            let height = step.min(clipped.bottom() - y);
+            let mut x = clipped.x;
+            while x < clipped.right() {
+                let width = step.min(clipped.right() - x);
+                cells.push(Cell {
+                    rect: IntRect::new(x, y, width, height),
+                    kind,
+                    hits: 0,
+                });
+                x += width;
+            }
+            y += height;
+        }
+    };
+    let corner = |radius: f32, a: bool, b: bool| radius > 0.0 || a || b;
+
+    push(
+        IntRect::from_ltrb(x0, y0, x1, y1),
+        corner(c.top_left, cut_left, cut_top),
+    );
+    push(IntRect::from_ltrb(x1, y0, x2, y1), cut_top);
+    push(
+        IntRect::from_ltrb(x2, y0, x3, y1),
+        corner(c.top_right, cut_right, cut_top),
+    );
+    push(IntRect::from_ltrb(x0, y1, x1, y2), cut_left);
+    push(IntRect::from_ltrb(x1, y1, x2, y2), false);
+    push(IntRect::from_ltrb(x2, y1, x3, y2), cut_right);
+    push(
+        IntRect::from_ltrb(x0, y2, x1, y3),
+        corner(c.bottom_left, cut_left, cut_bottom),
+    );
+    push(IntRect::from_ltrb(x1, y2, x2, y3), cut_bottom);
+    push(
+        IntRect::from_ltrb(x2, y2, x3, y3),
+        corner(c.bottom_right, cut_right, cut_bottom),
+    );
     Some(cells)
 }
 
@@ -233,19 +269,8 @@ impl<D: Device> Renderer<D> {
         edges: Option<Rect>,
     ) -> Result<Option<Vec<Cell>>, GpuError> {
         match (&layer.clip, edges) {
-            (None, Some(_)) => {
-                // Fractional layer bounds with no clip: only the outer pixels are partial.
-                let mut cells = Vec::new();
-                let mut y = rect.y;
-                while y < rect.bottom() {
-                    let th = TILE.min(rect.bottom() - y);
-                    push_row_cells(&mut cells, y, th, rect, |t| {
-                        shape_tile_kind(layer.bounds.into(), edges, t)
-                    });
-                    y += th;
-                }
-                Ok(cells.iter().any(|c| c.kind == 2).then_some(cells))
-            }
+            // Fractional layer bounds with no clip: only the outer pixels are partial.
+            (None, Some(edges)) => Ok(shape_nine_slice(Shape::rect(edges), rect)),
             (None, None) => Ok(None),
             (Some(Clip::Shape(shape)), None) => {
                 if let Some(cells) = shape_nine_slice(*shape, rect) {
@@ -267,6 +292,11 @@ impl<D: Device> Renderer<D> {
                 Ok(cells.iter().any(|c| c.kind == 2).then_some(cells))
             }
             (Some(Clip::Shape(shape)), Some(edges)) => {
+                if shape.rect == edges
+                    && let Some(cells) = shape_nine_slice(*shape, rect)
+                {
+                    return Ok(Some(cells));
+                }
                 let mut cells = Vec::new();
                 let mut y = rect.y;
                 while y < rect.bottom() {

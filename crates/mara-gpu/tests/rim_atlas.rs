@@ -114,6 +114,67 @@ fn worst(a: &[u32], b: &[u32]) -> u8 {
 }
 
 #[test]
+fn large_and_fractional_clips_take_one_pass_more() -> TestResult {
+    for (name, size, r, radius) in [
+        (
+            "card",
+            (400, 260),
+            Rect::new(16.25, 16.25, 300.0, 200.0),
+            15.0,
+        ),
+        (
+            "window",
+            (1201, 801),
+            Rect::new(0.5, 0.5, 1200.0, 800.0),
+            17.5,
+        ),
+        (
+            "screen",
+            (1921, 1081),
+            Rect::new(0.5, 0.5, 1920.0, 1080.0),
+            17.5,
+        ),
+        (
+            "sharp",
+            (1201, 801),
+            Rect::new(0.5, 0.5, 1200.0, 800.0),
+            0.0,
+        ),
+    ] {
+        let child = Color::hex(0xf59e0b);
+        let mut scene = Scene::new(size, Color::WHITE);
+        scene.push_layer(clip(r, radius));
+        // Both reach past the clip, so only the clip cuts the edge.
+        scene.push(fill(r.outset(10.0), Color::hex(0x0f172a)));
+        scene.push(fill(r.outset(10.0), child));
+        scene.pop_layer();
+
+        let mut gpu = Gpu::headless(Adapter::Software)?;
+        let mut canvas = Canvas::default();
+        gpu.render(&mut canvas, &scene, &Damage::Full, &mut Subpixels)?;
+        let (stats, memory) = (gpu.stats(), gpu.memory());
+        assert_eq!(stats.passes, 2, "{name}");
+        assert!(
+            memory.pooled_bytes <= 1024 * 1024,
+            "{name}: {} bytes",
+            memory.pooled_bytes
+        );
+        // Every pixel is a mix of the canvas and the covering child.
+        let blue = child.to_premul_bgra8().to_le_bytes();
+        for px in gpu.read(&canvas)? {
+            let px = px.to_le_bytes();
+            let share = f32::from(255 - px[0]) / f32::from(255 - blue[0]);
+            for c in 1..3 {
+                let expected = 255.0 - share * f32::from(255 - blue[c]);
+                let off = (f32::from(px[c]) - expected).abs();
+                assert!(off <= 2.0, "{name}: parent shows through by {off}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_nested_clip_adds_one_pass_per_level() -> TestResult {
     let mut scene = Scene::new((300, 300), Color::WHITE);
     let window = Rect::new(10.0, 10.0, 280.0, 280.0);
