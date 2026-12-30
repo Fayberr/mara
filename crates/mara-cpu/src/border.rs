@@ -164,7 +164,13 @@ impl CpuRenderer {
         let inner_edges = Geometry::from_round(inner, op.transform)
             .and_then(|geom| Edges::new(&mut self.rounds, geom));
 
+        let single_mask = clip.single_path_mask();
         for y in rect.y..rect.bottom() {
+            let (act_l, act_r) = clip.active_span(y);
+            if act_l >= act_r || act_r <= rect.x || act_l >= rect.right() {
+                continue;
+            }
+            let (full_l, full_r) = clip.full_span(y);
             let outer_edge = outer_edges.as_ref().and_then(|edges| edges.row(y));
             let (left, right) = if inverse == Affine::IDENTITY && !patterned {
                 inner.solid_span(y)
@@ -177,19 +183,80 @@ impl CpuRenderer {
             let (start, tail) = row.split_at_mut(left);
             let (inside, end) = tail.split_at_mut(right - left);
             if let Some(fill) = &fill {
-                if let Some(color) = fill.solid().filter(|_| clip.node.is_none()) {
-                    paint(inside, color);
+                if let Some(color) = fill.solid() {
+                    if clip.node.is_none() {
+                        paint(inside, color);
+                    } else {
+                        let in_x = rect.x + left as i32;
+                        let in_end = rect.x + right as i32;
+                        let al = act_l.max(in_x);
+                        let ar = act_r.min(in_end);
+                        if al < ar {
+                            let s = (al - in_x) as usize;
+                            let e = (ar - in_x) as usize;
+                            if let Some(mask) = single_mask {
+                                let alpha = mask.row(al, y, ar - al);
+                                if color >> 24 == 255 {
+                                    for (dst, &a) in inside[s..e].iter_mut().zip(alpha) {
+                                        if a == 255 {
+                                            *dst = color;
+                                        } else if a != 0 {
+                                            *dst = over(scale(color, a), *dst);
+                                        }
+                                    }
+                                } else {
+                                    for (dst, &a) in inside[s..e].iter_mut().zip(alpha) {
+                                        if a != 0 {
+                                            *dst = over(scale(color, a), *dst);
+                                        }
+                                    }
+                                }
+                            } else {
+                                let fl = full_l.clamp(al, ar);
+                                let fr = full_r.clamp(fl, ar);
+                                let fs = (fl - in_x) as usize;
+                                let fe = (fr - in_x) as usize;
+                                let (mid_part, r_edge) = inside[s..e].split_at_mut(fe - s);
+                                let (l_edge, full_run) = mid_part.split_at_mut(fs - s);
+                                for (base_x, span) in [(al, l_edge), (fr, r_edge)] {
+                                    for (i, dst) in span.iter_mut().enumerate() {
+                                        let cov = byte(clip.cover(base_x + i as i32, y));
+                                        if cov != 0 {
+                                            *dst = over(scale(color, cov), *dst);
+                                        }
+                                    }
+                                }
+                                if !full_run.is_empty() {
+                                    paint(full_run, color);
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    for (i, dst) in inside.iter_mut().enumerate() {
-                        let x = rect.x + (left + i) as i32;
-                        let color = fill.sample(point(x, y), x, y);
-                        *dst = over(scale(color, byte(clip.cover(x, y))), *dst);
+                    let in_x = rect.x + left as i32;
+                    let in_end = rect.x + right as i32;
+                    let al = act_l.max(in_x);
+                    let ar = act_r.min(in_end);
+                    for x in al..ar {
+                        let dst = &mut inside[(x - in_x) as usize];
+                        let cov = byte(clip.cover(x, y));
+                        if cov != 0 {
+                            let color = fill.sample(point(x, y), x, y);
+                            *dst = over(scale(color, cov), *dst);
+                        }
                     }
                 }
             }
             for (start_x, span) in [(rect.x, start), (rect.x + right as i32, end)] {
-                for (i, dst) in span.iter_mut().enumerate() {
-                    let x = start_x + i as i32;
+                let end_x = start_x + span.len() as i32;
+                let al = act_l.max(start_x);
+                let ar = act_r.min(end_x);
+                if al >= ar {
+                    continue;
+                }
+                let slice = &mut span[(al - start_x) as usize..(ar - start_x) as usize];
+                for (i, dst) in slice.iter_mut().enumerate() {
+                    let x = al + i as i32;
                     let pattern_area = pattern.as_ref().map(|mask| mask.get(x, y));
                     if pattern_area == Some(0) && fill.is_none() {
                         continue;

@@ -52,13 +52,81 @@ impl Hash for PathKey {
     }
 }
 
+/// Per-row coverage bounds relative to `AlphaMask::rect.x`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MaskRun {
+    pub start: i32,
+    pub end: i32,
+    pub full_start: i32,
+    pub full_end: i32,
+}
+
 #[derive(Debug)]
 pub(crate) struct AlphaMask {
     pub rect: IntRect,
     pub alpha: Arc<Vec<u8>>,
+    pub runs: Option<Arc<Vec<MaskRun>>>,
 }
 
 impl AlphaMask {
+    pub fn build(rect: IntRect, alpha: Vec<u8>) -> Self {
+        let w = rect.width as usize;
+        let h = rect.height as usize;
+        let mut runs = Vec::with_capacity(h);
+        for y in 0..h {
+            let row = &alpha[y * w..(y + 1) * w];
+            let Some(start) = row.iter().position(|&a| a != 0) else {
+                runs.push(MaskRun {
+                    start: 0,
+                    end: 0,
+                    full_start: 0,
+                    full_end: 0,
+                });
+                continue;
+            };
+            let end = row[start..]
+                .iter()
+                .rposition(|&a| a != 0)
+                .map_or(start, |i| start + i + 1);
+            // Longest contiguous run of 255 inside [start, end).
+            let (mut best_s, mut best_e) = (0usize, 0usize);
+            let mut cur = start;
+            while cur < end {
+                if row[cur] == 255 {
+                    let run_s = cur;
+                    while cur < end && row[cur] == 255 {
+                        cur += 1;
+                    }
+                    if cur - run_s > best_e - best_s {
+                        best_s = run_s;
+                        best_e = cur;
+                    }
+                } else {
+                    cur += 1;
+                }
+            }
+            runs.push(MaskRun {
+                start: start as i32,
+                end: end as i32,
+                full_start: best_s as i32,
+                full_end: best_e as i32,
+            });
+        }
+        Self {
+            rect,
+            alpha: Arc::new(alpha),
+            runs: Some(Arc::new(runs)),
+        }
+    }
+
+    pub fn without_runs(rect: IntRect, alpha: Arc<Vec<u8>>) -> Self {
+        Self {
+            rect,
+            alpha,
+            runs: None,
+        }
+    }
+
     pub fn identity(&self) -> (IntRect, *const u8) {
         (self.rect, self.alpha.as_ptr())
     }
@@ -79,6 +147,44 @@ impl AlphaMask {
                 [(y - self.rect.y) as usize * self.rect.width as usize + (x - self.rect.x) as usize]
         } else {
             0
+        }
+    }
+
+    #[inline]
+    pub fn full_span(&self, y: i32) -> (i32, i32) {
+        let Some(runs) = &self.runs else {
+            return (0, 0);
+        };
+        let Some(ry) = y
+            .checked_sub(self.rect.y)
+            .filter(|&r| r >= 0 && r < self.rect.height)
+        else {
+            return (0, 0);
+        };
+        let r = runs[ry as usize];
+        if r.full_start >= r.full_end {
+            (0, 0)
+        } else {
+            (self.rect.x + r.full_start, self.rect.x + r.full_end)
+        }
+    }
+
+    #[inline]
+    pub fn active_span(&self, y: i32) -> (i32, i32) {
+        let Some(runs) = &self.runs else {
+            return (self.rect.x, self.rect.right());
+        };
+        let Some(ry) = y
+            .checked_sub(self.rect.y)
+            .filter(|&r| r >= 0 && r < self.rect.height)
+        else {
+            return (0, 0);
+        };
+        let r = runs[ry as usize];
+        if r.start >= r.end {
+            (0, 0)
+        } else {
+            (self.rect.x + r.start, self.rect.x + r.end)
         }
     }
 }
@@ -179,6 +285,7 @@ pub(crate) fn path_mask(
                 Arc::new(AlphaMask {
                     rect,
                     alpha: Arc::clone(&mask.alpha),
+                    runs: mask.runs.clone(),
                 })
             }
         });
@@ -189,14 +296,14 @@ pub(crate) fn path_mask(
             crate::coverage::rasterize(&outline, FillRule::NonZero, transform, rect)
         }),
     }
-    .map(|alpha| {
-        Arc::new(AlphaMask {
-            rect,
-            alpha: Arc::new(alpha),
-        })
-    });
-    let bytes = mask.as_ref().map_or(0, |mask| mask.alpha.capacity())
-        + size_of_val(path.verbs())
+    .map(|alpha| Arc::new(AlphaMask::build(rect, alpha)));
+    let bytes = mask.as_ref().map_or(0, |mask| {
+        mask.alpha.capacity()
+            + mask
+                .runs
+                .as_ref()
+                .map_or(0, |r| r.capacity() * size_of::<MaskRun>())
+    }) + size_of_val(path.verbs())
         + match paint {
             PathPaint::Fill(_) => 0,
             PathPaint::Stroke(stroke) => size_of_val(stroke.dashes.as_ref()),

@@ -87,7 +87,7 @@ pub(crate) fn cached_mask(
         cache.insert(key, alpha.clone(), bytes);
         alpha
     };
-    alpha.map(|alpha| AlphaMask { rect, alpha })
+    alpha.map(|alpha| AlphaMask::without_runs(rect, alpha))
 }
 
 fn segment_lengths(points: &[Point]) -> Vec<f64> {

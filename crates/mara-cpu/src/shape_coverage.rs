@@ -101,6 +101,7 @@ fn clipped(round: Round, p: Point, inverse: Affine, clip: Option<&mut Pixel>) ->
     ];
     let signs = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let rounding = round.smoothing();
+    let k = 0.552_284_8 + (0.909_057_1 - 0.552_284_8) * f64::from(rounding);
     let mut corners = [None; 4];
     for i in 0..4 {
         let (rx, ry) = (round.rx[i], round.ry[i]);
@@ -111,6 +112,22 @@ fn clipped(round: Round, p: Point, inverse: Affine, clip: Option<&mut Pixel>) ->
         let (ex, ey) = vertices[i];
         let x = sx * (p.x - ex) + rx;
         let y = sy * (p.y - ey) + ry;
+        let (ix, iy) = (
+            f64::from((x - hx).max(0.0)) / f64::from(rx),
+            f64::from((y - hy).max(0.0)) / f64::from(ry),
+        );
+        // Reject pixels strictly outside the corner curve before clipping.
+        let outside = if rounding == 0.0 {
+            ix * ix + iy * iy > 1.0 + 1e-6
+        } else {
+            ix > 1.0 + 1e-6 || iy > 1.0 + 1e-6 || ix + iy > 1.0 + k + 1e-6
+        };
+        if outside {
+            if let Some(pixel) = clip {
+                pixel.points_mut().clear();
+            }
+            return 0.0;
+        }
         let (mx, my) = ((x + hx) / rx, (y + hy) / ry);
         if mx > 0.0 && my > 0.0 && mx * mx + my * my > 1.0 {
             corners[i] = Some((rx, ry, x, y, sx, sy));
@@ -153,7 +170,6 @@ fn clipped(round: Round, p: Point, inverse: Affine, clip: Option<&mut Pixel>) ->
             pixel.clip(Plane(nx, ny, f64::from(distances[i])));
         }
     }
-    let k = 0.552_284_8 + (0.909_057_1 - 0.552_284_8) * f64::from(rounding);
     for corner in corners.into_iter().flatten() {
         let (rx, ry, x, y, sx, sy) = corner;
         let [rx, ry, x, y, sx, sy] = [rx, ry, x, y, sx, sy].map(f64::from);

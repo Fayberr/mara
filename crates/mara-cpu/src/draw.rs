@@ -38,6 +38,39 @@ impl CpuRenderer {
                 solid_edges(dst, intersect(rect, edges.bounds()), edges, color);
                 return;
             }
+            if geom.round.is_rect()
+                && geom.inverse == Affine::IDENTITY
+                && mara_types::Rect::from(geom.bounds) == geom.round.rect
+                && let Some(mask) = clip.single_path_mask()
+            {
+                let rect = intersect(rect, mask.rect);
+                for y in rect.y..rect.bottom() {
+                    let (al, ar) = mask.active_span(y);
+                    let al = al.max(rect.x);
+                    let ar = ar.min(rect.right());
+                    if al >= ar {
+                        continue;
+                    }
+                    let row = dst.row_mut(al, y, ar - al);
+                    let alpha = mask.row(al, y, ar - al);
+                    if color >> 24 == 255 {
+                        for (dst, &a) in row.iter_mut().zip(alpha) {
+                            if a == 255 {
+                                *dst = color;
+                            } else if a != 0 {
+                                *dst = over(scale(color, a), *dst);
+                            }
+                        }
+                    } else {
+                        for (dst, &a) in row.iter_mut().zip(alpha) {
+                            if a != 0 {
+                                *dst = over(scale(color, a), *dst);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             if clip.node.is_none() && geom.round.is_rect() && geom.inverse == Affine::IDENTITY {
                 solid_spans(dst, rect, geom, color);
                 return;
@@ -395,6 +428,10 @@ pub(crate) fn rect_batch(
 fn solid_edges(dst: &mut Surface<'_>, rect: IntRect, edges: &Edges, color: Pixel) {
     for y in rect.y..rect.bottom() {
         let Some(edge) = edges.row(y) else { continue };
+        let (act_l, act_r) = edge.active_span();
+        if act_l >= act_r || act_r <= rect.x || act_l >= rect.right() {
+            continue;
+        }
         let (left, right, area) = edge.center();
         let left = left.saturating_sub(rect.x).clamp(0, rect.width) as usize;
         let right = right.saturating_sub(rect.x).clamp(left as i32, rect.width) as usize;
@@ -406,8 +443,15 @@ fn solid_edges(dst: &mut Surface<'_>, rect: IntRect, edges: &Edges, color: Pixel
             paint(middle, center);
         }
         for (start_x, span) in [(rect.x, start), (rect.x + right as i32, end)] {
-            for (i, dst) in span.iter_mut().enumerate() {
-                let cov = byte(edge.at(start_x + i as i32));
+            let end_x = start_x + span.len() as i32;
+            let al = act_l.max(start_x);
+            let ar = act_r.min(end_x);
+            if al >= ar {
+                continue;
+            }
+            let slice = &mut span[(al - start_x) as usize..(ar - start_x) as usize];
+            for (i, dst) in slice.iter_mut().enumerate() {
+                let cov = byte(edge.at(al + i as i32));
                 if cov != 0 {
                     *dst = over(scale(color, cov), *dst);
                 }
@@ -454,15 +498,24 @@ fn shade(
 ) {
     let round = geom.device_round();
     for y in rect.y..rect.bottom() {
+        let (act_l, act_r) = clip.active_span(y);
+        let al = act_l.max(rect.x);
+        let ar = act_r.min(rect.right());
+        if al >= ar {
+            continue;
+        }
         let edge = edges.and_then(|edges| edges.row(y));
         // Inside both the shape and the clips nothing needs a coverage test.
         let (start, end) = round.map_or((0, 0), |round| {
-            let (a, b) = round.solid_span(y);
+            let (a, b) = edge
+                .as_ref()
+                .map_or_else(|| round.solid_span(y), |row| row.solid_span());
             let (c, d) = clip.full_span(y);
             (a.max(c), b.min(d))
         });
-        for (i, dst) in dst.row_mut(rect.x, y, rect.width).iter_mut().enumerate() {
-            let x = rect.x + i as i32;
+        let row = dst.row_mut(al, y, ar - al);
+        for (i, dst) in row.iter_mut().enumerate() {
+            let x = al + i as i32;
             let p = point(x, y);
             if x >= start && x < end {
                 *dst = over(color(p, x, y), *dst);

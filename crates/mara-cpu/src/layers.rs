@@ -145,8 +145,32 @@ impl<'a> ClipContext<'a> {
         coverage
     }
 
-    /// The pixels `x` of row `y` that every clip covers fully, as `[start, end)`. May be smaller
-    /// than the truth (a path mask gives nothing), never larger.
+    pub fn single_path_mask(self) -> Option<&'a AlphaMask> {
+        let node = self.node?;
+        if node.parent.is_none()
+            && node.bounds.is_none()
+            && let Coverage::Path(mask) = &node.coverage
+        {
+            return Some(mask);
+        }
+        None
+    }
+
+    pub fn active_span(self, y: i32) -> (i32, i32) {
+        let (mut start, mut end) = (i32::MIN, i32::MAX);
+        let mut node = self.node;
+        while let Some(clip) = node {
+            let (s, e) = clip.active_span(y);
+            (start, end) = (start.max(s), end.min(e));
+            if start >= end {
+                return (0, 0);
+            }
+            node = clip.parent;
+        }
+        (start, end)
+    }
+
+    /// The pixels `x` of row `y` that every clip covers fully, as `[start, end)`.
     pub fn full_span(self, y: i32) -> (i32, i32) {
         let (mut start, mut end) = (i32::MIN, i32::MAX);
         let mut node = self.node;
@@ -189,8 +213,30 @@ impl ClipNode<'_> {
         let edge = self.bounds.map_or((i32::MIN, i32::MAX), of);
         let clip = match &self.coverage {
             Coverage::Full => (i32::MIN, i32::MAX),
-            Coverage::Empty | Coverage::Path(_) => (0, 0),
-            Coverage::Shape(round, _) => of(*round),
+            Coverage::Empty => (0, 0),
+            Coverage::Path(mask) => mask.full_span(y),
+            Coverage::Shape(round, edges) => edges
+                .as_ref()
+                .and_then(|e| e.row(y))
+                .map_or_else(|| of(*round), |r| r.solid_span()),
+        };
+        (edge.0.max(clip.0), edge.1.min(clip.1))
+    }
+
+    fn active_span(&self, y: i32) -> (i32, i32) {
+        let edge = self.bounds.map_or((i32::MIN, i32::MAX), |shape| {
+            let b = bounds(shape.rect);
+            (b.x, b.right())
+        });
+        let clip = match &self.coverage {
+            Coverage::Full => (i32::MIN, i32::MAX),
+            Coverage::Empty => (0, 0),
+            Coverage::Path(mask) => mask.active_span(y),
+            Coverage::Shape(_, Some(edges)) => edges.row(y).map_or((0, 0), |r| r.active_span()),
+            Coverage::Shape(round, None) => {
+                let b = bounds(round.rect);
+                (b.x, b.right())
+            }
         };
         (edge.0.max(clip.0), edge.1.min(clip.1))
     }
