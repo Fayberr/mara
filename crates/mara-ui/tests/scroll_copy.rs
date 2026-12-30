@@ -13,7 +13,8 @@ use mara_types::{
     WindowEvent,
 };
 use mara_ui::{
-    Color, Element, Interactive, Overflow, Position, ScrollExt, Size, Styled, UiConfig, column, row, text,
+    Color, Element, Interactive, Overflow, Position, ScrollExt, Size, Styled, UiConfig, column,
+    row, text,
 };
 
 const SCALES: [f32; 3] = [1.0, 1.25, 1.5];
@@ -174,13 +175,15 @@ impl Screen {
 
     /// Positive scrolls towards the end.
     fn scroll(&mut self, x: f32, y: f32, what: &str) -> Update {
-        self.harness.ui.handle(WindowEvent::Pointer(PointerEvent::new(
-            PointerId::MOUSE,
-            PointerEventKind::Wheel(WheelDelta::Pixels(-x, -y)),
-            PointerType::Mouse,
-            Point::new(150.0, 120.0),
-            Modifiers::NONE,
-        )));
+        self.harness
+            .ui
+            .handle(WindowEvent::Pointer(PointerEvent::new(
+                PointerId::MOUSE,
+                PointerEventKind::Wheel(WheelDelta::Pixels(-x, -y)),
+                PointerType::Mouse,
+                Point::new(150.0, 120.0),
+                Modifiers::NONE,
+            )));
         self.check(what)
     }
 
@@ -231,7 +234,14 @@ fn under_a_border() {
         ..Look::default()
     };
     check("border", look, 13);
-    check("thick border", Look { border: 5.0, ..look }, 13);
+    check(
+        "thick border",
+        Look {
+            border: 5.0,
+            ..look
+        },
+        13,
+    );
 }
 
 #[test]
@@ -244,7 +254,10 @@ fn under_round_corners() {
         check(&format!("radius {radius}"), look, 12);
         check(
             &format!("radius {radius} with border"),
-            Look { border: 1.0, ..look },
+            Look {
+                border: 1.0,
+                ..look
+            },
             12,
         );
     }
@@ -257,7 +270,14 @@ fn under_a_circle() {
         ..Look::default()
     };
     check("circle", look, 0);
-    check("circle with border", Look { border: 2.0, ..look }, 0);
+    check(
+        "circle with border",
+        Look {
+            border: 2.0,
+            ..look
+        },
+        0,
+    );
 }
 
 #[test]

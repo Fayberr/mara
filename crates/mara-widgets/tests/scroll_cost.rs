@@ -13,8 +13,7 @@ use common::{mount_with, settle};
 use mara_testing::{Damage, TestApp, test_id};
 use mara_types::Point;
 use mara_ui::{
-    Color, Element, IntoElement, ListExt, ListSignal, Styled, column, text, text_rx,
-    virtual_list,
+    Color, Element, IntoElement, ListExt, ListSignal, Styled, column, text, text_rx, virtual_list,
 };
 use mara_widgets::{table, table_column};
 
