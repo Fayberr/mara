@@ -1924,7 +1924,7 @@ With the `media` feature, `picture(source)` takes a file path, encoded bytes or 
 
 **Decoding.** Pictures are decoded off the UI thread, at the size they are shown, when they are first seen. A header that lies changes nothing for long: what the decode says counts, and a picture that fails to decode shows its `.error(..)` view.
 
-**The budget.** The capacity of the media context's cache, 32 MiB unless you say otherwise, is the budget for decoded picture pixels: `provide_image_cache(cx, bytes)`, `MediaContext::with_cache_bytes(bytes)`, or `use_media_context().set_cache_capacity_bytes(bytes)`. Under it, nothing is ever dropped. Over it, decodes that no picture holds go first, then pictures out of view give up their pixels, the one seen longest ago first. They keep their box, so nothing moves, and are decoded again when they are seen, without fading in a second time; what is still cached shows at once. This also holds on a long page that is not virtual.
+**The budget.** The capacity of the media context's cache, 32 MiB unless you say otherwise, is the budget for decoded picture pixels: `provide_image_cache(cx, bytes)`, `MediaContext::with_cache_bytes(bytes)`, or `use_media_context().set_cache_capacity_bytes(bytes)`. Under it, nothing is ever dropped. Over it, decodes that no picture holds go first, then pictures out of view give up their pixels, the one seen longest ago first. They keep their box, so nothing moves, and are decoded again when they are seen, without fading in a second time; what is still cached shows at once. While one is on its way back it shows its `.placeholder_color(..)` or `.placeholder(..)`, which then takes no room of its own. This also holds on a long page that is not virtual.
 
 The budget is a target and not a hard limit:
 

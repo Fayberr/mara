@@ -141,6 +141,8 @@ impl PictureInner {
         self.delivered_target = None;
         self.pending_fade = false;
         self.fade_start = None;
+        // Loading once more, with the placeholder that goes with that.
+        self.phase.set(LoadPhase::Loading);
         self.draw_anew();
     }
 

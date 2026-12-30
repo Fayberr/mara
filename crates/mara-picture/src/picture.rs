@@ -24,6 +24,17 @@ pub const DEFAULT_FADE_IN: Duration = Duration::from_millis(180);
 
 type ViewFactory = Rc<dyn Fn(Scope) -> Element>;
 
+/// The view shown instead of the pixels. Once they have been here it takes no
+/// room, so that a box they shaped does not move when they go.
+fn stand_in(view: &ViewFactory, inner: &RefCell<PictureInner>, cx: Scope) -> Element {
+    let shaped = inner.try_borrow().is_ok_and(|inner| inner.shown);
+    if shaped {
+        mara_ui::stack().absolute().inset(0.0).child(view(cx))
+    } else {
+        view(cx)
+    }
+}
+
 /// A picture element built with [`picture`] or [`picture_rx`].
 pub struct Picture {
     element: Element,
@@ -427,10 +438,11 @@ impl IntoElement for Picture {
                 src_inner.borrow_mut().set_source(next);
             });
 
+            let drawn = Rc::clone(&inner);
             let leaf_el = dynamic(move |_| {
                 // A new leaf, with nothing drawn yet, when asked to draw anew.
                 epoch.get();
-                let inner = Rc::clone(&inner);
+                let inner = Rc::clone(&drawn);
                 leaf(PictureLeaf { inner }, revision)
                     .grow(1.0)
                     .full()
@@ -445,12 +457,14 @@ impl IntoElement for Picture {
                 .min_height(0.0);
             if let Some(ph) = placeholder_view.clone() {
                 let is_loading = cx.memo(move || phase.get() == LoadPhase::Loading);
-                container = container.child(show(is_loading, move |sc| ph(sc)));
+                let of = Rc::clone(&inner);
+                container = container.child(show(is_loading, move |sc| stand_in(&ph, &of, sc)));
             }
             container = container.child(leaf_el);
             if let Some(err_v) = error_view.clone() {
                 let is_err = cx.memo(move || phase.get() == LoadPhase::Error);
-                container = container.child(show(is_err, move |sc| err_v(sc)));
+                let of = Rc::clone(&inner);
+                container = container.child(show(is_err, move |sc| stand_in(&err_v, &of, sc)));
             }
             container
         });

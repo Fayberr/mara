@@ -2,7 +2,7 @@
 //! context their pixels go, and come back when they are seen again. Their size
 //! and place never change.
 
-use mara_media::{ImageCache, ImageLoader};
+use mara_media::{DecodeLimits, ImageCache, ImageLoader};
 use mara_picture::{MediaContext, PictureSource, picture, picture_rx};
 use mara_reactive::{Scope, Signal};
 use mara_scene::host::Wakeup;
@@ -12,7 +12,7 @@ use mara_ui::prelude::*;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 /// Every picture is 100 by 60, so 24,000 bytes decoded and five to a view.
@@ -496,6 +496,75 @@ fn a_decode_that_fails_for_a_larger_box_is_not_asked_for_again() {
     }
     assert_eq!(drawn(&app).len(), 1, "what it had stays");
     app.assert_idle();
+}
+
+/// Keeps the only decoder thread busy until the sender is used.
+fn hold_the_decoder(media: &MediaContext) -> mpsc::Sender<()> {
+    let (started_tx, started) = mpsc::channel();
+    let (release, wait) = mpsc::channel::<()>();
+    media.load_bytes(png_bytes(199), None, DecodeLimits::default(), move |_| {
+        started_tx.send(()).expect("started");
+        let _ = wait.recv();
+    });
+    started
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the decoder is held");
+    release
+}
+
+/// Dropped and seen again, a picture is loading once more and shows what it
+/// showed while it first did.
+#[test]
+fn a_dropped_picture_shows_its_placeholder_until_it_is_back() {
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    let media = MediaContext::from_parts(
+        ImageCache::new(EACH),
+        ImageLoader::with_config(1, Duration::from_secs(5)),
+    );
+    let out = Rc::new(Cell::new(None));
+    let (handle, context) = (out.clone(), media.clone());
+    let app = TestApp::builder()
+        .size(200.0, VIEW)
+        .verify_damage(false)
+        .build(move |cx: Scope| {
+            let scroll = cx.scroll_handle();
+            handle.set(Some(scroll));
+            column()
+                .height(VIEW)
+                .overflow(Overflow::Scroll)
+                .scrollbar(false)
+                .scroll_handle(scroll)
+                .children(sources(20).into_iter().map(|source| {
+                    picture(source)
+                        .context(context.clone())
+                        .placeholder(|_| row().height(90.0).bg(Color::hex(0x00FF00)))
+                        .shrink(0.0)
+                }))
+        });
+    let mut page = Page {
+        app,
+        scroll: out.get().expect("mounted"),
+    };
+    let mut decodes = Decodes::default();
+    wait_for(&mut page, &mut decodes, 5);
+    // Down to the end, each a view further than it has loaded.
+    for step in 1..6 {
+        jump(&mut page, step as f32 * VIEW);
+        wait_for(&mut page, &mut decodes, 5);
+    }
+    let end = 20.0 * HEIGHT - VIEW;
+    assert_eq!(page.scroll.info().max.y, end);
+    let release = hold_the_decoder(&media);
+    jump(&mut page, 0.0);
+    assert!(drawn(&page.app).is_empty(), "the first ones were dropped");
+    assert_eq!(page.app.render().rgba_at(50, 30), GREEN);
+    assert_eq!(
+        page.scroll.info().max.y,
+        end,
+        "a taller placeholder does not move a picture that has a size"
+    );
+    release.send(()).expect("release");
+    wait_for(&mut page, &mut decodes, 5);
 }
 
 /// The box grows, and the larger decode arrives after the picture has been
