@@ -190,6 +190,12 @@ impl std::fmt::Debug for Ui {
 impl Ui {
     /// Mounts the element `root` returns. `root` runs once.
     pub fn new<E: IntoElement>(root: impl FnOnce(Scope) -> E, config: UiConfig) -> Ui {
+        // Only this line depends on the view's type. A generic body would be compiled again in
+        // every app, together with the drop code of everything a window holds.
+        Self::mount(Box::new(move |cx| root(cx).into_element()), config)
+    }
+
+    fn mount<'a>(root: Box<dyn FnOnce(Scope) -> Element + 'a>, config: UiConfig) -> Ui {
         let root_scope = Scope::new_root();
         let clock = config.clock.unwrap_or_else(|| Rc::new(Instant::now));
         let still = config.motion_override.unwrap_or(config.reduced_motion);
@@ -264,7 +270,7 @@ impl Ui {
             access_bridge: None,
         };
         // The window must own its scope before invoking app code that can panic.
-        let element: Element = with_owner(root_scope, || root(root_scope).into_element());
+        let element: Element = with_owner(root_scope, || root(root_scope));
         ui.tree.reduced_motion = still;
         ui.tree.leaf.reduced_motion = still;
         ui.tree.mount_root(element, root_scope);

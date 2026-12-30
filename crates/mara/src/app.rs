@@ -1,5 +1,5 @@
 use crate::Window;
-use crate::context::{Opening, WindowHost};
+use crate::context::{Opening, ViewFn, WindowHost, erase_view};
 use mara_platform::{
     AfterPresentCallback, PlatformError, RunnerHandle, WindowId, WindowOptions, WindowSpec,
     run_many_with_after_present,
@@ -49,6 +49,15 @@ impl WindowEntry {
         F: FnOnce(Scope) -> E + 'static,
     {
         let (options, config, after_present) = window.into_parts();
+        Self::erased(options, config, after_present, erase_view(view))
+    }
+
+    fn erased(
+        options: WindowOptions,
+        config: UiConfig,
+        after_present: Option<AfterPresentCallback>,
+        view: ViewFn,
+    ) -> Self {
         let opening = Opening::of(&options);
         let title = options.title.clone();
         let mount: MountFn = Box::new(move |id, cfg, open, scheme| {
@@ -73,18 +82,35 @@ where
     E: IntoElement + 'static,
     F: FnOnce(Scope) -> E + 'static,
 {
+    let (options, config, after_present) = window.into_parts();
+    open_erased(options, config, after_present, erase_view(view))
+}
+
+fn open_erased(
+    options: WindowOptions,
+    config: UiConfig,
+    after_present: Option<AfterPresentCallback>,
+    view: ViewFn,
+) -> Result<WindowId> {
     let handle = CURRENT_RUNNER.with(|slot| slot.borrow().clone());
     if let Some(handle) = handle {
-        let (options, config, after_present) = window.into_parts();
         let opening = Opening::of(&options);
         return handle.open_window_with_after_present(options, after_present, move |id| {
-            Box::new(WindowHost::new(id, config, opening, view))
+            let title = SharedStr::from("");
+            Box::new(WindowHost::new_with_options(
+                id, title, config, opening, None, view,
+            ))
         });
     }
     #[cfg(feature = "headless")]
-    if let Some(id) = crate::headless_bridge::try_open_window(WindowEntry::new(window, view)) {
-        return Ok(id);
+    {
+        let entry = WindowEntry::erased(options, config, after_present, view);
+        if let Some(id) = crate::headless_bridge::try_open_window(entry) {
+            return Ok(id);
+        }
     }
+    #[cfg(not(feature = "headless"))]
+    let _ = view;
     Err(PlatformError::Closed)
 }
 

@@ -17,6 +17,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+/// A window's view with its types erased, so that opening a window is compiled once, in this crate,
+/// and not again in every app for each view it has.
+pub(crate) type ViewFn = Box<dyn FnOnce(Scope) -> Element>;
+
+/// Erases the type of a view. The only window code an app still compiles for itself.
+pub(crate) fn erase_view<E: IntoElement + 'static>(
+    view: impl FnOnce(Scope) -> E + 'static,
+) -> ViewFn {
+    Box::new(move |cx| view(cx).into_element())
+}
+
 static NEXT_MARKER: AtomicU64 = AtomicU64::new(1);
 
 thread_local! {
@@ -523,21 +534,18 @@ impl WindowHost {
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
     {
+        let view = erase_view(view);
         Self::new_with_options(id, SharedStr::from(""), config, opening, None, view)
     }
 
-    pub(crate) fn new_with_options<E, F>(
+    pub(crate) fn new_with_options(
         id: WindowId,
         title: SharedStr,
         config: UiConfig,
         opening: Opening,
         scheme_override: Option<ColorScheme>,
-        view: F,
-    ) -> Self
-    where
-        E: IntoElement + 'static,
-        F: FnOnce(Scope) -> E + 'static,
-    {
+        view: ViewFn,
+    ) -> Self {
         let initial_size = config.size;
         let initial_scale = config.scale;
         let slot: RefCell<Option<WindowHandle>> = RefCell::new(None);
