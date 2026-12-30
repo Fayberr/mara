@@ -9,9 +9,12 @@ use crate::part::{Part, part};
 use crate::theme::use_theme;
 use mara_reactive::{Scope, Signal, effect, memo, signal, untrack};
 use mara_types::{CursorIcon, Key, PointerButton, SharedStr};
-use mara_ui::{Element, Interactive, IntoElement, Role, StyleParts, Styled, column, row, text};
+use mara_ui::{
+    AccessDetail, Element, Interactive, IntoElement, Role, StyleParts, Styled, column, row, text,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use value::{MAX_PRECISION, Rules, Typed, digits_of};
 
 /// A wheel notch, and how far a touchpad has to move for one step.
@@ -392,7 +395,16 @@ impl IntoElement for NumberField {
         let (leaving, keys, wheel) = (entry.clone(), entry.clone(), entry.clone());
         let turned = Cell::new(0.0);
         let spoken = entry.clone();
+        let ranged = entry.clone();
         let root = root
+            .role(Role::SpinButton)
+            .aria_detail_rx(move || {
+                let mut detail = AccessDetail::default();
+                detail.min = Some(ranged.rules.min).filter(|v| v.is_finite());
+                detail.max = Some(ranged.rules.max).filter(|v| v.is_finite());
+                detail.now = Some(ranged.value.get()).filter(|v| v.is_finite());
+                Arc::new(detail)
+            })
             .aria_value_rx(move || {
                 let text = spoken.text.get();
                 let unit = spoken.rules.unit.as_str();

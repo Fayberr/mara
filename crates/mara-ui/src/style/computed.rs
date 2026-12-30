@@ -349,6 +349,8 @@ pub(crate) struct Meta {
     pub invalid_ranges: Vec<(usize, usize)>,
     /// What is copied for the whole element, when it is selected.
     pub copy_text: Option<SharedStr>,
+    /// Table positions, sort direction and numeric range.
+    pub detail: Option<std::sync::Arc<mara_scene::host::AccessDetail>>,
 }
 
 #[cfg(test)]

@@ -9,14 +9,14 @@
 //!   `IsEnabled` or `ScreenReaderEnabled` as `true`.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Invalid, Live, Node, NodeId, Rect, Role, TextDirection,
-    TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, ActionRequest, Invalid, Live, Node, NodeId, Rect, Role, SortDirection,
+    TextDirection, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
 };
 #[cfg(target_os = "linux")]
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler};
 use mara_scene::host::{
-    AccessActionRequest, AccessNodeAction, AccessNodeData, AccessNodeId, AccessNodeRole,
-    AccessTreeUpdate, WindowContent,
+    AccessActionRequest, AccessDetail, AccessNodeAction, AccessNodeData, AccessNodeId,
+    AccessNodeRole, AccessSort, AccessTreeUpdate, WindowContent,
 };
 use std::collections::{HashMap, HashSet};
 use winit::event::WindowEvent as WinitEvent;
@@ -660,7 +660,11 @@ pub(super) fn build_tree_update(
         if data.state.modal {
             node.set_modal();
         }
-        if data.role == AccessNodeRole::ListOption || data.state.selected {
+        // Items that can be selected say that they are not, too.
+        if data.role == AccessNodeRole::ListOption
+            || (data.role == AccessNodeRole::Row && data.position_in_set.is_some())
+            || data.state.selected
+        {
             node.set_selected(data.state.selected);
         }
         if let Some(ctrl) = data.controls {
@@ -669,6 +673,8 @@ pub(super) fn build_tree_update(
         if let Some(ad) = data.active_descendant {
             node.set_active_descendant(ak_id(ad));
         }
+
+        set_detail(&mut node, &data.detail);
 
         if let Some(pos) = data.position_in_set {
             node.set_position_in_set(pos);
@@ -695,10 +701,12 @@ pub(super) fn build_tree_update(
         }
 
         let mut children: Vec<NodeId> = data.children.iter().copied().map(ak_id).collect();
+        // A spin button that is typed into has a caret like any text.
         let is_text_input = matches!(
             data.role,
             AccessNodeRole::TextInput | AccessNodeRole::MultilineTextInput
-        );
+        ) || (data.role == AccessNodeRole::SpinButton
+            && data.text_selection.is_some());
         // Password values, selection, and text runs must never leave the process.
         if !data.state.protected {
             if let Some(value) = &data.value {
@@ -830,6 +838,35 @@ fn map_text_position(
     None
 }
 
+fn set_detail(node: &mut Node, detail: &AccessDetail) {
+    if let Some(count) = detail.row_count {
+        node.set_row_count(count);
+    }
+    if let Some(count) = detail.column_count {
+        node.set_column_count(count);
+    }
+    if let Some(index) = detail.row_index {
+        node.set_row_index(index);
+    }
+    if let Some(index) = detail.column_index {
+        node.set_column_index(index);
+    }
+    match detail.sort {
+        Some(AccessSort::Ascending) => node.set_sort_direction(SortDirection::Ascending),
+        Some(AccessSort::Descending) => node.set_sort_direction(SortDirection::Descending),
+        None => {}
+    }
+    if let Some(min) = detail.min {
+        node.set_min_numeric_value(min);
+    }
+    if let Some(max) = detail.max {
+        node.set_max_numeric_value(max);
+    }
+    if let Some(now) = detail.now {
+        node.set_numeric_value(now);
+    }
+}
+
 fn map_role(data: &AccessNodeData) -> Role {
     if data.state.protected {
         return Role::PasswordInput;
@@ -871,6 +908,12 @@ fn map_role(data: &AccessNodeData) -> Role {
         AccessNodeRole::Tree => Role::Tree,
         AccessNodeRole::TreeItem => Role::TreeItem,
         AccessNodeRole::Log => Role::Log,
+        AccessNodeRole::Table => Role::Table,
+        AccessNodeRole::Row => Role::Row,
+        AccessNodeRole::Cell => Role::Cell,
+        AccessNodeRole::ColumnHeader => Role::ColumnHeader,
+        AccessNodeRole::Separator => Role::Splitter,
+        AccessNodeRole::SpinButton => Role::SpinButton,
         _ => Role::Unknown,
     }
 }
@@ -945,6 +988,57 @@ mod tests {
     use mara_types::{Rect as MRect, SharedStr};
 
     #[test]
+    fn table_and_range_roles_reach_the_system_with_their_numbers() {
+        for (role, expected) in [
+            (AccessNodeRole::Table, Role::Table),
+            (AccessNodeRole::Row, Role::Row),
+            (AccessNodeRole::Cell, Role::Cell),
+            (AccessNodeRole::ColumnHeader, Role::ColumnHeader),
+            (AccessNodeRole::Separator, Role::Splitter),
+            (AccessNodeRole::SpinButton, Role::SpinButton),
+        ] {
+            let mut detail = AccessDetail::default();
+            detail.row_count = Some(10);
+            detail.column_count = Some(3);
+            detail.row_index = Some(4);
+            detail.column_index = Some(2);
+            detail.sort = Some(AccessSort::Descending);
+            (detail.min, detail.max, detail.now) = (Some(1.0), Some(9.0), Some(5.0));
+            let data = AccessNodeData {
+                id: AccessNodeId(1),
+                parent: None,
+                children: Vec::new(),
+                role,
+                name: SharedStr::default(),
+                value: None,
+                state: AccessNodeState::default(),
+                bounds: MRect::default(),
+                actions: Vec::new(),
+                scroll_offset: None,
+                scroll_max: None,
+                position_in_set: None,
+                size_of_set: None,
+                detail,
+                text_selection: None,
+                controls: None,
+                active_descendant: None,
+                invalid_ranges: Vec::new(),
+            };
+            assert_eq!(map_role(&data), expected);
+            let mut node = Node::new(expected);
+            set_detail(&mut node, &data.detail);
+            assert_eq!(node.row_count(), Some(10));
+            assert_eq!(node.column_count(), Some(3));
+            assert_eq!(node.row_index(), Some(4));
+            assert_eq!(node.column_index(), Some(2));
+            assert_eq!(node.sort_direction(), Some(SortDirection::Descending));
+            assert_eq!(node.min_numeric_value(), Some(1.0));
+            assert_eq!(node.max_numeric_value(), Some(9.0));
+            assert_eq!(node.numeric_value(), Some(5.0));
+        }
+    }
+
+    #[test]
     fn password_node_never_emits_value_or_text_run() {
         let mut runs = RunIdPool::default();
         let node = AccessNodeData {
@@ -964,6 +1058,7 @@ mod tests {
             scroll_max: None,
             position_in_set: None,
             size_of_set: None,
+            detail: Default::default(),
             text_selection: Some(mara_scene::host::AccessTextSelection {
                 anchor: 1,
                 focus: 5,
@@ -1009,6 +1104,7 @@ mod tests {
             scroll_max: None,
             position_in_set: None,
             size_of_set: None,
+            detail: Default::default(),
             text_selection: Some(mara_scene::host::AccessTextSelection {
                 anchor: 4,
                 focus: 6,
@@ -1067,6 +1163,7 @@ mod tests {
                 scroll_max: None,
                 position_in_set: None,
                 size_of_set: None,
+                detail: Default::default(),
                 text_selection: None,
                 controls: None,
                 active_descendant: None,
@@ -1103,6 +1200,7 @@ mod tests {
             scroll_max: None,
             position_in_set: None,
             size_of_set: None,
+            detail: Default::default(),
             text_selection: None,
             controls: None,
             active_descendant: None,

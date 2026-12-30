@@ -7,11 +7,12 @@ use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, memo, signal, untrack};
 use mara_types::{CursorIcon, Key, PointerButton, SharedStr};
 use mara_ui::{
-    Align, Element, Event, FocusExt, FocusHandle, Interactive, Overflow, Role, Styled, TouchAction,
-    column, each, row,
+    AccessDetail, AccessSort, Align, Element, Event, FocusExt, FocusHandle, Interactive, Overflow,
+    Role, Styled, TouchAction, column, each, row,
 };
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How far a header has to be dragged before the column comes along.
 const SLOP: f32 = 5.0;
@@ -211,6 +212,7 @@ fn cell<T: 'static>(cells: &Rc<Cells<T>>, column: usize) -> Element {
             gauged.gauge(column).unwrap_or_else(row)
         }));
     let wide = grid.clone();
+    let placed = grid.clone();
     // Where the press was; `None` in the flag's place once it became a drag.
     let press: Rc<Cell<Option<f32>>> = Rc::default();
     let dragged = Rc::new(Cell::new(false));
@@ -229,7 +231,17 @@ fn cell<T: 'static>(cells: &Rc<Cells<T>>, column: usize) -> Element {
         .max_lines(1)
         .ellipsis(true)
         .overflow(Overflow::Hidden)
-        .role(Role::Button)
+        .role(Role::ColumnHeader)
+        .aria_detail_rx(move || {
+            let mut detail = AccessDetail::default();
+            detail.row_index = Some(0);
+            detail.column_index = Some(placed.position(column));
+            detail.sort = sort.get().map(|direction| match direction {
+                SortDirection::Ascending => AccessSort::Ascending,
+                SortDirection::Descending => AccessSort::Descending,
+            });
+            Arc::new(detail)
+        })
         .aria_label(spec.title.clone())
         .aria_value_rx(move || {
             SharedStr::from_static(match sort.get() {
@@ -350,7 +362,11 @@ pub(super) fn header<T: 'static>(
             .child(group(true))
     });
     let wide = grid.clone();
+    let mut heading = AccessDetail::default();
+    heading.row_index = Some(0);
     let strip = row()
+        .role(Role::Row)
+        .aria_detail(heading)
         .shrink(0.0)
         .width_rx(move || wide.columns.with(|c| c.row))
         .translate_rx(move || (-across.get(), 0.0))

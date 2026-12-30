@@ -59,7 +59,7 @@ fn widths(app: &TestApp) -> [f32; 3] {
 }
 
 fn grip(app: &TestApp, index: usize) -> Rect {
-    let id = app.find_all(role(Role::Slider))[index];
+    let id = app.find_all(role(Role::Separator))[index];
     app.ui().bounds(id).expect("laid out")
 }
 
@@ -238,7 +238,8 @@ fn a_double_click_puts_the_declared_sizes_back() {
     drag(&mut m.app, 1, 30.0);
     m.state.closed.set(true);
     m.app.render();
-    m.app.double_click(role_name(Role::Slider, "Resize editor"));
+    m.app
+        .double_click(role_name(Role::Separator, "Resize editor"));
     assert!(!m.state.closed.get());
     assert_eq!(widths(&m.app), [100.0, 150.0, 150.0]);
     assert_eq!(m.state.sizes.get(), [Px(100.0), Share(1.0), Share(1.0)]);
@@ -264,7 +265,7 @@ fn a_screen_reader_finds_each_divider_and_its_value() {
     m.app.key("Tab");
     let id = m
         .app
-        .find(role_name(Role::Slider, "Resize files"))
+        .find(role_name(Role::Separator, "Resize files"))
         .expect("named divider");
     let tree = m.app.ui().access_tree();
     assert_eq!(tree.focus(), Some(id));
@@ -328,7 +329,7 @@ fn splits_nest_and_move_on_their_own_axis() {
     assert_eq!(rect(&m.app, "top"), Rect::new(121.0, 20.0, 260.0, 50.0));
     assert_eq!(rect(&m.app, "bottom"), Rect::new(121.0, 71.0, 260.0, 150.0));
     // The inner divider: Down moves it down, the value reports the pane below.
-    let dividers = m.app.find_all(role(Role::Slider));
+    let dividers = m.app.find_all(role(Role::Separator));
     let inner = dividers[1];
     let bounds = m.app.ui().bounds(inner).expect("laid out");
     assert_eq!((bounds.width, bounds.height), (260.0, 8.0));

@@ -83,7 +83,7 @@ fn tables_look_right_in_every_state() {
         let (x, y) = first(&m.app, "notes.txt");
         m.app.move_to(x, y);
         sheet(&mut m.app, &format!("table_{name}_rows"));
-        m.app.click(role_name(Role::Button, "Size"));
+        m.app.click(role_name(Role::ColumnHeader, "Size"));
         sheet(&mut m.app, &format!("table_{name}_sorted"));
         m.app.snapshot(&format!("table_{name}"));
         m.app.key("Tab");

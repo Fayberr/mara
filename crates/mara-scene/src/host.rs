@@ -1,8 +1,8 @@
 //! The boundary between a window's content and whatever drives it: a real window or a test.
 
 pub use crate::access::{
-    AccessActionRequest, AccessNodeAction, AccessNodeData, AccessNodeId, AccessNodeRole,
-    AccessNodeState, AccessTextSelection, AccessTreeUpdate,
+    AccessActionRequest, AccessDetail, AccessNodeAction, AccessNodeData, AccessNodeId,
+    AccessNodeRole, AccessNodeState, AccessSort, AccessTextSelection, AccessTreeUpdate,
 };
 use crate::{GlyphSource, Scene};
 #[cfg(feature = "native-view")]

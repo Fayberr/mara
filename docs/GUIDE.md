@@ -1129,7 +1129,7 @@ fn main() -> mara::Result<()> {
 
 On the header, Left and Right go from column to column, Enter sorts, Shift with the arrows resizes and Ctrl with them moves the column. On the rows, the arrows, Page Up, Page Down, Home and End move, Enter activates and Space toggles. With `SelectMode::Multiple`, Shift extends the selection, Ctrl moves without selecting and Ctrl+A takes all.
 
-The parts are the cells, `row_view`, `header_view`, `header_bar_view`, `grip_view` and `empty_view`. With frozen columns a row is drawn in two parts, and `row.frozen()` says which one a view is for. The themed table is square: rounded corners or a border over scrolling rows make every scrolled frame repaint the whole window.
+The parts are the cells, `row_view`, `header_view`, `header_bar_view`, `grip_view` and `empty_view`. With frozen columns a row is drawn in two parts, and `row.frozen()` says which one a view is for. The themed table has a border and rounded corners like the other controls; scrolling still only moves the rows and paints the new strip. A screen reader hears a table with rows, cells and column headers, their positions and the sort direction.
 
 ```rust
 use mara::prelude::*;

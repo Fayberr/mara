@@ -46,7 +46,7 @@ pub(super) fn capture(ui: &Ui) -> Vec<String> {
             let (x, y) = (at.x.to_string(), at.y.to_string());
             entries.push(encode(&[SCROLL, name, &n, &x, &y]));
         }
-        if ui.role(*id) == Some(Role::TextInput)
+        if matches!(ui.role(*id), Some(Role::TextInput | Role::SpinButton))
             && let Some(value) = ui.aria_value(*id)
             // Empty is also what a password reports.
             && !value.is_empty()

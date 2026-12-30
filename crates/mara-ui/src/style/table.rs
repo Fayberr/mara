@@ -12,8 +12,10 @@ use crate::anim::Transition;
 use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
 use mara_reactive::Reactive;
+use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, BorderStyle, Glass};
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use std::sync::Arc;
 use taffy::style as ts;
 
 macro_rules! setter_pair {
@@ -211,6 +213,7 @@ fn margin(style: &mut Computed, e: Edges) {
 type OptSelection = Option<(usize, usize)>;
 type OptNodeId = Option<crate::tree::NodeId>;
 type ByteRanges = Vec<(usize, usize)>;
+type SharedDetail = Arc<AccessDetail>;
 
 style_table! {
     // Size
@@ -518,6 +521,9 @@ style_table! {
     AriaLabel: into aria_label / aria_label_rx SharedStr => |s, v| s.meta.label = Some(v);
     /// Accessible value, such as a slider position.
     AriaValue: into aria_value / aria_value_rx SharedStr => |s, v| s.meta.value = Some(v);
+    /// The numbers that go with a role: table size and position, sort
+    /// direction, or the range of a separator or spin button.
+    AriaDetail: into aria_detail / aria_detail_rx SharedDetail => |s, v| s.meta.detail = Some(v);
     /// Holds a secret, such as a password: the accessibility tree withholds its
     /// value and the text inside.
     AriaSecret: val aria_secret / aria_secret_rx bool => |s, v| s.meta.secret = v;

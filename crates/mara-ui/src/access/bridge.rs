@@ -244,6 +244,7 @@ fn convert_node(node: &AccessNode, zoom: f32) -> AccessNodeData {
         scroll_max: node.scroll.map(|s| s.max),
         position_in_set: node.position_in_set,
         size_of_set: node.size_of_set,
+        detail: node.detail,
         text_selection: if protected {
             None
         } else {
@@ -298,6 +299,12 @@ fn convert_role(role: AccessRole, multiline: bool) -> AccessNodeRole {
             Role::Tree => AccessNodeRole::Tree,
             Role::TreeItem => AccessNodeRole::TreeItem,
             Role::Log => AccessNodeRole::Log,
+            Role::Table => AccessNodeRole::Table,
+            Role::Row => AccessNodeRole::Row,
+            Role::Cell => AccessNodeRole::Cell,
+            Role::ColumnHeader => AccessNodeRole::ColumnHeader,
+            Role::Separator => AccessNodeRole::Separator,
+            Role::SpinButton => AccessNodeRole::SpinButton,
         },
     }
 }

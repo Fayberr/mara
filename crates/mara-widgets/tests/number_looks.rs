@@ -75,7 +75,7 @@ fn number_fields_look_right_in_every_state() {
             y,
         );
         m.app.move_to(230.0, 190.0);
-        m.app.click(role_name(Role::TextInput, "Width"));
+        m.app.click(role_name(Role::SpinButton, "Width"));
         m.app.key("Ctrl+A");
         settle(&mut m.app);
         sheet(&mut m.app, &format!("number_{name}_focus"));

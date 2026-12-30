@@ -88,7 +88,7 @@ Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(S
   TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
 Compositing: opacity blend(BlendMode) filter(Filters) backdrop_filter backdrop_blur(f32) glass(Glass) mask(Background)
 Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate rotate_x rotate_y perspective transform(Transform3d) transform_origin(x,y)
-Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value
+Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value aria_detail(AccessDetail: row/column count and index, sort, min/max/now)
 Shortcuts: .full() .center() .absolute() .bold() .rounded_full()
 Color: Color::{TRANSPARENT,BLACK,WHITE,new,rgb8,rgba8,hex(0xRRGGBB),parse("#.."),oklch(l,c,h)} .with_alpha .mix .mix_oklch
 Gradients: linear_gradient(deg, stops) radial_gradient(stops) conic_gradient(deg, stops)  // .oklch()

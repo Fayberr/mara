@@ -369,9 +369,9 @@ fn chapter_examples_run_headless() {
         .build(guide_number::view);
     assert!(number.diagnostics().is_empty());
     let width = number
-        .find(role_name(Role::TextInput, "Width"))
+        .find(role_name(Role::SpinButton, "Width"))
         .expect("width field");
-    number.click(role_name(Role::TextInput, "Width"));
+    number.click(role_name(Role::SpinButton, "Width"));
     number.key("Up");
     let heard = number
         .ui()
@@ -387,7 +387,7 @@ fn chapter_examples_run_headless() {
     tracks.click("Track 2");
     tracks.key("Shift+Down");
     assert!(tracks.find("2 selected").is_some());
-    tracks.click(role_name(Role::Button, "Length"));
+    tracks.click(role_name(Role::ColumnHeader, "Length"));
     tracks.advance(400);
     tracks.assert_idle();
 

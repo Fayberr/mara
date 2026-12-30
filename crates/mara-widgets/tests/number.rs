@@ -53,7 +53,7 @@ fn app() -> common::Mounted<State> {
 }
 
 fn field() -> mara_testing::Query {
-    role(Role::TextInput)
+    role(Role::SpinButton)
 }
 
 /// What the field says, as a screen reader hears it.
@@ -302,7 +302,7 @@ fn a_screen_reader_finds_the_field_and_its_buttons() {
     let mut m = app();
     let id = m
         .app
-        .find(role_name(Role::TextInput, "Width"))
+        .find(role_name(Role::SpinButton, "Width"))
         .expect("named field");
     let tree = m.app.ui().access_tree();
     let node = tree.get(id).expect("accessible field");

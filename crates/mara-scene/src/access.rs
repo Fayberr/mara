@@ -48,6 +48,42 @@ pub enum AccessNodeRole {
     Tree,
     TreeItem,
     Log,
+    Table,
+    Row,
+    Cell,
+    ColumnHeader,
+    /// A movable divider between two areas, with a position in a range.
+    Separator,
+    /// A number that can be typed and stepped.
+    SpinButton,
+}
+
+/// Which way a column is sorted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AccessSort {
+    Ascending,
+    Descending,
+}
+
+/// The numbers that go with some roles; `None` where one does not apply.
+/// Start from the default and set what there is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct AccessDetail {
+    /// Rows of a table, header rows included.
+    pub row_count: Option<usize>,
+    pub column_count: Option<usize>,
+    /// The row of a row or cell, from 0, header rows included. On a virtual
+    /// list: the row of its first item, for the rows inside it.
+    pub row_index: Option<usize>,
+    /// The column of a cell or column header, from 0.
+    pub column_index: Option<usize>,
+    /// How a column header's column is sorted.
+    pub sort: Option<AccessSort>,
+    /// The range and position of a separator or spin button.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub now: Option<f64>,
 }
 
 /// Action a node currently supports from assistive technology.
@@ -108,6 +144,8 @@ pub struct AccessNodeData {
     pub position_in_set: Option<usize>,
     /// Total number of items in a list or virtual list.
     pub size_of_set: Option<usize>,
+    /// Table positions, sort direction and numeric range.
+    pub detail: AccessDetail,
     pub text_selection: Option<AccessTextSelection>,
     /// Owned/controlled popup or list box (e.g. autocomplete suggestions for a text field).
     pub controls: Option<AccessNodeId>,

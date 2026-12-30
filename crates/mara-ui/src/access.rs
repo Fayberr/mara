@@ -14,6 +14,7 @@ use crate::style::Role;
 use crate::tree::{Node, NodeId, NodeKind};
 use crate::ui::Ui;
 use actions::Context;
+use mara_scene::host::AccessDetail;
 use mara_types::{Point, Rect, SharedStr};
 use rustc_hash::FxHashMap;
 use taffy::style::Overflow;
@@ -102,6 +103,8 @@ pub struct AccessNode {
     pub position_in_set: Option<usize>,
     /// Total item count of a virtual list or row inside one.
     pub size_of_set: Option<usize>,
+    /// Table positions, sort direction and numeric range.
+    pub detail: AccessDetail,
     /// Caret or selection byte range `(anchor, focus)` for editable text; always `None` when protected.
     pub text_selection: Option<(usize, usize)>,
     /// Whether a text input accepts multiple lines.
@@ -238,7 +241,8 @@ impl Ui {
         parent: Option<usize>,
         above: Context,
         mut placing: Placing,
-        set_pos: Option<(usize, usize)>,
+        // Position, size of the list, and the table row of its first item.
+        set_pos: Option<(usize, usize, Option<usize>)>,
         walk: &Walk<'_>,
         tree: &mut AccessTree,
     ) {
@@ -251,13 +255,14 @@ impl Ui {
                     .and_then(|p| self.tree.nodes.get(p))
                     .and_then(|p| match &p.kind {
                         NodeKind::VirtualList(state) => {
-                            Some((state.mounted.start, state.heights.len()))
+                            let first = p.computed.meta.detail.as_ref().and_then(|d| d.row_index);
+                            Some((state.mounted.start, state.heights.len(), first))
                         }
                         _ => None,
                     });
             for (i, &child) in node.children.iter().enumerate() {
                 let child_set_pos = vlist_info
-                    .map(|(start, len)| (start + i + 1, len))
+                    .map(|(start, len, first)| (start + i + 1, len, first))
                     .or(set_pos);
                 self.collect_access(child, parent, above, placing, child_set_pos, walk, tree);
             }
@@ -293,14 +298,21 @@ impl Ui {
             (None, None)
         } else {
             match (set_pos, size_of_list) {
-                (Some((pos, total)), _) => (Some(pos), Some(total)),
+                (Some((pos, total, _)), _) => (Some(pos), Some(total)),
                 (None, Some(total)) => (None, Some(total)),
                 (None, None) => (None, None),
             }
         };
         let child_forward = if forward_set { set_pos } else { None };
-        tree.nodes
-            .push(self.describe(id, node, parent_id, here, bounds, node_set));
+        let mut described = self.describe(id, node, parent_id, here, bounds, node_set);
+        // A row of a virtual list knows its place from the list.
+        if described.role == AccessRole::Widget(Role::Row)
+            && described.detail.row_index.is_none()
+            && let Some((pos, _, Some(first))) = set_pos
+        {
+            described.detail.row_index = Some(first + pos - 1);
+        }
+        tree.nodes.push(described);
         for &child in &node.children {
             self.collect_access(child, Some(at), here, placing, child_forward, walk, tree);
         }
@@ -356,6 +368,16 @@ impl Ui {
                 max: node.scroll_max,
             }),
             test_id: meta.test_id.clone(),
+            detail: match meta.detail.as_deref() {
+                // A list's row is about its items, not about itself.
+                Some(&detail) if matches!(node.kind, NodeKind::VirtualList(_)) => {
+                    let mut detail = detail;
+                    detail.row_index = None;
+                    detail
+                }
+                Some(&detail) => detail,
+                None => AccessDetail::default(),
+            },
             position_in_set: node_set.0,
             size_of_set: node_set.1,
             text_selection: meta.selection.filter(|_| !here.secret),
@@ -415,5 +437,8 @@ fn named_by_content(role: Role) -> bool {
             | Role::TreeItem
             | Role::ListOption
             | Role::Heading
+            | Role::Row
+            | Role::Cell
+            | Role::ColumnHeader
     )
 }

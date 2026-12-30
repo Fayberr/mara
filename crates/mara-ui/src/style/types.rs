@@ -578,6 +578,19 @@ pub enum Role {
     /// Entries that arrive over time, newest last, such as messages. What is
     /// added is read out when the reader is idle.
     Log,
+    /// Rows and columns; its rows are [`Row`](Self::Row)s.
+    Table,
+    /// A row of a [`Table`](Self::Table).
+    Row,
+    /// One field of a [`Row`](Self::Row).
+    Cell,
+    /// The title of a column.
+    ColumnHeader,
+    /// A movable divider between two areas. Give it its range with
+    /// [`aria_detail`](crate::Styled::aria_detail).
+    Separator,
+    /// A number that can be typed and stepped.
+    SpinButton,
 }
 
 /// Which finger drags on an element the system-like gestures may take, as

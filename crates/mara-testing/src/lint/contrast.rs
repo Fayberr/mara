@@ -132,6 +132,7 @@ fn check_border(ui: &Ui, entry: &Entry, pixels: &Pixels, scale: f32, out: &mut V
         Some(
             Role::Button
                 | Role::TextInput
+                | Role::SpinButton
                 | Role::Checkbox
                 | Role::Switch
                 | Role::Radio

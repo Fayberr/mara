@@ -72,6 +72,7 @@ pub use fonts::font_families;
 pub use inspect::{NodeInspect, NodeKindInfo, TextLayoutInfo, TextLineInfo};
 pub use leaf::{Leaf, LeafCx, leaf};
 pub use list::{ListExt, ListSignal};
+pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::Painter;
 pub use port::{

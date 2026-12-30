@@ -7,13 +7,14 @@ use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, memo, untrack};
 use mara_types::{Key, Point, PointerButton, SharedStr};
 use mara_ui::{
-    Align, Element, Event, FocusExt, FocusHandle, Interactive, ListSignal, NodeRef, Overflow,
-    OverlayExt, PointerType, Role, Styled, column, each, row, virtual_list,
+    AccessDetail, Align, Element, Event, FocusExt, FocusHandle, Interactive, ListSignal, NodeRef,
+    Overflow, OverlayExt, PointerType, Role, Styled, column, each, row, virtual_list,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What the rows work on besides the columns.
 pub(super) struct Body<T, K> {
@@ -293,7 +294,14 @@ fn cell<T: Clone + 'static>(
             gauged.gauge(column).unwrap_or_else(row)
         }));
     let wide = grid.clone();
+    let placed = grid.clone();
     row()
+        .role(Role::Cell)
+        .aria_detail_rx(move || {
+            let mut detail = AccessDetail::default();
+            detail.column_index = Some(placed.position(column));
+            Arc::new(detail)
+        })
         .height(height)
         .shrink(0.0)
         .width_rx(move || wide.width_of(column))
@@ -373,7 +381,7 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
         .height(height)
         .shrink(0.0)
         .width_rx(move || wide.columns.with(|c| c.row))
-        .role(Role::ListOption)
+        .role(Role::Row)
         .focusable(false)
         .node_ref(place)
         .aria_selected_rx(move || selected.get())
@@ -433,7 +441,13 @@ pub(super) fn body<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
     .scroll_handle(scroll)
     .focus_handle(rows.list)
     .focusable(true)
-    .role(Role::ListBox)
+    // The rows of the table around it; row 0 is the header.
+    .role(Role::Group)
+    .aria_detail({
+        let mut detail = AccessDetail::default();
+        detail.row_index = Some(1);
+        detail
+    })
     .aria_active_descendant_rx(move || {
         focused
             .get()

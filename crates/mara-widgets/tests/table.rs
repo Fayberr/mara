@@ -100,7 +100,7 @@ fn bounds(app: &TestApp, query: impl Into<mara_testing::Query>) -> Rect {
 }
 
 fn header(app: &TestApp, name: &str) -> Rect {
-    bounds(app, role_name(Role::Button, name))
+    bounds(app, role_name(Role::ColumnHeader, name))
 }
 
 fn widths(app: &TestApp) -> [f32; 3] {
@@ -149,7 +149,8 @@ fn click_holding(app: &mut TestApp, on: &str, control: bool, shift: bool) {
 fn only_the_rows_in_view_exist_however_many_there_are() {
     let few = app_of(100, 440.0);
     let many = app_of(100_000, 440.0);
-    let rows = many.app.find_all(role(Role::ListOption)).len();
+    // Less the header.
+    let rows = many.app.find_all(role(Role::Row)).len() - 1;
     assert!((9..=16).contains(&rows), "{rows} rows");
     assert_eq!(few.app.ui().stats().nodes, many.app.ui().stats().nodes);
     assert!(
@@ -207,12 +208,12 @@ fn content_columns_widen_for_what_comes_into_view_and_refit() {
     let narrow = header(&m.app, "N").width;
     assert!(narrow < 70.0, "{narrow}");
     // End puts the cursor on the last row; row 500 is reached by paging.
-    m.app.scroll(role(Role::ListBox), -(500.0 * 30.0 - 30.0));
+    m.app.scroll(role(Role::Group), -(500.0 * 30.0 - 30.0));
     common::settle(&mut m.app);
     let wide = header(&m.app, "N").width;
     assert!(wide > 200.0, "{wide}");
     // Scrolling away does not make it jump back.
-    m.app.scroll(role(Role::ListBox), 500.0 * 30.0);
+    m.app.scroll(role(Role::Group), 500.0 * 30.0);
     common::settle(&mut m.app);
     assert_eq!(header(&m.app, "N").width, wide);
     // A double click on the edge measures what is in view now.
@@ -267,8 +268,8 @@ fn the_edge_of_a_header_resizes_its_column() {
 #[test]
 fn dragging_a_header_moves_its_column_and_a_click_sorts() {
     let mut m = app();
-    m.app.click(role_name(Role::Button, "Size"));
-    m.app.click(role_name(Role::Button, "Size"));
+    m.app.click(role_name(Role::ColumnHeader, "Size"));
+    m.app.click(role_name(Role::ColumnHeader, "Size"));
     assert_eq!(
         m.state.asked.get(),
         [
@@ -278,7 +279,7 @@ fn dragging_a_header_moves_its_column_and_a_click_sorts() {
     );
     assert_eq!(m.state.sorted.get(), Some((1, SortDirection::Descending)));
     // A column that is not sortable asks for nothing.
-    m.app.click(role_name(Role::Button, "Name"));
+    m.app.click(role_name(Role::ColumnHeader, "Name"));
     assert_eq!(m.state.asked.get().len(), 2);
 
     let size = header(&m.app, "Size");
@@ -315,7 +316,7 @@ fn headers_move_resize_and_sort_by_keyboard() {
     m.app.key("Tab");
     let tree = m.app.ui().access_tree();
     let id = tree.focus().expect("a focus");
-    assert_eq!(Some(id), m.app.find(role(Role::ListBox)));
+    assert_eq!(Some(id), m.app.find(role(Role::Group)));
 }
 
 #[test]
@@ -353,7 +354,7 @@ fn keys_move_through_rows_select_them_and_bring_them_into_view() {
     m.app.key("End");
     common::settle(&mut m.app);
     assert_eq!(selection(m.state), [99_999]);
-    let list = bounds(&m.app, role(Role::ListBox));
+    let list = bounds(&m.app, role(Role::Group));
     let last = bounds(&m.app, "file 99999");
     assert!(
         last.bottom() <= list.bottom() && last.y >= list.y,
@@ -366,7 +367,7 @@ fn keys_move_through_rows_select_them_and_bring_them_into_view() {
     common::settle(&mut m.app);
     assert_eq!(selection(m.state), [0]);
     assert_eq!(bounds(&m.app, "file 0").y, {
-        let r = bounds(&m.app, role(Role::ListBox));
+        let r = bounds(&m.app, role(Role::Group));
         r.y + (30.0 - bounds(&m.app, "file 0").height) / 2.0
     });
     m.app.key("Ctrl+A");
@@ -396,7 +397,7 @@ fn the_header_stays_and_follows_sideways_and_frozen_columns_stay() {
     });
     m.app.render();
     let top = header(&m.app, "Name");
-    m.app.scroll(role(Role::ListBox), -900.0);
+    m.app.scroll(role(Role::Group), -900.0);
     common::settle(&mut m.app);
     assert!(m.app.find("file 0").is_none(), "scrolled down");
     assert_eq!(header(&m.app, "Name"), top, "the header stays");
@@ -434,11 +435,11 @@ fn a_screen_reader_hears_rows_headers_and_where_the_keyboard_is() {
     m.app.click("file 2");
     m.app.key("Down");
     let tree = m.app.ui().access_tree();
-    let list = m.app.find(role(Role::ListBox)).expect("rows");
+    let list = m.app.find(role(Role::Group)).expect("rows");
     assert_eq!(tree.focus(), Some(list));
     let selected: Vec<_> = m
         .app
-        .find_all(role(Role::ListOption))
+        .find_all(role(Role::Row))
         .into_iter()
         .filter(|&id| tree.get(id).is_some_and(|n| n.state.selected))
         .collect();
@@ -447,8 +448,11 @@ fn a_screen_reader_hears_rows_headers_and_where_the_keyboard_is() {
         tree.get(list).and_then(|n| n.active_descendant),
         Some(selected[0])
     );
-    m.app.click(role_name(Role::Button, "Size"));
-    let id = m.app.find(role_name(Role::Button, "Size")).expect("header");
+    m.app.click(role_name(Role::ColumnHeader, "Size"));
+    let id = m
+        .app
+        .find(role_name(Role::ColumnHeader, "Size"))
+        .expect("header");
     let value = m
         .app
         .ui()
@@ -516,7 +520,7 @@ fn own_parts_keep_the_behaviour() {
         (s, view)
     });
     m.app.render();
-    m.app.click(role_name(Role::Button, "Size"));
+    m.app.click(role_name(Role::ColumnHeader, "Size"));
     assert!(m.app.find("Size up").is_some());
     m.app.click("file 2");
     assert_eq!(selection(m.state), [2]);

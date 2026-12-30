@@ -17,13 +17,14 @@ use mara_reactive::{Memo, Scope, Signal, memo, signal};
 use mara_scene::Scene;
 use mara_types::{Rect, Size};
 use mara_ui::{
-    BoundsRef, Element, Interactive, IntoElement, Leaf, LeafCx, ListSignal, Overflow, ScrollExt,
-    ScrollHandle, StyleParts, Styled, column, show,
+    AccessDetail, BoundsRef, Element, Interactive, IntoElement, Leaf, LeafCx, ListSignal, Overflow,
+    Role, ScrollExt, ScrollHandle, StyleParts, Styled, column, show,
 };
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The room left and right of a cell's content.
 const PAD: f32 = 10.0;
@@ -329,6 +330,12 @@ impl Grid {
         })
     }
 
+    /// Where a column is, from the left. Reactive.
+    fn position(&self, column: usize) -> usize {
+        self.columns
+            .with(|c| c.order.iter().position(|&i| i == column).unwrap_or(0))
+    }
+
     /// How wide the frozen columns are together. Reactive.
     fn held_width(&self) -> f32 {
         self.columns.with(|c| {
@@ -535,7 +542,16 @@ impl<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static> IntoElement
         );
         let theme = use_theme();
         let nothing = looks.empty.clone();
-        root.bounds_into(&grid.bounds)
+        let shape = grid.clone();
+        root.role(Role::Table)
+            .aria_detail_rx(move || {
+                let mut detail = AccessDetail::default();
+                // The header is the first row.
+                detail.row_count = Some(rows.with(|rows| rows.len()) + 1);
+                detail.column_count = Some(shape.columns.with(|c| c.order.len()));
+                Arc::new(detail)
+            })
+            .bounds_into(&grid.bounds)
             .child(head)
             .child(body)
             .child(show(

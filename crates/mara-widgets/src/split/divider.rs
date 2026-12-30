@@ -8,10 +8,12 @@ use mara_reactive::{Scope, Signal, signal, untrack};
 use mara_scene::Scene;
 use mara_types::{CursorIcon, Key, PointerButton, Rect, SharedStr, Size};
 use mara_ui::{
-    BoundsRef, Element, Event, Interactive, Leaf, LeafCx, Role, Styled, TouchAction, column, leaf,
+    AccessDetail, BoundsRef, Element, Event, Interactive, Leaf, LeafCx, Role, Styled, TouchAction,
+    column, leaf,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 const STEP: f32 = 10.0;
 const PAGE: f32 = 50.0;
@@ -334,6 +336,28 @@ pub(super) fn slot(
         }
     };
 
+    // The same position as numbers, with how far it can go.
+    let ranged = areas.clone();
+    let range = move || {
+        let mut detail = AccessDetail::default();
+        let other = if row { at + 1 } else { at };
+        let size = |i: usize| f64::from(ranged.shown.get(i).map_or(0.0, |s| s.get()).round());
+        let limit = |i: usize| ranged.limits.get(i).copied();
+        if let (Some(own), Some(beside)) = (limit(reported), limit(other)) {
+            let now = size(reported);
+            let room = (now + size(other) - f64::from(beside.min)).max(0.0);
+            let low = if own.collapsible {
+                0.0
+            } else {
+                f64::from(own.min)
+            };
+            detail.min = Some(low);
+            detail.max = Some(f64::from(own.max).min(room).max(low));
+            detail.now = Some(now);
+        }
+        Arc::new(detail)
+    };
+
     let along = move |e: &Event| {
         if row { e.position().x } else { e.position().y }
     };
@@ -361,7 +385,7 @@ pub(super) fn slot(
         .bottom(if row { 0.0 } else { reach })
         .left(if row { reach } else { 0.0 })
         .right(if row { reach } else { 0.0 })
-        .role(Role::Slider)
+        .role(Role::Separator)
         .focusable(true)
         .cursor(if row {
             CursorIcon::ColResize
@@ -371,6 +395,7 @@ pub(super) fn slot(
         .touch_action(TouchAction::None)
         .aria_label(name)
         .aria_value_rx(value)
+        .aria_detail_rx(range)
         .on_pointer_down(move |e| {
             if e.button() != Some(PointerButton::Primary) {
                 return;

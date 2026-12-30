@@ -78,10 +78,14 @@ impl Ui {
             if self.access_focusable(node, here) {
                 actions.push(A::Focus);
             }
-            if role == Some(Role::Slider) && here.keys {
+            if matches!(
+                role,
+                Some(Role::Slider | Role::Separator | Role::SpinButton)
+            ) && here.keys
+            {
                 actions.extend([A::Increment, A::Decrement]);
             }
-            if role == Some(Role::TextInput) && here.keys {
+            if matches!(role, Some(Role::TextInput | Role::SpinButton)) && here.keys {
                 actions.push(A::SetValue);
                 if !here.secret {
                     actions.push(A::SetTextSelection);

@@ -83,7 +83,7 @@ fn split_areas_look_right_in_every_state() {
         );
         m.theme.set(theme.clone());
         sheet(&mut m.app, &format!("split_{name}_rest"));
-        let dividers = m.app.find_all(role(Role::Slider));
+        let dividers = m.app.find_all(role(Role::Separator));
         let at = m.app.ui().bounds(dividers[0]).expect("laid out");
         let (x, y) = (at.x + at.width / 2.0, at.y + 60.0);
         m.app.move_to(x, y);
