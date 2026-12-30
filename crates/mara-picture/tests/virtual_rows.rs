@@ -454,3 +454,147 @@ fn an_unsized_picture_loads_at_any_scale_and_place() {
         }
     }
 }
+
+#[derive(Clone, PartialEq)]
+enum MixedKind {
+    Text(String),
+    Picture(Arc<[u8]>),
+    Gif(Arc<[u8]>),
+}
+
+#[derive(Clone, PartialEq)]
+struct MixedItem {
+    id: u32,
+    kind: MixedKind,
+}
+
+fn build_mixed_list(width: f32, height: f32, scale: f32, items: Vec<MixedItem>) -> (TestApp, ScrollHandle) {
+    let media = MediaContext::new();
+    let out = Rc::new(Cell::new(None));
+    let handle = out.clone();
+    let app = TestApp::builder()
+        .size(width, height)
+        .scale(scale)
+        .build(move |cx: Scope| {
+            let items = cx.signal(items);
+            let scroll = cx.scroll_handle();
+            handle.set(Some(scroll));
+            virtual_list(
+                items,
+                36.0,
+                |i| i.id,
+                move |_, item| {
+                    let context = media.clone();
+                    let id = item.get_untracked().id;
+                    column()
+                        .test_id(format!("row-{id}"))
+                        .child(dynamic(move |_| match item.get().kind {
+                            MixedKind::Text(body) => column()
+                                .padding_y(4.0)
+                                .child(text(body).font_size(14.0)),
+                            MixedKind::Picture(bytes) => {
+                                column().child(picture(bytes).context(context.clone()))
+                            }
+                            MixedKind::Gif(bytes) => {
+                                column().child(animated_picture(bytes).playing(|| false))
+                            }
+                        }))
+                },
+            )
+            .test_id("mixed-list")
+            .scroll_handle(scroll)
+        });
+    (app, out.get().expect("mounted"))
+}
+
+fn visible_media_loaded(app: &TestApp, height: f32) -> bool {
+    let mut expected_images = 0usize;
+    for id in 0..60u32 {
+        if id % 3 == 0 {
+            continue;
+        }
+        let Some(node) = app.ui().find(&format!("row-{id}")) else {
+            continue;
+        };
+        let Some(b) = app.ui().bounds(node) else {
+            continue;
+        };
+        if b.y + b.height > 0.0 && b.y < height {
+            if b.height <= 4.0 {
+                return false;
+            }
+            expected_images += 1;
+        }
+    }
+    drawn_images(app).len() >= expected_images
+}
+
+#[test]
+fn resizing_a_mixed_list_matches_a_fresh_render_at_each_width() {
+    let pic = png_bytes(400, 160);
+    let gif = gif_bytes(120, 72);
+    let items: Vec<MixedItem> = (0..60u32)
+        .map(|id| MixedItem {
+            id,
+            kind: match id % 3 {
+                0 => MixedKind::Text(format!(
+                    "Row {id}: wrapping text that changes height when the viewport width moves between narrow and wide columns."
+                )),
+                1 => MixedKind::Picture(Arc::clone(&pic)),
+                _ => MixedKind::Gif(Arc::clone(&gif)),
+            },
+        })
+        .collect();
+
+    let height = 360.0;
+    let scale = 1.25;
+    let (mut app, scroll) = build_mixed_list(320.0, height, scale, items.clone());
+    scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
+    wait(&mut app, "initial mixed media", |a| visible_media_loaded(a, height));
+    app.advance(400);
+
+    let widths = [
+        260.0, 180.0, 420.0, 220.0, 360.0, 160.0, 480.0, 280.0, 200.0, 340.0,
+    ];
+    let mut diffs = Vec::new();
+    for width in widths {
+        app.resize(width, height);
+        wait(&mut app, &format!("resized media at {width}"), |a| {
+            visible_media_loaded(a, height)
+        });
+        app.advance(400);
+        let resized_anchor = app
+            .ui()
+            .find("row-30")
+            .and_then(|n| app.ui().bounds(n))
+            .expect("row-30 mounted after resize");
+        let resized_off = scroll.info().offset.y;
+
+        let (mut fresh, fresh_scroll) = build_mixed_list(width, height, scale, items.clone());
+        fresh_scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
+        wait(&mut fresh, &format!("fresh media at {width}"), |a| {
+            visible_media_loaded(a, height)
+        });
+        fresh.advance(400);
+        let fresh_anchor = fresh
+            .ui()
+            .find("row-30")
+            .and_then(|n| fresh.ui().bounds(n))
+            .expect("row-30 mounted in fresh");
+        let fresh_off = fresh_scroll.info().offset.y;
+
+        let (mismatched, max_delta, first_diff) =
+            mara_testing::Pixels::compare_buffers(app.pixels(), fresh.pixels(), 0);
+        if mismatched > 0 || resized_anchor != fresh_anchor {
+            diffs.push(format!(
+                "w={width}: mismatched={mismatched} max_delta={max_delta} first={first_diff:?} resized=(off={resized_off}, y={}, h={}) fresh=(off={fresh_off}, y={}, h={})",
+                resized_anchor.y, resized_anchor.height, fresh_anchor.y, fresh_anchor.height
+            ));
+        }
+    }
+    assert!(
+        diffs.is_empty(),
+        "mixed list resize differed from fresh render:\n{}",
+        diffs.join("\n")
+    );
+}
