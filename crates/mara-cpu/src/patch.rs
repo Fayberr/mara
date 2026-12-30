@@ -160,7 +160,7 @@ pub(crate) fn draw(
 pub(crate) fn row(dst: &mut [Pixel], src: &[Pixel], x: i32, cut: i32, stretch: i32) {
     if stretch == 0 {
         let x = x as usize;
-        crate::simd::over_span(dst, &src[x..x + dst.len()]);
+        crate::simd::over_span_here(dst, &src[x..x + dst.len()]);
         return;
     }
     let a = (cut - x).clamp(0, dst.len() as i32) as usize;
@@ -168,11 +168,11 @@ pub(crate) fn row(dst: &mut [Pixel], src: &[Pixel], x: i32, cut: i32, stretch: i
     let (left, tail) = dst.split_at_mut(a);
     let (center, right) = tail.split_at_mut(b - a);
     if !left.is_empty() {
-        crate::simd::over_span(left, &src[x as usize..x as usize + a]);
+        crate::simd::over_span_here(left, &src[x as usize..x as usize + a]);
     }
     paint(center, src[cut as usize]);
     if !right.is_empty() {
         let start = (x + b as i32 - stretch) as usize;
-        crate::simd::over_span(right, &src[start..start + right.len()]);
+        crate::simd::over_span_here(right, &src[start..start + right.len()]);
     }
 }

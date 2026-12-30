@@ -2,6 +2,14 @@ use crate::pixel::{Pixel, over};
 
 /// Source-over with the same /255 rounding as the scalar tail.
 pub(crate) fn over_span(dst: &mut [Pixel], src: &[Pixel]) {
+    over_span_here(dst, src);
+}
+
+/// [`over_span`] inside the caller. A patch row is a few pixels, so the call
+/// would cost as much as the blend; left to the compiler, it depends on how the
+/// crate happens to be split into units.
+#[inline(always)]
+pub(crate) fn over_span_here(dst: &mut [Pixel], src: &[Pixel]) {
     assert_eq!(dst.len(), src.len());
     let (dst, tail) = dst.as_chunks_mut::<4>();
     let (src, rest) = src.as_chunks::<4>();
