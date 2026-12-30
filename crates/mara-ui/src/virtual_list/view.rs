@@ -77,6 +77,14 @@ pub(crate) struct Window {
 }
 
 impl Window {
+    pub fn of(layout: &taffy::Layout) -> Self {
+        Self {
+            height: layout.size.height - layout.border.top - layout.border.bottom,
+            padding_top: layout.padding.top,
+            padding_bottom: layout.padding.bottom,
+        }
+    }
+
     /// The offset that puts a row where `align` says, before clamping.
     fn offset(self, align: RowAlign, top: f32, height: f32) -> f32 {
         let at = self.padding_top + top;
@@ -163,11 +171,7 @@ impl Tree {
             let (Some(hook), Some(rows)) = (state.hook.clone(), state.source()) else {
                 continue;
             };
-            let window = Window {
-                height: layout.size.height - layout.border.top - layout.border.bottom,
-                padding_top: layout.padding.top,
-                padding_bottom: layout.padding.bottom,
-            };
+            let window = Window::of(&layout);
             let Some((first, last, first_top)) = window.rows(&state.heights, scroll) else {
                 continue;
             };

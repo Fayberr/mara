@@ -178,10 +178,16 @@ fn what_is_on_screen_stays_when_content_above_changes() {
     l.app.advance(50);
     assert_eq!(l.top(100), y);
 
-    // The top row itself is removed: the next takes its place.
+    // The cut off row at the top is removed: what shows whole stays put.
+    let whole = y + item(100).height;
     l.items.update(|all| all.retain(|i| i.id != 100));
     l.app.advance(50);
-    assert_eq!(l.top(101), y);
+    assert_eq!(l.top(101), whole);
+
+    // The held row itself is removed: the next takes its place.
+    l.items.update(|all| all.retain(|i| i.id != 101));
+    l.app.advance(50);
+    assert_eq!(l.top(102), whole);
 }
 
 impl List {

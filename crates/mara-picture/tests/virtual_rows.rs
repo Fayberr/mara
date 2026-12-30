@@ -4,9 +4,9 @@
 use mara_picture::{MediaContext, animated_picture, picture};
 use mara_reactive::Scope;
 use mara_scene::Op;
-use mara_testing::TestApp;
+use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
-use mara_ui::{NodeId, Rect};
+use mara_ui::{NodeId, Point, Rect};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -53,6 +53,8 @@ enum Content {
     Picture(Arc<[u8]>),
     Gif(Arc<[u8]>),
     GifFile(PathBuf),
+    /// 30 pixels of text with a picture under them.
+    Captioned(Arc<[u8]>),
 }
 
 #[derive(Clone, PartialEq)]
@@ -63,6 +65,7 @@ struct Item {
 
 struct List {
     app: TestApp,
+    items: Signal<Vec<Item>>,
     media: MediaContext,
     scroll: ScrollHandle,
 }
@@ -79,30 +82,46 @@ fn list(items: Vec<Item>) -> List {
         .build(move |cx: Scope| {
             let items = cx.signal(items);
             let scroll = cx.scroll_handle();
-            handle.set(Some(scroll));
+            handle.set(Some((items, scroll)));
             virtual_list(
                 items,
                 30.0,
                 |i| i.id,
                 move |_, item| {
                     let context = context.clone();
-                    let Item { id, content } = item.get_untracked();
-                    let row = column().test_id(format!("row-{id}"));
-                    match content {
-                        Content::Plain(height) => row.child(mara_ui::row().height(height)),
-                        Content::Picture(bytes) => row.child(picture(bytes).context(context)),
-                        Content::Gif(bytes) => row.child(animated_picture(bytes).playing(|| false)),
-                        Content::GifFile(path) => {
-                            row.child(animated_picture(path).playing(|| false))
-                        }
-                    }
+                    let id = item.get_untracked().id;
+                    column()
+                        .test_id(format!("row-{id}"))
+                        .child(dynamic(move |_| {
+                            let row = column();
+                            match item.get().content {
+                                Content::Plain(height) => row.child(mara_ui::row().height(height)),
+                                Content::Picture(bytes) => {
+                                    row.child(picture(bytes).context(context.clone()))
+                                }
+                                Content::Gif(bytes) => {
+                                    row.child(animated_picture(bytes).playing(|| false))
+                                }
+                                Content::GifFile(path) => {
+                                    row.child(animated_picture(path).playing(|| false))
+                                }
+                                Content::Captioned(bytes) => row
+                                    .child(mara_ui::row().height(30.0))
+                                    .child(picture(bytes).context(context.clone())),
+                            }
+                        }))
                 },
             )
             .test_id("list")
             .scroll_handle(scroll)
         });
-    let scroll = out.get().expect("mounted");
-    List { app, media, scroll }
+    let (items, scroll) = out.get().expect("mounted");
+    List {
+        app,
+        items,
+        media,
+        scroll,
+    }
 }
 
 impl List {
@@ -324,4 +343,60 @@ fn a_gif_row_has_its_height_at_once_when_it_comes_back() {
     );
     first.join().expect("writer").expect("written");
     std::fs::remove_file(&pipe).expect("remove the pipe");
+}
+
+#[test]
+fn a_picture_arriving_in_the_partly_visible_top_row_grows_upward() {
+    let mut items: Vec<Item> = (0..200).map(plain).collect();
+    items[99].content = Content::Captioned(png_bytes(200, 90));
+    let mut l = list(items);
+    l.scroll.scroll_to_index(100);
+    l.app.advance(50);
+    // Its picture ends just above the view, so nothing has asked for it.
+    assert_eq!((l.bounds(99).y, l.bounds(100).y), (-31.0, 0.0));
+    assert_eq!(l.media.cache_len(), 0);
+
+    l.app.scroll(test_id("list"), Point::new(0.0, 10.0));
+    wait(&mut l.app, "the picture", |app| {
+        app.ui()
+            .find("row-99")
+            .and_then(|row| app.ui().bounds(row))
+            .is_some_and(|b| b.height == 120.0)
+    });
+    assert_eq!((l.bounds(99).y, l.bounds(100).y), (-110.0, 10.0));
+}
+
+/// Row 100 sits seven pixels above the view, so row 101 is the first shown
+/// whole. Then `row` gets `content`, which arrives `height` tall.
+fn late(row: u32, content: Content, height: f32) -> List {
+    let mut l = list((0..200).map(plain).collect());
+    l.scroll.scroll_to_index(100);
+    l.app.advance(50);
+    l.app.scroll(test_id("list"), Point::new(0.0, -7.0));
+    assert_eq!((l.bounds(100).y, l.bounds(101).y), (-7.0, 23.0));
+    l.items
+        .update(|all| all[row as usize].content = content.clone());
+    wait(&mut l.app, "the late row", |app| {
+        app.ui()
+            .find(&format!("row-{row}"))
+            .and_then(|row| app.ui().bounds(row))
+            .is_some_and(|b| b.height == height)
+    });
+    l.app.advance(400);
+    l
+}
+
+#[test]
+fn an_animation_arriving_above_the_view_does_not_move_it() {
+    let l = late(98, Content::Gif(gif_bytes(100, 70)), 70.0);
+    assert_eq!((l.bounds(100).y, l.bounds(101).y), (-7.0, 23.0));
+}
+
+#[test]
+fn a_picture_arriving_below_the_top_row_moves_only_what_follows_it() {
+    let mut l = late(103, Content::Picture(png_bytes(200, 90)), 90.0);
+    assert_eq!((l.bounds(100).y, l.bounds(101).y), (-7.0, 23.0));
+    assert_eq!(l.scroll.info().offset.y, 3007.0);
+    assert_eq!(l.scroll.info().max.y, 5760.0);
+    l.app.advance(16);
 }

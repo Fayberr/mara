@@ -3,8 +3,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// The row at the top of the view and where it sits, kept across changes so
-/// that what is being read does not move.
+/// The row being read and where it sits, kept across changes so that it does not
+/// move.
 #[derive(Clone, Debug)]
 pub(crate) struct Anchor {
     /// That row and the ones after it, in case it is removed.
@@ -15,6 +15,9 @@ pub(crate) struct Anchor {
 
 /// How many following rows stand in for a removed anchor.
 const SPARES: usize = 32;
+
+/// Sums of heights are this far off at most.
+const SLACK: f64 = 0.01;
 
 #[derive(Debug, Default)]
 pub(crate) struct Heights {
@@ -123,16 +126,37 @@ impl Heights {
         index.min(n.saturating_sub(1))
     }
 
-    pub fn anchor(&self, scroll: f32) -> Option<Anchor> {
+    /// The first row that shows whole in a view `view` tall at `scroll`, or if
+    /// none does, the one at the top. Holding a whole row lets one that is cut
+    /// off above it grow without pushing what is read down.
+    pub fn anchor(&self, scroll: f32, view: f32) -> Option<Anchor> {
         if self.ids.is_empty() {
             return None;
         }
-        let index = self.index_at(f64::from(scroll));
+        let index = self.held(f64::from(scroll), f64::from(view));
         let end = (index + SPARES).min(self.len());
         Some(Anchor {
             ids: self.ids[index..end].to_vec(),
             at: self.top(index) - f64::from(scroll),
         })
+    }
+
+    /// The index of the row an anchor holds.
+    fn held(&self, scroll: f64, view: f64) -> usize {
+        // At the very start the first row is held, even while it has no height.
+        let whole = if scroll <= 0.0 {
+            0
+        } else {
+            // The first that does not start above the view. Rows without a
+            // height share their top with the next, which is the one to hold.
+            let next = self.index_at(scroll - SLACK) + 1;
+            self.index_at(self.top(next))
+        };
+        if whole < self.len() && self.top(whole + 1) <= scroll + view + SLACK {
+            whole
+        } else {
+            self.index_at(scroll)
+        }
     }
 
     /// The offset that puts the anchored row back where it was. With
@@ -179,15 +203,27 @@ mod tests {
     }
 
     #[test]
+    fn the_anchor_is_the_first_row_shown_whole_if_there_is_one() {
+        let mut h = rows(20);
+        // Row 1 starts 5 above the view, rows 2 and 3 fit into it.
+        assert_eq!(h.held(15.0, 25.0), 2);
+        assert_eq!(h.held(20.0, 25.0), 2);
+        assert_eq!(h.held(15.0, 14.0), 1, "nothing fits");
+        h.set(2, 0.0);
+        assert_eq!(h.held(20.0, 25.0), 3, "not the one without a height");
+        assert_eq!(h.held(0.0, 25.0), 0);
+    }
+
+    #[test]
     fn the_anchor_survives_prepends_and_its_own_removal() {
         let mut h = rows(20);
         h.set(5, 30.0);
         // Row 6 starts at 80, so it is 15 above the top of the view.
-        let anchor = h.anchor(95.0).expect("rows");
+        let anchor = h.anchor(95.0, 0.0).expect("rows");
         h.set_rows((100..110).chain(0..20).collect());
         assert_eq!(h.restore(&anchor, 0, false), Some(195.0));
         // Without row 7, the next one takes its place on screen.
-        let anchor = h.anchor(195.0).expect("rows");
+        let anchor = h.anchor(195.0, 0.0).expect("rows");
         let ids = (100..110).chain(0..20).filter(|&id| id != 7).collect();
         h.set_rows(ids);
         let back = h.restore(&anchor, 17, false).expect("a spare row");

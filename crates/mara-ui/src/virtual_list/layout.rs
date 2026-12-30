@@ -1,6 +1,7 @@
 //! Sizing a virtual list: its mounted rows are measured and placed at the
 //! offsets of their index.
 
+use super::view::Window;
 use crate::layout::{LayoutTree, edges};
 use crate::tree::{NodeId, NodeKind};
 use taffy::geometry::{Line, Rect, Size};
@@ -38,6 +39,8 @@ impl LayoutTree<'_> {
         let left = border.left + padding.left;
         let width = (output.size.width - left - border.right - padding.right).max(0.0);
         let scroll = node.scroll.y;
+        // The view as it was last painted: what showed whole then is held.
+        let view = Window::of(&node.layout).height;
 
         // Each mounted row, with its index.
         let rows = self.mounted_rows(key);
@@ -74,8 +77,11 @@ impl LayoutTree<'_> {
         let NodeKind::VirtualList(state) = &mut self.tree.nodes[key].kind else {
             return output;
         };
-        // What is at the top of the view must stay there.
-        let anchor = state.anchor.take().or_else(|| state.heights.anchor(scroll));
+        // What is being read must stay where it is.
+        let anchor = state
+            .anchor
+            .take()
+            .or_else(|| state.heights.anchor(scroll, view));
         for &(_, index, ref row) in &measured {
             state.heights.set(index, row.size.height);
         }

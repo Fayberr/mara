@@ -52,6 +52,10 @@ struct List {
 
 /// A 200 by 300 list with an estimate of 30.
 fn list(items: Vec<Item>) -> List {
+    built(items, false)
+}
+
+fn built(items: Vec<Item>, stick: bool) -> List {
     let out = Rc::new(Cell::new(None));
     let handle = out.clone();
     let app = TestApp::builder().size(200.0, 300.0).build(move |cx| {
@@ -76,6 +80,7 @@ fn list(items: Vec<Item>) -> List {
         )
         .test_id("list")
         .scroll_handle(scroll)
+        .stick_to_end(stick)
     });
     let (items, scroll) = out.get().expect("mounted");
     List { app, items, scroll }
@@ -183,15 +188,15 @@ fn a_narrower_and_wider_list_keeps_the_row_at_the_top() {
 #[test]
 fn a_row_that_gets_shorter_than_the_offset_into_it_stays_in_view() {
     let mut items: Vec<Item> = (0..200).map(wrapping).collect();
-    items[100].body = Body::Boxes(100);
+    items[100].body = Body::Boxes(200);
     let mut l = list(items);
     l.show_row(100);
     l.wheel(420.0);
-    assert_eq!(l.span(100), (-420.0, 500.0));
+    assert_eq!(l.span(100), (-420.0, 1000.0), "it covers the view");
 
-    // Twice as wide: the row is 260 tall, less than what was scrolled past.
-    l.app.resize(400.0, 300.0);
-    assert_eq!(l.span(100), (-259.0, 260.0), "its last pixel still shows");
+    // Five times as wide: the row is 200 tall, less than what was scrolled past.
+    l.app.resize(1000.0, 300.0);
+    assert_eq!(l.span(100), (-199.0, 200.0), "its last pixel still shows");
 }
 
 #[test]
@@ -249,4 +254,106 @@ fn a_held_thumb_keeps_the_place_while_rows_above_grow() {
     let expected = 1400.0 + 10.0 * ratio;
     assert!((l.offset() - expected).abs() < 0.01, "{}", l.offset());
     l.pointer(PointerEventKind::Up(PointerButton::Primary), 160.0);
+}
+
+/// The tops of the rows that show, even in part.
+fn in_view(l: &List) -> Vec<(u32, f32)> {
+    l.mounted()
+        .into_iter()
+        .map(|row| (row, l.span(row)))
+        .filter(|&(_, (top, height))| top + height > 0.0 && top < 300.0)
+        .map(|(row, (top, _))| (row, top))
+        .collect()
+}
+
+#[test]
+fn a_top_row_that_grows_while_partly_visible_grows_upward() {
+    let mut l = list((0..500).map(mixed).collect());
+    l.show_row(100);
+    l.wheel(7.0);
+    assert_eq!((l.top(100), l.top(101)), (-7.0, 33.0));
+
+    l.items.update(|all| all[100].body = Body::Fixed(90.0));
+    l.app.advance(50);
+    assert_eq!((l.top(100), l.top(101)), (-57.0, 33.0));
+}
+
+#[test]
+fn with_no_row_shown_whole_the_top_one_is_held() {
+    let mut l = list((0..50).map(|id| fixed(id, 400.0)).collect());
+    l.show_row(10);
+    l.wheel(150.0);
+    l.items.update(|all| all[9].body = Body::Fixed(500.0));
+    l.app.advance(50);
+    assert_eq!((l.top(10), l.top(11)), (-150.0, 250.0));
+    l.items.update(|all| all[10].body = Body::Fixed(450.0));
+    l.app.advance(50);
+    assert_eq!((l.top(10), l.top(11)), (-150.0, 300.0));
+}
+
+#[test]
+fn rows_added_and_removed_above_leave_the_view_where_it_is_at_once() {
+    let mut l = list((0..500).map(mixed).collect());
+    l.show_row(100);
+    l.wheel(7.0);
+    let before = in_view(&l);
+
+    l.items.update(|all| {
+        all.splice(0..0, (1000..1100).map(mixed));
+    });
+    l.app.advance(0);
+    assert_eq!(in_view(&l), before, "in the first frame");
+
+    l.items.update(|all| {
+        all.retain(|i| !(1000..1050).contains(&i.id));
+    });
+    l.app.advance(0);
+    assert_eq!(in_view(&l), before, "in the first frame");
+}
+
+#[test]
+fn at_the_very_top_new_rows_go_above_the_view() {
+    let mut l = list((0..100).map(mixed).collect());
+    l.items.update(|all| {
+        all.splice(0..0, (1000..1010).map(mixed));
+    });
+    l.app.advance(50);
+    assert_eq!(l.top(0), 0.0, "as before: the old first row stays on top");
+}
+
+#[test]
+fn a_late_row_at_the_end_is_followed_only_from_the_end() {
+    let mut l = built((0..200).map(mixed).collect(), true);
+    let bottom = |l: &List| {
+        let (top, height) = l.span(199);
+        top + height
+    };
+    assert_eq!(bottom(&l), 300.0);
+    l.items.update(|all| all[199].body = Body::Fixed(120.0));
+    l.app.advance(50);
+    assert_eq!(bottom(&l), 300.0);
+
+    l.wheel(-30.0);
+    let before = in_view(&l);
+    l.items.update(|all| all[199].body = Body::Fixed(200.0));
+    l.app.advance(50);
+    assert_eq!(in_view(&l), before);
+}
+
+#[test]
+fn every_row_moves_by_what_was_scrolled() {
+    let mut l = list((0..500).map(mixed).collect());
+    l.show_row(100);
+    let mut compared = 0;
+    for _ in 0..10 {
+        let before = in_view(&l);
+        l.wheel(-137.0);
+        for (row, top) in in_view(&l) {
+            if let Some(&(_, was)) = before.iter().find(|b| b.0 == row) {
+                assert_eq!(top - was, 137.0, "row {row}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 30, "{compared}");
 }

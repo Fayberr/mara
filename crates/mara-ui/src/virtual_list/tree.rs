@@ -75,6 +75,7 @@ impl Tree {
             return;
         };
         let scroll = node.scroll.y;
+        let view = Window::of(&node.layout).height;
         let NodeKind::VirtualList(state) = &mut node.kind else {
             return;
         };
@@ -100,7 +101,7 @@ impl Tree {
             }
             VirtualUpdate::Rows(ids) => {
                 if !std::mem::take(&mut state.reset) && state.anchor.is_none() {
-                    state.anchor = state.heights.anchor(scroll);
+                    state.anchor = state.heights.anchor(scroll, view);
                 }
                 state.heights.set_rows(ids);
                 state.stale = true;
@@ -142,18 +143,13 @@ impl Tree {
             let gliding = node.scroller.as_ref().is_some_and(|s| s.target().is_some());
             // A list as tall as its content would otherwise mount everything.
             let view = node.layout.size.height.min(window_height);
-            let layout = node.layout;
-            let padding = layout.padding.top;
+            let window = Window::of(&node.layout);
+            let padding = window.padding_top;
             let NodeKind::VirtualList(state) = &mut node.kind else {
                 continue;
             };
             // A row being scrolled to moves as the rows around it are measured.
             let mut seek = state.seek.take();
-            let window = Window {
-                height: layout.size.height - layout.border.top - layout.border.bottom,
-                padding_top: padding,
-                padding_bottom: layout.padding.bottom,
-            };
             let target = seek
                 .as_mut()
                 .and_then(|seek| seek.target(&state.heights, window, max));
