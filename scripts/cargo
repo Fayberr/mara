@@ -7,6 +7,10 @@ if [ -z "${CARGO_TARGET_DIR:-}" ]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   export CARGO_TARGET_DIR="$HOME/.cache/mara-targets/$(basename "$root")"
   mkdir -p "$CARGO_TARGET_DIR"
+  # A new worktree takes the compiled third-party crates from an older one. If that fails, the
+  # build compiles them itself.
+  "$root/scripts/seed-target" "$CARGO_TARGET_DIR" "$HOME/.cache/mara-targets" ||
+    echo "seed-target failed, building from scratch" >&2
 fi
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 # Every test and example links the whole stack; line tables in each of them fill this small disk.
@@ -37,8 +41,11 @@ case "${1:-}" in
     slot cargo "$@" ;;
   test)
     # Compile in a slot, run the tests without it.
-    pre=(); for a in "$@"; do [ "$a" = -- ] && break; pre+=("$a"); done
-    slot cargo "${pre[@]}" --no-run
+    pre=() no_run=(--no-run)
+    for a in "$@"; do [ "$a" = -- ] && break; [ "$a" = --no-run ] && no_run=(); pre+=("$a"); done
+    slot cargo "${pre[@]}" "${no_run[@]}"
+    # Asked for the build only: it is done.
+    [ "${#no_run[@]}" -gt 0 ] || exit 0
     exec nice -n 5 cargo "$@" ;;
   *) exec nice -n 5 cargo "$@" ;;
 esac

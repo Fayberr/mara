@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Tests scripts/seed-target on a made-up build folder.
+set -euo pipefail
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -r -- "$tmp"' EXIT
+fail() { echo "seed-target: $1" >&2; exit 1; }
+inode() { stat -c %i "$1"; }
+
+donor="$tmp/folders/donor/debug"
+for unit in taffy/1 mara/2 mara-ui/3 mara-gone/4; do
+  mkdir -p "$donor/build/$unit/out" "$donor/build/$unit/fingerprint"
+  echo lib > "$donor/build/$unit/out/lib.rlib"
+  echo meta > "$donor/build/$unit/out/lib.rmeta"
+  echo dep > "$donor/build/$unit/out/lib.d"
+  echo hash > "$donor/build/$unit/fingerprint/hash"
+done
+: > "$donor/.cargo-build-lock"
+
+# A build in the donor holds this lock: nothing may be taken from a folder that is being written.
+new="$tmp/folders/busy"
+flock -x "$donor/.cargo-build-lock" "$scripts/seed-target" "$new" "$tmp/folders"
+[ ! -e "$new/debug/build" ] || fail "copied from a folder that a build was writing"
+
+new="$tmp/folders/new"
+"$scripts/seed-target" "$new" "$tmp/folders"
+got="$new/debug/build"
+[ -f "$got/taffy/1/out/lib.rlib" ] || fail "a third-party crate was not copied"
+# Workspace crates are named by their path inside the workspace, so another worktree's would be
+# linked as this one's. That includes crates this worktree does not have (yet).
+for unit in mara mara-ui mara-gone; do
+  [ ! -e "$got/$unit" ] || fail "copied the workspace crate $unit"
+done
+for lib in lib.rlib lib.rmeta; do
+  [ "$(inode "$got/taffy/1/out/$lib")" = "$(inode "$donor/build/taffy/1/out/$lib")" ] ||
+    fail "$lib takes disk space a second time"
+done
+# Cargo rewrites these in place, so sharing them would change the donor's.
+for file in out/lib.d fingerprint/hash; do
+  [ "$(inode "$got/taffy/1/$file")" != "$(inode "$donor/build/taffy/1/$file")" ] ||
+    fail "$file is shared with the donor"
+  [ "$(stat -c %y "$got/taffy/1/$file")" = "$(stat -c %y "$donor/build/taffy/1/$file")" ] ||
+    fail "$file lost its time, which cargo compares"
+done
+
+# A folder that was built in before is left alone.
+mkdir -p "$tmp/folders/used/debug"
+"$scripts/seed-target" "$tmp/folders/used" "$tmp/folders"
+[ ! -e "$tmp/folders/used/debug/build" ] || fail "changed a folder that was already in use"
+echo "seed-target: ok"

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Fills a new build folder with the third-party crates another one has already compiled, so that a
+# new worktree does not compile all of them again. Libraries are hard links (rustc replaces them,
+# it never writes into one), everything else is a copy with its times.
+#
+# usage: seed-target <new build folder> <folder that holds the other build folders>
+#
+# Workspace crates are never taken: cargo names them by their path inside the workspace, so another
+# worktree's build of one would pass for this worktree's.
+set -euo pipefail
+dest="$1"
+folders="$2"
+[ ! -e "$dest/debug" ] || exit 0
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+libs=(-name '*.rlib' -o -name '*.rmeta' -o -name '*.so')
+
+workspace_crate() {
+  case "$1" in mara | mara-*) return 0 ;; esac
+  [ -d "$root/crates/$1" ]
+}
+
+# The folder with the most compiled crates.
+donor="" most=0
+for folder in "$folders"/*/; do
+  folder="${folder%/}"
+  if [ "$folder" -ef "$dest" ] || [ ! -d "$folder/debug/build" ]; then continue; fi
+  count=$(find "$folder/debug/build" -mindepth 2 -maxdepth 2 | wc -l)
+  if [ "$count" -gt "$most" ]; then donor="$folder" most="$count"; fi
+done
+[ -n "$donor" ] || exit 0
+
+mkdir -p "$dest"
+tmp="$(mktemp -d "$dest/.seed.XXXXXX")"
+trap 'rm -r -- "$tmp"' EXIT
+
+seed_profile() {
+  local profile="$1" name names=()
+  local from="$donor/$profile" staged="$tmp/$profile"
+  [ -d "$from/build" ] && [ -e "$from/.cargo-build-lock" ] || return 0
+  # Cargo holds this lock while it writes. A donor that is building is left out.
+  exec 9< "$from/.cargo-build-lock"
+  if flock -n 9; then
+    for name in "$from"/build/*; do
+      name="${name##*/}"
+      workspace_crate "$name" || names+=("$name")
+    done
+    if [ "${#names[@]}" -gt 0 ]; then
+      mkdir -p "$staged"
+      (
+        cd "$from/build"
+        find "${names[@]}" -type f \( "${libs[@]}" \) -print0 | xargs -0 -r cp -al --parents -t "$staged"
+        find "${names[@]}" -type f ! \( "${libs[@]}" \) -print0 | xargs -0 -r cp -a --parents -t "$staged"
+      )
+      mkdir -p "$dest/$profile"
+      mv -- "$staged" "$dest/$profile/build"
+      echo "seed-target: ${#names[@]} third-party crates for $profile from ${donor##*/}" >&2
+    fi
+  fi
+  exec 9<&-
+}
+
+seed_profile debug
+seed_profile release
+seed_profile x86_64-pc-windows-msvc/debug
