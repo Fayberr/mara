@@ -1,7 +1,11 @@
-//! The natural sizes of sources that were decoded before, so that a picture
-//! mounted again, as a row of a list is, takes its place before it has loaded.
+//! The natural size of a source before its pixels are there, so that a picture
+//! takes its place when it is mounted.
+//!
+//! Bytes are asked directly: their header is in memory. A file is not read on
+//! this thread, so what was learned of it is remembered for the next time.
 
 use crate::source::PictureSource;
+use mara_media::DecodeLimits;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -10,47 +14,33 @@ use std::path::PathBuf;
 /// and filled again by what loads.
 const MOST: usize = 4096;
 
-/// A source, cheap to compare. Bytes are known by where they are, not by what
-/// they hold: a wrong guess is put right as soon as the decode arrives.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum SizeKey {
-    Path(PathBuf),
-    Bytes(usize, usize),
+thread_local! {
+    static FILES: RefCell<HashMap<PathBuf, (u32, u32)>> = RefCell::default();
 }
 
-impl SizeKey {
-    pub fn of(source: &PictureSource) -> Option<Self> {
-        match source {
-            PictureSource::Path(path) => Some(Self::Path(path.clone())),
-            PictureSource::Bytes(bytes) => Some(Self::Bytes(bytes.as_ptr() as usize, bytes.len())),
-            PictureSource::Image(_) => None,
-        }
+/// The size of `source`, as far as it can be told without decoding.
+pub(crate) fn known(source: &PictureSource, limits: &DecodeLimits) -> Option<(u32, u32)> {
+    match source {
+        PictureSource::Path(path) => FILES.with_borrow(|files| files.get(path).copied()),
+        PictureSource::Bytes(bytes) => mara_media::probe_size(bytes, limits),
+        PictureSource::Image(image) => Some(image.size),
     }
 }
 
-thread_local! {
-    static SIZES: RefCell<HashMap<SizeKey, (u32, u32)>> = RefCell::default();
-}
-
-pub(crate) fn remembered(source: &PictureSource) -> Option<(u32, u32)> {
-    let key = SizeKey::of(source)?;
-    SIZES.with_borrow(|sizes| sizes.get(&key).copied())
-}
-
 pub(crate) fn remember(source: &PictureSource, size: (u32, u32)) {
-    let Some(key) = SizeKey::of(source) else {
+    let PictureSource::Path(path) = source else {
         return;
     };
-    SIZES.with_borrow_mut(|sizes| {
-        if sizes.len() >= MOST {
-            sizes.clear();
+    FILES.with_borrow_mut(|files| {
+        if files.len() >= MOST {
+            files.clear();
         }
-        sizes.insert(key, size);
+        files.insert(path.clone(), size);
     });
 }
 
 pub(crate) fn forget(source: &PictureSource) {
-    if let Some(key) = SizeKey::of(source) {
-        SIZES.with_borrow_mut(|sizes| sizes.remove(&key));
+    if let PictureSource::Path(path) = source {
+        FILES.with_borrow_mut(|files| files.remove(path));
     }
 }

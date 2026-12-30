@@ -10,7 +10,7 @@ use mara_media::{DecodeLimits, DecodedImage, ImageKey, LoadHandle};
 use mara_reactive::Signal;
 use mara_scene::Image;
 use mara_types::{Color, SharedStr, Size};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,9 +23,30 @@ pub(crate) enum LoadPhase {
 #[derive(Clone)]
 pub(crate) struct DecodeDelivery {
     generation: u64,
-    key: ImageKey,
-    target: (u32, u32),
-    result: Result<DecodedImage, SharedStr>,
+    /// Taken by whoever applies it, so that the signal holds no pixels.
+    payload: Arc<Mutex<Option<Payload>>>,
+}
+
+enum Payload {
+    /// What the header of a file says, ahead of its pixels.
+    Size((u32, u32)),
+    Pixels {
+        key: ImageKey,
+        target: (u32, u32),
+        /// The size was known when the decode was asked for, so the target is
+        /// what the box needs and not a guess.
+        informed: bool,
+        result: Result<DecodedImage, SharedStr>,
+    },
+}
+
+impl DecodeDelivery {
+    fn new(generation: u64, payload: Payload) -> Self {
+        Self {
+            generation,
+            payload: Arc::new(Mutex::new(Some(payload))),
+        }
+    }
 }
 
 pub(crate) struct PictureInner {
@@ -89,7 +110,7 @@ impl PictureInner {
         self.generation = self.generation.wrapping_add(1);
         self.source = source;
         self.image = None;
-        self.original_size = sizes::remembered(&self.source);
+        self.original_size = sizes::known(&self.source, &self.limits);
         self.delivered_target = None;
         self.pending_fade = false;
         self.fade_start = None;
@@ -109,31 +130,52 @@ impl PictureInner {
         if delivery.generation != self.generation {
             return;
         }
+        let payload = delivery
+            .payload
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let (key, target, informed, result) = match payload {
+            None => return,
+            Some(Payload::Size(size)) => {
+                // Pixels, if they are here already, know better.
+                if self.image.is_none() {
+                    self.learn_size(size);
+                }
+                return;
+            }
+            Some(Payload::Pixels {
+                key,
+                target,
+                informed,
+                result,
+            }) => (key, target, informed, result),
+        };
         self.in_flight = None;
         self.in_flight_target = None;
-        match delivery.result {
+        match result {
             Ok(decoded) => {
                 sizes::remember(&self.source, decoded.original_size);
-                let mut key = delivery.key;
+                let mut key = key;
                 // Cached under what a box of this size asks for, so that the
                 // picture finds it when it is mounted again.
-                if delivery.target.0 == UNBOUNDED || delivery.target.1 == UNBOUNDED {
-                    let fitted = decode_target(self.fit, delivery.target, decoded.original_size);
+                if target.0 == UNBOUNDED || target.1 == UNBOUNDED {
+                    let fitted = decode_target(self.fit, target, decoded.original_size);
                     key = self.source.cache_key(Some(fitted)).unwrap_or(key);
                 }
                 self.media.insert_cached(key, decoded.clone());
                 // The first decode guesses the size from the box alone. If the
                 // crop needs more pixels, keep the placeholder and ask again
                 // instead of showing a soft picture first.
-                if self.image.is_none() && self.original_size.is_none() {
-                    let need = decode_target(self.fit, delivery.target, decoded.original_size);
+                if self.image.is_none() && !informed {
+                    let need = decode_target(self.fit, target, decoded.original_size);
                     if !sharp_enough(decoded.image.size, decoded.original_size, need) {
                         self.original_size = Some(decoded.original_size);
                         self.revision.update(|r| *r = r.wrapping_add(1));
                         return;
                     }
                 }
-                self.delivered_target = Some(delivery.target);
+                self.delivered_target = Some(target);
                 let first_ready = self.image.is_none();
                 self.image = Some(decoded.image);
                 self.original_size = Some(decoded.original_size);
@@ -221,16 +263,26 @@ impl PictureInner {
         let sender = self.delivery.sender();
         let limits = self.limits;
         let cb_key = key.clone();
+        let informed = self.original_size.is_some();
         let callback = move |res: Result<DecodedImage, mara_media::MediaError>| {
-            let mapped = res.map_err(|err| SharedStr::from(err.to_string()));
-            sender.set(Some(DecodeDelivery {
-                generation,
+            let result = res.map_err(|err| SharedStr::from(err.to_string()));
+            let pixels = Payload::Pixels {
                 key: cb_key,
                 target,
-                result: mapped,
-            }));
+                informed,
+                result,
+            };
+            sender.set(Some(DecodeDelivery::new(generation, pixels)));
         };
         let handle = match &self.source {
+            PictureSource::Path(path) if !informed => {
+                let early = self.delivery.sender();
+                let on_size = move |size| {
+                    early.set(Some(DecodeDelivery::new(generation, Payload::Size(size))));
+                };
+                self.media
+                    .load_file_sized(path.clone(), Some(target), limits, on_size, callback)
+            }
             PictureSource::Path(path) => {
                 self.media
                     .load_file(path.clone(), Some(target), limits, callback)

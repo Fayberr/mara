@@ -111,6 +111,23 @@ impl MediaContext {
         self.loader.load_file(path, target, limits, callback)
     }
 
+    /// [`Self::load_file`] that tells the size from the header first.
+    pub(crate) fn load_file_sized<S, F>(
+        &self,
+        path: PathBuf,
+        target: Option<(u32, u32)>,
+        limits: DecodeLimits,
+        on_size: S,
+        callback: F,
+    ) -> LoadHandle
+    where
+        S: FnOnce((u32, u32)) + Send + 'static,
+        F: FnOnce(Result<DecodedImage, MediaError>) + Send + 'static,
+    {
+        self.loader
+            .load_file_sized(path, target, limits, on_size, callback)
+    }
+
     /// Queues an off-thread byte decode on the shared loader.
     pub fn load_bytes<F>(
         &self,

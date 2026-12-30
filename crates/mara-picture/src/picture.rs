@@ -354,7 +354,11 @@ impl IntoElement for Picture {
             let initial_source = untrack(|| source_fn());
             let (initial_image, initial_orig, initial_phase) = match &initial_source {
                 PictureSource::Image(img) => (Some(img.clone()), Some(img.size), LoadPhase::Ready),
-                _ => (None, sizes::remembered(&initial_source), LoadPhase::Loading),
+                _ => (
+                    None,
+                    sizes::known(&initial_source, &limits),
+                    LoadPhase::Loading,
+                ),
             };
             let delivery = cx.signal::<Option<DecodeDelivery>>(None);
             let phase = cx.signal(initial_phase);

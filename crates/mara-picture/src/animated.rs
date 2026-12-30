@@ -272,7 +272,7 @@ impl AnimInner {
         self.source = source.clone();
         self.animation = None;
         self.static_image = None;
-        self.remembered = sizes::remembered(&self.source);
+        self.remembered = sizes::known(&self.source, &self.limits);
         self.elapsed = Duration::ZERO;
         self.last_tick = None;
         self.error_message = None;

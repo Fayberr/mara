@@ -2,7 +2,7 @@ use crate::{DecodeLimits, DecodeOptions, DecodedImage, ImageKey, MediaError};
 use mara_scene::ImageId;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;

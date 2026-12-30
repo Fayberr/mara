@@ -26,6 +26,17 @@ fn png_bytes(width: u32, height: u32) -> Arc<[u8]> {
     out.into()
 }
 
+/// A PNG file of this size. The name must be used by one test alone.
+fn png_file(name: &str, width: u32, height: u32) -> PathBuf {
+    let path = temp_file(name);
+    std::fs::write(&path, png_bytes(width, height)).expect("write the picture");
+    path
+}
+
+fn temp_file(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("mara-{name}-{}.png", std::process::id()))
+}
+
 fn gif_bytes(width: u16, height: u16) -> Arc<[u8]> {
     let mut out = Vec::new();
     {
@@ -53,8 +64,10 @@ enum Content {
     Picture(Arc<[u8]>),
     Gif(Arc<[u8]>),
     GifFile(PathBuf),
-    /// 30 pixels of text with a picture under them.
-    Captioned(Arc<[u8]>),
+    PicturePath(PathBuf),
+    /// 30 pixels of text with a picture under them, from a file, so that its
+    /// size is not known before it is asked for.
+    Captioned(PathBuf),
 }
 
 #[derive(Clone, PartialEq)]
@@ -105,9 +118,12 @@ fn list(items: Vec<Item>) -> List {
                                 Content::GifFile(path) => {
                                     row.child(animated_picture(path).playing(|| false))
                                 }
-                                Content::Captioned(bytes) => row
+                                Content::PicturePath(path) => {
+                                    row.child(picture(path).context(context.clone()))
+                                }
+                                Content::Captioned(path) => row
                                     .child(mara_ui::row().height(30.0))
-                                    .child(picture(bytes).context(context.clone())),
+                                    .child(picture(path).context(context.clone())),
                             }
                         }))
                 },
@@ -348,7 +364,7 @@ fn a_gif_row_has_its_height_at_once_when_it_comes_back() {
 #[test]
 fn a_picture_arriving_in_the_partly_visible_top_row_grows_upward() {
     let mut items: Vec<Item> = (0..200).map(plain).collect();
-    items[99].content = Content::Captioned(png_bytes(200, 90));
+    items[99].content = Content::Captioned(png_file("top-row", 200, 90));
     let mut l = list(items);
     l.scroll.scroll_to_index(100);
     l.app.advance(50);
@@ -364,6 +380,7 @@ fn a_picture_arriving_in_the_partly_visible_top_row_grows_upward() {
             .is_some_and(|b| b.height == 120.0)
     });
     assert_eq!((l.bounds(99).y, l.bounds(100).y), (-110.0, 10.0));
+    std::fs::remove_file(temp_file("top-row")).expect("remove");
 }
 
 /// Row 100 sits seven pixels above the view, so row 101 is the first shown
@@ -407,7 +424,9 @@ fn a_row_scrolled_to_stays_in_the_middle_while_pictures_load_around_it() {
         .map(|id| Item {
             id,
             content: match id {
-                98..=102 => Content::Captioned(png_bytes(200, 40 + id - 98)),
+                98..=102 => {
+                    Content::Captioned(png_file(&format!("middle-{id}"), 200, 40 + id - 98))
+                }
                 _ => Content::Plain(30.0),
             },
         })
@@ -431,6 +450,9 @@ fn a_row_scrolled_to_stays_in_the_middle_while_pictures_load_around_it() {
         "{}",
         l.app.tree()
     );
+    for id in 98..=102 {
+        std::fs::remove_file(temp_file(&format!("middle-{id}"))).expect("remove");
+    }
 }
 
 #[test]
@@ -612,4 +634,62 @@ fn resizing_a_mixed_list_matches_a_fresh_render_at_each_width() {
         "mixed list resize differed from fresh render:\n{}",
         diffs.join("\n")
     );
+}
+
+#[test]
+fn a_picture_from_bytes_has_its_height_before_any_decode() {
+    let l = list(vec![
+        Item {
+            id: 0,
+            content: Content::Picture(png_bytes(800, 320)),
+        },
+        plain(1),
+    ]);
+    assert_eq!(l.media.cache_len(), 0);
+    assert_eq!((l.bounds(0).height, l.bounds(1).y), (80.0, 80.0));
+}
+
+/// The most rows a list of 1000 pictures has mounted while they load, and what
+/// it settles at.
+fn mounted_while_loading(content: impl Fn(u32) -> Content) -> (usize, usize) {
+    let items = (0..1000)
+        .map(|id| Item {
+            id,
+            content: content(id),
+        })
+        .collect();
+    let mut l = list(items);
+    let count = |l: &List| (0..1000).filter(|&row| l.node(row).is_some()).count();
+    let mut most = count(&l);
+    for _ in 0..100 {
+        l.app.advance(16);
+        most = most.max(count(&l));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    (most, count(&l))
+}
+
+#[test]
+fn a_list_of_only_pictures_from_bytes_mounts_few_rows() {
+    let (most, settled) =
+        mounted_while_loading(|id| Content::Picture(png_bytes(200, 80 + id % 40)));
+    eprintln!("1000 byte pictures: at most {most} rows mounted, {settled} settled");
+    assert!(most <= 12 && settled <= 12, "{most} {settled}");
+}
+
+#[test]
+fn a_list_of_only_pictures_from_files_settles() {
+    let folder = std::env::temp_dir().join(format!("mara-list-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let path = |id: u32| folder.join(format!("{id}.png"));
+    for id in 0..1000 {
+        std::fs::write(path(id), png_bytes(200, 80 + id % 40)).expect("write");
+    }
+    let (most, settled) = mounted_while_loading(|id| Content::PicturePath(path(id)));
+    eprintln!("1000 file pictures: at most {most} rows mounted, {settled} settled");
+    for id in 0..1000 {
+        std::fs::remove_file(path(id)).expect("remove");
+    }
+    std::fs::remove_dir(&folder).expect("remove folder");
+    assert!(settled <= 12, "{settled}");
 }
