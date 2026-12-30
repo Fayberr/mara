@@ -3,6 +3,7 @@ use mara_types::SharedStr;
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Default byte budget for [`ImageCache`] (32 MB).
 pub const DEFAULT_CACHE_BYTES: usize = 32 * 1024 * 1024;
@@ -169,6 +170,35 @@ impl ImageCache {
         self.map.insert(key, idx);
         self.push_front(idx);
         self.evict_to_fit();
+    }
+
+    /// Looks up an image without marking it used.
+    pub fn peek(&self, key: &ImageKey) -> Option<&DecodedImage> {
+        let idx = *self.map.get(key)?;
+        self.nodes[idx].as_ref().map(|node| &node.value)
+    }
+
+    /// Drops entries whose pixels nothing else holds, least recently used
+    /// first, until `bytes` are freed or none are left. Returns what was freed.
+    pub fn evict_unshared(&mut self, bytes: usize) -> usize {
+        let mut freed = 0;
+        let mut next = self.tail;
+        while freed < bytes {
+            let Some(idx) = next else {
+                break;
+            };
+            let Some(node) = self.nodes[idx].as_ref() else {
+                break;
+            };
+            next = node.prev;
+            if Arc::strong_count(&node.value.image.pixels) > 1 {
+                continue;
+            }
+            freed = freed.saturating_add(node.bytes);
+            let key = node.key.clone();
+            self.remove(&key);
+        }
+        freed
     }
 
     /// Removes a specific entry from the cache.

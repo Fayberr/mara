@@ -106,19 +106,22 @@ pub fn decode_file(
     path: impl AsRef<Path>,
     options: &DecodeOptions,
 ) -> Result<DecodedImage, MediaError> {
-    let path = path.as_ref();
+    decode_bytes(&read_file(path.as_ref(), &options.limits)?, options)
+}
+
+/// The bytes of an image file, if it is not larger than allowed.
+pub(crate) fn read_file(path: &Path, limits: &DecodeLimits) -> Result<Vec<u8>, MediaError> {
     let meta = fs::metadata(path)?;
-    if meta.len() > options.limits.max_file_bytes {
+    if meta.len() > limits.max_file_bytes {
         return Err(MediaError::LimitExceeded {
             message: format!(
                 "file size {} bytes exceeds limit {} bytes",
                 meta.len(),
-                options.limits.max_file_bytes
+                limits.max_file_bytes
             ),
         });
     }
-    let bytes = fs::read(path)?;
-    decode_bytes(&bytes, options)
+    Ok(fs::read(path)?)
 }
 
 pub(crate) fn finalize_pixels(

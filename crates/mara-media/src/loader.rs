@@ -2,7 +2,7 @@ use crate::{DecodeLimits, DecodeOptions, DecodedImage, ImageKey, MediaError};
 use mara_scene::ImageId;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -14,6 +14,12 @@ pub const MAX_LOADER_THREADS: usize = 2;
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 type Callback = Box<dyn FnOnce(Result<DecodedImage, MediaError>) + Send + 'static>;
+type SizeCallback = Box<dyn FnOnce((u32, u32)) + Send + 'static>;
+
+/// Where one request stands.
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const CANCELLED: u8 = 2;
 
 #[derive(Clone)]
 enum Source {
@@ -33,8 +39,16 @@ impl Source {
 }
 
 struct Subscriber {
-    cancelled: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
+    /// Told the size from the header of a file before it is decoded.
+    on_size: Option<SizeCallback>,
     callback: Callback,
+}
+
+impl Subscriber {
+    fn cancelled(&self) -> bool {
+        self.state.load(Ordering::Acquire) == CANCELLED
+    }
 }
 
 struct Job {
@@ -46,6 +60,8 @@ struct Job {
 
 struct InFlight {
     job_id: u64,
+    /// A worker has taken it up.
+    started: bool,
     source: Source,
     subscribers: Vec<Subscriber>,
 }
@@ -69,7 +85,7 @@ struct Shared {
 /// Handle returned by [`ImageLoader`] to cancel a pending or in-flight request.
 #[derive(Clone, Debug)]
 pub struct LoadHandle {
-    cancelled: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
 }
 
 impl LoadHandle {
@@ -78,12 +94,20 @@ impl LoadHandle {
     /// If all subscribers for a queued job cancel before decoding starts, the decode is skipped.
     /// If decoding is already running, this subscriber's callback will not be invoked.
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        self.state.store(CANCELLED, Ordering::Release);
+    }
+
+    /// Cancels the request only if no worker has taken it up, so that no work
+    /// is thrown away. Returns whether it did.
+    pub fn cancel_if_queued(&self) -> bool {
+        self.state
+            .compare_exchange(QUEUED, CANCELLED, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
     }
 
     /// Whether [`Self::cancel`] has been called on this handle.
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
+        self.state.load(Ordering::Acquire) == CANCELLED
     }
 }
 
@@ -176,7 +200,7 @@ impl ImageLoader {
         let bytes = bytes.into();
         let key = ImageKey::hash(fnv1a_64(&bytes), target);
         let options = self.make_options(target, limits);
-        self.enqueue(key, Source::Bytes(bytes), options, Box::new(callback))
+        self.enqueue(key, Source::Bytes(bytes), options, None, Box::new(callback))
     }
 
     /// Queues decoding of an image file from disk.
@@ -195,7 +219,36 @@ impl ImageLoader {
         let path = path.into();
         let key = ImageKey::path(path.clone(), target);
         let options = self.make_options(target, limits);
-        self.enqueue(key, Source::File(path), options, Box::new(callback))
+        self.enqueue(key, Source::File(path), options, None, Box::new(callback))
+    }
+
+    /// Like [`Self::load_file`], but also calls `on_size` with the size read
+    /// from the header, see [`probe_size`](crate::probe_size), before the
+    /// pixels are decoded. It is not called if the header gives no size, or if
+    /// the request joins one that is already past its header.
+    pub fn load_file_sized<S, F>(
+        &self,
+        path: impl Into<PathBuf>,
+        target: Option<(u32, u32)>,
+        limits: DecodeLimits,
+        on_size: S,
+        callback: F,
+    ) -> LoadHandle
+    where
+        S: FnOnce((u32, u32)) + Send + 'static,
+        F: FnOnce(Result<DecodedImage, MediaError>) + Send + 'static,
+    {
+        let path = path.into();
+        let key = ImageKey::path(path.clone(), target);
+        let options = self.make_options(target, limits);
+        let on_size: Option<SizeCallback> = Some(Box::new(on_size));
+        self.enqueue(
+            key,
+            Source::File(path),
+            options,
+            on_size,
+            Box::new(callback),
+        )
     }
 
     fn make_options(&self, target: Option<(u32, u32)>, limits: DecodeLimits) -> DecodeOptions {
@@ -212,14 +265,16 @@ impl ImageLoader {
         key: ImageKey,
         source: Source,
         options: DecodeOptions,
+        on_size: Option<SizeCallback>,
         callback: Callback,
     ) -> LoadHandle {
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let status = Arc::new(AtomicU8::new(QUEUED));
         let handle = LoadHandle {
-            cancelled: Arc::clone(&cancelled),
+            state: Arc::clone(&status),
         };
         let sub = Subscriber {
-            cancelled,
+            state: status,
+            on_size,
             callback,
         };
 
@@ -234,6 +289,9 @@ impl ImageLoader {
             if let Some(bucket) = state.inflight.get_mut(&key)
                 && let Some(entry) = bucket.iter_mut().find(|e| e.source.same_content(&source))
             {
+                if entry.started {
+                    sub.state.store(STARTED, Ordering::Release);
+                }
                 entry.subscribers.push(sub);
                 return handle;
             }
@@ -244,6 +302,7 @@ impl ImageLoader {
                 .or_default()
                 .push(InFlight {
                     job_id,
+                    started: false,
                     source: source.clone(),
                     subscribers: vec![sub],
                 });
@@ -279,7 +338,7 @@ impl ImageLoader {
                             let _ = h.join();
                         }
                         for s in subs {
-                            if !s.cancelled.load(Ordering::Acquire) {
+                            if !s.cancelled() {
                                 (s.callback)(Err(MediaError::Decode {
                                     format: None,
                                     message: format!("failed to spawn decode thread: {err}"),
@@ -312,7 +371,7 @@ impl Drop for ImageLoader {
             let handles = std::mem::take(&mut state.handles);
             drop(state);
             for sub in cancelled_subs {
-                if !sub.cancelled.load(Ordering::Acquire) {
+                if !sub.cancelled() {
                     (sub.callback)(Err(MediaError::Cancelled));
                 }
             }
@@ -354,12 +413,20 @@ fn worker_loop(shared: Arc<Shared>) {
             let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
             let should_skip = state
                 .inflight
-                .get(&job.key)
-                .and_then(|bucket| bucket.iter().find(|e| e.job_id == job.job_id))
+                .get_mut(&job.key)
+                .and_then(|bucket| bucket.iter_mut().find(|e| e.job_id == job.job_id))
                 .is_none_or(|e| {
-                    e.subscribers
-                        .iter()
-                        .all(|s| s.cancelled.load(Ordering::Acquire))
+                    // Marked first: what is not cancelled by now stays wanted.
+                    e.started = true;
+                    for sub in &e.subscribers {
+                        let _ = sub.state.compare_exchange(
+                            QUEUED,
+                            STARTED,
+                            Ordering::AcqRel,
+                            Ordering::Acquire,
+                        );
+                    }
+                    e.subscribers.iter().all(Subscriber::cancelled)
                 });
             if should_skip {
                 take_inflight(&mut state.inflight, &job.key, job.job_id);
@@ -374,7 +441,12 @@ fn worker_loop(shared: Arc<Shared>) {
 
         let result = match &job.source {
             Source::Bytes(bytes) => crate::decode_bytes(bytes, &job.options),
-            Source::File(path) => crate::decode_file(path, &job.options),
+            Source::File(path) => {
+                crate::decode::read_file(path, &job.options.limits).and_then(|bytes| {
+                    deliver_size(&shared, &job, &bytes);
+                    crate::decode_bytes(&bytes, &job.options)
+                })
+            }
         };
 
         let subscribers = {
@@ -385,7 +457,7 @@ fn worker_loop(shared: Arc<Shared>) {
         // Invoke callbacks outside the mutex so callbacks may re-enter ImageLoader.
         let active_subs: Vec<Subscriber> = subscribers
             .into_iter()
-            .filter(|sub| !sub.cancelled.load(Ordering::Acquire))
+            .filter(|sub| !sub.cancelled())
             .collect();
         let last_idx = active_subs.len().checked_sub(1);
         match (result, last_idx) {
@@ -408,6 +480,34 @@ fn worker_loop(shared: Arc<Shared>) {
                 }
             }
             (_, None) => {}
+        }
+    }
+}
+
+/// Tells those who asked for it what the header says.
+fn deliver_size(shared: &Shared, job: &Job, bytes: &[u8]) {
+    let waiting: Vec<SizeCallback> = {
+        let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .inflight
+            .get_mut(&job.key)
+            .and_then(|bucket| bucket.iter_mut().find(|e| e.job_id == job.job_id))
+            .map(|entry| {
+                entry
+                    .subscribers
+                    .iter_mut()
+                    .filter(|sub| !sub.cancelled())
+                    .filter_map(|sub| sub.on_size.take())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    if waiting.is_empty() {
+        return;
+    }
+    if let Some(size) = crate::probe_size(bytes, &job.options.limits) {
+        for on_size in waiting {
+            on_size(size);
         }
     }
 }
@@ -514,6 +614,7 @@ mod tests {
             forced_key.clone(),
             Source::Bytes(red),
             opts_r,
+            None,
             Box::new(move |res| red_tx.send(res.unwrap()).unwrap()),
         );
 
@@ -522,6 +623,7 @@ mod tests {
             forced_key.clone(),
             Source::Bytes(Arc::clone(&blue)),
             opts_b1,
+            None,
             Box::new(move |res| blue1_tx.send(res.unwrap()).unwrap()),
         );
 
@@ -531,6 +633,7 @@ mod tests {
             forced_key.clone(),
             Source::Bytes(blue),
             opts_b2,
+            None,
             Box::new(move |res| blue2_tx.send(res.unwrap()).unwrap()),
         );
 
@@ -540,6 +643,7 @@ mod tests {
             forced_key.clone(),
             Source::Bytes(blue_copy),
             opts_b3,
+            None,
             Box::new(move |res| blue3_tx.send(res.unwrap()).unwrap()),
         );
 
@@ -594,13 +698,14 @@ mod tests {
         started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
 
         let forced_key = ImageKey::hash(0x1234_5678, None);
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancelled_cb = Arc::clone(&cancelled);
         let opts_a = loader.make_options(None, DecodeLimits::default());
         let h_a = loader.enqueue(
             forced_key.clone(),
             Source::Bytes(solid_png(255, 0, 0)),
             opts_a,
+            None,
             Box::new(move |_| cancelled_cb.store(true, Ordering::Release)),
         );
         h_a.cancel();
@@ -611,6 +716,7 @@ mod tests {
             forced_key,
             Source::Bytes(solid_png(0, 255, 0)),
             opts_b,
+            None,
             Box::new(move |res| tx.send(res.unwrap()).unwrap()),
         );
 

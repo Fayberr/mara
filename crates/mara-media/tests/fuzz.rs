@@ -5,7 +5,7 @@ use common::{
 };
 use gif::{DisposalMethod, Repeat};
 use image_webp::ColorType as WebpColorType;
-use mara_media::{Animation, DecodeLimits, DecodeOptions, decode_bytes};
+use mara_media::{Animation, DecodeLimits, DecodeOptions, decode_bytes, probe_size};
 use mara_scene::ImageId;
 use std::time::Duration;
 
@@ -121,6 +121,7 @@ fn fuzz_truncated_and_bitflipped_inputs_never_panic() {
         // Every prefix truncation up to min(len, 160) plus sampled longer prefixes.
         for len in 0..seed.len().min(160) {
             let _ = decode_bytes(&seed[..len], &opts);
+            let _ = probe_size(&seed[..len], &opts.limits);
             let _ = decode_bytes(&seed[..len], &opts_scaled);
             if let Ok(mut anim) = Animation::from_bytes(&seed[..len], ImageId(1), None, limits) {
                 let _ = anim.frame_at(Duration::from_millis(0));
@@ -143,6 +144,7 @@ fn fuzz_truncated_and_bitflipped_inputs_never_panic() {
                 mutated.truncate(new_len);
             }
             let _ = decode_bytes(&mutated, &opts);
+            let _ = probe_size(&mutated, &opts.limits);
             let _ = decode_bytes(&mutated, &opts_scaled);
             if let Ok(mut anim) = Animation::from_bytes(mutated, ImageId(2), None, limits) {
                 let _ = anim.frame_at(Duration::from_millis(0));
