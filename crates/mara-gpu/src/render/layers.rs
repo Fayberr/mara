@@ -232,12 +232,18 @@ impl<D: Device> Renderer<D> {
             if rect.is_empty() {
                 return Ok(());
             }
-            let node = self.clip_record(
-                context.node,
-                layer.clip.as_ref(),
-                rect,
-                fractional.then_some(layer.bounds),
-            )?;
+            let desc = self.plans[start - 1].descendants;
+            let edges = fractional.then_some(layer.bounds);
+            if ops.len() >= 2
+                && (layer.clip.is_some() || edges.is_some())
+                && desc.halo == 0
+                && !desc.unlimited
+                && self.try_rim_group(layer, ops, start, context, rect, edges, glyphs)?
+            {
+                self.pinned.truncate(pinned);
+                return Ok(());
+            }
+            let node = self.clip_record(context.node, layer.clip.as_ref(), rect, edges)?;
             let inner = Context {
                 clip: rect,
                 node,

@@ -16,6 +16,7 @@ mod path;
 mod pool;
 mod project;
 mod records;
+mod rim;
 mod video;
 
 use std::collections::HashMap;
@@ -162,6 +163,7 @@ pub(crate) struct Renderer<D: Device> {
     /// Path clips of live records and the record naming each, kept in the
     /// atlas across submissions.
     pinned: Vec<(MaskKey, u32)>,
+    rim_live_bytes: u64,
     source: SourceId,
     viewport: IntRect,
     epoch: u64,
@@ -195,6 +197,7 @@ impl<D: Device> Renderer<D> {
             stack: Vec::new(),
             ancestors: Vec::new(),
             pinned: Vec::new(),
+            rim_live_bytes: 0,
             source: 0,
             viewport: geom::EMPTY,
             epoch: 0,
@@ -633,6 +636,19 @@ impl<D: Device> Renderer<D> {
                         continue;
                     }
                     self.rect(op, context)?;
+                    if !context.opaque
+                        && context.node == NONE
+                        && image.is_empty()
+                        && matches!(op.brush, Brush::Solid(c) if c.a >= 1.0)
+                        && op.transform == mara_types::Affine::IDENTITY
+                        && op.shape.radii == mara_types::Corners::ZERO
+                        && op.shape.rect.x.fract() == 0.0
+                        && op.shape.rect.y.fract() == 0.0
+                        && op.shape.rect.width.fract() == 0.0
+                        && op.shape.rect.height.fract() == 0.0
+                    {
+                        image = geom::bounds(op.shape.rect);
+                    }
                 }
                 Op::Border(op) => self.border(op, None, context)?,
                 Op::Shadow(op) => {

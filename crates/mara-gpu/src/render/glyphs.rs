@@ -1,7 +1,10 @@
 //! The atlases: glyph coverage and path masks in an R8 texture, subpixel and
 //! color glyphs in a BGRA one.
 
+use std::collections::HashMap;
+
 use mara_scene::{GlyphBitmap, GlyphFormat, GlyphKey, GlyphSource};
+use mara_types::IntRect;
 
 use super::atlas::{Atlas, Full};
 use super::path::MaskKey;
@@ -29,10 +32,89 @@ pub(crate) enum Key {
     Mask(MaskKey),
 }
 
+/// Per-64x64-tile summary of a rasterized path mask (`0` empty, `1` full, `2` rim).
+#[derive(Clone, Debug)]
+pub(crate) struct MaskTiles {
+    pub(crate) rect: IntRect,
+    pub(crate) tile: i32,
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    pub(crate) kinds: Vec<u8>,
+}
+
+impl MaskTiles {
+    fn from_alpha(rect: IntRect, alpha: &[u8], tile: i32) -> Self {
+        let cols = ((rect.width + tile - 1) / tile).max(0) as usize;
+        let rows = ((rect.height + tile - 1) / tile).max(0) as usize;
+        let w = rect.width as usize;
+        let mut kinds = Vec::with_capacity(cols * rows);
+        for tr in 0..rows {
+            let y0 = (tr as i32 * tile) as usize;
+            let y1 = ((tr as i32 + 1) * tile).min(rect.height) as usize;
+            for tc in 0..cols {
+                let x0 = (tc as i32 * tile) as usize;
+                let x1 = ((tc as i32 + 1) * tile).min(rect.width) as usize;
+                let mut seen_full = false;
+                let mut rim = false;
+                'cell: for y in y0..y1 {
+                    for &a in &alpha[y * w + x0..y * w + x1] {
+                        if a == 255 {
+                            seen_full = true;
+                        } else if a != 0 {
+                            rim = true;
+                            break 'cell;
+                        }
+                    }
+                }
+                kinds.push(if rim {
+                    2
+                } else if seen_full {
+                    1
+                } else {
+                    0
+                });
+            }
+        }
+        Self {
+            rect,
+            tile,
+            cols,
+            rows,
+            kinds,
+        }
+    }
+
+    pub(crate) fn has_rim(&self) -> bool {
+        self.kinds.contains(&2)
+    }
+
+    pub(crate) fn kind_of(&self, cell: IntRect) -> u8 {
+        if cell.right() <= self.rect.x
+            || cell.x >= self.rect.right()
+            || cell.bottom() <= self.rect.y
+            || cell.y >= self.rect.bottom()
+        {
+            return 0;
+        }
+        let rx = cell.x - self.rect.x;
+        let ry = cell.y - self.rect.y;
+        if rx < 0 || ry < 0 {
+            return 2;
+        }
+        let c0 = (rx / self.tile) as usize;
+        let r0 = (ry / self.tile) as usize;
+        if c0 >= self.cols || r0 >= self.rows {
+            return 0;
+        }
+        self.kinds[r0 * self.cols + c0]
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Atlases {
     pub(crate) mask: Atlas<Key, Option<Slot>>,
     pub(crate) color: Atlas<Key, Option<Slot>>,
+    pub(crate) mask_tiles: HashMap<MaskKey, MaskTiles>,
 }
 
 /// An atlas that has no room for a new entry.
@@ -65,6 +147,7 @@ impl Atlases {
             // Coverage takes a byte per texel, color and subpixel glyphs four.
             mask: Atlas::new(device, Format::R8, 1024, 512, 4096)?,
             color: Atlas::new(device, Format::Bgra8, 1024, 256, 2048)?,
+            mask_tiles: HashMap::new(),
         })
     }
 
@@ -80,10 +163,12 @@ impl Atlases {
     pub(crate) fn clear(&mut self) {
         self.mask.clear();
         self.color.clear();
+        self.mask_tiles.clear();
     }
 
     /// Drops every entry and the memory either atlas grew into.
     pub(crate) fn shrink<D: Device>(&mut self, device: &mut D) -> Result<(), GpuError> {
+        self.mask_tiles.clear();
         self.mask.shrink(device)?;
         self.color.shrink(device)
     }
@@ -173,6 +258,11 @@ impl Atlases {
             &alpha,
             width as usize,
         );
+        if self.mask_tiles.len() >= 256 {
+            self.mask_tiles.clear();
+        }
+        self.mask_tiles
+            .insert(key.clone(), MaskTiles::from_alpha(key.rect, &alpha, 64));
         let slot = Slot {
             x,
             y,
