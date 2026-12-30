@@ -9,8 +9,9 @@
 
 use super::bounds::Bounds;
 use super::region::Region;
-use super::update::{Move, around};
-use super::{Frame, Kind};
+use super::update::{Move, Update, around};
+use super::{Damage, Frame, Kind};
+use std::cmp::Ordering;
 
 /// Smallest area worth moving.
 const MIN_AREA: f64 = 64.0 * 64.0;
@@ -18,9 +19,9 @@ const MIN_AREA: f64 = 64.0 * 64.0;
 const CANDIDATES: usize = 3;
 /// Operations asked how far they moved.
 const SAMPLES: usize = 64;
-/// Above this share of the area, repainting it whole is as cheap as copying.
-/// Copying costs a small fraction of painting, per pixel.
-const WORTHWHILE: f64 = 0.8;
+/// Copying pixels is cheaper than rasterizing them. Reserve one fifth of
+/// their raster cost for the copy, matching the old 80% repaint threshold.
+const COPY_COST: f64 = 0.2;
 /// No partner.
 const NONE: usize = usize::MAX;
 
@@ -48,8 +49,9 @@ impl Scratch {
         old: &Frame,
         new: &Frame,
         damage: &Region,
+        plain: Damage,
         window: Bounds,
-    ) -> Option<(Move, Region)> {
+    ) -> Option<Update> {
         let area = |&(_, j): &(usize, usize)| match new.ops[j].kind {
             Kind::Push(id) => new.layer(id).solid.intersect(window).area(),
             _ => 0.0,
@@ -66,8 +68,15 @@ impl Scratch {
             .sort_unstable_by(|a, b| area(b).total_cmp(&area(a)));
         for index in 0..self.pairs.len().min(CANDIDATES) {
             let (i, j) = self.pairs[index];
-            if let Some(found) = self.attempt(old, new, (i, j), damage, window) {
-                return Some(found);
+            if let Some((moved, repaint)) = self.attempt(old, new, (i, j), damage, window) {
+                let damage = repaint.finish(window);
+                let copy = Bounds::from_pixels(moved.area).area() * COPY_COST;
+                if damage.painted_area(window) + copy < plain.painted_area(window) {
+                    return Some(Update {
+                        moved: Some(moved),
+                        damage,
+                    });
+                }
             }
         }
         None
@@ -119,7 +128,7 @@ impl Scratch {
         let source = dest.translate(-by[0], -by[1]);
 
         self.match_all(old, new, by, (source, dest));
-        let paint = self.leftover(old, new, by, (source, dest), region)?;
+        let paint = self.leftover(old, new, by, (source, dest), region);
 
         let mut damage = outside(damage, region);
         for &rect in paint.bounds() {
@@ -148,7 +157,11 @@ impl Scratch {
                 self.index.push((record.key.hash, index));
             }
         }
-        self.index.sort_unstable();
+        let position = |index: usize| old.ops[index].key.at();
+        self.index.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| position_order(position(a.1), position(b.1)))
+        });
         self.votes.clear();
         let (width, height) = (within.right - within.left, within.bottom - within.top);
         let inside = new.mate(j) - j - 1;
@@ -157,17 +170,36 @@ impl Scratch {
             if !record.key.movable || matches!(record.kind, Kind::Pop(_)) {
                 continue;
             }
-            let start = self.index.partition_point(|e| e.0 < record.key.hash);
-            for &(_, other) in self.index[start..]
+            let hash = record.key.hash;
+            let start = self.index.partition_point(|e| e.0 < hash);
+            let end = start + self.index[start..].partition_point(|e| e.0 == hash);
+            let matches = &self.index[start..end];
+            let at = record.key.at();
+            let split = matches.partition_point(|e| position_order(position(e.1), at).is_lt());
+            if matches[split..]
                 .iter()
-                .take_while(|e| e.0 == record.key.hash)
-                .take(8)
+                .take_while(|e| position(e.1) == at)
+                .any(|&(_, other)| {
+                    record
+                        .key
+                        .same_shape(&old.ops[other].key, &new.content, &old.content)
+                })
+            {
+                // Repeated art can also match another row, but this drawing
+                // already has a counterpart at its current position.
+                continue;
+            }
+            // Sample near the drawing in both directions. Taking the first
+            // matches in paint order favors the earliest repeated rows.
+            for &(_, other) in matches[..split]
+                .iter()
+                .rev()
+                .take(4)
+                .chain(matches[split..].iter().take(4))
             {
                 let before = &old.ops[other].key;
-                let by = [
-                    record.key.at()[0] - before.at()[0],
-                    record.key.at()[1] - before.at()[1],
-                ];
+                let before_at = position(other);
+                let by = [at[0] - before_at[0], at[1] - before_at[1]];
                 let whole = by[0].fract() == 0.0 && by[1].fract() == 0.0;
                 if !whole
                     || by == [0.0; 2]
@@ -186,7 +218,11 @@ impl Scratch {
         }
         self.votes
             .iter()
-            .max_by_key(|v| v.1)
+            .max_by(|a, b| {
+                let distance = |v: [f64; 2]| v[0].abs() + v[1].abs();
+                a.1.cmp(&b.1)
+                    .then_with(|| distance(b.0).total_cmp(&distance(a.0)))
+            })
             .filter(|v| v.1 >= 2)
             .map(|v| v.0)
     }
@@ -276,8 +312,7 @@ impl Scratch {
         }
     }
 
-    /// What the copy does not get right inside `region`. `None` if that is
-    /// most of it.
+    /// What the copy does not get right inside `region`.
     fn leftover(
         &self,
         old: &Frame,
@@ -285,7 +320,7 @@ impl Scratch {
         by: [f64; 2],
         (source, dest): (Bounds, Bounds),
         region: Bounds,
-    ) -> Option<Region> {
+    ) -> Region {
         let mut paint = Region::default();
         for strip in around(region.to_pixels(), dest.to_pixels()) {
             paint.add(Bounds::from_pixels(strip));
@@ -340,8 +375,20 @@ impl Scratch {
             }
         }
         paint.coalesce();
-        (paint.painted_area() <= region.area() * WORTHWHILE).then_some(paint)
+        paint
     }
+}
+
+fn position_order(a: [f64; 2], b: [f64; 2]) -> Ordering {
+    // Both signs of zero denote the same position.
+    let coordinate = |a: f64, b: f64| {
+        if a == b {
+            Ordering::Equal
+        } else {
+            a.total_cmp(&b)
+        }
+    };
+    coordinate(a[0], b[0]).then_with(|| coordinate(a[1], b[1]))
 }
 
 /// `damage` without what lies in `region`.

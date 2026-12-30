@@ -72,23 +72,14 @@ impl DamageTracker {
             let mut damage = Region::default();
             self.previous.propagate(&mut damage, window);
             self.current.propagate(&mut damage, window);
-            let moved = moves
+            let plain = damage.finish(window);
+            moves
                 .then(|| {
                     self.scroll
-                        .find(&self.previous, &self.current, &damage, window)
+                        .find(&self.previous, &self.current, &damage, plain, window)
                 })
-                .flatten();
-            match moved {
-                Some((moved, repaint)) => match repaint.finish(window) {
-                    // Repainting everything leaves nothing to copy for.
-                    Damage::Full => Update::repaint(Damage::Full),
-                    damage => Update {
-                        moved: Some(moved),
-                        damage,
-                    },
-                },
-                None => Update::repaint(damage.finish(window)),
-            }
+                .flatten()
+                .unwrap_or_else(|| Update::repaint(plain))
         } else {
             Update::repaint(Damage::None)
         };

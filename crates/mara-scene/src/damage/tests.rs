@@ -521,6 +521,89 @@ fn a_scrolled_cropped_picture_is_copied_with_its_list() {
     assert!(!covered(update.damage, (60, 50), SIZE), "{update:?}");
 }
 
+fn repeated_feed(scroll: i32, revision: u64) -> Scene {
+    let area = box_at(0.0, 0.0, 200.0, 150.0);
+    let mut scene = scene([
+        Op::PushLayer(Layer::new(area)),
+        Op::Rect(RectOp::new(area, Color::WHITE)),
+    ]);
+    for row in 0..13 {
+        let y = (row * 12 - scroll) as f32;
+        scene.push(Op::Rect(RectOp::new(
+            box_at(20.0, y + 3.0, 142.0, 5.0),
+            Color::BLACK,
+        )));
+        scene.push(Op::Rect(RectOp::new(
+            box_at(30.0, y + 9.0, 102.0, 2.0),
+            Color::BLACK,
+        )));
+    }
+    for (id, y) in [(1, 38), (2, 94)] {
+        scene.push(Op::Image(ImageOp::new(
+            Image::new(
+                ImageId(id),
+                (1, 1),
+                revision,
+                [0xff00_0000 | revision as u32],
+            ),
+            box_at(170.0, (y - scroll) as f32, 12.0, 7.0),
+        )));
+    }
+    scene.push(Op::Rect(RectOp::new(
+        box_at(0.0, 0.0, 200.0, 16.0),
+        Color::rgb8(35, 40, 45),
+    )));
+    scene.pop_layer();
+    scene
+}
+
+#[test]
+fn animated_images_in_a_stationary_repeated_feed_only_damage_the_images() {
+    let mut tracker = DamageTracker::new();
+    tracker.update_scrolling(&repeated_feed(0, 1));
+    let update = tracker.update_scrolling(&repeated_feed(0, 2));
+    assert_eq!(
+        update,
+        Update::repaint(Damage::from_rects([
+            IntRect::new(169, 37, 14, 9),
+            IntRect::new(169, 93, 14, 9),
+        ]))
+    );
+}
+
+#[test]
+fn repeated_feed_still_copies_when_scrolling_with_a_sticky_header_and_animating_images() {
+    let mut tracker = DamageTracker::new();
+    tracker.update_scrolling(&repeated_feed(0, 1));
+    let update = tracker.update_scrolling(&repeated_feed(5, 2));
+    assert_eq!(update.moved.map(|m| m.dy), Some(-5), "{update:?}");
+    let area: i32 = update.damage.rects(SIZE).map(|r| r.width * r.height).sum();
+    // The sticky header, exposed strip and changed images need repainting.
+    assert!(area <= 4_852, "painted {area} pixels: {update:?}");
+}
+
+#[test]
+fn small_moving_items_do_not_justify_copying_a_whole_layer() {
+    let frame = |by: f32| {
+        let area = box_at(0.0, 0.0, 200.0, 150.0);
+        scene([
+            Op::PushLayer(Layer::new(area)),
+            Op::Rect(RectOp::new(area, Color::WHITE)),
+            rect(20.0, 40.0 - by, Color::BLACK),
+            rect(30.0, 60.0 - by, Color::BLACK),
+            Op::PopLayer,
+        ])
+    };
+    let before = frame(0.0);
+    let after = frame(4.0);
+    let mut tracker = DamageTracker::new();
+    tracker.update_scrolling(&before);
+    assert_eq!(
+        tracker.update_scrolling(&after),
+        Update::repaint(diff(&before, &after))
+    );
+}
+
 #[test]
 fn damage_that_overlaps_is_joined_so_no_pixel_is_painted_twice_for_nothing() {
     // A box and the place it moved to, mostly on top of each other.

@@ -57,6 +57,15 @@ impl Damage {
         }
         rects.rects.into_iter().take(usize::from(rects.len))
     }
+
+    /// Area of finalized damage. Overlapping rectangles are painted separately.
+    pub(super) fn painted_area(&self, window: Bounds) -> f64 {
+        match self {
+            Self::None => 0.0,
+            Self::Full => window.area(),
+            Self::Rects(rects) => rects.iter().map(|&r| Bounds::from_pixels(r).area()).sum(),
+        }
+    }
 }
 
 /// Inline storage for up to eight integer damage rectangles.
@@ -170,11 +179,6 @@ impl Region {
                 None => i += 1,
             }
         }
-    }
-
-    /// The pixels painting every rectangle once costs.
-    pub(super) fn painted_area(&self) -> f64 {
-        self.bounds().iter().map(|rect| rect.area()).sum()
     }
 
     pub(super) fn finish(self, window: Bounds) -> Damage {
