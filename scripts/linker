@@ -1,0 +1,8 @@
+#!/bin/sh
+# The C compiler driver as the linker, with lld where it is installed.
+# On ARM64 Linux rustc links with GNU ld, which needs about five times the work of lld for a Mara
+# app, and the link is most of a rebuild after a small edit. Without lld this changes nothing.
+if command -v ld.lld >/dev/null 2>&1; then
+    exec cc "$@" -fuse-ld=lld
+fi
+exec cc "$@"

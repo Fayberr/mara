@@ -415,3 +415,50 @@ fn scaffold_creates_valid_project_and_config_round_trips() {
     assert_eq!(cfg.deep_link_scheme.as_deref(), Some("myapp"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn scaffolded_linker_uses_lld_only_where_it_is_installed() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("linker");
+    let project = dir.join("app");
+    create_project(&ScaffoldOptions {
+        name: "App".into(),
+        dir: project.clone(),
+        mara_path: None,
+        mara_git: None,
+        company: "Acme".into(),
+        description: "Sample app".into(),
+        app_id: None,
+        scheme: None,
+    })
+    .expect("scaffold");
+    let config = fs::read_to_string(project.join(".cargo/config.toml")).unwrap();
+    assert!(
+        config.contains("\n[target.aarch64-unknown-linux-gnu]\nlinker = \".cargo/linker.sh\""),
+        "{config}"
+    );
+
+    // A PATH that holds only stand-ins: `cc` prints what it is given.
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let tool = |name: &str, body: &str| {
+        let path = bin.join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    tool("cc", "#!/bin/sh\necho \"$@\"\n");
+    let link = || {
+        let out = std::process::Command::new(project.join(".cargo/linker.sh"))
+            .args(["a.o", "-o", "a b"])
+            .env("PATH", &bin)
+            .output()
+            .expect("the linker script runs");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(link(), "a.o -o a b\n");
+    tool("ld.lld", "#!/bin/sh\n");
+    assert_eq!(link(), "a.o -o a b -fuse-ld=lld\n");
+    let _ = fs::remove_dir_all(&dir);
+}

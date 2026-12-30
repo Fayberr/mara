@@ -89,19 +89,7 @@ strip = true
     );
     write_file(&dir.join("Cargo.toml"), &cargo_toml)?;
 
-    let cargo_cfg = r#"# Faster linking during development (see docs/GUIDE.md, "Live reload").
-# Uncomment the block matching your host OS if lld is installed.
-#
-# [target.x86_64-unknown-linux-gnu]
-# rustflags = ["-C", "link-arg=-fuse-ld=lld"]
-#
-# [target.aarch64-unknown-linux-gnu]
-# rustflags = ["-C", "link-arg=-fuse-ld=lld"]
-#
-# [target.x86_64-pc-windows-msvc]
-# rustflags = ["-C", "linker=lld-link"]
-"#;
-    write_file(&dir.join(".cargo/config.toml"), cargo_cfg)?;
+    write_cargo_config(dir)?;
 
     let cfg = ShipConfig {
         name: opts.name.clone(),
@@ -210,6 +198,37 @@ fn counter_updates_and_passes_lint() {{
     write_file(&dir.join(".gitignore"), gitignore)?;
 
     Ok(())
+}
+
+/// The script Mara's own repository links with, so that the two cannot drift apart.
+#[cfg(unix)]
+const LINKER: &str = include_str!("../../../scripts/linker");
+
+fn write_cargo_config(dir: &Path) -> Result<(), String> {
+    #[allow(unused_mut)]
+    let mut config = String::from(
+        "# Faster linking during development (see docs/GUIDE.md, \"Build speed\").\n\
+         # On Windows, uncomment if lld is installed:\n\
+         #\n\
+         # [target.x86_64-pc-windows-msvc]\n\
+         # rustflags = [\"-C\", \"linker=lld-link\"]\n",
+    );
+    // A script needs its executable bit, which only a Unix system can set.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(".cargo/linker.sh");
+        write_file(&script, LINKER)?;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("failed to make {} executable: {e}", script.display()))?;
+        config.push_str(
+            "\n# ARM64 Linux: links with lld when it is installed, as before when it is not.\n\
+             # x86-64 Linux needs nothing, rustc already uses lld there.\n\
+             [target.aarch64-unknown-linux-gnu]\n\
+             linker = \".cargo/linker.sh\"\n",
+        );
+    }
+    write_file(&dir.join(".cargo/config.toml"), &config)
 }
 
 fn write_file(path: &Path, content: &str) -> Result<(), String> {
