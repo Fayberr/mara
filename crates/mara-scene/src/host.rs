@@ -8,7 +8,8 @@ use crate::{GlyphSource, Scene};
 #[cfg(feature = "native-view")]
 pub mod native;
 use mara_types::{
-    Attention, ClipboardImage, CursorIcon, DragRequest, IntRect, Rect, SharedStr, WindowEvent,
+    Attention, ClickThrough, ClipboardImage, CursorIcon, DragRequest, EdgeReserve, FocusPolicy,
+    IntRect, MonitorPlacement, Rect, SharedStr, WindowEvent, WindowLayer,
 };
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -199,6 +200,20 @@ pub enum HostRequest {
     BringToFront,
     /// Asks the user to look at a window that is not in front.
     RequestAttention(Attention),
+    /// Controls whether pointer clicks hit the window or pass through below it.
+    SetClickThrough(ClickThrough),
+    /// Controls whether the window accepts keyboard focus.
+    SetFocusPolicy(FocusPolicy),
+    /// Controls whether the window appears in the taskbar and Alt+Tab.
+    SetShowInTaskbar(bool),
+    /// Sets the window's stacking layer relative to normal windows.
+    SetLayer(WindowLayer),
+    /// Reserves or releases a screen edge for this window.
+    SetEdgeReserve(Option<EdgeReserve>),
+    /// Moves the window relative to a monitor corner, edge, or center.
+    PlaceOnMonitor(MonitorPlacement),
+    /// Requests a fresh monitor snapshot via `WindowEvent::MonitorsChanged`.
+    RefreshMonitors,
 }
 
 /// Where a custom title bar's parts are, so the OS can treat them natively.

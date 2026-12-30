@@ -406,6 +406,15 @@ pub enum WindowEvent {
     DataDrop(crate::DataDropEvent),
     /// An outgoing drag started with `HostRequest::StartDrag` finished.
     DragEnded(crate::DragResult),
+    /// The active windowing backend's capabilities for non-normal windows.
+    Capabilities(Box<crate::WindowCapabilities>),
+    /// Connected monitors, their bounds, work areas, or scales changed.
+    MonitorsChanged(Vec<crate::MonitorInfo>),
+    /// A requested non-normal window setting could not be honoured.
+    UnsupportedSetting {
+        setting: crate::WindowSetting,
+        reason: SharedStr,
+    },
     CloseRequested,
 }
 
