@@ -8,6 +8,7 @@ mod picture;
 mod sizes;
 mod source;
 mod svg_icon;
+mod target;
 mod viewer;
 
 pub use animated::{AnimatedPicture, animated_picture, animated_picture_rx};
