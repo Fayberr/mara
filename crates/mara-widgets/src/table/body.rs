@@ -1,16 +1,16 @@
 //! The rows: what a row is made of, selecting, and the keyboard.
 
 use super::column::Column;
-use super::{Grid, Label, Looks, PAD, Run, SelectMode, TableRow, view};
+use super::{Grid, Label, Looks, PAD, SelectMode, TableRow, view};
+use crate::cursor::{Cursor, RowKeys, Run};
 use crate::style::token;
 use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, memo, untrack};
 use mara_types::{Key, Point, PointerButton, SharedStr};
 use mara_ui::{
-    AccessDetail, Align, Element, Event, FocusExt, FocusHandle, Interactive, ListSignal, NodeRef,
-    Overflow, OverlayExt, PointerType, Role, Styled, column, each, row, virtual_list,
+    AccessDetail, Align, Element, Event, Interactive, ListSignal, NodeRef, Overflow, OverlayExt,
+    PointerType, Role, Styled, column, each, row, virtual_list,
 };
-use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -28,136 +28,30 @@ pub(super) struct Body<T, K> {
     pub label: Label<T>,
 }
 
-/// Where the keyboard is, and what all rows share.
+/// What all rows share.
 struct Rows<T, K> {
     body: Body<T, K>,
     columns: Rc<Vec<Column<T>>>,
     looks: Rc<Looks>,
-    /// The row the keyboard is on.
-    cursor: Signal<Option<K>>,
-    /// Its row element, for screen readers.
-    reported: Signal<Option<NodeRef>>,
-    /// Where the cursor's row was last seen, to find it again at once.
-    hint: Cell<usize>,
-    /// Where a range starts.
-    anchor: RefCell<Option<K>>,
-    focused: Signal<bool>,
-    list: FocusHandle,
+    pick: Cursor<K>,
     theme: Signal<Theme>,
 }
 
-impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> Rows<T, K> {
-    fn count(&self) -> usize {
-        self.body.rows.with_untracked(<[T]>::len)
-    }
+/// The table's rows by position, for the keyboard.
+struct Keys<T: 'static, K> {
+    rows: ListSignal<T>,
+    key: Rc<dyn Fn(&T) -> K>,
+}
 
-    fn key_at(&self, index: usize) -> Option<K> {
-        self.body
-            .rows
-            .with_untracked(|rows| rows.get(index).map(|item| (self.body.key)(item)))
-    }
-
-    /// Where the row with `key` is now, looking outward from `near`: at once
-    /// unless the list was resorted or much was added above it.
-    fn index_of(&self, key: &K, near: usize) -> Option<usize> {
-        self.body.rows.with_untracked(|rows| {
-            let is = |i: usize| {
-                rows.get(i)
-                    .is_some_and(|item| (self.body.key)(item) == *key)
-            };
-            let near = near.min(rows.len().saturating_sub(1));
-            (0..rows.len()).find_map(|d| {
-                let down = near + d;
-                if is(down) {
-                    return Some(down);
-                }
-                near.checked_sub(d).filter(|&up| is(up))
-            })
-        })
-    }
-
-    fn select(&self, keys: HashSet<K>) {
-        if self.body.selection.with_untracked(|now| *now != keys) {
-            self.body.selection.set(keys);
-        }
-    }
-
-    /// Selects from the anchor to row `index`.
-    fn select_range(&self, index: usize) {
-        let anchor = self.anchor.borrow().clone();
-        let from = anchor
-            .and_then(|key| self.index_of(&key, index))
-            .unwrap_or(index);
-        let (first, last) = (from.min(index), from.max(index));
-        let keys = self.body.rows.with_untracked(|rows| {
-            rows.iter()
-                .skip(first)
-                .take(last - first + 1)
-                .map(|item| (self.body.key)(item))
-                .collect()
+impl<T: 'static, K> RowKeys<K> for Keys<T, K> {
+    fn with_keys(&self, with: &mut dyn FnMut(usize, &dyn Fn(usize) -> Option<K>)) {
+        self.rows.with_untracked(|rows| {
+            with(rows.len(), &|i| rows.get(i).map(|item| (self.key)(item)));
         });
-        self.select(keys);
     }
+}
 
-    fn put_cursor(&self, index: usize, key: K) {
-        self.hint.set(index);
-        self.cursor.set(Some(key));
-    }
-
-    /// The keyboard goes to row `index`, selecting as its modifiers say.
-    fn go(&self, index: usize, extend: bool, keep: bool) {
-        let index = index.min(self.count().saturating_sub(1));
-        let Some(key) = self.key_at(index) else {
-            return;
-        };
-        // A range with no start yet starts where the keyboard was.
-        if extend && self.anchor.borrow().is_none() {
-            *self.anchor.borrow_mut() = untrack(|| self.cursor.get());
-        }
-        self.put_cursor(index, key.clone());
-        match self.body.mode {
-            SelectMode::None => {}
-            SelectMode::Single => self.select(HashSet::from([key])),
-            SelectMode::Multiple if extend => self.select_range(index),
-            SelectMode::Multiple if keep => {}
-            SelectMode::Multiple => {
-                *self.anchor.borrow_mut() = Some(key.clone());
-                self.select(HashSet::from([key]));
-            }
-        }
-        self.show_row(index);
-    }
-
-    fn show_row(&self, index: usize) {
-        let scroll = self.body.grid.scroll;
-        let info = untrack(|| scroll.info());
-        let top = index as f32 * self.body.height;
-        let bottom = top + self.body.height;
-        let y = if top < info.offset.y {
-            top
-        } else if bottom > info.offset.y + info.viewport.height && info.viewport.height > 0.0 {
-            bottom - info.viewport.height
-        } else {
-            return;
-        };
-        scroll.jump_to(Point::new(info.offset.x, y));
-    }
-
-    fn toggle(&self, key: K) {
-        let mut keys = self.body.selection.get_untracked();
-        if !keys.remove(&key) {
-            keys.insert(key.clone());
-        }
-        *self.anchor.borrow_mut() = Some(key);
-        self.select(keys);
-    }
-
-    fn activate(&self, key: K) {
-        if let Some(run) = self.body.on_activate.borrow_mut().as_mut() {
-            run(key);
-        }
-    }
-
+impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> Rows<T, K> {
     /// The position of the pointer's row, to know it without searching.
     fn pointed(&self, e: &Event, key: &K) -> usize {
         let scroll = untrack(|| self.body.grid.scroll.info());
@@ -168,30 +62,18 @@ impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> Rows<T, K> {
             .get()
             .map_or(0.0, |r| r.y + r.height - scroll.viewport.height);
         let guess = (e.position().y - top + scroll.offset.y) / self.body.height;
-        self.index_of(key, guess.max(0.0) as usize).unwrap_or(0)
+        self.pick
+            .index_of(key, guess.max(0.0) as usize)
+            .unwrap_or(0)
     }
 
     fn press(&self, e: &mut Event, key: &K) {
-        let button = e.button();
-        let primary = button == Some(PointerButton::Primary);
-        if !primary && button != Some(PointerButton::Secondary) {
-            return;
-        }
-        e.focus(self.list);
-        let index = self.pointed(e, key);
-        self.put_cursor(index, key.clone());
-        let selected = self.body.selection.with_untracked(|s| s.contains(key));
-        let m = e.modifiers();
-        match self.body.mode {
-            SelectMode::None => {}
-            // A menu opened on a selected row is about the whole selection.
-            _ if !primary && selected => {}
-            SelectMode::Multiple if m.shift => self.select_range(index),
-            SelectMode::Multiple if m.control || m.super_key => self.toggle(key.clone()),
-            _ => {
-                *self.anchor.borrow_mut() = Some(key.clone());
-                self.select(HashSet::from([key.clone()]));
-            }
+        if matches!(
+            e.button(),
+            Some(PointerButton::Primary | PointerButton::Secondary)
+        ) {
+            let index = self.pointed(e, key);
+            self.pick.press(e, index, key);
         }
     }
 
@@ -199,74 +81,15 @@ impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> Rows<T, K> {
         let Some(event) = e.key() else {
             return;
         };
-        let m = event.modifiers;
-        if m.alt || m.super_key {
+        let by = match event.key {
+            Key::ArrowLeft => -40.0,
+            Key::ArrowRight => 40.0,
+            _ => return self.pick.keys(e),
+        };
+        if event.modifiers.alt || event.modifiers.super_key {
             return;
         }
-        let count = self.count();
-        // Without a cursor yet, the first move goes to the first row.
-        let at = untrack(|| self.cursor.get()).and_then(|key| self.index_of(&key, self.hint.get()));
-        let view = untrack(|| self.body.grid.scroll.info()).viewport;
-        let page = ((view.height / self.body.height) as usize).max(2) - 1;
-        let step = |by: isize| match at {
-            Some(at) => at.saturating_add_signed(by).min(count.saturating_sub(1)),
-            None => 0,
-        };
-        let target = match event.key {
-            Key::ArrowDown => step(1),
-            Key::ArrowUp => step(-1),
-            Key::PageDown => step(page as isize),
-            Key::PageUp => step(-(page as isize)),
-            Key::Home => 0,
-            Key::End => count.saturating_sub(1),
-            Key::ArrowLeft | Key::ArrowRight => {
-                let by = if event.key == Key::ArrowLeft {
-                    -40.0
-                } else {
-                    40.0
-                };
-                self.body.grid.scroll.scroll_by(Point::new(by, 0.0));
-                e.prevent_default();
-                e.stop_propagation();
-                return;
-            }
-            Key::Space => {
-                if let Some(key) = at.and_then(|at| self.key_at(at)) {
-                    match self.body.mode {
-                        SelectMode::None => {}
-                        SelectMode::Single => self.select(HashSet::from([key])),
-                        SelectMode::Multiple => self.toggle(key),
-                    }
-                }
-                e.prevent_default();
-                e.stop_propagation();
-                return;
-            }
-            Key::Enter => {
-                if let Some(key) = at.and_then(|at| self.key_at(at)) {
-                    self.activate(key);
-                    e.prevent_default();
-                    e.stop_propagation();
-                }
-                return;
-            }
-            Key::Character(ref c)
-                if m.control
-                    && c.eq_ignore_ascii_case("a")
-                    && self.body.mode == SelectMode::Multiple =>
-            {
-                let keys = self
-                    .body
-                    .rows
-                    .with_untracked(|rows| rows.iter().map(|item| (self.body.key)(item)).collect());
-                self.select(keys);
-                e.prevent_default();
-                e.stop_propagation();
-                return;
-            }
-            _ => return,
-        };
-        self.go(target, m.shift, m.control);
+        self.body.grid.scroll.scroll_by(Point::new(by, 0.0));
         e.prevent_default();
         e.stop_propagation();
     }
@@ -323,7 +146,8 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
     let body = &rows.body;
     // A row keeps its key for as long as it exists.
     let key = item.with_untracked(|item| (body.key)(item));
-    let (selection, cursor, focused) = (body.selection, rows.cursor, rows.focused);
+    let pick = &rows.pick;
+    let (selection, cursor, focused) = (pick.selection, pick.cursor, pick.focused);
     let own = key.clone();
     let selected = cx.memo(move || selection.with(|s| s.contains(&own)));
     let own = key.clone();
@@ -368,7 +192,7 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
             .child(segment(true))
     });
     let place = cx.node_ref();
-    let reported = rows.reported;
+    let reported = rows.pick.reported;
     cx.effect(move || {
         if active.get() {
             reported.set(Some(place));
@@ -400,7 +224,7 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
                 tapping.press(e, &tapped);
             }
         })
-        .on_double_click(move || activating.activate(activated.clone()));
+        .on_double_click(move || activating.pick.activate(activated.clone()));
     if let Some(label) = body.label.clone() {
         element = element.aria_label_rx(move || SharedStr::from(item.with(|item| label(item))));
     }
@@ -415,19 +239,27 @@ pub(super) fn body<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
     let cx = Scope::current().expect("table requires an active scope");
     let (items, height, scroll) = (body.rows, body.height, body.grid.scroll);
     let key = body.key.clone();
+    let source = Keys {
+        rows: items,
+        key: key.clone(),
+    };
+    let pick = Cursor::new(
+        cx,
+        source,
+        body.mode,
+        body.selection,
+        scroll,
+        height,
+        body.on_activate.clone(),
+    );
+    let (focused, reported, list) = (pick.focused, pick.reported, pick.list);
     let rows = Rc::new(Rows {
         body,
         columns,
         looks,
-        cursor: cx.signal(None),
-        reported: cx.signal(None),
-        hint: Cell::new(0),
-        anchor: RefCell::new(None),
-        focused: cx.signal(false),
-        list: cx.focus_handle(),
+        pick,
         theme: use_theme(),
     });
-    let (focused, reported) = (rows.focused, rows.reported);
     let (lines, keys) = (rows.clone(), rows.clone());
     virtual_list(
         items,
@@ -439,7 +271,7 @@ pub(super) fn body<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
     .min_height(0.0)
     .overflow_x(Overflow::Scroll)
     .scroll_handle(scroll)
-    .focus_handle(rows.list)
+    .focus_handle(list)
     .focusable(true)
     // The rows of the table around it; row 0 is the header.
     .role(Role::Group)

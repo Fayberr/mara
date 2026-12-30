@@ -35,6 +35,12 @@ fn inside_triangle(p: Point, a: Point, b: Point, c: Point) -> bool {
     !(negative && positive)
 }
 
+/// Whether `label` starts with `wanted`, which is in lower case.
+pub(crate) fn starts_with(label: &str, wanted: &str) -> bool {
+    let mut lower = label.chars().flat_map(char::to_lowercase);
+    wanted.chars().all(|c| lower.next() == Some(c))
+}
+
 /// Letters typed in quick succession.
 #[derive(Default)]
 pub(crate) struct TypeAhead {
@@ -54,6 +60,22 @@ impl TypeAhead {
         current: Option<usize>,
         labels: &[Option<&str>],
     ) -> Option<usize> {
+        self.press_with(text, now, current, labels.len(), &mut |i, wanted| {
+            labels[i].is_some_and(|label| starts_with(label, wanted))
+        })
+    }
+
+    /// [`press`](Self::press) for lists too long to collect their names:
+    /// `matches(i, wanted)` says whether item `i` starts with `wanted`, which
+    /// is in lower case (see [`starts_with`]).
+    pub fn press_with(
+        &mut self,
+        text: &str,
+        now: Instant,
+        current: Option<usize>,
+        count: usize,
+        matches: &mut dyn FnMut(usize, &str) -> bool,
+    ) -> Option<usize> {
         if self
             .at
             .is_none_or(|at| now.saturating_duration_since(at) > TYPING_PAUSE)
@@ -70,15 +92,11 @@ impl TypeAhead {
         } else {
             self.typed.clone()
         };
-        let count = labels.len();
         // One letter again moves on; a longer word may stay where it is.
         let start = current.map_or(0, |c| c + usize::from(repeated));
-        (0..count).map(|step| (start + step) % count).find(|&i| {
-            labels[i].is_some_and(|label| {
-                let lower: String = label.chars().flat_map(char::to_lowercase).collect();
-                lower.starts_with(&wanted)
-            })
-        })
+        (0..count)
+            .map(|step| (start + step) % count)
+            .find(|&i| matches(i, &wanted))
     }
 
     /// Whether letters are still being collected, so that a space belongs to

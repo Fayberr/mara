@@ -5,6 +5,7 @@
 //! the theme restyles it in place.
 
 mod button;
+mod cursor;
 mod dialog;
 mod display;
 mod field;
@@ -26,6 +27,7 @@ mod theme;
 mod toast;
 mod toggle;
 mod tooltip;
+mod tree;
 
 pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
@@ -61,3 +63,4 @@ pub use theme::{
 pub use toast::{Toast, ToastId, Toasts, toast, toaster};
 pub use toggle::{Checkbox, RadioGroup, Switch, checkbox, radio_group, switch};
 pub use tooltip::{tooltip, tooltip_with_keys};
+pub use tree::{DropPlace, Tree, TreeData, TreeRow, tree, tree_data};

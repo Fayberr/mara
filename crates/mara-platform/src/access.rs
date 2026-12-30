@@ -662,6 +662,7 @@ pub(super) fn build_tree_update(
         }
         // Items that can be selected say that they are not, too.
         if data.role == AccessNodeRole::ListOption
+            || data.role == AccessNodeRole::TreeItem
             || (data.role == AccessNodeRole::Row && data.position_in_set.is_some())
             || data.state.selected
         {
@@ -865,6 +866,12 @@ fn set_detail(node: &mut Node, detail: &AccessDetail) {
     if let Some(now) = detail.now {
         node.set_numeric_value(now);
     }
+    if let Some(level) = detail.level {
+        node.set_level(level);
+    }
+    if let Some(expanded) = detail.expanded {
+        node.set_expanded(expanded);
+    }
 }
 
 fn map_role(data: &AccessNodeData) -> Role {
@@ -1004,6 +1011,7 @@ mod tests {
             detail.column_index = Some(2);
             detail.sort = Some(AccessSort::Descending);
             (detail.min, detail.max, detail.now) = (Some(1.0), Some(9.0), Some(5.0));
+            (detail.level, detail.expanded) = (Some(3), Some(false));
             let data = AccessNodeData {
                 id: AccessNodeId(1),
                 parent: None,
@@ -1035,6 +1043,8 @@ mod tests {
             assert_eq!(node.min_numeric_value(), Some(1.0));
             assert_eq!(node.max_numeric_value(), Some(9.0));
             assert_eq!(node.numeric_value(), Some(5.0));
+            assert_eq!(node.level(), Some(3));
+            assert_eq!(node.is_expanded(), Some(false));
         }
     }
 

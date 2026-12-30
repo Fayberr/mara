@@ -9,6 +9,7 @@ mod view;
 pub use column::{Column, ColumnWidth, table_column};
 pub use state::{TableGrip, TableHeader, TableRow};
 
+use crate::cursor::Run;
 use crate::part::{Part, part};
 use crate::style::token;
 use crate::theme::use_theme;
@@ -20,7 +21,6 @@ use mara_ui::{
     AccessDetail, BoundsRef, Element, Interactive, IntoElement, Leaf, LeafCx, ListSignal, Overflow,
     Role, ScrollExt, ScrollHandle, StyleParts, Styled, column, show,
 };
-use std::cell::RefCell;
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -47,7 +47,6 @@ pub enum SelectMode {
 }
 
 type Sorting = Signal<Option<(usize, SortDirection)>>;
-type Run<A> = Rc<RefCell<Option<Box<dyn FnMut(A)>>>>;
 /// What names a row for screen readers.
 type Label<T> = Option<Rc<dyn Fn(&T) -> String>>;
 /// The view of a part that wraps elements the table made.

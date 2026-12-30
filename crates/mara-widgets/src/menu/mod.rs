@@ -13,7 +13,7 @@ use mara_ui::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-pub(crate) use pointing::TypeAhead;
+pub(crate) use pointing::{TypeAhead, starts_with};
 
 type Flag = Rc<dyn Fn() -> bool>;
 type Action = Rc<RefCell<dyn FnMut()>>;

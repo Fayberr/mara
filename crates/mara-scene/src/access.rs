@@ -84,6 +84,15 @@ pub struct AccessDetail {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub now: Option<f64>,
+    /// How deep a tree item lies, from 1.
+    pub level: Option<usize>,
+    /// Whether an item that has children shows them.
+    pub expanded: Option<bool>,
+    /// The place of a tree item among its siblings, from 1, where that is not
+    /// its place among the rows of a list.
+    pub position: Option<usize>,
+    /// How many siblings a tree item has, itself included.
+    pub set_size: Option<usize>,
 }
 
 /// Action a node currently supports from assistive technology.

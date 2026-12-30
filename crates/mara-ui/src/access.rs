@@ -345,6 +345,11 @@ impl Ui {
             (None, _) if meta.role.is_some_and(named_by_content) => self.shown_text(id),
             _ => SharedStr::default(),
         };
+        // A tree item counts its siblings, not the rows of the list it is in.
+        let node_set = match meta.detail.as_deref() {
+            Some(d) if d.position.is_some() => (d.position, d.set_size),
+            _ => node_set,
+        };
         AccessNode {
             id,
             parent,
