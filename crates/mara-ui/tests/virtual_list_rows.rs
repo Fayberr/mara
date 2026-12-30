@@ -52,10 +52,10 @@ struct List {
 
 /// A 200 by 300 list with an estimate of 30.
 fn list(items: Vec<Item>) -> List {
-    built(items, false)
+    built(items, false, 0.0)
 }
 
-fn built(items: Vec<Item>, stick: bool) -> List {
+fn built(items: Vec<Item>, stick: bool, padding_top: f32) -> List {
     let out = Rc::new(Cell::new(None));
     let handle = out.clone();
     let app = TestApp::builder().size(200.0, 300.0).build(move |cx| {
@@ -81,6 +81,7 @@ fn built(items: Vec<Item>, stick: bool) -> List {
         .test_id("list")
         .scroll_handle(scroll)
         .stick_to_end(stick)
+        .padding_top(padding_top)
     });
     let (items, scroll) = out.get().expect("mounted");
     List { app, items, scroll }
@@ -323,7 +324,7 @@ fn at_the_very_top_new_rows_go_above_the_view() {
 
 #[test]
 fn a_late_row_at_the_end_is_followed_only_from_the_end() {
-    let mut l = built((0..200).map(mixed).collect(), true);
+    let mut l = built((0..200).map(mixed).collect(), true, 0.0);
     let bottom = |l: &List| {
         let (top, height) = l.span(199);
         top + height
@@ -456,7 +457,7 @@ fn a_row_scrolled_to_that_is_removed_leaves_its_place_to_the_next() {
 
 #[test]
 fn in_a_chat_an_old_message_jumped_to_is_held_while_new_ones_arrive() {
-    let mut l = built((0..200).map(mixed).collect(), true);
+    let mut l = built((0..200).map(mixed).collect(), true, 0.0);
     l.scroll.scroll_to_index_aligned(50, RowAlign::Center);
     l.app.advance(50);
     l.items.update(|all| {
@@ -465,4 +466,28 @@ fn in_a_chat_an_old_message_jumped_to_is_held_while_new_ones_arrive() {
     });
     l.app.advance(50);
     assert!((middle(&l, 50) - 150.0).abs() <= 0.5);
+}
+
+#[test]
+fn rows_that_show_below_the_top_padding_are_the_ones_held() {
+    let mut l = built((0..100).map(mixed).collect(), false, 100.0);
+    l.wheel(50.0);
+    // The first two rows are under the padding, both shown whole.
+    assert_eq!((l.top(0), l.top(1)), (50.0, 70.0));
+    l.items.update(|all| all[0].body = Body::Fixed(90.0));
+    l.app.advance(50);
+    assert_eq!((l.top(0), l.top(1)), (50.0, 140.0));
+}
+
+#[test]
+fn with_top_padding_a_shrunk_row_keeps_its_last_pixel_at_the_edge() {
+    let mut items: Vec<Item> = (0..200).map(wrapping).collect();
+    items[100].body = Body::Boxes(200);
+    let mut l = built(items, false, 40.0);
+    l.show_row(100);
+    assert_eq!(l.top(100), 40.0);
+    l.wheel(460.0);
+    assert_eq!(l.span(100), (-420.0, 1000.0));
+    l.app.resize(1000.0, 300.0);
+    assert_eq!(l.span(100), (-199.0, 200.0));
 }

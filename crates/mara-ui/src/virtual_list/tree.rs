@@ -75,7 +75,7 @@ impl Tree {
             return;
         };
         let scroll = node.scroll.y;
-        let view = Window::of(&node.layout).height;
+        let window = Window::of(&node.layout);
         let NodeKind::VirtualList(state) = &mut node.kind else {
             return;
         };
@@ -101,7 +101,9 @@ impl Tree {
             }
             VirtualUpdate::Rows(ids) => {
                 if !std::mem::take(&mut state.reset) && state.anchor.is_none() {
-                    state.anchor = state.heights.anchor(scroll, view);
+                    state.anchor = state
+                        .heights
+                        .anchor(scroll, window.padding_top, window.height);
                 }
                 state.heights.set_rows(ids);
                 state.stale = true;

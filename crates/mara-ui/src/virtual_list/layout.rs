@@ -40,7 +40,7 @@ impl LayoutTree<'_> {
         let width = (output.size.width - left - border.right - padding.right).max(0.0);
         let scroll = node.scroll.y;
         // The view as it was last painted: what showed whole then is held.
-        let view = Window::of(&node.layout).height;
+        let painted = Window::of(&node.layout).height;
 
         // Each mounted row, with its index.
         let rows = self.mounted_rows(key);
@@ -81,7 +81,7 @@ impl LayoutTree<'_> {
         let anchor = state
             .anchor
             .take()
-            .or_else(|| state.heights.anchor(scroll, view));
+            .or_else(|| state.heights.anchor(scroll, padding.top, painted));
         for &(_, index, ref row) in &measured {
             state.heights.set(index, row.size.height);
         }
