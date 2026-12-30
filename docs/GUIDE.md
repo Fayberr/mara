@@ -2095,9 +2095,10 @@ Overlays, docked bars, notification stacks, and desktop widgets are built by com
 independent window blocks on `Window` (and changed at runtime on `WindowHandle`):
 
 - `click_through(ClickThrough::Normal | All | Regions(rects))` or the `click_region(element)` helper
-  to let clicks pass through transparent areas. Per-pixel alpha hit testing is reported as
-  unsupported because X11 SHAPE operates on rectangles and Windows swapchain/softbuffer windows do
-  not use `UpdateLayeredWindow`.
+  to let clicks pass through transparent areas. On Windows, click regions use `SetWindowRgn`, which
+  also cuts off drawing outside the regions (such as shadows and glows), so it is reported as
+  `Support::Partial`. Per-pixel alpha hit testing is reported as unsupported because X11 SHAPE
+  operates on rectangles and Windows swapchain/softbuffer windows do not use `UpdateLayeredWindow`.
 - `focus_policy(FocusPolicy::Never)` to prevent a window from taking keyboard focus when shown or
   clicked.
 - `show_in_taskbar(false)` to keep a window out of the taskbar and Alt+Tab.
@@ -2105,10 +2106,16 @@ independent window blocks on `Window` (and changed at runtime on `WindowHandle`)
   `always_on_top(bool)` remains supported as before.
 - `edge_reserve(EdgeReserve::top(40.0))` (or `bottom`, `left`, `right`) to reserve a strip in
   logical pixels so maximized windows keep clear of it. Uses `_NET_WM_STRUT_PARTIAL` on X11 and
-  `SHAppBarMessage` on Windows; released on close, process exit/crash, and updated on monitor or
-  scale change.
+  `SHAppBarMessage` on Windows, updated on monitor or scale changes. On X11, the X server removes
+  strut properties on close or crash. On Windows, `ABM_REMOVE` releases the reservation on close;
+  automatic shell cleanup after a crash is intended but not yet verified on a live Windows machine.
 - `on_monitor(MonitorPlacement::new(Anchor::TopRight).offset(16.0, 16.0).in_work_area(true))` and
-  `window.monitors()` to inspect stable monitor ids, `_px` physical bounds/work areas, and scales.
+  `window.monitors()` to inspect monitor ids, `_px` physical bounds/work areas, and scales.
+  "Stable" means: on Windows, the device interface path from
+  `EnumDisplayDevicesW(EDD_GET_DEVICE_INTERFACE_NAME)` (falling back to slot name `\\.\DISPLAYn`,
+  then `HMONITOR` hex); on X11, the RandR output name from winit (falling back to
+  `pos:<x>,<y>:<w>x<h>`); on Wayland, the output name when exposed (falling back to
+  `pos:<x>,<y>:<w>x<h>`). Duplicate ids are disambiguated with `#2`, `#3`, and so on.
 
 Check `window.capabilities().get()` to see what the active backend supports (`Supported`, `Partial`,
 or `Unsupported` with a reason). Unsupported requests log a message and update
