@@ -808,6 +808,8 @@ Every element accepts `.clip(ClipShape)` (and reactive `.clip_rx(...)`) to cut e
 Clicks, hover, and the cursor follow the visible shape including holes, while keyboard focus and accessibility stay unchanged. Adding `Prop::Clip` to a `Transition` interpolates matching shape kinds, units, and point counts; different shapes switch immediately. Axis-aligned rectangles and rounded rectangles given as a path or polygon reuse the fast analytic clip.
 
 ```rust
+//! Cutting elements to shapes: an animated circle, a frame with a hole, and a tag.
+
 use mara::prelude::*;
 
 pub fn shapes_demo(cx: Scope) -> Element {
@@ -817,15 +819,17 @@ pub fn shapes_demo(cx: Scope) -> Element {
         .bg(Color::hex(0x2563eb))
         .cursor(CursorIcon::Pointer)
         .transition(Transition::new([Prop::Clip], ms(200), Ease::OUT))
-        .clip_rx(move || {
-            if open.get() {
-                ClipShape::inset(-8.0).radius(18.0)
-            } else {
-                ClipShape::circle(pct(45.0))
-            }
-        })
+        .clip_rx(move || ClipShape::circle(pct(if open.get() { 50.0 } else { 35.0 })))
         .on_click(move || open.update(|v| *v = !*v))
-        .child(row().absolute().left(-6.0).top(36.0).width(108.0).height(24.0).bg(Color::hex(0xf59e0b)));
+        .child(
+            row()
+                .absolute()
+                .left(-6.0)
+                .top(36.0)
+                .width(108.0)
+                .height(24.0)
+                .bg(Color::hex(0xf59e0b)),
+        );
 
     let frame = row().size(96.0).bg(Color::hex(0x0f172a)).clip(
         ClipShape::path(|s| {
@@ -852,6 +856,12 @@ pub fn shapes_demo(cx: Scope) -> Element {
         ]));
 
     row().gap(16.0).child(badge).child(frame).child(tag)
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Shapes").size(360.0, 140.0), shapes_demo)
+        .run()
 }
 ```
 
@@ -916,12 +926,45 @@ Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic 
 Use `cx.list_signal(items)` when a long list changes a few rows at a time. Both list views can use its changes directly. For example, an app that already knows the index of the selected message can edit it in place:
 
 ```rust
-let messages = cx.list_signal(vec![(1, String::from("Hello"))]);
-let chat = virtual_list(messages, 32.0, |message| message.0, |_, message| {
-    text_rx(move || message.with(|message| message.1.clone()))
-});
-messages.push((2, String::from("See you soon")));
-messages.update_at(0, |message| message.1.push('!'));
+//! A long list that is told what changed, so one new or edited row costs one row.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let messages = cx.list_signal(
+        (0..20_000)
+            .map(|id| (id, format!("Message {id}")))
+            .collect(),
+    );
+    let chat = virtual_list(
+        messages,
+        24.0,
+        |message| message.0,
+        |_, message| text_rx(move || message.with(|m| m.1.clone())),
+    );
+    column()
+        .full()
+        .padding(16.0)
+        .gap(12.0)
+        .child(
+            row()
+                .gap(8.0)
+                .child(button("Add").small().on_click(move || {
+                    let id = messages.len();
+                    messages.push((id, format!("Message {id}")));
+                }))
+                .child(button("Edit first").small().on_click(move || {
+                    messages.update_at(0, |m| m.1.push('!'));
+                })),
+        )
+        .child(chat.grow(1.0))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("List changes").size(420.0, 480.0), view)
+        .run()
+}
 ```
 
 Use a stable key such as a message ID in the view. For inserts and removes, use `insert` and `remove`. To put an item at a new final index, use `move_item`. Use `update` or `set` for wholesale edits such as sorting the list.
