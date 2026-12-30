@@ -40,6 +40,20 @@ How to read the numbers:
 
 To repeat it on a quiet machine: `tools/compare all mara iced egui egui-default tauri`.
 
+## Mara against its older self
+
+The same two test programs before and after the speed work of December 2026, on the shared ARM64 Linux server, drawn on the CPU. Medians of 6 or 7 alternating runs. Not yet compared with the other toolkits again.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Resizing a plain list of 500 rows, CPU time | 890 ms | **390 ms** |
+| The same, private memory | 42.6 MB | **33.2 MB** |
+| Plain list of 500 rows at rest, private memory | 34.4 MB | **30.3 MB** |
+| Resizing a `virtual_list`, CPU time | 160 ms | **100 ms** |
+| Playing a GIF, CPU use of one core | 10.2 % | **3.5 %** |
+
+Scrolling and a constantly changing window cost the same as before.
+
 ## Built so far
 CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a basic widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
 
