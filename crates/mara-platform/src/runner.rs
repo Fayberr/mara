@@ -8,7 +8,7 @@ use crate::options::{Decorations, PlatformError, WindowId, WindowOptions, valida
 use crate::popup::Popups;
 use crate::prefs::Readable;
 use crate::presenter::Surfaces;
-use crate::scheduler::{LoopWait, WindowAction, WindowScheduler, combine_wait};
+use crate::scheduler::{LoopWait, WindowScheduler, combine_wait};
 #[cfg(not(windows))]
 use crate::titlebar::{
     CSD_RESIZE_BORDER, DoubleClickTracker, TitlebarHit, hit_test_resize_edge, hit_test_titlebar,
@@ -373,6 +373,9 @@ impl App {
             .content
             .handle(WindowEvent::ScaleFactorChanged(scale as f32));
         if initial_phys.width > 0 && initial_phys.height > 0 {
+            managed
+                .scheduler
+                .resized((initial_phys.width, initial_phys.height), false);
             let _ = managed.content.handle(WindowEvent::Resized(logical));
         }
         let initial_scheme = managed
@@ -393,7 +396,7 @@ impl App {
 
         // Draw and present the first frame before showing the window.
         let now = Instant::now();
-        managed.render_and_present(now, true, &mut self.clipboard, &mut self.popups);
+        managed.render_and_present(now, &mut self.clipboard, &mut self.popups);
 
         for event in &self.reported {
             if managed.content.handle(event.clone()).redraw {
@@ -472,7 +475,11 @@ impl App {
 }
 
 impl ApplicationHandler<LoopMessage> for App {
-    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: StartCause) {}
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: StartCause) {
+        for w in self.windows.values_mut() {
+            w.scheduler.drew_this_turn = false;
+        }
+    }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(windows)]
@@ -596,6 +603,16 @@ impl ApplicationHandler<LoopMessage> for App {
         #[cfg(any(windows, feature = "access"))]
         w.access.process_event(&w.window, &event);
 
+        // A queued move belongs to the geometry and input state preceding the
+        // next event. Touch handles the X11 mouse echo before flushing.
+        if !matches!(
+            event,
+            WinitEvent::CursorMoved { .. } | WinitEvent::Touch(_) | WinitEvent::RedrawRequested
+        ) && w.flush_pending_move()
+        {
+            w.apply_requests(&mut self.clipboard);
+        }
+
         match event {
             WinitEvent::CloseRequested => {
                 let res = w.content.handle(WindowEvent::CloseRequested);
@@ -628,14 +645,22 @@ impl ApplicationHandler<LoopMessage> for App {
                     }
                 }
                 let logical = w.translator.to_logical_size(phys_size);
+                w.report_size = false;
+                let immediate = w
+                    .scheduler
+                    .resized((phys_size.width, phys_size.height), cfg!(windows));
                 let _ = w.content.handle(WindowEvent::Resized(logical));
                 self.popups.refresh(w);
                 w.apply_requests(&mut self.clipboard);
                 w.report_bounds(&mut self.clipboard);
                 #[cfg(feature = "dev")]
                 crate::dev::moved(w.id, &w.window);
-                // Synchronous resize redraw avoids stretched or flickering frames.
-                w.render_and_present(Instant::now(), true, &mut self.clipboard, &mut self.popups);
+                // The Windows modal resize loop needs the new pixels here to
+                // avoid stretched or flickering frames. On X11 and Wayland,
+                // draw before waiting, after the queued resizes and exposes.
+                if immediate {
+                    w.render_and_present(Instant::now(), &mut self.clipboard, &mut self.popups);
+                }
             }
             WinitEvent::Moved(_) => {
                 w.update_refresh_rate();
@@ -650,8 +675,6 @@ impl ApplicationHandler<LoopMessage> for App {
                 scale_factor,
                 mut inner_size_writer,
             } => {
-                // A queued move is still in the old logical coordinate space.
-                w.flush_pending_move();
                 if w.window.is_maximized() || w.window.fullscreen().is_some() {
                     // Its physical size may well stay, and then nothing else
                     // says that the logical one changed.
@@ -735,7 +758,6 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::CursorLeft { .. } => {
-                w.flush_pending_move();
                 #[cfg(not(windows))]
                 if w.csd_override_cursor.take().is_some() {
                     w.sync_cursor();
@@ -767,8 +789,6 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.scheduler.queue_move(logical);
             }
             WinitEvent::MouseInput { state, button, .. } => {
-                w.flush_pending_move();
-
                 // Client-side resize/move handling for custom-decorated windows on Linux.
                 #[cfg(not(windows))]
                 if w.decorations == Decorations::Custom
@@ -776,7 +796,7 @@ impl ApplicationHandler<LoopMessage> for App {
                     && button == MouseButton::Left
                 {
                     let pos = w.translator.cursor_position;
-                    let size = w.translator.to_logical_size(w.window.inner_size());
+                    let size = w.logical_size();
                     let can_resize = w.resizable && !w.maximized && !w.fullscreen;
                     if let Some(edge) =
                         hit_test_resize_edge(pos, size, CSD_RESIZE_BORDER, can_resize)
@@ -784,6 +804,13 @@ impl ApplicationHandler<LoopMessage> for App {
                         w.double_click.reset();
                         let _ = w.window.drag_resize_window(map_resize_edge(edge));
                         return;
+                    }
+                    // The titlebar hit regions come from layout. Resolve them
+                    // for this press without submitting an intermediate frame.
+                    if w.scheduler.resize_layout_pending {
+                        w.scheduler.resize_layout_pending = false;
+                        let _ = w.content.frame(Instant::now());
+                        w.apply_requests(&mut self.clipboard);
                     }
                     if hit_test_titlebar(pos, &w.titlebar) == TitlebarHit::Drag {
                         if w.double_click.record(Instant::now(), pos) {
@@ -805,7 +832,6 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::MouseWheel { delta, .. } => {
-                w.flush_pending_move();
                 let ev = w.translator.mouse_wheel(delta);
                 let res = w.content.handle(WindowEvent::Pointer(ev));
                 if res.redraw {
@@ -815,6 +841,7 @@ impl ApplicationHandler<LoopMessage> for App {
             }
             WinitEvent::Touch(touch) => {
                 let ev = w.translate_touch(touch);
+                w.flush_pending_move();
                 let res = w.content.handle(WindowEvent::Pointer(ev));
                 if res.redraw {
                     w.scheduler.needs_redraw = true;
@@ -848,10 +875,11 @@ impl ApplicationHandler<LoopMessage> for App {
             }
             WinitEvent::RedrawRequested => {
                 w.check_minimized_state();
-                // Our scheduled frames render directly in `about_to_wait` with partial damage;
-                // OS-initiated `RedrawRequested` (e.g. X11 Expose after map/uncover) means the
-                // compositor may have discarded window contents.
-                w.render_and_present(Instant::now(), true, &mut self.clipboard, &mut self.popups);
+                // The compositor may have discarded window contents.
+                w.scheduler.restore();
+                if cfg!(windows) {
+                    w.render_and_present(Instant::now(), &mut self.clipboard, &mut self.popups);
+                }
             }
             _ => {}
         }
@@ -873,20 +901,22 @@ impl ApplicationHandler<LoopMessage> for App {
             if let Some(w) = self.windows.get_mut(&wid) {
                 w.check_minimized_state();
                 if std::mem::take(&mut w.report_size) {
-                    let logical = w.translator.to_logical_size(w.window.inner_size());
-                    if w.content.handle(WindowEvent::Resized(logical)).redraw {
-                        w.scheduler.needs_redraw = true;
+                    let size = w.window.inner_size();
+                    if size.width > 0 && size.height > 0 {
+                        w.scheduler.resized((size.width, size.height), false);
+                        let logical = w.translator.to_logical_size(size);
+                        let _ = w.content.handle(WindowEvent::Resized(logical));
+                        w.apply_requests(&mut self.clipboard);
+                        self.popups.refresh(w);
                     }
-                    w.apply_requests(&mut self.clipboard);
-                    self.popups.refresh(w);
                 }
                 let moved = w.flush_pending_move();
                 if moved {
                     w.apply_requests(&mut self.clipboard);
                     w.scheduler.wakeup = w.content.next_wakeup();
                 }
-                if matches!(w.scheduler.evaluate(now), WindowAction::DrawNow) {
-                    w.render_and_present(now, false, &mut self.clipboard, &mut self.popups);
+                if w.scheduler.due_this_turn(now) {
+                    w.render_and_present(now, &mut self.clipboard, &mut self.popups);
                 } else {
                     w.scheduler.update_idle_state(now);
                     if w.scheduler.take_due_trim(now) {

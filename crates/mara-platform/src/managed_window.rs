@@ -103,13 +103,20 @@ impl ManagedWindow {
         event
     }
 
+    #[cfg(not(windows))]
+    pub(crate) fn logical_size(&self) -> mara_types::Size {
+        let (width, height) = self.scheduler.physical_size;
+        self.translator
+            .to_logical_size(winit::dpi::PhysicalSize::new(width, height))
+    }
+
     pub(crate) fn flush_pending_move(&mut self) -> bool {
         let Some(pos) = self.scheduler.take_pending_move() else {
             return false;
         };
         #[cfg(not(windows))]
         if self.decorations == Decorations::Custom {
-            let size = self.translator.to_logical_size(self.window.inner_size());
+            let size = self.logical_size();
             let can_resize = self.resizable && !self.maximized && !self.fullscreen;
             let edge = hit_test_resize_edge(pos, size, CSD_RESIZE_BORDER, can_resize);
             let next_override = edge.map(resize_edge_cursor);
@@ -123,7 +130,7 @@ impl ManagedWindow {
         if result.redraw {
             self.scheduler.needs_redraw = true;
         }
-        result.redraw
+        true
     }
 
     pub(crate) fn apply_requests(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
@@ -326,7 +333,6 @@ impl ManagedWindow {
     pub(crate) fn render_and_present(
         &mut self,
         now: Instant,
-        force_full: bool,
         clipboard: &mut Option<arboard::Clipboard>,
         popups: &mut Popups,
     ) {
@@ -337,6 +343,7 @@ impl ManagedWindow {
         }
         let phys = self.window.inner_size();
         if phys.width == 0 || phys.height == 0 {
+            self.set_minimized(true);
             return;
         }
 
@@ -345,20 +352,21 @@ impl ManagedWindow {
 
         let first = !self.scheduler.first_frame_presented;
         popups.provide_if_needed(self, now);
+        self.scheduler.drew_this_turn = true;
+        self.scheduler.resize_layout_pending = false;
         let frame = self.content.frame(now);
         let drawn = self
             .presenter
-            .draw(&self.window, frame, force_full || first);
-        if drawn == Drawn::Failed {
-            return;
+            .draw(&self.window, frame, self.scheduler.full_redraw || first);
+        if let Drawn::SizeMismatch(size) = drawn {
+            // A configure may have arrived at the server while building the
+            // scene. Let queued input and size events drain before resyncing.
+            self.report_size |= size != self.scheduler.physical_size;
         }
 
         // Update wakeup and drain any requests generated during frame().
         self.scheduler.wakeup = self.content.next_wakeup();
-        self.scheduler.finish_frame(now, drawn == Drawn::Presented);
-        if let Drawn::Later(delay) = drawn {
-            self.scheduler.retry_at(now + delay);
-        }
+        self.scheduler.finish_draw(now, drawn);
         self.apply_requests(clipboard);
         #[cfg(any(windows, feature = "access"))]
         self.access
@@ -366,7 +374,7 @@ impl ManagedWindow {
 
         // Reveal the window only after its first complete frame is presented.
         // A screen that cannot take it yet must not keep the window hidden.
-        if first && matches!(drawn, Drawn::Presented | Drawn::Later(_)) {
+        if first && (drawn.submitted() || matches!(drawn, Drawn::Later(_))) {
             self.window.set_visible(true);
             // Window managers take a position asked for at creation as a wish.
             if let Some(wanted) = self.restore.take()

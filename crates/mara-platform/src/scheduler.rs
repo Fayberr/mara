@@ -1,3 +1,4 @@
+use crate::presenter::Drawn;
 use mara_scene::host::Wakeup;
 use mara_types::Point;
 use std::time::{Duration, Instant};
@@ -24,6 +25,10 @@ pub struct WindowScheduler {
     /// When a frame the screen did not take is due again. Kept apart from
     /// `wakeup`, so a hidden window still counts as idle and trims its caches.
     retry: Option<Instant>,
+    pub(crate) physical_size: (u32, u32),
+    pub(crate) full_redraw: bool,
+    pub(crate) resize_layout_pending: bool,
+    pub(crate) drew_this_turn: bool,
 }
 
 impl Default for WindowScheduler {
@@ -66,6 +71,10 @@ impl WindowScheduler {
             pending_move: None,
             last_unpresented: None,
             retry: None,
+            physical_size: (0, 0),
+            full_redraw: false,
+            resize_layout_pending: false,
+            drew_this_turn: false,
         }
     }
 
@@ -133,11 +142,29 @@ impl WindowScheduler {
         self.pending_move.take()
     }
 
+    /// Keep input at the latest delivered geometry, independently of when we draw.
+    pub(crate) fn resized(&mut self, size: (u32, u32), synchronous: bool) -> bool {
+        self.resize_layout_pending |= self.physical_size != size;
+        self.physical_size = size;
+        self.restore();
+        synchronous
+    }
+
+    pub(crate) fn restore(&mut self) {
+        self.full_redraw = true;
+        self.needs_redraw = true;
+    }
+
+    pub(crate) fn due_this_turn(&self, now: Instant) -> bool {
+        !self.drew_this_turn && self.evaluate(now) == WindowAction::DrawNow
+    }
+
     /// Records that a frame was presented at `now`.
     pub fn mark_presented(&mut self, now: Instant) {
         let at = self.frame_time(now);
         self.first_frame_presented = true;
         self.needs_redraw = false;
+        self.full_redraw = false;
         self.last_present = Some(at);
         self.last_unpresented = None;
         self.update_idle_state(now);
@@ -176,6 +203,19 @@ impl WindowScheduler {
             self.needs_redraw = false;
             self.last_unpresented = Some(self.frame_time(now));
             self.update_idle_state(now);
+        }
+    }
+
+    /// Retry after a paced delay, even if content has no work of its own.
+    pub(crate) fn finish_draw(&mut self, now: Instant, drawn: Drawn) {
+        self.finish_frame(now, drawn.submitted());
+        match drawn {
+            Drawn::Later(delay) => self.retry_at(now + delay),
+            Drawn::SizeMismatch(_) | Drawn::Failed => {
+                self.full_redraw = true;
+                self.retry_at(now + self.refresh_interval);
+            }
+            _ => {}
         }
     }
 
@@ -243,6 +283,65 @@ pub fn combine_wait<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_resizes_draw_once_at_the_last_size() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler::default();
+        let mut frames = Vec::new();
+        for width in 100..120 {
+            if sched.resized((width, 80), false) {
+                frames.push(sched.physical_size);
+            }
+            assert_eq!(sched.physical_size, (width, 80));
+        }
+        if sched.due_this_turn(now) {
+            frames.push(sched.physical_size);
+            sched.drew_this_turn = true;
+            sched.finish_draw(now, Drawn::Presented);
+        }
+        assert_eq!(frames, [(119, 80)]);
+        assert!(!sched.due_this_turn(now));
+    }
+
+    #[test]
+    fn resize_and_expose_share_one_full_frame() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler::default();
+        assert!(!sched.resized((120, 80), false));
+        sched.restore();
+        assert!(sched.due_this_turn(now));
+        assert!(sched.full_redraw);
+        sched.finish_draw(now, Drawn::Presented);
+        assert!(!sched.due_this_turn(now));
+    }
+
+    #[test]
+    fn expose_requests_full_restore_even_when_idle() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler::default();
+        sched.finish_draw(now, Drawn::Presented);
+        assert!(!sched.due_this_turn(now));
+        sched.restore();
+        assert!(sched.due_this_turn(now));
+        assert!(sched.full_redraw);
+        sched.finish_draw(now, Drawn::Restored);
+        assert!(!sched.due_this_turn(now));
+    }
+
+    #[test]
+    fn modal_resize_draws_without_waiting_for_the_end_of_the_turn() {
+        let now = Instant::now();
+        let mut sched = WindowScheduler::default();
+        for width in 100..120 {
+            assert!(sched.resized((width, 80), true));
+            assert!(sched.full_redraw);
+            assert_eq!(sched.physical_size, (width, 80));
+            sched.drew_this_turn = true;
+            sched.finish_draw(now, Drawn::Presented);
+        }
+        assert!(!sched.due_this_turn(now));
+    }
 
     #[test]
     fn a_frame_with_no_damage_still_paces_the_next_animation_tick() {

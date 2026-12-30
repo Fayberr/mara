@@ -21,11 +21,28 @@ pub(crate) enum Drawn {
     /// Nothing had changed.
     Unchanged,
     Presented,
+    /// The OS got a complete copy of the previous picture.
+    Restored,
+    /// The drawable size did not match the scene. Carries the observed window size.
+    SizeMismatch((u32, u32)),
     /// The screen could not take the frame; ask again after this long.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     Later(Duration),
     /// The window buffer is unusable right now.
     Failed,
+}
+
+impl Drawn {
+    pub(crate) fn submitted(self) -> bool {
+        matches!(self, Self::Presented | Self::Restored)
+    }
+}
+
+fn check_size(scene: (u32, u32), surface: (u32, u32)) -> Result<(), Drawn> {
+    if scene != surface {
+        return Err(Drawn::SizeMismatch(surface));
+    }
+    Ok(())
 }
 
 /// What every window's presenter is made from.
@@ -116,6 +133,10 @@ impl Presenter {
     /// for a first frame or after the system discarded the window's contents.
     pub(crate) fn draw(&mut self, window: &Arc<Window>, frame: Frame<'_>, full: bool) -> Drawn {
         let Frame { scene, glyphs } = frame;
+        let size = window.inner_size();
+        if let Err(mismatch) = check_size(scene.size, (size.width, size.height)) {
+            return mismatch;
+        }
         #[cfg(feature = "gpu")]
         self.promote(window, scene);
         let drawn = match &mut self.tier {
@@ -126,9 +147,17 @@ impl Presenter {
             #[cfg(feature = "gpu")]
             Tier::Gpu(gpu) => {
                 let damage = self.tracker.update(scene);
-                match gpu.draw(window, scene, glyphs, &damage, full) {
+                // An invalidation outside the drawable area has no new pixels to submit.
+                let unchanged = damage.rects(scene.size).len() == 0;
+                let damage = if unchanged { Damage::None } else { damage };
+                let drawn = match gpu.draw(window, scene, glyphs, &damage, full) {
                     Some(drawn) => drawn,
                     None => self.fall_back(window, scene, glyphs),
+                };
+                if unchanged && drawn == Drawn::Presented {
+                    Drawn::Restored
+                } else {
+                    drawn
                 }
             }
             #[cfg(feature = "gpu")]
@@ -136,7 +165,10 @@ impl Presenter {
         };
         // A frame that did not reach the screen leaves the buffers behind the
         // tracker, so the next one is drawn whole.
-        if drawn == Drawn::Failed {
+        if matches!(
+            drawn,
+            Drawn::Failed | Drawn::Later(_) | Drawn::SizeMismatch(_)
+        ) {
             self.tracker = DamageTracker::new();
         }
         drawn
@@ -247,10 +279,9 @@ impl CpuOutput {
         update: &Update,
         full: bool,
     ) -> Drawn {
-        // Here rather than before the frame, so that a buffer made a moment
-        // ago (the tiers changed) has a size too.
-        let size = window.inner_size();
-        if !self.resize(size.width, size.height) {
+        // A newly installed CPU tier also takes its size from the validated scene.
+        let (width, height) = scene.size;
+        if !self.resize(width, height) {
             return Drawn::Failed;
         }
         if !full && update.is_none() {
@@ -260,19 +291,29 @@ impl CpuOutput {
             return Drawn::Failed;
         };
         let (width, height) = (buffer.width().get(), buffer.height().get());
-        let Some(mut plan) = self.ring.plan(buffer.age(), update, width, height, full) else {
-            return Drawn::Failed;
+        if check_size(scene.size, (width, height)).is_err() {
+            return Drawn::SizeMismatch(scene.size);
+        }
+        let Some(mut plan) = self
+            .ring
+            .plan_window(buffer.age(), update, width, height, full)
+        else {
+            return Drawn::Unchanged;
         };
         let mut target = Target::new(&mut buffer, width, height);
         if plan.moved.is_some_and(|moved| !shift(&mut target, &moved)) {
             plan.render = Damage::Full;
         }
-        self.renderer
-            .render(scene, &plan.render, glyphs, &mut target);
-        window.pre_present_notify();
+        if !plan.render.is_none() {
+            self.renderer
+                .render(scene, &plan.render, glyphs, &mut target);
+        }
         let presented = match plan.present {
-            Damage::None => Ok(()),
-            Damage::Full => buffer.present(),
+            Damage::None => return Drawn::Unchanged,
+            Damage::Full => {
+                window.pre_present_notify();
+                buffer.present()
+            }
             Damage::Rects(_) => {
                 let rects: Vec<softbuffer::Rect> = plan
                     .present
@@ -287,17 +328,21 @@ impl CpuOutput {
                     })
                     .collect();
                 if rects.is_empty() {
-                    Ok(())
-                } else {
-                    buffer.present_with_damage(&rects)
+                    return Drawn::Unchanged;
                 }
+                window.pre_present_notify();
+                buffer.present_with_damage(&rects)
             }
         };
         if presented.is_err() {
             return Drawn::Failed;
         }
         self.ring.record(plan.recorded);
-        Drawn::Presented
+        if update.is_none() {
+            Drawn::Restored
+        } else {
+            Drawn::Presented
+        }
     }
 }
 
@@ -315,6 +360,29 @@ fn release_freed_heap_pages() {
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn release_freed_heap_pages() {}
+
+#[cfg(test)]
+#[test]
+fn mismatched_scene_is_never_submitted_and_retries_at_the_right_size() {
+    use crate::scheduler::{WindowAction, WindowScheduler};
+    use std::time::Instant;
+
+    let mut sched = WindowScheduler::default();
+    let now = Instant::now();
+    let surface = (120, 80);
+    let mismatch = check_size((110, 75), surface).expect_err("stale scene");
+    sched.finish_draw(now, mismatch);
+    assert!(!mismatch.submitted());
+    assert!(!sched.first_frame_presented);
+    assert!(sched.full_redraw);
+    let retry = now + sched.refresh_interval;
+    assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(retry));
+    assert!(sched.due_this_turn(retry));
+    assert!(check_size(surface, surface).is_ok());
+    sched.finish_draw(retry, Drawn::Presented);
+    assert!(sched.first_frame_presented);
+    assert!(!sched.due_this_turn(retry));
+}
 
 #[cfg(all(test, feature = "gpu"))]
 mod tests {

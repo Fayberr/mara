@@ -125,6 +125,24 @@ impl DamageRing {
         })
     }
 
+    pub(crate) fn plan_window(
+        &self,
+        age: u8,
+        update: &Update,
+        width: u32,
+        height: u32,
+        full: bool,
+    ) -> Option<PresentPlan> {
+        let mut plan = self.plan(age, update, width, height, full)?;
+        // Age one guarantees the complete last submitted picture. An expose
+        // must still restore the whole window, including pixels outside damage.
+        if full && update.is_none() && age == 1 && !self.is_empty() {
+            plan.render = Damage::None;
+            plan.recorded = *update;
+        }
+        Some(plan)
+    }
+
     /// Records what a frame that was just presented changed.
     /// Do not call when a frame was skipped.
     pub fn record(&mut self, update: impl Into<Update>) {
@@ -139,6 +157,25 @@ impl DamageRing {
 mod tests {
     use super::*;
     use mara_types::IntRect;
+
+    #[test]
+    fn expose_restores_the_entire_window_and_only_repaints_if_needed() {
+        let mut ring = DamageRing::default();
+        ring.record(Damage::Full);
+        let unchanged = Update::repaint(Damage::None);
+        for (age, render) in [(0, Damage::Full), (1, Damage::None), (2, Damage::Full)] {
+            let plan = ring
+                .plan_window(age, &unchanged, 100, 100, true)
+                .expect("expose needs a full submission");
+            assert_eq!(plan.render, render);
+            assert_eq!(plan.present, Damage::Full);
+        }
+        ring.clear();
+        let plan = ring
+            .plan_window(1, &unchanged, 100, 100, true)
+            .expect("a new surface needs a full frame");
+        assert_eq!(plan.render, Damage::Full);
+    }
 
     #[test]
     fn skips_when_no_damage_and_not_forced() {

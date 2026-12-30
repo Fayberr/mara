@@ -195,8 +195,14 @@ impl GpuOutput {
         if !full && damage.is_none() && !self.missed {
             return Some(Drawn::Unchanged);
         }
-        let damage = if full { &Damage::Full } else { damage };
-        match self.present(window, scene, glyphs, damage) {
+        let damage = match (full, damage.is_none()) {
+            // An empty rectangle list submits the entire retained canvas without
+            // rasterizing it. The GPU still redraws if the canvas is stale.
+            (true, true) => Damage::Rects(Default::default()),
+            (true, false) => Damage::Full,
+            (false, _) => *damage,
+        };
+        match self.present(window, scene, glyphs, &damage) {
             Ok(drawn) => Some(drawn),
             Err(e) => self.recover(&e),
         }
