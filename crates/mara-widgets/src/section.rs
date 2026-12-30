@@ -254,7 +254,7 @@ impl IntoElement for Section {
         let state = SectionHeader {
             title: title.clone(),
             open,
-            progress: progress.clone(),
+            progress,
             hovered: cx.signal(false),
             focused: cx.signal(false),
         };
