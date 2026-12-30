@@ -6,6 +6,7 @@ mod access;
 mod access_status;
 #[cfg(windows)]
 mod access_win;
+mod after_present;
 mod damage;
 #[cfg(target_os = "linux")]
 mod dbus;
@@ -37,10 +38,15 @@ mod titlebar;
 #[cfg(windows)]
 mod win32;
 
+#[doc(hidden)]
+pub use after_present::AfterPresentCallback;
+pub use after_present::{FramePresented, PresentBackend};
 pub use damage::{DamageRing, PresentPlan};
 pub use dialogs::{DialogFuture, FileDialog, FileFilter};
 pub use mara_scene::{Damage, Move, Update};
 pub use options::{Decorations, PlatformError, RenderMode, WindowIcon, WindowId, WindowOptions};
+#[doc(hidden)]
+pub use runner::run_many_with_after_present;
 pub use runner::{PlatformHandle, RunnerHandle, WindowSpec, run, run_many};
 pub use scheduler::{DEFAULT_REFRESH_INTERVAL, LoopWait, WindowAction, WindowScheduler};
 pub use system::{prefers_high_contrast, prefers_reduced_motion, system_color_scheme};

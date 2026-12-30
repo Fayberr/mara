@@ -1,3 +1,4 @@
+use crate::after_present::{AfterPresentCallback, PresentObserver};
 #[cfg(not(windows))]
 use crate::events::map_resize_edge;
 use crate::events::{
@@ -48,6 +49,7 @@ pub type WindowSpec = (WindowOptions, LocalWindowFactory);
 struct PendingLocalOpen {
     id: WindowId,
     options: WindowOptions,
+    after_present: Option<AfterPresentCallback>,
     make_content: LocalWindowFactory,
 }
 
@@ -172,11 +174,26 @@ impl RunnerHandle {
     where
         F: FnOnce(WindowId) -> Box<dyn WindowContent> + 'static,
     {
+        self.open_window_with_after_present(options, None, make_content)
+    }
+
+    /// Queues a window with the facade's optional UI-thread present callback.
+    #[doc(hidden)]
+    pub fn open_window_with_after_present<F>(
+        &self,
+        options: WindowOptions,
+        after_present: Option<AfterPresentCallback>,
+        make_content: F,
+    ) -> Result<WindowId, PlatformError>
+    where
+        F: FnOnce(WindowId) -> Box<dyn WindowContent> + 'static,
+    {
         validate_render_mode(options.render_mode)?;
         let id = allocate_window_id();
         self.local_opens.borrow_mut().push(PendingLocalOpen {
             id,
             options,
+            after_present,
             make_content: Box::new(move |wid, _handle| make_content(wid)),
         });
         let _ = self.proxy.send_event(LoopMessage::FlushLocal);
@@ -194,7 +211,7 @@ impl RunnerHandle {
 struct App {
     runner_handle: RunnerHandle,
     surfaces: Surfaces,
-    initial_opens: Vec<(WindowId, WindowOptions, LocalWindowFactory)>,
+    initial_opens: Vec<PendingLocalOpen>,
     windows: HashMap<WinitWindowId, ManagedWindow>,
     id_map: HashMap<WindowId, WinitWindowId>,
     clipboard: Option<arboard::Clipboard>,
@@ -213,10 +230,14 @@ impl App {
     fn create_window(
         &mut self,
         event_loop: &ActiveEventLoop,
-        id: WindowId,
-        options: WindowOptions,
-        make_content: LocalWindowFactory,
+        open: PendingLocalOpen,
     ) -> Result<(), PlatformError> {
+        let PendingLocalOpen {
+            id,
+            options,
+            after_present,
+            make_content,
+        } = open;
         validate_render_mode(options.render_mode)?;
 
         let mut attrs = WindowAttributes::default()
@@ -334,6 +355,7 @@ impl App {
             scheduler: WindowScheduler::new(WindowScheduler::refresh_interval_from_mhz(
                 refresh_mhz,
             )),
+            after_present: after_present.map(|callback| PresentObserver::new(id, callback)),
             #[cfg(not(windows))]
             decorations: options.decorations,
             #[cfg(not(windows))]
@@ -435,8 +457,7 @@ impl App {
         let pending: Vec<PendingLocalOpen> =
             std::mem::take(&mut *self.runner_handle.local_opens.borrow_mut());
         for open in pending {
-            if let Err(err) =
-                self.create_window(event_loop, open.id, open.options, open.make_content)
+            if let Err(err) = self.create_window(event_loop, open)
                 && self.first_error.is_none()
             {
                 self.first_error = Some(err);
@@ -485,8 +506,8 @@ impl ApplicationHandler<LoopMessage> for App {
         #[cfg(windows)]
         let _callback = crate::access_win::InCallback::enter();
         let initial = std::mem::take(&mut self.initial_opens);
-        for (id, options, make_content) in initial {
-            if let Err(err) = self.create_window(event_loop, id, options, make_content) {
+        for open in initial {
+            if let Err(err) = self.create_window(event_loop, open) {
                 self.first_error = Some(err);
                 event_loop.exit();
                 return;
@@ -526,8 +547,13 @@ impl ApplicationHandler<LoopMessage> for App {
                 options,
                 make_content,
             } => {
-                let wrapped: LocalWindowFactory = Box::new(move |wid, _handle| make_content(wid));
-                if let Err(err) = self.create_window(event_loop, id, options, wrapped)
+                let open = PendingLocalOpen {
+                    id,
+                    options,
+                    after_present: None,
+                    make_content: Box::new(move |wid, _handle| make_content(wid)),
+                };
+                if let Err(err) = self.create_window(event_loop, open)
                     && self.first_error.is_none()
                 {
                     self.first_error = Some(err);
@@ -1010,10 +1036,24 @@ pub fn run_many<I>(windows: I) -> Result<(), PlatformError>
 where
     I: IntoIterator<Item = WindowSpec>,
 {
+    run_many_with_after_present(windows.into_iter().map(|spec| (spec, None)))
+}
+
+/// Runs the native event loop with optional present callbacks for initial windows.
+#[doc(hidden)]
+pub fn run_many_with_after_present<I>(windows: I) -> Result<(), PlatformError>
+where
+    I: IntoIterator<Item = (WindowSpec, Option<AfterPresentCallback>)>,
+{
     let mut initial_opens = Vec::new();
-    for (options, make_content) in windows {
+    for ((options, make_content), after_present) in windows {
         validate_render_mode(options.render_mode)?;
-        initial_opens.push((allocate_window_id(), options, make_content));
+        initial_opens.push(PendingLocalOpen {
+            id: allocate_window_id(),
+            options,
+            after_present,
+            make_content,
+        });
     }
 
     let event_loop = EventLoop::<LoopMessage>::with_user_event()

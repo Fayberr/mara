@@ -1,6 +1,7 @@
 //! Puts a window's frames on screen: the CPU tier through `softbuffer`, or
 //! with the `gpu` feature the swapchain of `mara-gpu`.
 
+use crate::PresentBackend;
 use crate::damage::DamageRing;
 use crate::options::{PlatformError, RenderMode};
 use mara_cpu::{CpuRenderer, Target, shift};
@@ -20,7 +21,7 @@ type Context = softbuffer::Context<OwnedDisplayHandle>;
 pub(crate) enum Drawn {
     /// Nothing had changed.
     Unchanged,
-    Presented,
+    Presented(PresentBackend),
     /// The OS got a complete copy of the previous picture.
     Restored,
     /// The drawable size did not match the scene. Carries the observed window size.
@@ -34,7 +35,7 @@ pub(crate) enum Drawn {
 
 impl Drawn {
     pub(crate) fn submitted(self) -> bool {
-        matches!(self, Self::Presented | Self::Restored)
+        matches!(self, Self::Presented(_) | Self::Restored)
     }
 }
 
@@ -139,10 +140,17 @@ impl Presenter {
         }
         #[cfg(feature = "gpu")]
         self.promote(window, scene);
-        let drawn = match &mut self.tier {
+        let (drawn, unchanged) = match &mut self.tier {
             Tier::Cpu(cpu) => {
                 let update = self.tracker.update_scrolling(scene);
-                cpu.draw(window, scene, glyphs, &update, full)
+                let unchanged =
+                    update.is_none() || (full && update.changed().rects(scene.size).len() == 0);
+                let update = if unchanged {
+                    Update::repaint(Damage::None)
+                } else {
+                    update
+                };
+                (cpu.draw(window, scene, glyphs, &update, full), unchanged)
             }
             #[cfg(feature = "gpu")]
             Tier::Gpu(gpu) => {
@@ -154,21 +162,23 @@ impl Presenter {
                     Some(drawn) => drawn,
                     None => self.fall_back(window, scene, glyphs),
                 };
-                if unchanged && drawn == Drawn::Presented {
-                    Drawn::Restored
+                if unchanged && drawn.submitted() {
+                    (Drawn::Restored, true)
                 } else {
-                    drawn
+                    (drawn, unchanged)
                 }
             }
             #[cfg(feature = "gpu")]
-            Tier::None => Drawn::Failed,
+            Tier::None => (Drawn::Failed, false),
         };
-        // A frame that did not reach the screen leaves the buffers behind the
-        // tracker, so the next one is drawn whole.
-        if matches!(
-            drawn,
-            Drawn::Failed | Drawn::Later(_) | Drawn::SizeMismatch(_)
-        ) {
+        // A failed draw of changed content leaves the buffers behind the
+        // tracker. A failed expose still restores the same scene on retry.
+        if !unchanged
+            && matches!(
+                drawn,
+                Drawn::Failed | Drawn::Later(_) | Drawn::SizeMismatch(_)
+            )
+        {
             self.tracker = DamageTracker::new();
         }
         drawn
@@ -229,7 +239,6 @@ impl Presenter {
             return Drawn::Failed;
         };
         let drawn = cpu.draw(window, scene, glyphs, &Update::repaint(Damage::Full), true);
-        self.tracker = DamageTracker::new();
         self.tier = Tier::Cpu(Box::new(cpu));
         drawn
     }
@@ -292,6 +301,7 @@ impl CpuOutput {
         };
         let (width, height) = (buffer.width().get(), buffer.height().get());
         if check_size(scene.size, (width, height)).is_err() {
+            self.size = (0, 0);
             return Drawn::SizeMismatch(scene.size);
         }
         let Some(mut plan) = self
@@ -335,13 +345,14 @@ impl CpuOutput {
             }
         };
         if presented.is_err() {
+            self.ring.clear();
             return Drawn::Failed;
         }
         self.ring.record(plan.recorded);
         if update.is_none() {
             Drawn::Restored
         } else {
-            Drawn::Presented
+            Drawn::Presented(PresentBackend::Cpu)
         }
     }
 }
@@ -379,7 +390,7 @@ fn mismatched_scene_is_never_submitted_and_retries_at_the_right_size() {
     assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(retry));
     assert!(sched.due_this_turn(retry));
     assert!(check_size(surface, surface).is_ok());
-    sched.finish_draw(retry, Drawn::Presented);
+    sched.finish_draw(retry, Drawn::Presented(PresentBackend::Cpu));
     assert!(sched.first_frame_presented);
     assert!(!sched.due_this_turn(retry));
 }

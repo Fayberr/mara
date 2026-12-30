@@ -1,3 +1,4 @@
+use crate::after_present::{self, PresentObserver};
 use crate::events::{EventTranslator, map_cursor_icon, map_resize_edge};
 #[cfg(not(windows))]
 use crate::options::Decorations;
@@ -31,6 +32,7 @@ pub(crate) struct ManagedWindow {
     pub(crate) presenter: Presenter,
     pub(crate) translator: EventTranslator,
     pub(crate) scheduler: WindowScheduler,
+    pub(crate) after_present: Option<PresentObserver>,
     #[cfg(not(windows))]
     pub(crate) decorations: Decorations,
     #[cfg(not(windows))]
@@ -351,13 +353,29 @@ impl ManagedWindow {
         self.flush_pending_move();
 
         let first = !self.scheduler.first_frame_presented;
-        popups.provide_if_needed(self, now);
         self.scheduler.drew_this_turn = true;
         self.scheduler.resize_layout_pending = false;
-        let frame = self.content.frame(now);
-        let drawn = self
-            .presenter
-            .draw(&self.window, frame, self.scheduler.full_redraw || first);
+        self.after_present = after_present::draw(
+            self.after_present.take(),
+            self,
+            Instant::now,
+            |w| {
+                popups.provide_if_needed(w, now);
+                let frame = w.content.frame(now);
+                w.presenter
+                    .draw(&w.window, frame, w.scheduler.full_redraw || first)
+            },
+            |w, drawn| w.finish_draw(now, first, drawn, clipboard),
+        );
+    }
+
+    fn finish_draw(
+        &mut self,
+        now: Instant,
+        first: bool,
+        drawn: Drawn,
+        clipboard: &mut Option<arboard::Clipboard>,
+    ) {
         if let Drawn::SizeMismatch(size) = drawn {
             // A configure may have arrived at the server while building the
             // scene. Let queued input and size events drain before resyncing.

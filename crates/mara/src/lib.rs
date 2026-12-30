@@ -22,8 +22,8 @@ pub use context::{
 pub use window::Window;
 
 pub use mara_platform::{
-    Decorations, FileDialog, FileFilter, PlatformError, RenderMode, WindowIcon, WindowId,
-    WindowOptions,
+    Decorations, FileDialog, FileFilter, FramePresented, PlatformError, PresentBackend, RenderMode,
+    WindowIcon, WindowId, WindowOptions,
 };
 pub use mara_types::{
     Attention, ClipboardImage, DataDropEvent, DragData, DragRequest, DragResult, FileDropEvent,
@@ -51,9 +51,9 @@ pub use mara_widgets as widgets;
 pub mod prelude {
     pub use crate::{
         App, Attention, ClipboardImage, DataDropEvent, Decorations, DragData, DragRequest,
-        DragResult, FileDialog, FileDropEvent, FileFilter, KeepExt, RenderMode, Window,
-        WindowBounds, WindowHandle, open_window, titlebar_drag, titlebar_interactive,
-        titlebar_maximize, try_use_window, use_window,
+        DragResult, FileDialog, FileDropEvent, FileFilter, FramePresented, KeepExt, PresentBackend,
+        RenderMode, Window, WindowBounds, WindowHandle, open_window, titlebar_drag,
+        titlebar_interactive, titlebar_maximize, try_use_window, use_window,
     };
     #[cfg(feature = "media")]
     pub use mara_picture::prelude::*;

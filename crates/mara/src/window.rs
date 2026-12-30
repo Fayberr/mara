@@ -1,4 +1,6 @@
-use mara_platform::{Decorations, RenderMode, WindowIcon, WindowOptions};
+use mara_platform::{
+    AfterPresentCallback, Decorations, FramePresented, RenderMode, WindowIcon, WindowOptions,
+};
 use mara_types::{Color, Point, SharedStr, Size, WindowBounds};
 use mara_ui::UiConfig;
 
@@ -9,7 +11,7 @@ use mara_ui::UiConfig;
 /// let win = Window::new("Notes").size(800.0, 600.0).min_size(400.0, 300.0);
 /// ```
 #[derive(Clone, Debug)]
-pub struct Window {
+pub struct Window<C = NoAfterPresent> {
     options: WindowOptions,
     clear: Color,
     text_color: Color,
@@ -17,6 +19,18 @@ pub struct Window {
     reduced_motion: Option<bool>,
     fonts: Vec<Vec<u8>>,
     system_fonts: bool,
+    after_present: C,
+}
+
+/// The callback slot of a window created without a listener.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct NoAfterPresent;
+
+impl From<NoAfterPresent> for Option<AfterPresentCallback> {
+    fn from(_: NoAfterPresent) -> Self {
+        None
+    }
 }
 
 impl Window {
@@ -30,9 +44,12 @@ impl Window {
             reduced_motion: None,
             fonts: Vec::new(),
             system_fonts: true,
+            after_present: NoAfterPresent,
         }
     }
+}
 
+impl<C> Window<C> {
     /// Sets the initial content size in logical pixels.
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.options.size = Size::new(width, height);
@@ -118,6 +135,27 @@ impl Window {
         self
     }
 
+    /// Calls `callback` on the UI thread after each new frame is handed to the OS.
+    /// Screen visibility comes later. The first successful submission is frame 1.
+    ///
+    /// The callback can capture UI-thread signals and queue a redraw for the next turn.
+    /// Failed or deferred attempts and unchanged frames produce no callback.
+    pub fn on_after_present(
+        self,
+        callback: impl Fn(FramePresented) + 'static,
+    ) -> Window<AfterPresentCallback> {
+        Window {
+            options: self.options,
+            clear: self.clear,
+            text_color: self.text_color,
+            font_size: self.font_size,
+            reduced_motion: self.reduced_motion,
+            fonts: self.fonts,
+            system_fonts: self.system_fonts,
+            after_present: AfterPresentCallback::new(callback),
+        }
+    }
+
     /// Sets the window clear/background color.
     pub fn bg(mut self, color: Color) -> Self {
         self.clear = color;
@@ -159,7 +197,10 @@ impl Window {
         &self.options
     }
 
-    pub(crate) fn into_parts(self) -> (WindowOptions, UiConfig) {
+    pub(crate) fn into_parts(self) -> (WindowOptions, UiConfig, Option<AfterPresentCallback>)
+    where
+        C: Into<Option<AfterPresentCallback>>,
+    {
         let config = UiConfig {
             size: self.options.size,
             scale: 1.0,
@@ -173,6 +214,13 @@ impl Window {
             system_fonts: self.system_fonts,
             ..UiConfig::default()
         };
-        (self.options, config)
+        (self.options, config, self.after_present.into())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_window_without_a_callback_can_cross_threads() {
+    fn assert_send_and_sync<T: Send + Sync>(_: T) {}
+    assert_send_and_sync(Window::new("Window"));
 }

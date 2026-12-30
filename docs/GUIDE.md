@@ -1876,6 +1876,37 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** creating a `memo` or `effect` inside a frequently re-run closure without owning it in a child scope, which inflates `Runtime::stats().nodes`, or leaving an unguarded `backdrop_blur` / `filter` over an animated region, which expands damage rects to include the blur radius.
 
+`Window::on_after_present` runs on the UI thread after a new frame is handed to the OS.
+The frame may become visible on screen later. An unchanged frame or a failed submission
+doesn't call the hook. This example reports startup to first submission and the p99
+render-to-submit time for each batch of 100 submitted frames.
+
+```rust
+use mara::prelude::*;
+use std::{cell::RefCell, time::Instant};
+
+fn main() -> mara::Result<()> {
+    let startup = Instant::now();
+    let samples = RefCell::new(Vec::with_capacity(100));
+    let window = Window::new("Home").on_after_present(move |frame| {
+        if frame.frame_number == 1 {
+            println!(
+                "startup to first present: {:?}",
+                frame.submitted_at - startup
+            );
+        }
+        let mut samples = samples.borrow_mut();
+        samples.push(frame.submitted_at - frame.started_at);
+        if samples.len() == 100 {
+            samples.sort_unstable();
+            println!("p99 frame time: {:?}", samples[98]);
+            samples.clear();
+        }
+    });
+    App::new().window(window, |_| text("Home")).run()
+}
+```
+
 ## Build speed
 
 Most of a rebuild after a one-line edit is the linker: in a debug build of a small app it is about

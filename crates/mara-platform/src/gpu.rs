@@ -1,6 +1,7 @@
 //! The GPU tier of a window: one device shared by all windows, a swapchain
 //! per window, and what happens when the device goes away.
 
+use crate::PresentBackend;
 use crate::options::RenderMode;
 use crate::presenter::Drawn;
 use mara_gpu::{Adapter, Gpu, GpuError, Presented, WindowSurface};
@@ -240,7 +241,7 @@ impl GpuOutput {
                     self.missed = false;
                     self.failures = 0;
                     self.refused = 0;
-                    return Ok(Drawn::Presented);
+                    return Ok(Drawn::Presented(PresentBackend::Gpu));
                 }
                 Presented::Skipped => break,
                 Presented::Stale => {}

@@ -1,6 +1,9 @@
 use crate::Window;
 use crate::context::{Opening, WindowHost};
-use mara_platform::{PlatformError, RunnerHandle, WindowId, WindowOptions, WindowSpec, run_many};
+use mara_platform::{
+    AfterPresentCallback, PlatformError, RunnerHandle, WindowId, WindowOptions, WindowSpec,
+    run_many_with_after_present,
+};
 use mara_reactive::Scope;
 use mara_types::{ColorScheme, SharedStr};
 use mara_ui::{IntoElement, UiConfig};
@@ -28,6 +31,7 @@ pub(crate) type MountFn =
 pub(crate) struct WindowEntry {
     pub options: WindowOptions,
     pub config: UiConfig,
+    pub after_present: Option<AfterPresentCallback>,
     pub opening: Opening,
     pub mount: MountFn,
 }
@@ -39,12 +43,12 @@ pub(crate) struct SceneEntry {
 }
 
 impl WindowEntry {
-    fn new<E, F>(window: Window, view: F) -> Self
+    fn new<E, F>(window: Window<impl Into<Option<AfterPresentCallback>>>, view: F) -> Self
     where
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
     {
-        let (options, config) = window.into_parts();
+        let (options, config, after_present) = window.into_parts();
         let opening = Opening::of(&options);
         let title = options.title.clone();
         let mount: MountFn = Box::new(move |id, cfg, open, scheme| {
@@ -53,6 +57,7 @@ impl WindowEntry {
         Self {
             options,
             config,
+            after_present,
             opening,
             mount,
         }
@@ -60,16 +65,19 @@ impl WindowEntry {
 }
 
 /// Opens an additional window from inside an event handler or view running on the UI thread.
-pub fn open_window<E, F>(window: Window, view: F) -> Result<WindowId>
+pub fn open_window<E, F>(
+    window: Window<impl Into<Option<AfterPresentCallback>>>,
+    view: F,
+) -> Result<WindowId>
 where
     E: IntoElement + 'static,
     F: FnOnce(Scope) -> E + 'static,
 {
     let handle = CURRENT_RUNNER.with(|slot| slot.borrow().clone());
     if let Some(handle) = handle {
-        let (options, config) = window.into_parts();
+        let (options, config, after_present) = window.into_parts();
         let opening = Opening::of(&options);
-        return handle.open_window(options, move |id| {
+        return handle.open_window_with_after_present(options, after_present, move |id| {
             Box::new(WindowHost::new(id, config, opening, view))
         });
     }
@@ -128,7 +136,11 @@ impl App {
     }
 
     /// Registers a window and its root view function.
-    pub fn window<E, F>(mut self, window: Window, view: F) -> Self
+    pub fn window<E, F>(
+        mut self,
+        window: Window<impl Into<Option<AfterPresentCallback>>>,
+        view: F,
+    ) -> Self
     where
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
@@ -178,13 +190,14 @@ impl App {
             }
         }
         let _guard = RunnerGuard;
-        let specs: Vec<WindowSpec> = self
+        let specs: Vec<(WindowSpec, _)> = self
             .windows
             .into_iter()
             .map(|entry| {
                 let WindowEntry {
                     options,
                     config,
+                    after_present,
                     opening,
                     mount,
                 } = entry;
@@ -198,11 +211,11 @@ impl App {
                     Box::new(mount(id, config, opening, None))
                         as Box<dyn mara_scene::host::WindowContent>
                 });
-                (options, factory as _)
+                ((options, factory as _), after_present)
             })
             .collect();
         #[cfg(feature = "dev")]
         crate::dev::install(specs.len());
-        run_many(specs)
+        run_many_with_after_present(specs)
     }
 }

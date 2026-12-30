@@ -298,7 +298,7 @@ mod tests {
         if sched.due_this_turn(now) {
             frames.push(sched.physical_size);
             sched.drew_this_turn = true;
-            sched.finish_draw(now, Drawn::Presented);
+            sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
         }
         assert_eq!(frames, [(119, 80)]);
         assert!(!sched.due_this_turn(now));
@@ -312,7 +312,7 @@ mod tests {
         sched.restore();
         assert!(sched.due_this_turn(now));
         assert!(sched.full_redraw);
-        sched.finish_draw(now, Drawn::Presented);
+        sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
         assert!(!sched.due_this_turn(now));
     }
 
@@ -320,7 +320,7 @@ mod tests {
     fn expose_requests_full_restore_even_when_idle() {
         let now = Instant::now();
         let mut sched = WindowScheduler::default();
-        sched.finish_draw(now, Drawn::Presented);
+        sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
         assert!(!sched.due_this_turn(now));
         sched.restore();
         assert!(sched.due_this_turn(now));
@@ -338,7 +338,7 @@ mod tests {
             assert!(sched.full_redraw);
             assert_eq!(sched.physical_size, (width, 80));
             sched.drew_this_turn = true;
-            sched.finish_draw(now, Drawn::Presented);
+            sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
         }
         assert!(!sched.due_this_turn(now));
     }

@@ -72,6 +72,10 @@ windows = { workspace = true, features = [
 ] }
 
 [[test]]
+name = "after_present_x11"
+harness = false
+
+[[test]]
 name = "popups_x11"
 harness = false
 
