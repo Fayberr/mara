@@ -7,6 +7,7 @@ mod completion;
 mod handle;
 mod highlight;
 mod input;
+mod look;
 mod methods;
 mod model;
 mod objects;
@@ -16,10 +17,11 @@ mod view;
 pub use area::{TextArea, rich_text_area, text_area};
 pub use completion::{Insertion, Suggestion, SuggestionReply, Suggestions};
 pub use handle::{TextHandle, TextHandleExt};
+pub(crate) use look::framed;
 pub use spelling::SpellCheck;
 
 use crate::menu::{menu_item, menu_items, open_with};
-use crate::style::{motion, token};
+use crate::style::token;
 use crate::theme::{Theme, use_theme};
 use completion::{Completer, RowView, Source, Taken};
 use mara_reactive::{Reactive, Scope, Signal, effect, signal, untrack};
@@ -27,7 +29,7 @@ use mara_text::Document;
 use mara_types::{CursorIcon, Key, Point, PointerButton, SharedStr};
 use mara_ui::{
     Element, Event, FocusExt, FocusHandle, Interactive, IntoElement, NodeRef, Overflow, Overlay,
-    OverlayExt, Placement, PointerType, Prop, Role, StyleParts, Styled, column, leaf, row,
+    OverlayExt, Placement, PointerType, Role, StyleParts, Styled, column, leaf, row,
 };
 use methods::common_methods;
 use model::{Field, Options};
@@ -78,49 +80,11 @@ struct Parts {
     handle: Option<TextHandle>,
 }
 
-fn parts(value: Bound, root: Element, multiline: bool) -> Parts {
-    let theme = use_theme();
-    let invalid: Flag = Rc::default();
-    let is_password = Rc::new(Cell::new(false));
-    let edge = |focused: bool| {
-        let invalid = invalid.clone();
-        move || {
-            let bad = invalid.borrow().as_ref().is_some_and(|f| f());
-            theme.with(|t| {
-                if bad {
-                    t.colors.danger
-                } else if focused {
-                    t.colors.accent
-                } else {
-                    t.colors.border_strong
-                }
-            })
-        }
-    };
-    let (rest, focus) = (edge(false), edge(true));
-    let secret = is_password.clone();
-    let ring = {
-        let invalid = invalid.clone();
-        move || {
-            let bad = invalid.borrow().as_ref().is_some_and(|f| f());
-            theme.with(|t| {
-                t.focus_ring(if bad {
-                    t.colors.danger
-                } else {
-                    t.colors.focus_ring
-                })
-            })
-        }
-    };
-    let root = root
-        .border_width(1.0)
-        .cursor(CursorIcon::Text)
+/// What makes any element take the keyboard and be read as a text field.
+fn behaving(root: Element, value: Bound, multiline: bool, secret: Rc<Cell<bool>>) -> Element {
+    root.cursor(CursorIcon::Text)
         .role(Role::TextInput)
         .focusable(true)
-        .radius_rx(token(theme, |t| t.radius.md))
-        .bg_rx(token(theme, |t| t.colors.surface))
-        .color_rx(token(theme, |t| t.colors.text))
-        .border_color_rx(rest)
         // A password never leaves the field, not even for assistive tools.
         .aria_secret_rx({
             let secret = secret.clone();
@@ -131,12 +95,14 @@ fn parts(value: Bound, root: Element, multiline: bool) -> Parts {
             let text = value.plain();
             SharedStr::from(if secret.get() { String::new() } else { text })
         })
-        .transition(motion(theme, [Prop::Border, Prop::Shadow]))
-        .focus(move |s| s.border_color_rx(focus).shadow_rx(ring))
-        .disabled_style(|s| s.opacity(0.5).cursor(CursorIcon::Default));
+}
+
+/// A field on `root` with everything left at its default and no look.
+fn bare(value: Bound, root: Element, multiline: bool) -> Parts {
+    let is_password = Rc::new(Cell::new(false));
     Parts {
-        root,
-        theme,
+        root: behaving(root, value, multiline, is_password.clone()),
+        theme: use_theme(),
         value,
         options: Options {
             multiline,
@@ -145,7 +111,7 @@ fn parts(value: Bound, root: Element, multiline: bool) -> Parts {
         },
         placeholder: SharedStr::default(),
         rows: (3, 8),
-        invalid,
+        invalid: Flag::default(),
         is_password,
         on_change: TextRun::default(),
         on_submit: TextRun::default(),
@@ -156,6 +122,26 @@ fn parts(value: Bound, root: Element, multiline: bool) -> Parts {
         spelling: None,
         handle: None,
     }
+}
+
+fn parts(value: Bound, root: Element, multiline: bool) -> Parts {
+    let mut parts = bare(value, root, multiline);
+    parts.root = look::framed(parts.root, parts.theme, parts.invalid.clone());
+    parts
+}
+
+/// One line of editable text on any element, for controls that are built around
+/// a text: the element gets the field's focus, keys and pointer. Returns it,
+/// the element drawing the text (to be put inside it) and its focus.
+pub(crate) fn edit_on(
+    root: Element,
+    text: Signal<String>,
+    mut submit: impl FnMut() + 'static,
+) -> (Element, Element, Option<FocusHandle>) {
+    let parts = bare(Bound::Text(text), root, false);
+    *parts.on_submit.borrow_mut() = Some(Box::new(move |_| submit()));
+    let (root, text, link) = parts.build();
+    (root, clip(text), link.focus)
 }
 
 /// Everything a handler needs to act on the field.
