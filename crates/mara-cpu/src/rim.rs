@@ -359,6 +359,60 @@ fn is_fully_transparent_rect(op: &Op) -> bool {
 }
 
 impl CpuRenderer {
+    /// Where the draw at `ops[i]` can paint within `rect`, and how many ops it
+    /// takes. `None` at the end of the layer's content.
+    fn reach(&self, ops: &[Op], start: usize, i: usize, rect: IntRect) -> Option<(IntRect, usize)> {
+        let op = ops.get(i)?;
+        Some(match op {
+            Op::PopLayer => return None,
+            Op::PushLayer(child) => {
+                let end = self.plans[start + i].end - start;
+                let cb = bounds(child.bounds);
+                let db = if cb.is_empty() || byte(child.opacity) == 0 {
+                    crate::storage::EMPTY
+                } else if child.projection.is_some() {
+                    rect
+                } else {
+                    intersect(cb, rect)
+                };
+                (db, end - i + 1)
+            }
+            _ if is_fully_transparent_rect(op) => (crate::storage::EMPTY, 1),
+            _ => draw_bounds(op, ops.get(i + 1), rect),
+        })
+    }
+
+    /// Draws the ops that reach the tile `pass` is clipped to, in runs.
+    fn replay(
+        &mut self,
+        ops: &[Op],
+        start: usize,
+        dst: &mut Surface<'_>,
+        pass: Pass<'_>,
+        frame: &mut Frame<'_>,
+    ) {
+        // In a transparent window an earlier draw may be what allows subpixel
+        // text later on, so nothing can be left out.
+        if !pass.opaque {
+            self.draw_ops(ops, start, dst, pass, frame);
+            return;
+        }
+        let tile = pass.clip.rect;
+        let (mut from, mut i) = (0, 0);
+        while let Some((db, step)) = self.reach(ops, start, i, tile) {
+            if intersect(db, tile).is_empty() {
+                if from < i {
+                    self.draw_ops(&ops[from..i], start + from, dst, pass, frame);
+                }
+                from = i + step;
+            }
+            i += step;
+        }
+        if from < i {
+            self.draw_ops(&ops[from..i], start + from, dst, pass, frame);
+        }
+    }
+
     /// If at least two effective draws overlap partial rim pixels of `node`,
     /// renders the interior directly as usual and replays only those rim tiles
     /// unclipped into a scratch surface, compositing each rim pixel once over
@@ -387,25 +441,7 @@ impl CpuRenderer {
         let mut i = 0;
         let mut active_tiles = 0usize;
         let total = self.rim_tiles.len() - tile_base;
-        while let Some(op) = ops.get(i) {
-            let (db, step) = match op {
-                Op::PopLayer => break,
-                Op::PushLayer(child) => {
-                    let plan = self.plans[start + i];
-                    let end = plan.end - start;
-                    let cb = bounds(child.bounds);
-                    let db = if cb.is_empty() || byte(child.opacity) == 0 {
-                        crate::storage::EMPTY
-                    } else if child.projection.is_some() {
-                        rect
-                    } else {
-                        intersect(cb, rect)
-                    };
-                    (db, end - i + 1)
-                }
-                _ if is_fully_transparent_rect(op) => (crate::storage::EMPTY, 1),
-                _ => draw_bounds(op, ops.get(i + 1), rect),
-            };
+        while let Some((db, step)) = self.reach(ops, start, i, rect) {
             if !db.is_empty() {
                 for tile in &mut self.rim_tiles[tile_base..] {
                     if tile.1 < 2 && !intersect(tile.0, db).is_empty() {
@@ -476,17 +512,12 @@ impl CpuRenderer {
                 });
             }
             let mut scratch_surface = Surface::packed(tile, &mut scratch[..tile_len]);
-            self.draw_ops(
-                ops,
-                start,
-                &mut scratch_surface,
-                Pass {
-                    clip: ClipContext::new(tile),
-                    background: pass.background,
-                    opaque: pass.opaque,
-                },
-                frame,
-            );
+            let replay = Pass {
+                clip: ClipContext::new(tile),
+                background: pass.background,
+                opaque: pass.opaque,
+            };
+            self.replay(ops, start, &mut scratch_surface, replay, frame);
             let dst_rect = dst.rect;
             let dst_stride = dst.stride;
             let dst_pixels = &mut dst.pixels;
