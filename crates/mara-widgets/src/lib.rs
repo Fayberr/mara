@@ -20,6 +20,7 @@ mod slider;
 mod split;
 mod style;
 mod surface;
+mod table;
 mod tabs;
 mod theme;
 mod toast;
@@ -48,6 +49,10 @@ pub use reorder::{Move, Reorder};
 pub use select::{Combobox, Select, SelectButton, SelectOption, combobox, select};
 pub use slider::{Slider, slider};
 pub use split::{Pane, PaneSize, Split, SplitAxis, SplitDivider, pane, split_column, split_row};
+pub use table::{
+    Column, ColumnWidth, SelectMode, SortDirection, Table, TableGrip, TableHeader, TableRow, table,
+    table_column,
+};
 pub use tabs::{Segmented, Tabs, segmented, tabs};
 pub use theme::{
     ControlHeights, Motion, Palette, Radii, Spacing, Theme, TypeScale, provide_theme, themed,

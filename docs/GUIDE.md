@@ -1121,6 +1121,79 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Tables
+
+`table(rows, key)` shows a `ListSignal` of any length: only the rows in view exist. Each `table_column(title, view)` returns any element for a row's item. A column takes a share of the room, a fixed `width`, or with `content` what the header and the cells seen so far need. Columns are resized at the right edge of their header and moved by dragging it, sorting asks your `on_sort`, `frozen` keeps the first columns in place while the others scroll sideways, and `order`, `widths`, `sorting` and `selection` are signals you can read and set.
+
+On the header, Left and Right go from column to column, Enter sorts, Shift with the arrows resizes and Ctrl with them moves the column. On the rows, the arrows, Page Up, Page Down, Home and End move, Enter activates and Space toggles. With `SelectMode::Multiple`, Shift extends the selection, Ctrl moves without selecting and Ctrl+A takes all.
+
+The parts are the cells, `row_view`, `header_view`, `header_bar_view`, `grip_view` and `empty_view`. With frozen columns a row is drawn in two parts, and `row.frozen()` says which one a view is for. The themed table is square: rounded corners or a border over scrolling rows make every scrolled frame repaint the whole window.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{SelectMode, SortDirection, table, table_column};
+use std::collections::HashSet;
+
+#[derive(Clone, PartialEq)]
+struct Track {
+    id: u32,
+    title: String,
+    seconds: u32,
+}
+
+pub fn view(cx: Scope) -> Element {
+    // Only the rows in view exist, so a long list costs what a short one does.
+    let tracks = cx.list_signal(
+        (0..100_000)
+            .map(|id| Track {
+                id,
+                title: format!("Track {id}"),
+                seconds: 60 + id * 7 % 240,
+            })
+            .collect::<Vec<_>>(),
+    );
+    let selected = cx.signal(HashSet::new());
+    let list = table(tracks, |track| track.id)
+        .column(table_column("Title", |_, track: Signal<Track>| {
+            text_rx(move || track.with(|t| t.title.clone()))
+        }))
+        .column(
+            table_column("Length", |_, track: Signal<Track>| {
+                text_rx(move || track.with(|t| format!("{}:{:02}", t.seconds / 60, t.seconds % 60)))
+            })
+            .width(90.0)
+            .justify(Justify::End)
+            .sortable(true),
+        )
+        .select_mode(SelectMode::Multiple)
+        .selection(selected)
+        // The table shows the arrow. The order of the rows is yours.
+        .on_sort(move |_, direction| {
+            tracks.update(|rows| {
+                rows.sort_by_key(|t| t.seconds);
+                if direction == SortDirection::Descending {
+                    rows.reverse();
+                }
+            })
+        })
+        .height(240.0);
+
+    column()
+        .padding(12.0)
+        .gap(8.0)
+        .child(list)
+        .child(text_rx(move || {
+            format!("{} selected", selected.with(HashSet::len))
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Table").size(420.0, 320.0), view)
+        .run()
+}
+```
+
 ## Lists
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.

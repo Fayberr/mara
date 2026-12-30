@@ -48,6 +48,9 @@ mod guide_split;
 #[path = "../examples/guide_styling.rs"]
 mod guide_styling;
 #[allow(dead_code)]
+#[path = "../examples/guide_table.rs"]
+mod guide_table;
+#[allow(dead_code)]
 #[path = "../examples/guide_testing.rs"]
 mod guide_testing;
 #[allow(dead_code)]
@@ -376,6 +379,17 @@ fn chapter_examples_run_headless() {
         .get(width)
         .and_then(|n| n.value.clone());
     assert_eq!(heard.as_deref(), Some("241 px"));
+
+    let mut tracks = TestApp::builder()
+        .size(420.0, 320.0)
+        .build(guide_table::view);
+    assert!(tracks.diagnostics().is_empty());
+    tracks.click("Track 2");
+    tracks.key("Shift+Down");
+    assert!(tracks.find("2 selected").is_some());
+    tracks.click(role_name(Role::Button, "Length"));
+    tracks.advance(400);
+    tracks.assert_idle();
 
     let mut canvas = TestApp::builder()
         .size(400.0, 220.0)
