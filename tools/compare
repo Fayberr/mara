@@ -377,15 +377,18 @@ class Case:
     def prepare(self):
         # scripts/cargo checks the free space of the target dir, so it must exist.
         self.target.mkdir(parents=True, exist_ok=True)
-        if (self.app / "Cargo.toml").exists():
-            return
-        (self.app / "src").mkdir(parents=True)
         manifest = (
             f'[package]\nname = "{self.binary_name}"\nversion = "0.1.0"\nedition = "2024"\n\n'
             f"[workspace]\n\n[dependencies]\n{self.spec['deps'](self.rev)}\n\n"
             + (f"[build-dependencies]\n{self.spec['build_deps']}\n\n" if "build_deps" in self.spec else "")
             + PROFILES
         )
+        # A kept app is reused only if it asks for the same things: with another Mara commit it
+        # would otherwise be measured as the old one and reported as the new one.
+        written = self.app / "Cargo.toml"
+        if written.exists() and written.read_text() == manifest:
+            return
+        (self.app / "src").mkdir(parents=True, exist_ok=True)
         for rel, content in self.spec.get("files", {}).items():
             target = self.app / rel
             target.parent.mkdir(parents=True, exist_ok=True)
