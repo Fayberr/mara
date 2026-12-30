@@ -430,15 +430,11 @@ pub fn attach_path(shell: Shell, feed: Feed, path: &std::path::Path) {
 
 fn attach_clipboard(shell: Shell, feed: Feed, picture: &ClipboardImage) {
     let (width, height) = (picture.width, picture.height);
-    let pixels = picture
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[r, g, b, a]| Color::rgba8(r, g, b, a).to_premul_bgra8())
-        .collect::<Vec<u32>>();
+    let Ok(mut preview) = Image::from_straight_rgba8(width, height, &picture.rgba) else {
+        return;
+    };
     let id = shell.client.next_id();
-    let preview = Image::new(ImageId(0x5041_5354_0000 + id), (width, height), 0, pixels);
+    preview.id = ImageId(0x5041_5354_0000 + id);
     let upload = Upload {
         name: "pasted-picture.png".into(),
         bytes: picture.rgba.len() as u64 / 4,
