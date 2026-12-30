@@ -16,8 +16,8 @@ pub use live::live;
 
 pub use app::{App, Result, close_window, open_window};
 pub use context::{
-    WindowHandle, titlebar_drag, titlebar_interactive, titlebar_maximize, try_use_window,
-    use_window,
+    WindowHandle, click_region, titlebar_drag, titlebar_interactive, titlebar_maximize,
+    try_use_window, use_window,
 };
 pub use window::Window;
 
@@ -26,8 +26,9 @@ pub use mara_platform::{
     WindowIcon, WindowId, WindowOptions,
 };
 pub use mara_types::{
-    Attention, ClipboardImage, DataDropEvent, DragData, DragRequest, DragResult, FileDropEvent,
-    WindowBounds,
+    Anchor, Attention, ClickThrough, ClipboardImage, DataDropEvent, DragData, DragRequest,
+    DragResult, EdgeReserve, FileDropEvent, FocusPolicy, MonitorId, MonitorInfo, MonitorPlacement,
+    ScreenEdge, Support, WindowBounds, WindowCapabilities, WindowLayer, WindowSetting,
 };
 
 #[cfg(feature = "desktop")]
@@ -50,10 +51,12 @@ pub use mara_widgets as widgets;
 /// Everything an application author typically imports.
 pub mod prelude {
     pub use crate::{
-        App, Attention, ClipboardImage, DataDropEvent, Decorations, DragData, DragRequest,
-        DragResult, FileDialog, FileDropEvent, FileFilter, FramePresented, KeepExt, PresentBackend,
-        RenderMode, Window, WindowBounds, WindowHandle, open_window, titlebar_drag,
-        titlebar_interactive, titlebar_maximize, try_use_window, use_window,
+        Anchor, App, Attention, ClickThrough, ClipboardImage, DataDropEvent, Decorations, DragData,
+        DragRequest, DragResult, EdgeReserve, FileDialog, FileDropEvent, FileFilter, FocusPolicy,
+        FramePresented, KeepExt, MonitorId, MonitorInfo, MonitorPlacement, PresentBackend,
+        RenderMode, ScreenEdge, Support, Window, WindowBounds, WindowCapabilities, WindowHandle,
+        WindowLayer, WindowSetting, click_region, open_window, titlebar_drag, titlebar_interactive,
+        titlebar_maximize, try_use_window, use_window,
     };
     #[cfg(feature = "media")]
     pub use mara_picture::prelude::*;

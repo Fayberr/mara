@@ -1,7 +1,10 @@
 use mara_platform::{
     AfterPresentCallback, Decorations, FramePresented, RenderMode, WindowIcon, WindowOptions,
 };
-use mara_types::{Color, Point, SharedStr, Size, WindowBounds};
+use mara_types::{
+    ClickThrough, Color, EdgeReserve, FocusPolicy, MonitorPlacement, Point, SharedStr, Size,
+    WindowBounds, WindowLayer,
+};
 use mara_ui::UiConfig;
 
 /// Builder for a native application window and its initial UI settings.
@@ -120,6 +123,48 @@ impl<C> Window<C> {
     /// Keeps the window above normal windows.
     pub fn always_on_top(mut self, always_on_top: bool) -> Self {
         self.options.always_on_top = always_on_top;
+        self.options.layer = if always_on_top {
+            WindowLayer::AlwaysOnTop
+        } else {
+            WindowLayer::Normal
+        };
+        self
+    }
+
+    /// Sets how pointer clicks interact with this window.
+    pub fn click_through(mut self, mode: ClickThrough) -> Self {
+        self.options.click_through = mode;
+        self
+    }
+
+    /// Controls whether this window accepts keyboard focus.
+    pub fn focus_policy(mut self, policy: FocusPolicy) -> Self {
+        self.options.focus_policy = policy;
+        self
+    }
+
+    /// Controls whether this window is listed in the taskbar and Alt+Tab.
+    pub fn show_in_taskbar(mut self, show: bool) -> Self {
+        self.options.show_in_taskbar = show;
+        self
+    }
+
+    /// Sets the stacking layer relative to normal windows.
+    pub fn layer(mut self, layer: WindowLayer) -> Self {
+        self.options.layer = layer;
+        self.options.always_on_top = layer == WindowLayer::AlwaysOnTop;
+        self
+    }
+
+    /// Reserves a screen edge so maximized windows stay clear of it.
+    pub fn edge_reserve(mut self, reserve: EdgeReserve) -> Self {
+        self.options.edge_reserve = Some(reserve);
+        self
+    }
+
+    /// Places the window relative to a monitor corner, edge, or center.
+    pub fn on_monitor(mut self, placement: MonitorPlacement) -> Self {
+        self.options.monitor_placement = Some(placement);
         self
     }
 

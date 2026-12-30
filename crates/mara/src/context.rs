@@ -5,9 +5,13 @@ use mara_reactive::{Scope, Signal, on_cleanup};
 use mara_scene::host::{
     EventResult, Frame, HostRequest, PopupContent, TitlebarRegions, Wakeup, WindowContent,
 };
-use mara_types::{Attention, ColorScheme, SharedStr, Size, WindowBounds, WindowEvent};
+use mara_types::{
+    Attention, ClickThrough, ColorScheme, EdgeReserve, FocusPolicy, MonitorInfo, MonitorPlacement,
+    Rect, SharedStr, Size, WindowBounds, WindowCapabilities, WindowEvent, WindowLayer,
+    WindowSetting,
+};
 use mara_ui::{Element, IntoElement, Styled, Ui, UiConfig, row};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -86,6 +90,53 @@ impl TitlebarRegistry {
     }
 }
 
+#[derive(Default)]
+struct ClickRegionRegistry {
+    entries: Vec<SharedStr>,
+    had_entries: bool,
+}
+
+impl ClickRegionRegistry {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty() && !self.had_entries
+    }
+
+    fn register(&mut self) -> SharedStr {
+        let id = NEXT_MARKER.fetch_add(1, Ordering::Relaxed);
+        let marker = SharedStr::from(format!("__mara_cr_{id}"));
+        self.entries.push(marker.clone());
+        self.had_entries = true;
+        marker
+    }
+
+    fn remove(&mut self, marker: &SharedStr) {
+        self.entries.retain(|id| id != marker);
+    }
+
+    fn compute(&mut self, ui: &Ui) -> Option<Vec<Rect>> {
+        if self.entries.is_empty() {
+            if self.had_entries {
+                self.had_entries = false;
+                return Some(Vec::new());
+            }
+            return None;
+        }
+        let mut rects = Vec::with_capacity(self.entries.len());
+        for marker in &self.entries {
+            let Some(node) = ui.find(marker.as_str()) else {
+                continue;
+            };
+            let Some(rect) = ui.bounds(node) else {
+                continue;
+            };
+            if rect.width > 0.0 && rect.height > 0.0 {
+                rects.push(rect);
+            }
+        }
+        Some(rects)
+    }
+}
+
 type WakerSlot = Rc<RefCell<Option<Arc<dyn Fn() + Send + Sync>>>>;
 
 /// How a window was asked to open, which is what it reports until the system
@@ -115,8 +166,13 @@ struct WindowState {
     occluded: Signal<bool>,
     bounds: Signal<WindowBounds>,
     color_scheme: Signal<ColorScheme>,
+    capabilities: Signal<WindowCapabilities>,
+    monitors: Signal<Vec<MonitorInfo>>,
+    monitors_requested: Cell<bool>,
+    unsupported: Signal<Option<(WindowSetting, SharedStr)>>,
     requests: RefCell<Vec<HostRequest>>,
     titlebar: RefCell<TitlebarRegistry>,
+    click_regions: RefCell<ClickRegionRegistry>,
     waker: WakerSlot,
 }
 
@@ -144,8 +200,13 @@ impl WindowState {
                 size,
             }),
             color_scheme: cx.signal(initial_scheme),
+            capabilities: cx.signal(WindowCapabilities::default()),
+            monitors: cx.signal(Vec::new()),
+            monitors_requested: Cell::new(false),
+            unsupported: cx.signal(None),
             requests: RefCell::new(Vec::new()),
             titlebar: RefCell::new(TitlebarRegistry::default()),
+            click_regions: RefCell::new(ClickRegionRegistry::default()),
             waker: Rc::new(RefCell::new(None)),
         }
     }
@@ -217,6 +278,89 @@ impl WindowHandle {
     /// Current system light or dark color scheme preference.
     pub fn color_scheme(&self) -> Signal<ColorScheme> {
         self.state.color_scheme
+    }
+
+    /// Capabilities of the active windowing backend for non-normal windows.
+    pub fn capabilities(&self) -> Signal<WindowCapabilities> {
+        self.state.capabilities
+    }
+
+    /// Connected monitors with stable ids, physical bounds, work areas, and scales.
+    ///
+    /// Lazily requests the first snapshot from the platform backend if none has
+    /// arrived yet so normal windows pay nothing at startup.
+    pub fn monitors(&self) -> Signal<Vec<MonitorInfo>> {
+        if !self.state.monitors_requested.replace(true)
+            && self.state.monitors.with_untracked(|m| m.is_empty())
+        {
+            self.state.push_request(HostRequest::RefreshMonitors);
+        }
+        self.state.monitors
+    }
+
+    /// Most recent setting rejected by the backend, together with its reason.
+    pub fn unsupported_setting(&self) -> Signal<Option<(WindowSetting, SharedStr)>> {
+        self.state.unsupported
+    }
+
+    /// Requests a fresh monitor snapshot via [`monitors`](Self::monitors).
+    pub fn refresh_monitors(&self) {
+        self.state.monitors_requested.set(true);
+        self.state.push_request(HostRequest::RefreshMonitors);
+    }
+
+    /// Updates how pointer clicks interact with this window.
+    pub fn set_click_through(&self, mode: ClickThrough) {
+        self.state.push_request(HostRequest::SetClickThrough(mode));
+    }
+
+    /// Updates whether this window accepts keyboard focus.
+    pub fn set_focus_policy(&self, policy: FocusPolicy) {
+        self.state.push_request(HostRequest::SetFocusPolicy(policy));
+    }
+
+    /// Updates whether this window is listed in the taskbar and Alt+Tab.
+    pub fn set_show_in_taskbar(&self, show: bool) {
+        self.state.push_request(HostRequest::SetShowInTaskbar(show));
+    }
+
+    /// Updates the stacking layer relative to normal windows.
+    pub fn set_layer(&self, layer: WindowLayer) {
+        self.state.push_request(HostRequest::SetLayer(layer));
+    }
+
+    /// Reserves or clears a screen edge reservation for this window.
+    pub fn set_edge_reserve(&self, reserve: Option<EdgeReserve>) {
+        self.state
+            .push_request(HostRequest::SetEdgeReserve(reserve));
+    }
+
+    /// Moves this window relative to a monitor corner, edge, or center.
+    pub fn place_on_monitor(&self, placement: MonitorPlacement) {
+        self.state
+            .push_request(HostRequest::PlaceOnMonitor(placement));
+    }
+
+    /// Marks `element`'s laid-out bounds as clickable while areas outside
+    /// registered regions pass clicks through to windows below.
+    pub fn click_region(&self, element: Element) -> Element {
+        let marker = self.state.click_regions.borrow_mut().register();
+        let state = Rc::downgrade(&self.state);
+        let cleanup_marker = marker.clone();
+        on_cleanup(move || {
+            if let Some(state) = state.upgrade() {
+                state.click_regions.borrow_mut().remove(&cleanup_marker);
+            }
+        });
+        let marker_node = row()
+            .absolute()
+            .top(0.0)
+            .left(0.0)
+            .right(0.0)
+            .bottom(0.0)
+            .pointer_events(false)
+            .test_id(marker);
+        element.child(marker_node)
     }
 
     /// Minimizes the window.
@@ -350,6 +494,14 @@ pub fn titlebar_maximize(element: Element) -> Element {
     }
 }
 
+/// Marks `element`'s laid-out bounds as a clickable region on the current window.
+pub fn click_region(element: Element) -> Element {
+    match try_use_window() {
+        Some(win) => win.click_region(element),
+        None => element,
+    }
+}
+
 /// Facade `WindowContent` wrapper that feeds [`WindowHandle`] signals and tracks
 /// laid-out title bar regions automatically.
 pub(crate) struct WindowHost {
@@ -358,6 +510,7 @@ pub(crate) struct WindowHost {
     #[cfg_attr(not(feature = "headless"), allow(dead_code))]
     title: SharedStr,
     last_titlebar: Option<TitlebarRegions>,
+    last_click_regions: Option<Vec<Rect>>,
     #[cfg(feature = "dev")]
     dev: crate::dev::WindowDev,
     #[cfg(all(feature = "headless", feature = "dev"))]
@@ -424,6 +577,7 @@ impl WindowHost {
             handle,
             title,
             last_titlebar: None,
+            last_click_regions: None,
             #[cfg(feature = "dev")]
             dev,
             #[cfg(all(feature = "headless", feature = "dev"))]
@@ -488,6 +642,16 @@ impl WindowHost {
             WindowEvent::ColorSchemeChanged(scheme) => {
                 state.color_scheme.set(*scheme);
             }
+            WindowEvent::Capabilities(caps) => {
+                state.capabilities.set(**caps);
+            }
+            WindowEvent::MonitorsChanged(monitors) => {
+                state.monitors_requested.set(true);
+                state.monitors.set(monitors.clone());
+            }
+            WindowEvent::UnsupportedSetting { setting, reason } => {
+                state.unsupported.set(Some((*setting, reason.clone())));
+            }
             _ => {}
         }
     }
@@ -519,6 +683,33 @@ impl WindowHost {
                 out.push(HostRequest::SetTitlebar(regions.clone()));
             }
             self.last_titlebar = next;
+        }
+    }
+    fn flush_click_regions(&mut self, out: &mut Vec<HostRequest>) {
+        if self.handle.state.click_regions.borrow().is_empty() {
+            return;
+        }
+        let Some(mut next) = self
+            .handle
+            .state
+            .click_regions
+            .borrow_mut()
+            .compute(&self.ui)
+        else {
+            return;
+        };
+        let zoom = self.ui.zoom();
+        for r in &mut next {
+            *r = Rect::new(r.x * zoom, r.y * zoom, r.width * zoom, r.height * zoom);
+        }
+        if self.last_click_regions.as_ref() != Some(&next) {
+            let mode = if next.is_empty() {
+                ClickThrough::All
+            } else {
+                ClickThrough::Regions(next.clone())
+            };
+            out.push(HostRequest::SetClickThrough(mode));
+            self.last_click_regions = Some(next);
         }
     }
 }
@@ -557,6 +748,7 @@ impl WindowContent for WindowHost {
     fn take_requests(&mut self) -> Vec<HostRequest> {
         let mut out = self.ui.take_requests();
         self.flush_titlebar(&mut out);
+        self.flush_click_regions(&mut out);
         out.append(&mut self.handle.state.requests.borrow_mut());
         out
     }
@@ -587,7 +779,7 @@ impl WindowContent for WindowHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mara_types::{Point, Rect};
+    use mara_types::{Anchor, Point, Rect};
     use mara_ui::column;
 
     #[test]
@@ -687,5 +879,56 @@ mod tests {
                 .iter()
                 .any(|r| matches!(r, HostRequest::SetTitlebar(_)))
         );
+    }
+
+    #[test]
+    fn desk_window_handle_syncs_and_click_region_reports_bounds() {
+        let seen = Rc::new(RefCell::new(None));
+        let capture = seen.clone();
+        let config = UiConfig {
+            size: Size::new(400.0, 200.0),
+            system_fonts: false,
+            ..UiConfig::default()
+        };
+        let mut host = WindowHost::new(WindowId(3), config, Opening::default(), move |_cx| {
+            let win = use_window();
+            capture.replace(Some(win));
+            column()
+                .full()
+                .padding(16.0)
+                .child(click_region(row().width(120.0).height(40.0)))
+        });
+        let win = seen.borrow().clone().expect("window handle");
+        let _ = host.frame(Instant::now());
+        let reqs = host.take_requests();
+        assert!(
+            reqs.contains(&HostRequest::SetClickThrough(ClickThrough::Regions(vec![
+                Rect::new(16.0, 16.0, 120.0, 40.0)
+            ]))),
+            "expected click region request, got {reqs:?}"
+        );
+
+        let caps = WindowCapabilities {
+            click_through_all: mara_types::Support::Supported,
+            ..WindowCapabilities::default()
+        };
+        host.handle(WindowEvent::Capabilities(Box::new(caps)));
+        assert_eq!(win.capabilities().get_untracked(), caps);
+
+        win.set_focus_policy(FocusPolicy::Never);
+        win.set_show_in_taskbar(false);
+        win.set_layer(WindowLayer::Desktop);
+        win.set_edge_reserve(Some(EdgeReserve::top(36.0)));
+        win.place_on_monitor(MonitorPlacement::new(Anchor::BottomRight).offset(8.0, 12.0));
+        let _ = win.monitors();
+        let reqs = host.take_requests();
+        assert!(reqs.contains(&HostRequest::SetFocusPolicy(FocusPolicy::Never)));
+        assert!(reqs.contains(&HostRequest::SetShowInTaskbar(false)));
+        assert!(reqs.contains(&HostRequest::SetLayer(WindowLayer::Desktop)));
+        assert!(reqs.contains(&HostRequest::SetEdgeReserve(Some(EdgeReserve::top(36.0)))));
+        assert!(reqs.contains(&HostRequest::RefreshMonitors));
+        assert!(reqs.contains(&HostRequest::PlaceOnMonitor(
+            MonitorPlacement::new(Anchor::BottomRight).offset(8.0, 12.0)
+        )));
     }
 }
