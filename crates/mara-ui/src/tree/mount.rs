@@ -337,8 +337,8 @@ impl Tree {
                 {
                     text.content = content.into();
                     text.invalidate();
-                    self.mark_layout(id);
-                    self.mark_paint(id);
+                    node.paint_dirty = true;
+                    self.invalidate_layout(id);
                 }
             }
             NodeUpdate::Rich {
@@ -382,9 +382,11 @@ impl Tree {
                 {
                     let resized = image.size != new.size;
                     *image = new;
-                    self.mark_paint(id);
                     if resized {
-                        self.mark_layout(id);
+                        node.paint_dirty = true;
+                        self.invalidate_layout(id);
+                    } else {
+                        self.mark_paint(id);
                     }
                 }
             }
@@ -407,8 +409,8 @@ impl Tree {
                 }
             }
             NodeUpdate::Invalidate => {
-                self.mark_layout(id);
-                self.mark_paint(id);
+                node.paint_dirty = true;
+                self.invalidate_layout(id);
             }
             NodeUpdate::Canvas(new) => {
                 if let NodeKind::Canvas { ops, .. } = &mut node.kind

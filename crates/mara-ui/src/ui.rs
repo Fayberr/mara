@@ -555,9 +555,9 @@ impl Ui {
     fn set_viewport(&mut self, size: Size) {
         if size != self.viewport {
             self.viewport = size;
-            self.tree.mark_layout(self.tree.root);
+            self.tree.invalidate_layout(self.tree.root);
             for root in self.tree.overlay_roots() {
-                self.tree.mark_layout(root);
+                self.tree.invalidate_layout(root);
             }
         }
     }
@@ -581,7 +581,7 @@ impl Ui {
                 text.invalidate();
             }
         }
-        self.tree.mark_layout(self.tree.root);
+        self.tree.invalidate_layout(self.tree.root);
     }
 
     /// Current counters.

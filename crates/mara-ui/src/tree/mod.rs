@@ -360,6 +360,7 @@ pub(crate) struct Node {
     pub placed: Option<Point>,
     pub style_dirty: bool,
     pub child_style_dirty: bool,
+    /// Whether this node resolves any layout lengths against its parent.
     pub uses_parent_size: bool,
     pub paint_dirty: bool,
     /// The selected offsets, while a selection covers some of this node.
@@ -430,15 +431,17 @@ impl Tree {
         }
     }
 
-    /// Drops cached sizes of this node and everything above it.
+    /// The node can have new layout properties.
     pub fn mark_layout(&mut self, id: NodeId) {
-        let Some(node) = self.nodes.get_mut(id) else {
-            return;
-        };
-        node.uses_parent_size = crate::layout::uses_parent_size(&node.computed.layout);
-        node.cache.clear();
-        node.reach = None;
-        let mut next = node.parent;
+        if let Some(node) = self.nodes.get_mut(id) {
+            node.uses_parent_size = crate::layout::uses_parent_size(&node.computed.layout);
+        }
+        self.invalidate_layout(id);
+    }
+
+    /// Drops cached sizes after a change to content or layout inputs.
+    pub fn invalidate_layout(&mut self, id: NodeId) {
+        let mut next = Some(id);
         while let Some(node) = next.and_then(|p| self.nodes.get_mut(p)) {
             node.cache.clear();
             node.reach = None;

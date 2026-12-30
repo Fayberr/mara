@@ -158,7 +158,7 @@ impl TextNode {
     }
 
     /// The layout with the lines of `max_width`.
-    fn lines_at(
+    fn lines_at<const EXACT: bool>(
         &mut self,
         system: &mut TextSystem,
         style: &TextStyle,
@@ -168,7 +168,15 @@ impl TextNode {
         let constraints = Constraints { max_width, scale };
         let limit = limit_of(max_width);
         let next = match self.layout.take() {
-            Some(layout) if self.limit == limit => layout,
+            Some(layout)
+                if if EXACT {
+                    self.limit == limit
+                } else {
+                    same_width(self.limit, limit)
+                } =>
+            {
+                layout
+            }
             // A finite width can make trailing whitespace hang. A wider
             // line then needs its own measurement even if the runs still fit.
             Some(_) if limit > self.limit && self.content.text.ends_with(char::is_whitespace) => {
@@ -213,7 +221,7 @@ impl TextNode {
                 boxed: None,
             };
         }
-        let layout = self.lines_at(system, style, max_width, scale);
+        let layout = self.lines_at::<true>(system, style, max_width, scale);
         let measured = Measured {
             size: layout.size(),
             baseline: layout.first_baseline(),
@@ -274,13 +282,9 @@ impl TextNode {
         scale: f32,
     ) -> TextLayout {
         self.drop_stale(system, scale);
-        let width = width.max(0.0);
         let layout = self
-            .layout
-            .as_ref()
-            .filter(|_| same_width(self.limit, width))
-            .cloned()
-            .unwrap_or_else(|| self.lines_at(system, style, Some(width), scale).clone());
+            .lines_at::<false>(system, style, Some(width.max(0.0)), scale)
+            .clone();
         self.fitted = true;
         layout
     }
