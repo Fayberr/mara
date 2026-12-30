@@ -2071,8 +2071,9 @@ What does not work with it:
   toolchain.
 
 It has been built and run on ARM64 Linux under X11 only, also together with `desktop` and `dev`
-(not under `mara-dev run`). x86-64 Linux, Windows, macOS and Wayland are unproven, and so are `gpu`,
-`headless` and `webview` together with it.
+(not under `mara-dev run`). For Windows a debug build cross-compiled from Linux links, but has never
+been run; the library there exports about 40,800 symbols of the 65,535 a DLL can have. x86-64 Linux,
+macOS and Wayland are unproven, and so are `gpu`, `headless` and `webview` together with it.
 
 ### Optimized dependencies
 
