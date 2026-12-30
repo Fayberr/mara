@@ -703,6 +703,19 @@ impl Walker<'_> {
             }
         }
 
+        let mut early_clip = None;
+        let can_wrap_bg = visible
+            && on_screen
+            && !layered
+            && !has_own_clip
+            && clip_shape.is_some()
+            && border == Insets::ZERO
+            && radius != Corners::ZERO
+            && !self
+                .tree
+                .nodes
+                .get(id)
+                .is_none_or(|n| n.layout_children.is_empty());
         if visible && on_screen {
             let occluded = self.tree.leaf.window_occluded;
             let node = self.tree.nodes.get_mut(id)?;
@@ -734,24 +747,88 @@ impl Walker<'_> {
                 && !fragment.ops.is_empty()
             {
                 let matrix = physical_affine(place.affine, s, !place.moving);
-                for op in &fragment.ops {
-                    let mut op = op.clone();
-                    if matrix != Affine::IDENTITY {
-                        match &mut op {
-                            Op::PushLayer(layer) => {
-                                layer.bounds = matrix.transform_rect(layer.bounds);
-                                transform_filters(layer, matrix);
-                                if let Some(Clip::Shape(shape)) = &mut layer.clip {
-                                    shape.rect = matrix.transform_rect(shape.rect);
-                                }
+                let [ma, mb, mc, md, _, _] = matrix.0;
+                let axis_uniform = mb == 0.0
+                    && mc == 0.0
+                    && ma > 0.0
+                    && md > 0.0
+                    && (ma - md).abs() <= 1e-4;
+                // Wrap a borderless rounded `overflow: hidden` box's own
+                // background inside its padding clip layer (removing its
+                // duplicate rounded corner) so rim grouping covers background
+                // and children together without a grey outline.
+                let wrap_idx = if can_wrap_bg && axis_uniform {
+                    let first_non_shadow = fragment
+                        .ops
+                        .iter()
+                        .position(|op| !matches!(op, Op::Shadow(sh) if !sh.inset));
+                    match first_non_shadow {
+                        Some(k)
+                            if fragment.ops.len() == k + 1
+                                && matches!(
+                                    &fragment.ops[k],
+                                    Op::Rect(r) if r.transform == Affine::IDENTITY
+                                        && r.shape.radii != Corners::ZERO
+                                ) =>
+                        {
+                            Some(k)
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if let (Some(k), Some(shape)) = (wrap_idx, clip_shape) {
+                    let mut bg_op = fragment.ops[k].clone();
+                    let shadows = (k > 0).then(|| fragment.ops[..k].to_vec());
+                    if let Some(shadows) = shadows {
+                        for mut op in shadows {
+                            if matrix != Affine::IDENTITY {
+                                ops::transform(&mut op, matrix);
                             }
-                            Op::PopLayer => {}
-                            _ => ops::transform(&mut op, matrix),
+                            self.ops.push(op);
                         }
                     }
-                    self.ops.push(op);
+                    let outer = (unscrolled, place.shift);
+                    let layer = shape.layer(place.affine, border, outer, s, !place.moving);
+                    let clip_bounds = layer.bounds;
+                    let area = place.affine.transform_rect(shape.rect);
+                    let at = self.open(layer);
+                    early_clip = Some((at, area, shape, outer));
+                    if matrix != Affine::IDENTITY {
+                        ops::transform(&mut bg_op, matrix);
+                    }
+                    if let Op::Rect(r) = &mut bg_op
+                        && (r.shape.rect.x - clip_bounds.x).abs() <= 1e-2
+                        && (r.shape.rect.y - clip_bounds.y).abs() <= 1e-2
+                        && (r.shape.rect.width - clip_bounds.width).abs() <= 1e-2
+                        && (r.shape.rect.height - clip_bounds.height).abs() <= 1e-2
+                    {
+                        r.shape.radii = Corners::ZERO;
+                        r.shape.smoothing = 0.0;
+                    }
+                    self.ops.push(bg_op);
+                    self.add(place.affine.transform_rect(bounds));
+                } else {
+                    for op in &fragment.ops {
+                        let mut op = op.clone();
+                        if matrix != Affine::IDENTITY {
+                            match &mut op {
+                                Op::PushLayer(layer) => {
+                                    layer.bounds = matrix.transform_rect(layer.bounds);
+                                    transform_filters(layer, matrix);
+                                    if let Some(Clip::Shape(shape)) = &mut layer.clip {
+                                        shape.rect = matrix.transform_rect(shape.rect);
+                                    }
+                                }
+                                Op::PopLayer => {}
+                                _ => ops::transform(&mut op, matrix),
+                            }
+                        }
+                        self.ops.push(op);
+                    }
+                    self.add(place.affine.transform_rect(bounds));
                 }
-                self.add(place.affine.transform_rect(bounds));
             }
         } else {
             self.tree.leaf.forget(id);
@@ -813,7 +890,29 @@ impl Walker<'_> {
                 place.shift.y + scrolled(down, scroll.y, scroll_max.y, s),
             );
             let mut clip_start = None;
-            if let Some(shape) = clip_shape {
+            if let Some((at, area, shape, outer)) = early_clip {
+                if let Some(inverse) = place.hit.inverse() {
+                    self.display.clips.push(HitClip {
+                        geom: HitClipGeom::Shape(Shape::new(
+                            shape.rect,
+                            shape.radii,
+                            shape.smoothing,
+                        )),
+                        inverse,
+                        parent: place.clip,
+                    });
+                    inside.clip = Some(self.display.clips.len() as u32 - 1);
+                }
+                inside.cull = place.cull.intersect(area).unwrap_or(Rect::ZERO);
+                clip_start = Some((at, area));
+                clips.push(PendingClip {
+                    shape,
+                    affine: place.affine,
+                    border,
+                    outer,
+                    moving: place.moving,
+                });
+            } else if let Some(shape) = clip_shape {
                 if let Some(inverse) = place.hit.inverse() {
                     self.display.clips.push(HitClip {
                         geom: HitClipGeom::Shape(Shape::new(

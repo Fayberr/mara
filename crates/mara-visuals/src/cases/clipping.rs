@@ -1,7 +1,7 @@
 use crate::{Case, Limits, case, image::Picture, reference};
 use mara_ui::prelude::*;
 
-const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
+const RIM_BLEED: &str = "Chromium bleeds parent background color into rounded and clipped child edges (up to 55-89/255); Mara groups rim pixels so edges mix straight to the canvas";
 
 pub const CASES: &[Case] = &[
     case(
@@ -48,10 +48,10 @@ pub const CASES: &[Case] = &[
     .scale(1.25)
     .loosen(
         Limits {
-            off_pixels: 0.0034,
-            mean: 0.23,
+            off_pixels: 0.0065,
+            mean: 0.30,
         },
-        EDGE,
+        RIM_BLEED,
     ),
     case(
         "clipping-fade-mask",
@@ -107,7 +107,14 @@ pub const CASES: &[Case] = &[
         </div>
     "#,
     )
-    .text(),
+    .text()
+    .loosen(
+        Limits {
+            off_pixels: 0.0050,
+            mean: 0.30,
+        },
+        RIM_BLEED,
+    ),
     case(
         "clipping-shapes-dark",
         shapes_dark,
@@ -181,7 +188,14 @@ pub const CASES: &[Case] = &[
         </div>
     "#,
     )
-    .size(240, 140),
+    .size(240, 140)
+    .loosen(
+        Limits {
+            off_pixels: 0.0017,
+            mean: 0.15,
+        },
+        RIM_BLEED,
+    ),
 ];
 
 pub const FLAWS: &[Case] = &[];
