@@ -139,6 +139,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   number_field(Signal<f64>)               // .range .step .precision .unit .prefix .scrub .steppers(Steppers) .decimal_mark .frame_view .button_view .unit_view .on_change(|f64|)
   table(ListSignal<T>, key)               // .column(table_column(title, |cx, Signal<T>| el).width|.share|.content().sortable()) .frozen(n) .select_mode .selection .sorting .order .widths .on_sort .on_activate .row_view .header_view .header_bar_view .grip_view .empty_view
   tree(TreeData<T,K>, |&T| name)          // data = tree_data(cx, key): .add .extend .add_later .load .remove .update .move_to .open .reveal; .item_view .guides .select_mode .selection .on_load .on_move(|k, target, DropPlace|) .can_drop .on_activate .row_view .toggle_view .guide_view .waiting_view
+  section(title, |cx| E)                  // .open(Signal<bool>) | .grouped(Signal<Option<usize>>, n) .on_toggle .header_view; animated height
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt/F10; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
