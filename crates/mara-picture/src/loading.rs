@@ -10,6 +10,7 @@ use mara_media::{DecodeLimits, DecodedImage, ImageKey, LoadHandle};
 use mara_reactive::Signal;
 use mara_scene::Image;
 use mara_types::{Color, SharedStr, Size};
+use mara_ui::BoundsRef;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,17 @@ pub(crate) struct PictureInner {
     pub(crate) error_message: Option<SharedStr>,
     /// The widest the layout would let the picture be, in logical pixels.
     pub(crate) available_width: Option<f32>,
+    /// Where the last paint put the picture: nowhere if it was not in view.
+    pub(crate) bounds: BoundsRef,
+    /// The last look that found it in view.
+    pub(crate) seen: u64,
+    /// Where the cache has the pixels, if it kept them.
+    pub(crate) cached_as: Option<ImageKey>,
+    /// Bumped to be drawn anew: a picture out of view is not painted again by
+    /// itself, and keeps what it drew.
+    pub(crate) epoch: Signal<u64>,
+    /// Its pixels have been here before, so they do not fade in again.
+    pub(crate) shown: bool,
 }
 
 impl PictureInner {
@@ -93,6 +105,47 @@ impl PictureInner {
                 self.revision.update(|r| *r = r.wrapping_add(1));
             }
         }
+    }
+
+    /// Notes whether the picture is in view. Out of view, it gives up a
+    /// decode that no thread has started on.
+    pub(crate) fn look(&mut self, now: u64) -> bool {
+        let in_view = self.bounds.get().is_some();
+        if in_view {
+            self.seen = now;
+        } else if self
+            .in_flight
+            .as_ref()
+            .is_some_and(LoadHandle::cancel_if_queued)
+        {
+            self.in_flight = None;
+            self.in_flight_target = None;
+            self.draw_anew();
+        }
+        in_view
+    }
+
+    /// The pixels this picture decoded. An image of the app's is not one.
+    pub(crate) fn decoded(&self) -> Option<&Image> {
+        match self.source {
+            PictureSource::Image(_) => None,
+            _ => self.image.as_ref(),
+        }
+    }
+
+    /// Lets go of the pixels and of everything drawn with them. The size stays,
+    /// so nothing moves, and the next paint asks for them again.
+    pub(crate) fn release(&mut self) {
+        self.cancel_in_flight();
+        self.image = None;
+        self.delivered_target = None;
+        self.pending_fade = false;
+        self.fade_start = None;
+        self.draw_anew();
+    }
+
+    fn draw_anew(&mut self) {
+        self.epoch.update(|e| *e = e.wrapping_add(1));
     }
 
     pub(crate) fn cancel_in_flight(&mut self) {
@@ -115,6 +168,8 @@ impl PictureInner {
         self.pending_fade = false;
         self.fade_start = None;
         self.error_message = None;
+        self.cached_as = None;
+        self.shown = false;
 
         if let PictureSource::Image(img) = &self.source {
             self.image = Some(img.clone());
@@ -126,23 +181,25 @@ impl PictureInner {
         self.revision.update(|r| *r = r.wrapping_add(1));
     }
 
-    pub(crate) fn apply_delivery(&mut self, delivery: DecodeDelivery) {
-        if delivery.generation != self.generation {
-            return;
-        }
+    /// Returns whether a decode came in, so what is resident may have grown.
+    pub(crate) fn apply_delivery(&mut self, delivery: DecodeDelivery) -> bool {
+        // Taken even if it is for an earlier source, or it would stay.
         let payload = delivery
             .payload
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
+        if delivery.generation != self.generation {
+            return false;
+        }
         let (key, target, informed, result) = match payload {
-            None => return,
+            None => return false,
             Some(Payload::Size(size)) => {
                 // Pixels, if they are here already, know better.
                 if self.image.is_none() {
                     self.learn_size(size);
                 }
-                return;
+                return false;
             }
             Some(Payload::Pixels {
                 key,
@@ -163,7 +220,7 @@ impl PictureInner {
                     let fitted = decode_target(self.fit, target, decoded.original_size);
                     key = self.source.cache_key(Some(fitted)).unwrap_or(key);
                 }
-                self.media.insert_cached(key, decoded.clone());
+                self.media.insert_cached(key.clone(), decoded.clone());
                 // The first decode guesses the size from the box alone. If the
                 // crop needs more pixels, keep the placeholder and ask again
                 // instead of showing a soft picture first.
@@ -172,12 +229,14 @@ impl PictureInner {
                     if !sharp_enough(decoded.image.size, decoded.original_size, need) {
                         self.original_size = Some(decoded.original_size);
                         self.revision.update(|r| *r = r.wrapping_add(1));
-                        return;
+                        return true;
                     }
                 }
                 self.delivered_target = Some(target);
-                let first_ready = self.image.is_none();
+                let first_ready = !self.shown;
                 self.image = Some(decoded.image);
+                self.cached_as = Some(key);
+                self.shown = true;
                 self.original_size = Some(decoded.original_size);
                 self.error_message = None;
                 self.phase.set(LoadPhase::Ready);
@@ -188,14 +247,18 @@ impl PictureInner {
             }
             Err(msg) => {
                 if self.image.is_none() {
-                    sizes::forget(&self.source);
-                    self.original_size = None;
+                    // One that was shown keeps its box.
+                    if !self.shown {
+                        sizes::forget(&self.source);
+                        self.original_size = None;
+                    }
                     self.error_message = Some(msg);
                     self.phase.set(LoadPhase::Error);
                 }
             }
         }
         self.revision.update(|r| *r = r.wrapping_add(1));
+        true
     }
 
     pub(crate) fn ensure_loaded(&mut self, bounds: (u32, u32)) {
@@ -230,6 +293,8 @@ impl PictureInner {
             if enough {
                 self.cancel_in_flight();
                 self.image = Some(cached.image);
+                self.cached_as = Some(key);
+                self.shown = true;
                 self.delivered_target = Some(need);
                 self.pending_fade = false;
                 self.fade_start = None;
@@ -245,6 +310,8 @@ impl PictureInner {
             if let Some(cached) = self.media.get_cached(&key) {
                 self.cancel_in_flight();
                 self.image = Some(cached.image);
+                self.cached_as = Some(key);
+                self.shown = true;
                 self.delivered_target = Some(target);
                 self.pending_fade = false;
                 self.fade_start = None;

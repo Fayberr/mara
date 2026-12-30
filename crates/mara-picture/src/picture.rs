@@ -11,8 +11,8 @@ use mara_reactive::{Scope, untrack};
 use mara_scene::{Filter, Image, ImageOp, Layer, Op, RectOp, Scene, Shape};
 use mara_types::{Color, Rect, SharedStr, Size};
 use mara_ui::{
-    Element, Interactive, IntoElement, Leaf, LeafCx, Overflow, Role, StyleParts, Styled, dynamic,
-    leaf, show,
+    BoundsRef, Element, Interactive, IntoElement, Leaf, LeafCx, Overflow, Role, StyleParts, Styled,
+    dynamic, leaf, show,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -349,6 +349,9 @@ impl IntoElement for Picture {
         let limits = self.limits;
         let explicit_ctx = self.context;
 
+        let bounds = BoundsRef::default();
+        let placed = bounds.clone();
+
         let body = dynamic(move |cx: Scope| {
             let media = explicit_ctx.clone().unwrap_or_else(use_media_context);
             let initial_source = untrack(|| source_fn());
@@ -363,9 +366,10 @@ impl IntoElement for Picture {
             let delivery = cx.signal::<Option<DecodeDelivery>>(None);
             let phase = cx.signal(initial_phase);
             let revision = cx.signal(0u64);
+            let epoch = cx.signal(0u64);
 
             let inner = Rc::new(RefCell::new(PictureInner {
-                media,
+                media: media.clone(),
                 source: initial_source,
                 fit,
                 position,
@@ -388,7 +392,13 @@ impl IntoElement for Picture {
                 fade_start: None,
                 error_message: None,
                 available_width: None,
+                bounds: placed.clone(),
+                seen: 0,
+                cached_as: None,
+                epoch,
+                shown: false,
             }));
+            media.mounted(&inner);
 
             // Cancel any in-flight decode when this picture unmounts.
             let cleanup_inner = Rc::clone(&inner);
@@ -398,9 +408,13 @@ impl IntoElement for Picture {
 
             // Apply delivered async decodes.
             let deliver_inner = Rc::clone(&inner);
+            let budget = media.clone();
             cx.effect(move || {
                 if let Some(msg) = delivery.get() {
-                    deliver_inner.borrow_mut().apply_delivery(msg);
+                    let grew = deliver_inner.borrow_mut().apply_delivery(msg);
+                    if grew {
+                        budget.trim();
+                    }
                 }
             });
 
@@ -412,11 +426,16 @@ impl IntoElement for Picture {
                 src_inner.borrow_mut().set_source(next);
             });
 
-            let leaf_el = leaf(PictureLeaf { inner }, revision)
-                .grow(1.0)
-                .full()
-                .min_width(0.0)
-                .min_height(0.0);
+            let leaf_el = dynamic(move |_| {
+                // A new leaf, with nothing drawn yet, when asked to draw anew.
+                epoch.get();
+                let inner = Rc::clone(&inner);
+                leaf(PictureLeaf { inner }, revision)
+                    .grow(1.0)
+                    .full()
+                    .min_width(0.0)
+                    .min_height(0.0)
+            });
 
             let mut container = mara_ui::stack()
                 .grow(1.0)
@@ -435,6 +454,6 @@ impl IntoElement for Picture {
             container
         });
 
-        self.element.child(body)
+        self.element.bounds_into(&bounds).child(body)
     }
 }

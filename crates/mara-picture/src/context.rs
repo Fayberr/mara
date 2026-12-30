@@ -1,5 +1,7 @@
 //! Shared image cache and loader context for `mara-picture`.
 
+use crate::loading::PictureInner;
+use crate::residency::Residency;
 use mara_media::{
     DEFAULT_CACHE_BYTES, DecodeLimits, DecodedImage, ImageCache, ImageKey, ImageLoader, LoadHandle,
     MediaError,
@@ -11,10 +13,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// Shared decoded image cache and background decode pool provided via context.
+///
+/// The capacity of the cache is also the budget for the pixels of
+/// [`picture`](crate::picture)s: when everything resident is more, those out of
+/// view let go of theirs, the one seen longest ago first, and decode again when
+/// they are seen. Pictures in view always stay, so the budget is a target and
+/// not a hard limit.
 #[derive(Clone)]
 pub struct MediaContext {
     cache: Rc<RefCell<ImageCache>>,
     loader: Rc<ImageLoader>,
+    residency: Rc<RefCell<Residency>>,
 }
 
 impl std::fmt::Debug for MediaContext {
@@ -46,6 +55,7 @@ impl MediaContext {
         Self {
             cache: Rc::new(RefCell::new(ImageCache::new(max_bytes))),
             loader: Rc::new(ImageLoader::new()),
+            residency: Rc::default(),
         }
     }
 
@@ -54,6 +64,7 @@ impl MediaContext {
         Self {
             cache: Rc::new(RefCell::new(cache)),
             loader: Rc::new(loader),
+            residency: Rc::default(),
         }
     }
 
@@ -77,9 +88,25 @@ impl MediaContext {
         self.loader.active_threads()
     }
 
-    /// Updates the cache byte limit, evicting least recently used images immediately if needed.
+    /// Updates the byte budget, letting go of the least recently used images
+    /// immediately if more is resident.
     pub fn set_cache_capacity_bytes(&self, max_bytes: usize) {
         self.cache.borrow_mut().set_capacity_bytes(max_bytes);
+        self.trim();
+    }
+
+    /// Takes note of a mounted picture, whose pixels count towards the budget.
+    pub(crate) fn mounted(&self, picture: &Rc<RefCell<PictureInner>>) {
+        self.residency.borrow_mut().add(picture);
+    }
+
+    /// See [`Residency::trim`].
+    pub(crate) fn trim(&self) {
+        if let (Ok(mut residency), Ok(mut cache)) =
+            (self.residency.try_borrow_mut(), self.cache.try_borrow_mut())
+        {
+            residency.trim(&mut cache);
+        }
     }
 
     /// Looks up a decoded image in the cache, marking it most recently used.

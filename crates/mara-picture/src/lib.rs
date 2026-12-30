@@ -6,6 +6,7 @@ mod emoji;
 mod fit;
 mod loading;
 mod picture;
+mod residency;
 mod sizes;
 mod source;
 mod svg_icon;
