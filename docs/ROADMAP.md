@@ -14,7 +14,7 @@ Alongside each step: measure, so Mara never gets heavier for programs that do no
 
 ## Mara against the others
 
-The same small counter app in each toolkit, built with the same settings, on a shared ARM64 Linux server in December 2026. Memory and CPU are summed over all processes of the app. Bold marks the best value in each row.
+The same small counter app in each toolkit, built with the same settings, on a shared ARM64 Linux server in December 2026. Measured before the two rounds of work described further down, and not repeated since. Memory and CPU are summed over all processes of the app. Bold marks the best value in each row.
 
 | | Mara | Iced 0.14 (CPU) | egui 0.38 (glow) | egui 0.38 (default, wgpu) | Tauri 2.13 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -53,6 +53,18 @@ The same two test programs before and after the speed work of December 2026, on 
 | Playing a GIF, CPU use of one core | 10.2 % | **3.5 %** |
 
 Scrolling and a constantly changing window cost the same as before.
+
+A second round added shapes, gradients, special windows, a memory budget for pictures and lists that know what changed. Measured against the first round in the same way, medians of 7 alternating runs:
+
+| | First round | Second round |
+| --- | ---: | ---: |
+| Resizing a plain list of 500 rows, CPU time | 380 ms | **300 ms** |
+| Resizing a `virtual_list`, CPU time | 90 ms | **70 ms** |
+| A constantly changing window for 10 s, CPU time | 1360 ms | **1160 ms** |
+| Plain list of 500 rows at rest, private memory | **31.9 MB** | 33.1 MB |
+| `virtual_list` at rest, private memory | **12.8 MB** | 12.9 MB |
+
+Scrolling, GIFs and the start time stayed within the spread. Memory grew a little: about 0.15 MB is more program code, the rest in the plain list is kept per element and is being looked at. The absolute numbers of the two tables are from different runs and cannot be compared with each other.
 
 ## Built so far
 CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a basic widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
