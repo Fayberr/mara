@@ -1,4 +1,4 @@
-use crate::{Shape, SvgPathError};
+use crate::{FillRule, Shape, SvgPathError};
 use mara_types::{Point, Rect};
 
 /// A single path command. Curves store control points followed by the endpoint.
@@ -104,6 +104,17 @@ impl Path {
             bottom = bottom.max(p.y);
         }
         Some(Rect::from_ltrb(left, top, right, bottom))
+    }
+
+    /// Tests whether `point` lies inside the filled region using `rule`.
+    pub fn contains(&self, point: Point, rule: FillRule) -> bool {
+        crate::path_geom::contains(self, point, rule)
+    }
+
+    /// Returns a matching [`Shape`] if this path is a single closed axis-aligned
+    /// rectangle or rounded rectangle matching [`Shape::to_path`].
+    pub fn as_shape(&self) -> Option<Shape> {
+        crate::path_geom::as_shape(self)
     }
 }
 

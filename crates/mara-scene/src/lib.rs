@@ -8,6 +8,7 @@ pub mod host;
 mod image;
 mod layer;
 mod path;
+mod path_geom;
 mod scene;
 mod shape;
 mod svg;
