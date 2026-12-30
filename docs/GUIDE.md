@@ -2004,30 +2004,89 @@ The budget is a target and not a hard limit:
 
 ## Build speed
 
-Most of a rebuild after a one-line edit is the linker: in a debug build of a small app it is about
-four fifths of the work (`tools/compare build mara` records the numbers).
+Most of a rebuild after a one-line edit is the linker. Two things make it cheaper: a faster linker,
+and linking less. `tools/compare build mara mara-dynamic` records the numbers below.
 
-- On ARM64 Linux, `rustc` still links with GNU ld. Linking with lld instead did about a quarter of
-  the work in our measurement (876 against 3936 million instructions). Install `lld` and add to
-  `.cargo/config.toml`:
+### The linker
 
-  ```toml
-  [target.aarch64-unknown-linux-gnu]
-  rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+On ARM64 Linux `rustc` links with GNU ld, which needs several times the work of lld for a Mara app.
+Apps made by `mara-ship new` already use lld when it is installed (the `lld` package of your
+distribution), and link as before when it is not: `.cargo/config.toml` names the script
+`.cargo/linker.sh` as the linker.
+
+An existing app gets the same from Mara's copy of the script, run in the app's folder:
+
+```sh
+mkdir -p .cargo
+cp /path/to/mara/scripts/linker .cargo/linker.sh
+chmod +x .cargo/linker.sh
+```
+
+Then add to `.cargo/config.toml`:
+
+```toml
+[target.aarch64-unknown-linux-gnu]
+linker = ".cargo/linker.sh"
+```
+
+`readelf -p .comment target/debug/your-app` names `LLD` when it worked.
+
+Other hosts:
+
+- **x86-64 Linux:** `rustc` already links with lld, so there is nothing to do.
+- **Windows:** nothing is set up. The generated `.cargo/config.toml` has a commented `lld-link`
+  setting, which has not been tried or measured.
+- A project made by `mara-ship new` on Windows has no `linker.sh`, also when it is later built on
+  ARM64 Linux. Add it as above.
+
+### The `dynamic` feature
+
+With `dynamic`, Mara is built once as a shared library and a rebuild links only your code against it.
+Use it while editing an app in debug builds, and switch it on from the command line, so that it never
+reaches a release:
+
+```sh
+cargo run --features mara/dynamic
+cargo build --features mara/dynamic
+cargo test --features mara/dynamic
+```
+
+The first such build compiles the library. Leaving the flag out gives the usual, self-contained
+program again. Pictures and the rest of the `media` feature work the same with it.
+
+What does not work with it:
+
+- **Release builds.** `cargo build --release --features mara/dynamic` stops with
+  ``the `dynamic` feature of `mara` is for debug builds``. The same goes for a profile with
+  `panic = "abort"`. Do not add the feature to the `mara` dependency in `Cargo.toml`, or every
+  release build stops there.
+- **Starting the program by hand.** `cargo run` and `cargo test` find the shared libraries, a shell
+  or another tool does not. On ARM64 Linux:
+
+  ```sh
+  LD_LIBRARY_PATH="target/debug:$(rustc --print target-libdir)" target/debug/your-app
   ```
 
-  On x86-64 Linux `rustc` already uses lld, so there is nothing to do.
-- Mara's pixel loops are very slow without optimization. Optimize dependencies in debug builds, and
-  drop their debug info to keep the build folder small:
+- **Handing it to someone else.** The program needs those two libraries from your build folder and
+  toolchain.
 
-  ```toml
-  [profile.dev]
-  debug = "line-tables-only"
+It has been built and run on ARM64 Linux under X11 only, also together with `desktop` and `dev`
+(not under `mara-dev run`). x86-64 Linux, Windows, macOS and Wayland are unproven, and so are `gpu`,
+`headless` and `webview` together with it.
 
-  [profile.dev.package."*"]
-  opt-level = 2
-  debug = false
-  ```
+### Optimized dependencies
+
+Mara's pixel loops are very slow without optimization. New apps optimize their dependencies in debug
+builds and drop their debug info to keep the build folder small. An existing app needs:
+
+```toml
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+```
 
 ## Desktop integration
 
@@ -2273,7 +2332,7 @@ mara-ship new field-notes --mara-path /path/to/mara --company "Northwind"
 
 This creates a project that builds and passes its tests immediately:
 - `Cargo.toml` with the workspace-recommended dev and release profiles (`debug = "line-tables-only"`, optimized dependencies, `lto = "thin"`, `panic = "abort"`, `strip = true`). Mara is not on crates.io yet, so pass `--mara-path` or `--mara-git`.
-- `.cargo/config.toml` with commented linker settings (`lld` on Linux, `lld-link` on Windows).
+- `.cargo/config.toml` and, when made on Linux or macOS, `.cargo/linker.sh`, which links with lld on ARM64 Linux where it is installed (see [Build speed](#build-speed)).
 - `mara-ship.toml` holding display name, binary name, `app_id`, version, company, description, icon path, optional deep-link scheme, update manifest settings, and optional code-signing command.
 - `build.rs` calling `mara_ship::build::run()` to embed Windows resources automatically on Windows targets (and do nothing on Linux).
 - `assets/icon.svg`, `src/lib.rs`, `src/main.rs`, `tests/app.rs` (a `TestApp` test asserting `app.lint().is_clean()`), and a `.gitignore` that excludes `*.key` and `update-signing.key`.
