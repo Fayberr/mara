@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 /// How long a window stays idle before renderer caches and scratch pools are trimmed.
 pub const IDLE_TRIM_DELAY: Duration = Duration::from_secs(2);
+const MAX_RESIZE_WAIT: Duration = Duration::from_millis(50);
 
 /// Per-window frame scheduling and pointer-move coalescing state.
 #[derive(Clone, Debug)]
@@ -25,6 +26,7 @@ pub struct WindowScheduler {
     /// When a frame the screen did not take is due again. Kept apart from
     /// `wakeup`, so a hidden window still counts as idle and trims its caches.
     retry: Option<Instant>,
+    first_undrawn_resize: Option<Instant>,
     pub(crate) physical_size: (u32, u32),
     pub(crate) full_redraw: bool,
     pub(crate) resize_layout_pending: bool,
@@ -71,6 +73,7 @@ impl WindowScheduler {
             pending_move: None,
             last_unpresented: None,
             retry: None,
+            first_undrawn_resize: None,
             physical_size: (0, 0),
             full_redraw: false,
             resize_layout_pending: false,
@@ -155,6 +158,18 @@ impl WindowScheduler {
         self.needs_redraw = true;
     }
 
+    pub(crate) fn resize_event(
+        &mut self,
+        size: (u32, u32),
+        synchronous: bool,
+        now: Instant,
+    ) -> bool {
+        self.resized(size, synchronous);
+        // X11 may keep draining configure events without ever reaching about_to_wait.
+        let first = *self.first_undrawn_resize.get_or_insert(now);
+        synchronous || now.duration_since(first) > MAX_RESIZE_WAIT
+    }
+
     pub(crate) fn due_this_turn(&self, now: Instant) -> bool {
         !self.drew_this_turn && self.evaluate(now) == WindowAction::DrawNow
     }
@@ -197,6 +212,7 @@ impl WindowScheduler {
     /// Updates the scheduler after content completed a frame.
     pub(crate) fn finish_frame(&mut self, now: Instant, presented: bool) {
         self.retry = None;
+        self.first_undrawn_resize = None;
         if presented {
             self.mark_presented(now);
         } else {
@@ -283,6 +299,23 @@ pub fn combine_wait<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuous_resizes_draw_after_fifty_ms_and_restart_the_clock() {
+        let start = Instant::now();
+        let mut sched = WindowScheduler::default();
+        for ms in 0..=50 {
+            assert!(!sched.resize_event(
+                (100 + ms, 80),
+                false,
+                start + Duration::from_millis(ms.into())
+            ));
+        }
+        let draw = start + Duration::from_millis(51);
+        assert!(sched.resize_event((151, 80), false, draw));
+        sched.finish_draw(draw, Drawn::Presented(crate::PresentBackend::Cpu));
+        assert!(!sched.resize_event((152, 80), false, draw + Duration::from_millis(1)));
+    }
 
     #[test]
     fn queued_resizes_draw_once_at_the_last_size() {

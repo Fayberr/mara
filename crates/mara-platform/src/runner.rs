@@ -652,6 +652,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 self.remove_closed_windows(event_loop);
             }
             WinitEvent::Resized(phys_size) => {
+                let now = Instant::now();
                 w.check_minimized_state();
                 if phys_size.width == 0 || phys_size.height == 0 {
                     w.set_minimized(true);
@@ -672,9 +673,11 @@ impl ApplicationHandler<LoopMessage> for App {
                 }
                 let logical = w.translator.to_logical_size(phys_size);
                 w.report_size = false;
-                let immediate = w
-                    .scheduler
-                    .resized((phys_size.width, phys_size.height), cfg!(windows));
+                let immediate = w.scheduler.resize_event(
+                    (phys_size.width, phys_size.height),
+                    cfg!(windows),
+                    now,
+                );
                 let _ = w.content.handle(WindowEvent::Resized(logical));
                 self.popups.refresh(w);
                 w.apply_requests(&mut self.clipboard);
