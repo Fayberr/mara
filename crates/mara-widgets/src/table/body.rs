@@ -2,7 +2,7 @@
 
 use super::column::Column;
 use super::{Grid, Label, Looks, PAD, SelectMode, TableRow, view};
-use crate::cursor::{Cursor, RowKeys, Run};
+use crate::cursor::{Cursor, KeyAt, RowKeys, Run};
 use crate::style::token;
 use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, memo, untrack};
@@ -44,7 +44,7 @@ struct Keys<T: 'static, K> {
 }
 
 impl<T: 'static, K> RowKeys<K> for Keys<T, K> {
-    fn with_keys(&self, with: &mut dyn FnMut(usize, &dyn Fn(usize) -> Option<K>)) {
+    fn with_keys(&self, with: &mut dyn FnMut(usize, &KeyAt<'_, K>)) {
         self.rows.with_untracked(|rows| {
             with(rows.len(), &|i| rows.get(i).map(|item| (self.key)(item)));
         });

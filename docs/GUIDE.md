@@ -1196,6 +1196,65 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Trees
+
+`tree(data, name)` shows the nodes of a `TreeData`: items with a key, each a root or the child of another. Only the rows in view exist. `item_view` draws anything per row; `name` is what a screen reader says and what typing jumps to. `add`, `extend` (for many at once), `remove`, `update`, `move_to`, `open`, `close` and `reveal` change the data. A node added with `add_later` shows a waiting row when it is first opened, and `on_load` answers with `load`.
+
+Selection and keys are those of the table. In addition Left closes a node or goes to its parent, Right opens it or goes to its first child, and typing jumps to a name. With `on_move`, rows can be dragged before, into or after another; `can_drop` says where they may go. A dragged row cannot go into itself, the list scrolls at its edges, a closed node opens when the pointer rests on it and Escape takes the drag back. `guides` draws a line down each level. The parts are the item, `row_view`, `toggle_view`, `guide_view`, `waiting_view` and `empty_view`. A screen reader hears a tree with each item's level, its place among its siblings and whether it is open.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{tree, tree_data};
+
+#[derive(Clone, PartialEq)]
+struct Entry {
+    path: String,
+    folder: bool,
+}
+
+impl Entry {
+    fn name(&self) -> String {
+        self.path.rsplit('/').next().unwrap_or_default().to_string()
+    }
+}
+
+fn entry(path: &str, folder: bool) -> Entry {
+    Entry {
+        path: path.to_string(),
+        folder,
+    }
+}
+
+pub fn view(cx: Scope) -> Element {
+    // The nodes are told apart by a key, here the path.
+    let files = tree_data(cx, |e: &Entry| e.path.clone());
+    files.add(None, entry("src", true));
+    files.add(Some(&"src".to_string()), entry("src/main.rs", false));
+    // What is inside is asked for when the folder is first opened.
+    files.add_later(None, entry("target", true));
+
+    let list = tree(files, Entry::name)
+        .guides(true)
+        .on_load(move |path: String| {
+            // Answer at once, or later from a task.
+            files.load(&path, [entry(&format!("{path}/debug"), true)]);
+        })
+        // Drag a row onto a folder, or between rows.
+        .on_move(move |dragged: String, target: String, place| {
+            files.move_to(&dragged, &target, place);
+        })
+        .height(240.0);
+
+    column().padding(12.0).child(list)
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Tree").size(320.0, 280.0), view)
+        .run()
+}
+```
+
 ## Lists
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.

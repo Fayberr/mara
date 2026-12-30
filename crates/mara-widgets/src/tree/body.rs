@@ -3,7 +3,7 @@
 use super::data::{DropPlace, Shown, TreeData};
 use super::drag::Drag;
 use super::{Looks, TreeRow, view};
-use crate::cursor::{Cursor, RowKeys, Run};
+use crate::cursor::{Cursor, KeyAt, RowKeys, Run};
 use crate::menu::{TypeAhead, starts_with};
 use crate::theme::Theme;
 use mara_reactive::{Scope, Signal, untrack};
@@ -49,7 +49,7 @@ pub(super) struct Keys<T, K> {
 }
 
 impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> RowKeys<K> for Keys<T, K> {
-    fn with_keys(&self, with: &mut dyn FnMut(usize, &dyn Fn(usize) -> Option<K>)) {
+    fn with_keys(&self, with: &mut dyn FnMut(usize, &KeyAt<'_, K>)) {
         self.data.shown.with_untracked(|rows| {
             with(rows.len(), &|i| {
                 rows.get(i)
@@ -328,8 +328,9 @@ pub(super) fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
     });
     let parts = row()
         .height(body.pick.height)
-        .shrink(0.0)
+        .shrink(1.0)
         .grow(1.0)
+        .min_width(0.0)
         .align(Align::Center)
         .padding_x(PAD)
         .text_wrap(false)

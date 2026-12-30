@@ -10,11 +10,14 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
 
+/// Names the row at a position, if it stands for something.
+pub(crate) type KeyAt<'a, K> = dyn Fn(usize) -> Option<K> + 'a;
+
 /// The rows as they are now, by position.
 pub(crate) trait RowKeys<K> {
     /// Calls `with` with the number of rows and a way to name each of them.
     /// Reading is not reactive.
-    fn with_keys(&self, with: &mut dyn FnMut(usize, &dyn Fn(usize) -> Option<K>));
+    fn with_keys(&self, with: &mut dyn FnMut(usize, &KeyAt<'_, K>));
 }
 
 pub(crate) type Run<A> = Rc<RefCell<Option<Box<dyn FnMut(A)>>>>;
