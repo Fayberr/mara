@@ -329,7 +329,7 @@ fn clip_on_scroll_container_and_child_matches_full_frame_whole_and_fractional() 
     let mut ui = Harness::with(
         move |cx| {
             let scroll = cx.scroll_handle();
-            *out.borrow_mut() = Some(scroll.clone());
+            *out.borrow_mut() = Some(scroll);
             stack().size(200.0).bg(Color::WHITE).child(
                 column()
                     .absolute()
@@ -366,7 +366,7 @@ fn clip_on_scroll_container_and_child_matches_full_frame_whole_and_fractional() 
     tracker.update(&s0);
     let mut part = render_full(&s0, &mut r_full);
 
-    let scroll = handle_cell.borrow().clone().unwrap();
+    let scroll = handle_cell.borrow().unwrap();
     for offset in [24.0f32, 37.5, 64.0, 91.25] {
         scroll.jump_to(Point::new(0.0, offset));
         ui.frame();
@@ -401,7 +401,7 @@ fn tooltip_or_overlay_on_clipped_element_is_not_cut() {
                     .size(40.0)
                     .bg(Color::hex(0x2563eb))
                     .clip(ClipShape::circle(pct(50.0)))
-                    .node_ref(anchor.clone())
+                    .node_ref(anchor)
                     .child(overlay(open, Overlay::popover().anchor(anchor), |_| {
                         row().size(120.0).bg(Color::hex(0x16a34a))
                     })),
