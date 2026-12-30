@@ -674,3 +674,35 @@ fn transformed_anchor_and_recycled_virtual_list_row_behave() {
     assert!(gone(&list_app, "row-menu"));
     assert_eq!(list_app.stats().nodes, without_menu);
 }
+
+#[test]
+fn an_attached_overlay_hangs_under_a_text_and_goes_with_it() {
+    let mut app = app(|cx| {
+        let open = cx.signal(false);
+        let shown = cx.signal(true);
+        column()
+            .padding(20.0)
+            .child(button("remove", move || shown.set(false)))
+            .child(show(
+                move || shown.get(),
+                move |_| {
+                    // A text has no children, so it could not contain `overlay(..)`.
+                    let label = text("word")
+                        .align_self(Align::Start)
+                        .height(20.0)
+                        .test_id("word")
+                        .on_click(move || open.set(true));
+                    Overlay::popover()
+                        .placement(Placement::BottomStart)
+                        .dismiss_on_outside_press(false)
+                        .attach(label, open, |_| panel("menu", 120.0, 40.0))
+                },
+            ))
+    });
+    app.click(test_id("word"));
+    let (word, menu) = (bounds(&app, "word"), bounds(&app, "menu"));
+    assert_eq!((menu.x, menu.y), (word.x, word.y + word.height + 4.0));
+    app.click(test_id("remove"));
+    app.advance(500);
+    assert!(gone(&app, "menu"));
+}

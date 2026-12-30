@@ -234,6 +234,37 @@ impl Overlay {
         self
     }
 
+    /// Shows `view` while `open` is true, placed against `element`, and returns
+    /// that element. Like [`overlay`] inside it, but it also works for elements
+    /// that have no children, such as a text. The overlay lasts as long as the
+    /// element.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::prelude::*;
+    ///
+    /// fn word(cx: Scope) -> Element {
+    ///     let open = cx.signal(false);
+    ///     let word = text("serendipity").on_click(move || open.set(true));
+    ///     Overlay::popover().attach(word, open, |_| text("a happy find"))
+    /// }
+    /// # let ui = Ui::new(word, UiConfig::default());
+    /// ```
+    pub fn attach<E: IntoElement + 'static>(
+        self,
+        mut element: Element,
+        open: Signal<bool>,
+        view: impl Fn(Scope) -> E + 'static,
+    ) -> Element {
+        let view: Rc<dyn Fn(Scope) -> E> = Rc::new(view);
+        element.inits.push(Box::new(move |cx: &MountCx| {
+            if let Some(port) = use_context_in(cx.scope) {
+                start(&port, cx.scope, None, open, self, Some(cx.node), view);
+            }
+        }));
+        element
+    }
+
     /// Opens now, for event handlers. The overlay lasts until it is closed or
     /// `cx` is disposed. Its view can find the handle with
     /// `use_context::<OverlayHandle>()`.
@@ -368,14 +399,7 @@ pub fn overlay<E: IntoElement + 'static>(
     options: Overlay,
     view: impl Fn(Scope) -> E + 'static,
 ) -> Element {
-    let mut element = Element::new(Kind::Fragment);
-    let view: Rc<dyn Fn(Scope) -> E> = Rc::new(view);
-    element.inits.push(Box::new(move |cx: &MountCx| {
-        if let Some(port) = use_context_in(cx.scope) {
-            start(&port, cx.scope, None, open, options, Some(cx.node), view);
-        }
-    }));
-    element
+    options.attach(Element::new(Kind::Fragment), open, view)
 }
 
 fn use_context_in(scope: Scope) -> Option<OverlayPort> {
