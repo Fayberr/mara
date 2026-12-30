@@ -280,7 +280,19 @@ impl WindowScheduler {
     }
 
     /// Retry after a paced delay, even if content has no work of its own.
+    #[cfg(test)]
     pub(crate) fn finish_draw(&mut self, now: Instant, drawn: Drawn) -> DrawOutcome {
+        self.finish_draw_with_clock(now, drawn, &mut || now)
+    }
+
+    /// Updates frame cadence and idle state from the pre-render `now`, and reads
+    /// `end_clock` only when scheduling a retry backoff after an attempt finishes.
+    pub(crate) fn finish_draw_with_clock(
+        &mut self,
+        now: Instant,
+        drawn: Drawn,
+        end_clock: &mut dyn FnMut() -> Instant,
+    ) -> DrawOutcome {
         self.finish_frame(now, drawn.submitted());
         let mut outcome = DrawOutcome::default();
         match drawn {
@@ -300,7 +312,7 @@ impl WindowScheduler {
                 self.size_mismatch_count = self.size_mismatch_count.saturating_add(1);
                 self.full_redraw = true;
                 let step = self.size_mismatch_count.saturating_sub(2);
-                self.retry_at(now + retry_backoff(self.refresh_interval, step));
+                self.retry_at(end_clock() + retry_backoff(self.refresh_interval, step));
                 if self.size_mismatch_count >= MAX_SIZE_MISMATCH_BEFORE_SHOW {
                     outcome.show_window = true;
                     if !self.size_mismatch_logged {
@@ -314,7 +326,7 @@ impl WindowScheduler {
                     let delay = retry_backoff(self.refresh_interval, self.cpu_recovery_attempts);
                     self.cpu_recovery_attempts += 1;
                     self.full_redraw = true;
-                    self.retry_at(now + delay);
+                    self.retry_at(end_clock() + delay);
                 } else {
                     self.full_redraw = false;
                     self.cpu_recovery_exhausted = true;

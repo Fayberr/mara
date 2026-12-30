@@ -367,9 +367,10 @@ impl ManagedWindow {
         self.scheduler.resize_layout_pending = false;
         let after_present = self.after_present.take();
         let mut ctx = (self, clipboard);
-        let observer = after_present::draw(
+        let observer = finish_render(
             after_present,
             &mut ctx,
+            now,
             Instant::now,
             |(w, clipboard)| {
                 popups.provide_if_needed(w, now);
@@ -398,8 +399,9 @@ impl ManagedWindow {
                 }
                 drawn
             },
-            // Measure retry backoff from the end of the attempt, not its start.
-            |(w, clipboard), drawn| w.finish_draw(Instant::now(), drawn, clipboard),
+            |(w, clipboard), tick, drawn, end_clock| {
+                w.finish_draw(tick, drawn, end_clock, clipboard);
+            },
         );
         ctx.0.after_present = observer;
     }
@@ -408,6 +410,7 @@ impl ManagedWindow {
         &mut self,
         now: Instant,
         drawn: Drawn,
+        end_clock: &mut dyn FnMut() -> Instant,
         clipboard: &mut Option<arboard::Clipboard>,
     ) {
         if let Drawn::SizeMismatch(size) = drawn {
@@ -418,7 +421,7 @@ impl ManagedWindow {
 
         // Update wakeup and drain any requests generated during frame().
         self.scheduler.wakeup = self.content.next_wakeup();
-        let outcome = self.scheduler.finish_draw(now, drawn);
+        let outcome = self.scheduler.finish_draw_with_clock(now, drawn, end_clock);
         if outcome.log_size_mismatch {
             eprintln!(
                 "mara: scene size did not match window surface after 3 attempts; showing window anyway"
@@ -532,6 +535,27 @@ fn read_clipboard_image(_: &mut Option<arboard::Clipboard>) -> Option<ClipboardI
     None
 }
 
+fn finish_render<S>(
+    observer: Option<PresentObserver>,
+    state: &mut S,
+    now: Instant,
+    clock: impl FnMut() -> Instant,
+    paint: impl FnOnce(&mut S) -> Drawn,
+    finish: impl FnOnce(&mut S, Instant, Drawn, &mut dyn FnMut() -> Instant),
+) -> Option<PresentObserver> {
+    let clock = std::cell::RefCell::new(clock);
+    after_present::draw(
+        observer,
+        state,
+        || (clock.borrow_mut())(),
+        paint,
+        |state, drawn| {
+            let mut end_clock = || (clock.borrow_mut())();
+            finish(state, now, drawn, &mut end_clock);
+        },
+    )
+}
+
 fn deliver_pointer_move(
     scheduler: &mut WindowScheduler,
     content: &mut dyn WindowContent,
@@ -640,5 +664,159 @@ mod tests {
         assert!(!sched.needs_redraw);
         assert_eq!(sched.wakeup, Wakeup::At(deadline));
         assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(deadline));
+    }
+
+    #[test]
+    fn frame_cadence_uses_prerender_tick_and_skips_extra_clock_reads() {
+        use crate::PresentBackend;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let refresh = Duration::from_millis(16);
+        let run_case = |frame_cost: Duration| -> (Vec<u64>, usize) {
+            let start = Instant::now();
+            let clock_now = Rc::new(Cell::new(start));
+            let clock_reads = Rc::new(Cell::new(0usize));
+            let mut sched = WindowScheduler::new(refresh);
+            sched.wakeup = Wakeup::NextFrame;
+            let mut starts = Vec::new();
+            for _ in 0..6 {
+                let tick = match sched.evaluate(clock_now.get()) {
+                    WindowAction::DrawNow => clock_now.get(),
+                    WindowAction::WaitUntil(due) => {
+                        clock_now.set(due);
+                        due
+                    }
+                    WindowAction::Idle => panic!("expected DrawNow or WaitUntil"),
+                };
+                starts.push(tick.duration_since(start).as_millis() as u64);
+                let _ = finish_render(
+                    None,
+                    &mut sched,
+                    tick,
+                    || {
+                        clock_reads.set(clock_reads.get() + 1);
+                        clock_now.get()
+                    },
+                    |_| {
+                        clock_now.set(tick + frame_cost);
+                        Drawn::Presented(PresentBackend::Cpu)
+                    },
+                    |s, now, drawn, end_clock| {
+                        let _ = s.finish_draw_with_clock(now, drawn, end_clock);
+                    },
+                );
+            }
+            (starts, clock_reads.get())
+        };
+
+        let (starts_8ms, reads_8ms) = run_case(Duration::from_millis(8));
+        assert_eq!(starts_8ms, vec![0, 16, 32, 48, 64, 80]);
+        assert_eq!(reads_8ms, 0, "unobserved presented frame read the clock");
+
+        let (starts_20ms, reads_20ms) = run_case(Duration::from_millis(20));
+        assert_eq!(starts_20ms, vec![0, 20, 40, 60, 80, 100]);
+        assert_eq!(reads_20ms, 0, "unobserved presented frame read the clock");
+
+        // Compare directly against the 0b6086d `finish_frame(pre_render_now, true)` contract.
+        for cost_ms in [8u64, 20u64] {
+            let start = Instant::now();
+            let mut ref_now = start;
+            let mut ref_sched = WindowScheduler::new(refresh);
+            ref_sched.wakeup = Wakeup::NextFrame;
+            let mut expected = Vec::new();
+            for _ in 0..6 {
+                let tick = match ref_sched.evaluate(ref_now) {
+                    WindowAction::DrawNow => ref_now,
+                    WindowAction::WaitUntil(due) => due,
+                    WindowAction::Idle => panic!("expected DrawNow or WaitUntil"),
+                };
+                expected.push(tick.duration_since(start).as_millis() as u64);
+                ref_now = tick + Duration::from_millis(cost_ms);
+                ref_sched.finish_frame(tick, true);
+            }
+            let (actual, _) = run_case(Duration::from_millis(cost_ms));
+            assert_eq!(actual, expected);
+        }
+
+        // Retry backoff still reads the end clock while keeping frame_time/idle_since on `now`.
+        let start = Instant::now();
+        let clock_now = Cell::new(start);
+        let clock_reads = Cell::new(0usize);
+        let mut sched = WindowScheduler::new(refresh);
+        let _ = finish_render(
+            None,
+            &mut sched,
+            start,
+            || {
+                clock_reads.set(clock_reads.get() + 1);
+                clock_now.get()
+            },
+            |_| {
+                clock_now.set(start + Duration::from_millis(25));
+                Drawn::SizeMismatch((100, 100))
+            },
+            |s, now, drawn, end_clock| {
+                let _ = s.finish_draw_with_clock(now, drawn, end_clock);
+            },
+        );
+        assert_eq!(clock_reads.get(), 1);
+        assert_eq!(
+            sched.evaluate(start),
+            WindowAction::WaitUntil(start + Duration::from_millis(25) + refresh)
+        );
+        assert_eq!(
+            sched.trim_deadline(),
+            Some(start + crate::scheduler::IDLE_TRIM_DELAY)
+        );
+
+        // CpuUnavailable also reads the end clock once for its retry backoff.
+        let clock_now = Cell::new(start);
+        let clock_reads = Cell::new(0usize);
+        let mut sched = WindowScheduler::new(refresh);
+        let _ = finish_render(
+            None,
+            &mut sched,
+            start,
+            || {
+                clock_reads.set(clock_reads.get() + 1);
+                clock_now.get()
+            },
+            |_| {
+                clock_now.set(start + Duration::from_millis(30));
+                Drawn::CpuUnavailable
+            },
+            |s, now, drawn, end_clock| {
+                let _ = s.finish_draw_with_clock(now, drawn, end_clock);
+            },
+        );
+        assert_eq!(clock_reads.get(), 1);
+        assert_eq!(
+            sched.evaluate(start),
+            WindowAction::WaitUntil(start + Duration::from_millis(30) + refresh)
+        );
+
+        // With an observer, a presented frame reads only start/submit, never a third time.
+        let clock_now = Cell::new(start);
+        let clock_reads = Cell::new(0usize);
+        let mut sched = WindowScheduler::new(refresh);
+        let observer = PresentObserver::new(WindowId(1), crate::AfterPresentCallback::new(|_| {}));
+        let _ = finish_render(
+            Some(observer),
+            &mut sched,
+            start,
+            || {
+                clock_reads.set(clock_reads.get() + 1);
+                clock_now.get()
+            },
+            |_| {
+                clock_now.set(start + Duration::from_millis(8));
+                Drawn::Presented(PresentBackend::Cpu)
+            },
+            |s, now, drawn, end_clock| {
+                let _ = s.finish_draw_with_clock(now, drawn, end_clock);
+            },
+        );
+        assert_eq!(clock_reads.get(), 2);
     }
 }
