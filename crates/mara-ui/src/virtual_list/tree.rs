@@ -26,6 +26,8 @@ pub(crate) struct VirtualState {
     pub mounted: Range<usize>,
     /// How wide the rows were when they were last laid out.
     pub width: f32,
+    /// Last known device pixel ratio, for snapping anchors captured between layouts.
+    pub scale: f32,
     /// The data changed, so the mounted rows must be listed again.
     stale: bool,
     /// Taken before the data changed, for the next layout.
@@ -48,6 +50,7 @@ impl VirtualState {
             source: None,
             mounted: 0..0,
             width: 0.0,
+            scale: 1.0,
             stale: false,
             anchor: None,
             seek_end: false,
@@ -101,9 +104,13 @@ impl Tree {
             }
             VirtualUpdate::Rows(ids) => {
                 if !std::mem::take(&mut state.reset) && state.anchor.is_none() {
-                    state.anchor = state
-                        .heights
-                        .anchor(scroll, window.padding_top, window.height);
+                    state.anchor = state.heights.anchor(
+                        scroll,
+                        window.border_top,
+                        window.padding_top,
+                        window.height,
+                        state.scale,
+                    );
                 }
                 state.heights.set_rows(ids);
                 state.stale = true;
@@ -113,7 +120,7 @@ impl Tree {
     }
 
     /// Mounts the rows each list now shows. Returns whether any list changed.
-    pub fn mount_rows(&mut self, window_height: f32) -> bool {
+    pub fn mount_rows(&mut self, window_height: f32, scale: f32) -> bool {
         let lists: Vec<NodeId> = self.virtual_lists.iter().copied().collect();
         let mut changed = false;
         for id in lists {
@@ -150,10 +157,11 @@ impl Tree {
             let NodeKind::VirtualList(state) = &mut node.kind else {
                 continue;
             };
+            state.scale = scale;
             // Goes to a row just scrolled to, so that the rows around it are
             // mounted. Layout holds it in place from then on.
             if let Some(seek) = &mut state.seek {
-                match seek.target(&state.heights, window) {
+                match seek.target(&state.heights, window, scale) {
                     Some(target) if (target - scroll).abs() > 0.5 => {
                         scroll = target;
                         node.scroll.y = target;

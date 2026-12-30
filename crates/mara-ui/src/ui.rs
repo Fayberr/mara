@@ -444,7 +444,7 @@ impl Ui {
                 .popup_areas
                 .iter()
                 .fold(self.viewport.height, |h, area| h.max(area.height));
-            if self.tree.mount_rows(tallest) {
+            if self.tree.mount_rows(tallest, self.scale) {
                 continue;
             }
             // Once everything that replaces a rebuilt element is mounted.

@@ -77,29 +77,43 @@ impl LayoutTree<'_> {
         let NodeKind::VirtualList(state) = &mut self.tree.nodes[key].kind else {
             return output;
         };
-        // What is being read must stay where it is.
-        let anchor = state
-            .anchor
-            .take()
-            .or_else(|| state.heights.anchor(scroll, padding.top, painted));
+        let scale = self.scale;
+        state.scale = scale;
+        // What is being read must stay where it is when rows move or resize.
+        let pending_anchor = state.anchor.take();
+        let had_pending = pending_anchor.is_some();
+        let anchor = pending_anchor.or_else(|| {
+            state
+                .heights
+                .anchor(scroll, border.top, padding.top, painted, scale)
+        });
+        let mut heights_changed = false;
         for &(_, index, ref row) in &measured {
-            state.heights.set(index, row.size.height);
+            heights_changed |= state.heights.set(index, row.size.height);
         }
         let hint = state.mounted.start;
         let resized = std::mem::replace(&mut state.width, width) != width;
         // A row that was scrolled to is held where it was asked to be instead.
         let window = Window {
             height: output.size.height - border.top - border.bottom,
+            border_top: border.top,
             padding_top: padding.top,
             padding_bottom: padding.bottom,
         };
         let sought = state
             .seek
             .as_mut()
-            .and_then(|seek| seek.target(&state.heights, window));
-        let restored =
-            sought.or_else(|| anchor.and_then(|a| state.heights.restore(&a, hint, resized)));
+            .and_then(|seek| seek.target(&state.heights, window, scale));
+        let restored = sought.or_else(|| {
+            (had_pending || heights_changed || resized)
+                .then_some(anchor)
+                .flatten()
+                .and_then(|a| state.heights.restore(&a, hint, resized, border.top, scale))
+        });
         let top = border.top + padding.top;
+        // Keep layout y unrounded so sibling bounds and baseline steps stay
+        // consistent with unrounded row heights; painting, seek, and anchor
+        // all round tops via the same `(y * scale).round()` rule.
         let places: Vec<f32> = measured
             .iter()
             .map(|&(_, index, _)| top + state.heights.top(index) as f32)

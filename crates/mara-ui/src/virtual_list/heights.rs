@@ -9,11 +9,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub(crate) struct Anchor {
     /// That row and the ones after it, in case it is removed.
     ids: Vec<u64>,
-    /// Its top edge relative to the top of the view, below which the list's
-    /// top padding scrolls.
-    at: f64,
-    /// That padding when this was taken, so that the offset only follows rows.
-    padding: f64,
+    /// Its placed top edge relative to the top of the list (including border).
+    wanted: f64,
+    /// Border plus padding above the rows when this was taken.
+    origin: f64,
 }
 
 /// How many following rows stand in for a removed anchor.
@@ -79,15 +78,15 @@ impl Heights {
         }
     }
 
-    /// Records the measured height of a row.
-    pub fn set(&mut self, index: usize, height: f32) {
+    /// Records the measured height of a row. Returns whether it changed.
+    pub fn set(&mut self, index: usize, height: f32) -> bool {
         let Some(&id) = self.ids.get(index) else {
-            return;
+            return false;
         };
         self.measured.insert(id, height);
         let change = f64::from(height) - f64::from(self.height[index]);
         if change == 0.0 {
-            return;
+            return false;
         }
         self.height[index] = height;
         let mut i = index + 1;
@@ -95,6 +94,7 @@ impl Heights {
             self.sums[i] += change;
             i += i.isolate_lowest_one();
         }
+        true
     }
 
     /// The top of a row: the height of everything before it.
@@ -133,7 +133,14 @@ impl Heights {
     /// `padding` above the rows in the scrolled content, or if none does, the
     /// one at the top. Holding a whole row lets one that is cut
     /// off above it grow without pushing what is read down.
-    pub fn anchor(&self, scroll: f32, padding: f32, view: f32) -> Option<Anchor> {
+    pub fn anchor(
+        &self,
+        scroll: f32,
+        border_top: f32,
+        padding: f32,
+        view: f32,
+        scale: f32,
+    ) -> Option<Anchor> {
         if self.ids.is_empty() {
             return None;
         }
@@ -142,10 +149,13 @@ impl Heights {
         let from = f64::from(scroll) - padding;
         let index = self.held(from, f64::from(view));
         let end = (index + SPARES).min(self.len());
+        let origin = f64::from(border_top) + padding;
+        let placed = f64::from(super::view::placed_top(self, index, origin as f32, scale));
+        let wanted = super::view::snap_px(placed - f64::from(scroll), scale);
         Some(Anchor {
             ids: self.ids[index..end].to_vec(),
-            at: self.top(index) - from,
-            padding,
+            wanted,
+            origin,
         })
     }
 
@@ -170,7 +180,14 @@ impl Heights {
     /// The offset that puts the anchored row back where it was. With
     /// `resized`, the width of the list has changed: a row that got shorter than
     /// what had been scrolled past of it then keeps its last pixel in view.
-    pub fn restore(&self, anchor: &Anchor, hint: usize, resized: bool) -> Option<f32> {
+    pub fn restore(
+        &self,
+        anchor: &Anchor,
+        hint: usize,
+        resized: bool,
+        border_top: f32,
+        scale: f32,
+    ) -> Option<f32> {
         // Usually it has hardly moved, so look near the hint first.
         let near = |id: u64| {
             let from = hint.saturating_sub(SPARES);
@@ -180,11 +197,19 @@ impl Heights {
                 .or_else(|| self.ids.iter().position(|&x| x == id))
         };
         let index = anchor.ids.iter().find_map(|&id| near(id))?;
-        let mut at = anchor.at;
+        let mut wanted = anchor.wanted;
         if resized {
-            at = at.max((1.0 - f64::from(self.height[index])).min(0.0));
+            let border = f64::from(border_top);
+            wanted = wanted.max((border + 1.0 - f64::from(self.height[index])).min(border));
         }
-        Some((self.top(index) + anchor.padding - at) as f32)
+        let wanted = super::view::snap_px(wanted, scale);
+        let placed = f64::from(super::view::placed_top(
+            self,
+            index,
+            anchor.origin as f32,
+            scale,
+        ));
+        Some((placed - wanted) as f32)
     }
 }
 
@@ -227,14 +252,42 @@ mod tests {
         let mut h = rows(20);
         h.set(5, 30.0);
         // Row 6 starts at 80, so it is 15 above the top of the view.
-        let anchor = h.anchor(95.0, 0.0, 0.0).expect("rows");
+        let anchor = h.anchor(95.0, 0.0, 0.0, 0.0, 1.0).expect("rows");
         h.set_rows((100..110).chain(0..20).collect());
-        assert_eq!(h.restore(&anchor, 0, false), Some(195.0));
+        assert_eq!(h.restore(&anchor, 0, false, 0.0, 1.0), Some(195.0));
         // Without row 7, the next one takes its place on screen.
-        let anchor = h.anchor(195.0, 0.0, 0.0).expect("rows");
+        let anchor = h.anchor(195.0, 0.0, 0.0, 0.0, 1.0).expect("rows");
         let ids = (100..110).chain(0..20).filter(|&id| id != 7).collect();
         h.set_rows(ids);
-        let back = h.restore(&anchor, 17, false).expect("a spare row");
+        let back = h
+            .restore(&anchor, 17, false, 0.0, 1.0)
+            .expect("a spare row");
         assert_eq!(f64::from(back), h.top(17) + 5.0);
+    }
+
+    #[test]
+    fn repeated_anchor_corrections_do_not_drift_at_fractional_scales() {
+        for scale in [1.0, 1.25, 1.5] {
+            let mut h = rows(30);
+            // Row 12 starts at 120.0 (placed ~124.4); scroll 118.0 puts row 11
+            // partly above view so row 12 is the first whole row.
+            let mut scroll = 118.0f32;
+            let initial = h.anchor(scroll, 0.4, 4.0, 100.0, scale).expect("anchor");
+            let wanted_px = (initial.wanted * f64::from(scale)).round();
+            let row_id = initial.ids[0];
+            assert_eq!(row_id, 12);
+            for step in 0..1000u32 {
+                let anchor = h.anchor(scroll, 0.4, 4.0, 100.0, scale).expect("anchor");
+                assert_eq!(anchor.ids[0], row_id, "step {step} scale {scale}");
+                // Change rows above the anchor by fractional heights every step.
+                h.set(0, 10.0 + (step % 7) as f32 * 0.37);
+                h.set(1, 10.0 + (step % 5) as f32 * 0.23);
+                scroll = h.restore(&anchor, 12, false, 0.4, scale).expect("restored");
+                let idx = h.index_of(row_id).expect("row");
+                let placed = f64::from(super::super::view::placed_top(&h, idx, 4.4, scale));
+                let screen_px = ((placed - f64::from(scroll)) * f64::from(scale)).round();
+                assert_eq!(screen_px, wanted_px, "drift at step {step} scale {scale}");
+            }
+        }
     }
 }

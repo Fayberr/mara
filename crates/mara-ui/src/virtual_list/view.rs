@@ -67,10 +67,28 @@ pub(crate) struct Seek {
     index: usize,
 }
 
+/// Rounds a logical position to whole device pixels, matching painting.
+pub(crate) fn snap_px(value: f64, scale: f32) -> f64 {
+    let s = f64::from(scale);
+    if s > 0.0 && s.is_finite() {
+        (value * s).round() / s
+    } else {
+        value
+    }
+}
+
+/// Logical y of row `index` inside the list, rounded to whole device pixels.
+/// Shared by row placement, seek targets, and anchor restores so a row's
+/// position on screen does not depend on rounding of heights above it.
+pub(crate) fn placed_top(heights: &Heights, index: usize, origin_top: f32, scale: f32) -> f32 {
+    snap_px(f64::from(origin_top) + heights.top(index), scale) as f32
+}
+
 /// The view of a list: the box it scrolls in, without its border.
 #[derive(Clone, Copy)]
 pub(crate) struct Window {
     pub height: f32,
+    pub border_top: f32,
     pub padding_top: f32,
     pub padding_bottom: f32,
 }
@@ -79,25 +97,29 @@ impl Window {
     pub fn of(layout: &taffy::Layout) -> Self {
         Self {
             height: layout.size.height - layout.border.top - layout.border.bottom,
+            border_top: layout.border.top,
             padding_top: layout.padding.top,
             padding_bottom: layout.padding.bottom,
         }
     }
 
-    /// The largest offset a list of these rows allows.
-    fn max(self, heights: &Heights) -> f32 {
-        let content = self.padding_top + heights.total() as f32 + self.padding_bottom;
-        (content - self.height).max(0.0)
+    /// The largest offset a list of these rows allows, on whole device pixels.
+    fn max(self, heights: &Heights, scale: f32) -> f32 {
+        let content =
+            f64::from(self.padding_top) + heights.total() + f64::from(self.padding_bottom);
+        snap_px((content - f64::from(self.height)).max(0.0), scale) as f32
     }
 
-    /// The offset that puts a row where `align` says, before clamping.
-    fn offset(self, align: RowAlign, top: f32, height: f32) -> f32 {
-        let at = self.padding_top + top;
+    /// Where `align` wants a row's top edge, in the list's local coordinates.
+    fn wanted(self, align: RowAlign, height: f64) -> f64 {
+        let border = f64::from(self.border_top);
         match align {
-            RowAlign::Start => top,
-            RowAlign::Center => at + (height - self.height) / 2.0,
-            RowAlign::End => at + height - self.height + self.padding_bottom,
-            RowAlign::At(y) => at - y,
+            RowAlign::Start => border + f64::from(self.padding_top),
+            RowAlign::Center => border + (f64::from(self.height) - height) / 2.0,
+            RowAlign::End => {
+                border + f64::from(self.height) - f64::from(self.padding_bottom) - height
+            }
+            RowAlign::At(y) => border + f64::from(y),
         }
     }
 
@@ -121,14 +143,16 @@ impl Seek {
     }
 
     /// The offset to be at, or `None` once the row is gone.
-    pub fn target(&mut self, heights: &Heights, window: Window) -> Option<f32> {
+    pub fn target(&mut self, heights: &Heights, window: Window, scale: f32) -> Option<f32> {
         if heights.id(self.index) != Some(self.id) {
             self.index = heights.index_of(self.id)?;
         }
-        let top = heights.top(self.index) as f32;
-        let height = heights.top(self.index + 1) as f32 - top;
-        let offset = window.offset(self.align, top, height);
-        Some(offset.clamp(0.0, window.max(heights)))
+        let origin_top = window.border_top + window.padding_top;
+        let top = f64::from(placed_top(heights, self.index, origin_top, scale));
+        let height = heights.top(self.index + 1) - heights.top(self.index);
+        let wanted = snap_px(window.wanted(self.align, height), scale);
+        let offset = (top - wanted) as f32;
+        Some(offset.clamp(0.0, window.max(heights, scale)))
     }
 }
 
@@ -220,6 +244,7 @@ mod tests {
 
     const WINDOW: Window = Window {
         height: 50.0,
+        border_top: 0.0,
         padding_top: 4.0,
         padding_bottom: 6.0,
     };
@@ -236,7 +261,7 @@ mod tests {
     #[test]
     fn a_row_is_put_at_the_top_middle_bottom_or_where_it_was() {
         let heights = rows();
-        let offset = |align| Seek::new(20, 20, align).target(&heights, WINDOW);
+        let offset = |align| Seek::new(20, 20, align).target(&heights, WINDOW, 1.0);
         assert_eq!(offset(RowAlign::Start), Some(200.0));
         // Row 20 spans 204 to 214 in the content.
         assert_eq!(offset(RowAlign::Center), Some(184.0));
@@ -244,5 +269,48 @@ mod tests {
         assert_eq!(offset(RowAlign::At(-3.0)), Some(207.0));
         let (_, _, top) = WINDOW.rows(&heights, 207.0).expect("rows");
         assert_eq!(top, -3.0, "what was reported brings it back");
+    }
+
+    #[test]
+    fn seek_target_places_row_on_same_device_pixel_regardless_of_heights_above() {
+        for scale in [1.0, 1.25, 1.5] {
+            let mut a = Heights::new(36.0);
+            a.set_rows((0..60).collect());
+            let mut b = Heights::new(36.0);
+            b.set_rows((0..60).collect());
+            // Shift heights above row 30 by half a device pixel.
+            b.set(0, 36.0 + 0.5 / scale);
+            a.set(30, 58.4);
+            b.set(30, 58.4);
+            let win = Window {
+                height: 360.0,
+                border_top: 0.0,
+                padding_top: 0.0,
+                padding_bottom: 0.0,
+            };
+            let off_a = Seek::new(30, 30, RowAlign::Center)
+                .target(&a, win, scale)
+                .expect("a");
+            let off_b = Seek::new(30, 30, RowAlign::Center)
+                .target(&b, win, scale)
+                .expect("b");
+            let top_a = ((f64::from(placed_top(&a, 30, 0.0, scale)) - f64::from(off_a))
+                * f64::from(scale))
+            .round();
+            let top_b = ((f64::from(placed_top(&b, 30, 0.0, scale)) - f64::from(off_b))
+                * f64::from(scale))
+            .round();
+            assert_eq!(top_a, top_b, "scale {scale}");
+            let px_a = f64::from(off_a) * f64::from(scale);
+            let px_b = f64::from(off_b) * f64::from(scale);
+            assert!(
+                (px_a - px_a.round()).abs() < 1e-3,
+                "scale {scale}: offset {off_a} off grid ({px_a})"
+            );
+            assert!(
+                (px_b - px_b.round()).abs() < 1e-3,
+                "scale {scale}: offset {off_b} off grid ({px_b})"
+            );
+        }
     }
 }

@@ -468,7 +468,12 @@ struct MixedItem {
     kind: MixedKind,
 }
 
-fn build_mixed_list(width: f32, height: f32, scale: f32, items: Vec<MixedItem>) -> (TestApp, ScrollHandle) {
+fn build_mixed_list(
+    width: f32,
+    height: f32,
+    scale: f32,
+    items: Vec<MixedItem>,
+) -> (TestApp, ScrollHandle) {
     let media = MediaContext::new();
     let out = Rc::new(Cell::new(None));
     let handle = out.clone();
@@ -489,9 +494,9 @@ fn build_mixed_list(width: f32, height: f32, scale: f32, items: Vec<MixedItem>) 
                     column()
                         .test_id(format!("row-{id}"))
                         .child(dynamic(move |_| match item.get().kind {
-                            MixedKind::Text(body) => column()
-                                .padding_y(4.0)
-                                .child(text(body).font_size(14.0)),
+                            MixedKind::Text(body) => {
+                                column().padding_y(4.0).child(text(body).font_size(14.0))
+                            }
                             MixedKind::Picture(bytes) => {
                                 column().child(picture(bytes).context(context.clone()))
                             }
@@ -547,49 +552,59 @@ fn resizing_a_mixed_list_matches_a_fresh_render_at_each_width() {
         .collect();
 
     let height = 360.0;
-    let scale = 1.25;
-    let (mut app, scroll) = build_mixed_list(320.0, height, scale, items.clone());
-    scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
-    wait(&mut app, "initial mixed media", |a| visible_media_loaded(a, height));
-    app.advance(400);
-
     let widths = [
         260.0, 180.0, 420.0, 220.0, 360.0, 160.0, 480.0, 280.0, 200.0, 340.0,
     ];
     let mut diffs = Vec::new();
-    for width in widths {
-        app.resize(width, height);
-        wait(&mut app, &format!("resized media at {width}"), |a| {
+    for scale in [1.0, 1.25, 1.5] {
+        let (mut app, scroll) = build_mixed_list(320.0, height, scale, items.clone());
+        scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
+        wait(&mut app, &format!("initial mixed media at {scale}"), |a| {
             visible_media_loaded(a, height)
         });
-        app.advance(400);
-        let resized_anchor = app
-            .ui()
-            .find("row-30")
-            .and_then(|n| app.ui().bounds(n))
-            .expect("row-30 mounted after resize");
-        let resized_off = scroll.info().offset.y;
+        app.advance(1300);
 
-        let (mut fresh, fresh_scroll) = build_mixed_list(width, height, scale, items.clone());
-        fresh_scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
-        wait(&mut fresh, &format!("fresh media at {width}"), |a| {
-            visible_media_loaded(a, height)
-        });
-        fresh.advance(400);
-        let fresh_anchor = fresh
-            .ui()
-            .find("row-30")
-            .and_then(|n| fresh.ui().bounds(n))
-            .expect("row-30 mounted in fresh");
-        let fresh_off = fresh_scroll.info().offset.y;
+        for width in widths {
+            app.resize(width, height);
+            wait(
+                &mut app,
+                &format!("resized media at scale={scale} w={width}"),
+                |a| visible_media_loaded(a, height),
+            );
+            app.advance(1300);
+            let resized_anchor = app
+                .ui()
+                .find("row-30")
+                .and_then(|n| app.ui().bounds(n))
+                .expect("row-30 mounted after resize");
+            let resized_off = scroll.info().offset.y;
 
-        let (mismatched, max_delta, first_diff) =
-            mara_testing::Pixels::compare_buffers(app.pixels(), fresh.pixels(), 0);
-        if mismatched > 0 || resized_anchor != fresh_anchor {
-            diffs.push(format!(
-                "w={width}: mismatched={mismatched} max_delta={max_delta} first={first_diff:?} resized=(off={resized_off}, y={}, h={}) fresh=(off={fresh_off}, y={}, h={})",
-                resized_anchor.y, resized_anchor.height, fresh_anchor.y, fresh_anchor.height
-            ));
+            let (mut fresh, fresh_scroll) = build_mixed_list(width, height, scale, items.clone());
+            fresh_scroll.scroll_to_index_aligned(30, mara_ui::RowAlign::Center);
+            wait(
+                &mut fresh,
+                &format!("fresh media at scale={scale} w={width}"),
+                |a| visible_media_loaded(a, height),
+            );
+            fresh.advance(1300);
+            let fresh_anchor = fresh
+                .ui()
+                .find("row-30")
+                .and_then(|n| fresh.ui().bounds(n))
+                .expect("row-30 mounted in fresh");
+            let fresh_off = fresh_scroll.info().offset.y;
+
+            let (mismatched, max_delta, first_diff) =
+                mara_testing::Pixels::compare_buffers(app.pixels(), fresh.pixels(), 0);
+            let anchor_px_diff =
+                ((resized_anchor.y * scale).round() - (fresh_anchor.y * scale).round()).abs() > 0.0
+                    || (resized_anchor.height - fresh_anchor.height).abs() > 1e-3;
+            if mismatched > 0 || anchor_px_diff {
+                diffs.push(format!(
+                    "scale={scale} w={width}: mismatched={mismatched} max_delta={max_delta} first={first_diff:?} resized=(off={resized_off}, y={}, h={}) fresh=(off={fresh_off}, y={}, h={})",
+                    resized_anchor.y, resized_anchor.height, fresh_anchor.y, fresh_anchor.height
+                ));
+            }
         }
     }
     assert!(
