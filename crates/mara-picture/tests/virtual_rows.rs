@@ -413,7 +413,8 @@ fn a_row_scrolled_to_stays_in_the_middle_while_pictures_load_around_it() {
         })
         .collect();
     let mut l = list(items);
-    l.scroll.scroll_to_index_aligned(100, mara_ui::RowAlign::Center);
+    l.scroll
+        .scroll_to_index_aligned(100, mara_ui::RowAlign::Center);
     wait(&mut l.app, "the pictures around", |app| {
         [99, 100, 101].iter().all(|row| {
             app.ui()
@@ -430,4 +431,26 @@ fn a_row_scrolled_to_stays_in_the_middle_while_pictures_load_around_it() {
         "{}",
         l.app.tree()
     );
+}
+
+#[test]
+fn an_unsized_picture_loads_at_any_scale_and_place() {
+    for scale in [0.5, 0.75, 1.0, 1.25] {
+        for above in [20.0, 20.3, 21.2, 21.6, 22.0] {
+            let media = MediaContext::new();
+            let context = media.clone();
+            let mut app = TestApp::builder()
+                .size(200.0, 300.0)
+                .scale(scale)
+                .verify_damage(false)
+                .build(move |_| {
+                    column()
+                        .child(mara_ui::row().height(above))
+                        .child(picture(png_bytes(100, 40)).context(context.clone()))
+                });
+            wait(&mut app, &format!("scale {scale} below {above}"), |app| {
+                !drawn_images(app).is_empty()
+            });
+        }
+    }
 }

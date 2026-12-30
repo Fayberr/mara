@@ -26,10 +26,18 @@ const REDECODE_GROWTH_FACTOR: f32 = 1.25;
 /// A side of a decode target that the picture itself decides.
 const UNBOUNDED: u32 = u32::MAX;
 
-/// The box of a picture whose size is not known yet. Painting skips empty boxes,
-/// and painting is what asks for the content of a picture that can be seen, so it
-/// must not be empty.
-const PROBE: Size = Size::new(1.0, 1.0);
+/// The side, in logical pixels, of the box of a picture whose size is not known
+/// yet. Painting skips empty boxes, and painting is what asks for the content of
+/// a picture that can be seen, so the box must not be empty: it is at least a
+/// device pixel, which cannot be snapped away wherever it lies.
+fn probe_side(scale: f32) -> f32 {
+    if scale >= 1.0 {
+        1.0
+    } else {
+        // A little over, against rounding in the division.
+        1.01 / scale
+    }
+}
 
 type ViewFactory = Rc<dyn Fn(Scope) -> Element>;
 
@@ -467,9 +475,10 @@ struct PictureLeaf {
 }
 
 impl Leaf for PictureLeaf {
-    fn measure(&mut self, _cx: &mut LeafCx<'_>, width: Option<f32>) -> Size {
+    fn measure(&mut self, cx: &mut LeafCx<'_>, width: Option<f32>) -> Size {
+        let probe = probe_side(cx.scale);
         let mut inner = self.inner.borrow_mut();
-        if let Some(width) = width.filter(|w| w.is_finite() && *w > PROBE.width) {
+        if let Some(width) = width.filter(|w| w.is_finite() && *w > probe) {
             inner.available_width = Some(width);
         }
         let size = inner
@@ -487,7 +496,7 @@ impl Leaf for PictureLeaf {
             });
         let Some(nat) = size else {
             return match inner.phase.get_untracked() {
-                LoadPhase::Loading => PROBE,
+                LoadPhase::Loading => Size::new(probe, probe),
                 LoadPhase::Ready | LoadPhase::Error => Size::ZERO,
             };
         };
@@ -509,7 +518,7 @@ impl Leaf for PictureLeaf {
             rect.width.round().max(1.0) as u32,
             rect.height.round().max(1.0) as u32,
         );
-        let thin = |side: f32| side <= (PROBE.width * cx.scale).ceil();
+        let thin = |side: f32| side <= (probe_side(cx.scale) * cx.scale).ceil();
         let probing = inner.size_unknown() && (thin(rect.width) || thin(rect.height));
         if probing {
             if thin(rect.width) {
