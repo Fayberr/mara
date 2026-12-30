@@ -383,7 +383,7 @@ const VIDEO_SIZE: Size = Size::new(320.0, 180.0);
 
 /// Natural size of a replaced element, keeping its proportions when one side is given.
 fn with_aspect(known: TSize<Option<f32>>, natural: Size) -> TSize<f32> {
-    let ratio = (natural.height > 0.0).then(|| natural.width / natural.height);
+    let ratio = (natural.height > 0.0).then_some(natural.width / natural.height);
     match (known.width, known.height, ratio) {
         (Some(width), Some(height), _) => TSize { width, height },
         (Some(width), None, Some(ratio)) => TSize {
