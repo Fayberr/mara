@@ -70,6 +70,52 @@ impl<'a> ClipContext<'a> {
         None
     }
 
+    /// Without the clip if `shape`, moved by `transform`, stays where the
+    /// clip covers every pixel, so that rows far from a round corner are
+    /// painted as fast as under a square one. It depends only on the two
+    /// shapes, so that a partial repaint decides as a full one does.
+    pub fn clear_of(self, shape: Rect, transform: Affine) -> Self {
+        let Some(node) = self.node else {
+            return self;
+        };
+        let (None, None, Coverage::Shape(clip, _)) = (node.parent, node.bounds, &node.coverage)
+        else {
+            return self;
+        };
+        let within = bounds(clip.rect);
+        if Rect::from(within) != clip.rect {
+            return self;
+        }
+        // What reaches past the clip is cut by `rect` anyway.
+        if intersect(self.rect, within) != self.rect {
+            return self;
+        }
+        let drawn = intersect(bounds(transform.transform_rect(shape)), within);
+        // Twice the radius, which also holds for a squircle's longer corner.
+        let corner = |i: usize, right: bool, bottom: bool| {
+            let (w, h) = (
+                (clip.rx[i] * 2.0).ceil() as i32,
+                (clip.ry[i] * 2.0).ceil() as i32,
+            );
+            let x = if right { within.right() - w } else { within.x };
+            let y = if bottom {
+                within.bottom() - h
+            } else {
+                within.y
+            };
+            !intersect(drawn, IntRect::new(x, y, w, h)).is_empty()
+        };
+        if !corner(0, false, false)
+            && !corner(1, true, false)
+            && !corner(2, true, true)
+            && !corner(3, false, true)
+        {
+            Self::new(self.rect)
+        } else {
+            self
+        }
+    }
+
     #[inline]
     pub fn cover(self, x: i32, y: i32) -> f32 {
         self.intersect_cover(x, y, 1.0, None)
@@ -291,14 +337,14 @@ impl CpuRenderer {
                             border,
                             Some(crate::border::BoxFill::Brush(&op.brush)),
                             dst,
-                            pass.clip,
+                            pass.clip.clear_of(border.shape.rect, border.transform),
                         );
                         i += 2;
                         continue;
                     }
                     let count = crate::draw::rect_batch(&ops[i..], dst, pass.clip);
                     if count == 0 {
-                        self.rect(op, dst, pass.clip);
+                        self.rect(op, dst, pass.clip.clear_of(op.shape.rect, op.transform));
                         if !pass.opaque
                             && pass.clip.node.is_none()
                             && image.is_empty()
@@ -317,7 +363,10 @@ impl CpuRenderer {
                         continue;
                     }
                 }
-                Op::Border(op) => self.border(op, None, dst, pass.clip),
+                Op::Border(op) => {
+                    let clip = pass.clip.clear_of(op.shape.rect, op.transform);
+                    self.border(op, None, dst, clip);
+                }
                 Op::Path(op) => self.path(op, dst, pass.clip),
                 Op::Shadow(op) => {
                     if let Some(Op::Shadow(inner)) = ops.get(i + 1)

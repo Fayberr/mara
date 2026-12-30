@@ -218,11 +218,12 @@ impl crate::CpuRenderer {
                 continue;
             };
             let r = Rect::new(0.0, 0.0, bitmap.width as f32, bitmap.height as f32);
-            let rect = bounds(t.transform_rect(if axis { r } else { r.outset(0.5) }));
-            let rect = intersect(clip.rect, rect);
+            let shown = t.transform_rect(if axis { r } else { r.outset(0.5) });
+            let rect = intersect(clip.rect, bounds(shown));
             if rect.is_empty() {
                 continue;
             }
+            let clip = clip.clear_of(shown, Affine::IDENTITY);
             if axis
                 && clip.node.is_none()
                 && let (Some(color), Some(lut)) = (solid, lut)
