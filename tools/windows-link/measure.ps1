@@ -137,6 +137,15 @@ fn main() {
     }
 }
 "@
+    Write-Text (Join-Path $app "mara-ship.toml") @"
+[app]
+name = "linktest"
+version = "0.1.0"
+icon = "icon.svg"
+"@
+    Write-Text (Join-Path $app "icon.svg") @"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="8" y="8" width="112" height="112" rx="28" fill="#1e3a5f"/></svg>
+"@
     # The versions Mara itself is tested with.
     Copy-Item -LiteralPath (Join-Path $Mara "Cargo.lock") -Destination $app
     Write-Main 0
@@ -146,7 +155,11 @@ fn main() {
     foreach ($variant in $variants) {
         Write-Host "$($variant.Name): first build, not timed ..."
         $results[$variant.Name] = @()
-        if ($null -eq (Invoke-Build $variant)) { $variant.Failed = $true }
+        if ($null -eq (Invoke-Build $variant)) {
+            $variant.Failed = $true
+            # Without the plain build there is nothing to compare with.
+            if ($variant.Name -eq "link.exe") { throw "the first build failed" }
+        }
     }
     # In turns, so that a busy moment does not fall on one variant only.
     for ($round = 1; $round -le $Rounds; $round++) {
