@@ -347,30 +347,28 @@ fn title(
     let inside = bar.clone();
     let closing = bar.clone();
     let close: Rc<dyn Fn()> = Rc::new(move || closing.close());
-    let going = bar.clone();
-    let go: Rc<dyn Fn(bool)> = Rc::new(move |forward| {
+    let (going, watched, unused, released) = (bar.clone(), bar.clone(), bar.clone(), bar.clone());
+    let go: Box<dyn Fn(bool)> = Box::new(move |forward| {
         let next = going.beside(index, forward);
         going.stop.set(next);
         going.show(next, true);
     });
-    let sideways = (!collapsed_button).then_some(go);
+    let hooks = Rc::new(panel::BarKeys {
+        go: (!collapsed_button).then_some(go),
+        watch: Box::new(move |e| watched.watch(e)),
+        unused: Box::new(move |e| unused.key(e)),
+        released: Box::new(move |e| released.released(e)),
+    });
     let panel = move |cx: Scope| {
-        let (watched, keys, released) = (inside.clone(), inside.clone(), inside.clone());
-        let entries = entries.clone();
-        // Alt, F10 and the shortcuts work with a menu open, too.
-        column()
-            .child(panel::panel(
-                cx,
-                entries,
-                close.clone(),
-                None,
-                inside.by_key.get(),
-                None,
-                sideways.clone(),
-            ))
-            .on_key_down_capture(move |e| watched.watch(e))
-            .on_key_down(move |e| keys.key(e))
-            .on_key_up(move |e| released.released(e))
+        panel::panel(
+            cx,
+            entries.clone(),
+            close.clone(),
+            None,
+            inside.by_key.get(),
+            None,
+            Some(hooks.clone()),
+        )
     };
     // Attached, so that a title may be an element that holds no children.
     options

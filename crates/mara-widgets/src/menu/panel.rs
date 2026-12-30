@@ -53,11 +53,22 @@ struct Panel {
     focus: FocusHandle,
     scope: Scope,
     close_all: Rc<dyn Fn()>,
-    sideways: Sideways,
+    bar: Bar,
 }
 
-/// Goes to the next (`true`) or previous menu of a menu bar.
-pub(super) type Sideways = Option<Rc<dyn Fn(bool)>>;
+/// What a menu bar wants to know from its menus and their submenus, which are
+/// overlays that keys do not leave.
+pub(super) struct BarKeys {
+    /// Goes to the next (`true`) or previous menu; `None` where there is none.
+    pub go: Option<Box<dyn Fn(bool)>>,
+    /// Sees every key on its way in.
+    pub watch: Box<dyn Fn(&Event)>,
+    /// Gets the keys the menu has no use for.
+    pub unused: Box<dyn Fn(&mut Event)>,
+    pub released: Box<dyn Fn(&mut Event)>,
+}
+
+pub(super) type Bar = Option<Rc<BarKeys>>;
 
 /// Indices of the entries that can be highlighted, with their labels.
 fn labels(entries: &[Entry]) -> Vec<Option<&str>> {
@@ -149,7 +160,7 @@ impl Panel {
             .gap(5.0)
             .take_focus(by_key);
         let close_all = self.close_all.clone();
-        let sideways = self.sideways.clone();
+        let bar = self.bar.clone();
         let report = rect.clone();
         let handle = self.scope.overlay(options, move |cx| {
             let entries = entries.clone();
@@ -160,7 +171,7 @@ impl Panel {
                 Some(parent.clone()),
                 by_key,
                 Some(report.clone()),
-                sideways.clone(),
+                bar.clone(),
             )
         });
         *self.open.borrow_mut() = Some(Submenu {
@@ -249,13 +260,13 @@ impl Panel {
             Key::End | Key::PageDown => self.jump(true),
             Key::ArrowRight => {
                 let deeper = active.filter(|&i| self.item(i).is_some_and(|i| i.submenu.is_some()));
-                match (deeper, &self.sideways) {
+                match (deeper, self.bar.as_ref().and_then(|b| b.go.as_ref())) {
                     (Some(i), _) => self.open_submenu(i, true),
                     (None, Some(go)) => go(true),
                     (None, None) => {}
                 }
             }
-            Key::ArrowLeft => match (parent, &self.sideways) {
+            Key::ArrowLeft => match (parent, self.bar.as_ref().and_then(|b| b.go.as_ref())) {
                 (Some(parent), _) => (parent.close_self)(),
                 (None, Some(go)) => go(false),
                 (None, None) => {}
@@ -395,7 +406,7 @@ pub(super) fn panel(
     parent: Option<Parent>,
     first: bool,
     report: Option<Rc<Cell<Option<Rect>>>>,
-    sideways: Sideways,
+    bar: Bar,
 ) -> Element {
     let theme = use_theme();
     let start = if first {
@@ -413,7 +424,7 @@ pub(super) fn panel(
         focus: cx.focus_handle(),
         scope: cx,
         close_all,
-        sideways,
+        bar: bar.clone(),
         entries: entries.clone(),
     });
 
@@ -461,6 +472,8 @@ pub(super) fn panel(
             if keys.key(&event, e, parent.as_ref()) {
                 e.prevent_default();
                 e.stop_propagation();
+            } else if let Some(bar) = &keys.bar {
+                (bar.unused)(e);
             }
         })
         .on_pointer_leave(move |_| leave.pointer_left())
@@ -472,6 +485,12 @@ pub(super) fn panel(
             }
         });
 
+    if let Some(bar) = bar {
+        let up = bar.clone();
+        root = root
+            .on_key_down_capture(move |e| (bar.watch)(e))
+            .on_key_up(move |e| (up.released)(e));
+    }
     if submenu {
         root = root.translate(0.0, -PANEL_EDGE);
     }

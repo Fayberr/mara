@@ -257,6 +257,16 @@ fn a_narrow_bar_becomes_one_button_with_all_menus_in_it() {
     assert!(m.app.find(role_name(Role::MenuItem, "New")).is_some());
     press(&mut m.app, "Enter");
     assert_eq!(m.state.done.get(), ["New"]);
+    // Shortcuts and F10 reach the bar from a submenu, too.
+    press(&mut m.app, "F10");
+    press(&mut m.app, "Right");
+    press(&mut m.app, "Ctrl+S");
+    assert_eq!(m.state.done.get(), ["New", "Save"]);
+    assert!(m.app.find(role_name(Role::MenuItem, "File")).is_none());
+    press(&mut m.app, "F10");
+    press(&mut m.app, "Right");
+    press(&mut m.app, "F10");
+    assert!(m.app.find(role_name(Role::MenuItem, "New")).is_none());
     m.app.resize(360.0, 300.0);
     settle(&mut m.app);
     assert!(m.app.find(role_name(Role::MenuItem, "Menu")).is_none());
