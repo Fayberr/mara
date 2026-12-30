@@ -72,14 +72,14 @@ impl LinearGradient {
     }
 }
 
-/// A gradient from the center at offset 0 to the radii at offset 1.
+/// A gradient from the center at offset 0 to the radius at offset 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RadialGradient {
     pub center: Point,
-    /// Horizontal radius at offset 1 (equal to `radius_y` for a circle).
+    /// Horizontal radius at offset 1.
     pub radius: f32,
-    /// Vertical radius at offset 1 (equal to `radius` for a circle).
-    pub radius_y: f32,
+    /// Vertical radius divided by horizontal radius (`1.0` for a circle).
+    pub aspect: f32,
     /// Stops in nondecreasing offset order.
     pub stops: Arc<[GradientStop]>,
     pub space: ColorSpace,
@@ -92,7 +92,7 @@ impl RadialGradient {
         Self {
             center,
             radius,
-            radius_y: radius,
+            aspect: 1.0,
             stops: stops.into(),
             space: ColorSpace::Srgb,
             extend: ExtendMode::Pad,
@@ -106,10 +106,15 @@ impl RadialGradient {
         radius_y: f32,
         stops: impl Into<Arc<[GradientStop]>>,
     ) -> Self {
+        let aspect = if radius_x > 0.0 && radius_x.is_finite() {
+            radius_y / radius_x
+        } else {
+            1.0
+        };
         Self {
             center,
             radius: radius_x,
-            radius_y,
+            aspect,
             stops: stops.into(),
             space: ColorSpace::Srgb,
             extend: ExtendMode::Pad,

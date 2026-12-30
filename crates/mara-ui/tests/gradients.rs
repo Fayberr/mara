@@ -71,7 +71,7 @@ fn radial_circle_and_ellipse_sizes_match_css_extents() {
             1.0,
         );
         match b {
-            Brush::Radial(r) => (r.center, r.radius, r.radius_y),
+            Brush::Radial(r) => (r.center, r.radius, r.radius * r.aspect),
             _ => panic!("expected radial brush"),
         }
     };

@@ -214,7 +214,18 @@ fn degenerate_gradients_do_not_panic_or_hang() {
 }
 
 #[test]
-fn elliptical_radial_gradient_uses_separate_radii() {
+fn elliptical_radial_gradient_uses_aspect_and_preserves_circle_on_radius_change() {
+    let mut circle = RadialGradient::new(
+        Point::new(10.0, 10.0),
+        5.0,
+        [
+            GradientStop::new(0.0, Color::BLACK),
+            GradientStop::new(1.0, Color::WHITE),
+        ],
+    );
+    circle.radius = 20.0;
+    assert_eq!(circle.aspect, 1.0);
+
     let g = RadialGradient::ellipse(
         Point::new(40.5, 20.5),
         30.0,
