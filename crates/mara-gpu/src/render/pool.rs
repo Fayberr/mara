@@ -30,6 +30,18 @@ impl Pool {
         width: u32,
         height: u32,
     ) -> Result<(TexId, u32, u32), GpuError> {
+        self.take_within(device, width, height, u64::MAX)
+    }
+
+    /// As [`Self::take`], but never reuses a target of more than `limit`
+    /// bytes, so that a byte budget holds.
+    pub(crate) fn take_within<D: Device>(
+        &mut self,
+        device: &mut D,
+        width: u32,
+        height: u32,
+        limit: u64,
+    ) -> Result<(TexId, u32, u32), GpuError> {
         // Rounded up so that a layer that grows a little keeps its texture.
         let max = device.max_texture_size();
         let (w, h) = (
@@ -48,6 +60,7 @@ impl Pool {
                     && i.width >= width
                     && i.height >= height
                     && u64::from(i.width) * u64::from(i.height) <= u64::from(w) * u64::from(h) * 2
+                    && u64::from(i.width) * u64::from(i.height) * 4 <= limit
             })
             .min_by_key(|(_, i)| u64::from(i.width) * u64::from(i.height))
             .map(|(i, _)| i);

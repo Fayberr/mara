@@ -4,7 +4,7 @@
 use mara_types::IntRect;
 
 use super::geom::{EMPTY, overlaps, union};
-use crate::device::{Blend, Draw, Frame, Instance, Pass, Pipeline, TexId};
+use crate::device::{Blend, Block, Draw, Frame, Instance, Pass, Pipeline, TexId};
 use crate::shader::Builtin;
 
 /// Batches searched backwards for one that can take an instance.
@@ -76,6 +76,9 @@ impl Batch {
 #[derive(Debug)]
 struct Open {
     surface: Surface,
+    /// The origin the pass starts with, and later ones.
+    first: Surface,
+    moves: Vec<(u32, Block)>,
     clear: Option<[f32; 4]>,
     draws: Vec<Draw>,
 }
@@ -120,14 +123,30 @@ impl Encoder {
         self.draw_calls = 0;
     }
 
-    /// Makes `surface` the current target, keeping its contents.
+    /// Makes `surface` the current target, keeping its contents. A new origin
+    /// on the same texture stays in the pass.
     pub(crate) fn target(&mut self, surface: Surface) {
         if self.open.as_ref().is_some_and(|o| o.surface == surface) {
+            return;
+        }
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|o| o.surface.texture == surface.texture)
+        {
+            self.barrier(self.prim);
+            if let Some(open) = &mut self.open {
+                open.surface = surface;
+                let globals = self.frame.block(&surface.globals());
+                open.moves.push((open.draws.len() as u32, globals));
+            }
             return;
         }
         self.end();
         self.open = Some(Open {
             surface,
+            first: surface,
+            moves: Vec::new(),
             clear: None,
             draws: Vec::new(),
         });
@@ -138,6 +157,8 @@ impl Encoder {
         self.end();
         self.open = Some(Open {
             surface,
+            first: surface,
+            moves: Vec::new(),
             clear: Some(color),
             draws: Vec::new(),
         });
@@ -247,10 +268,11 @@ impl Encoder {
             if open.draws.is_empty() && open.clear.is_none() {
                 return;
             }
-            let globals = self.frame.block(&open.surface.globals());
+            let globals = self.frame.block(&open.first.globals());
             self.frame.passes.push(Pass::Render {
                 target: open.surface.texture,
                 globals,
+                moves: open.moves,
                 clear: open.clear,
                 draws: open.draws,
             });

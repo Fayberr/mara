@@ -680,6 +680,7 @@ impl Device for WgpuDevice {
                 Pass::Render {
                     target,
                     globals,
+                    moves,
                     clear,
                     draws,
                 } => {
@@ -707,7 +708,12 @@ impl Device for WgpuDevice {
                         ..Default::default()
                     });
                     render.set_vertex_buffer(0, self.instances.slice(..));
-                    for draw in draws {
+                    let mut globals = *globals;
+                    let mut moves = moves.iter().peekable();
+                    for (index, draw) in draws.iter().enumerate() {
+                        while let Some((_, block)) = moves.next_if(|m| m.0 as usize <= index) {
+                            globals = *block;
+                        }
                         let key = (draw.pipeline, draw.blend, wgpu::TextureFormat::Bgra8Unorm);
                         let (Some(pipeline), Some(group)) = (
                             self.pipelines.get(&key),

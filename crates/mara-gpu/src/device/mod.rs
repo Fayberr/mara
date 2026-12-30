@@ -249,6 +249,9 @@ pub(crate) enum Pass {
         target: TexId,
         /// The `Globals` block: target size and origin in device coordinates.
         globals: Block,
+        /// `(draw, globals)`: from that draw on, another origin applies. Used
+        /// to draw many device regions into one atlas without a new pass.
+        moves: Vec<(u32, Block)>,
         /// Premultiplied color to clear the whole target to first.
         clear: Option<[f32; 4]>,
         draws: Vec<Draw>,

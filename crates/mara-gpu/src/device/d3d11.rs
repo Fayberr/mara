@@ -242,6 +242,7 @@ impl D3d11Device {
         let Pass::Render {
             target,
             globals,
+            moves,
             clear,
             draws,
         } = pass
@@ -282,7 +283,12 @@ impl D3d11Device {
             }
         }
         let mut bound: Option<(Pipeline, Blend)> = None;
-        for draw in draws {
+        let mut moves = moves.iter().peekable();
+        for (index, draw) in draws.iter().enumerate() {
+            while let Some((_, moved)) = moves.next_if(|m| m.0 as usize <= index) {
+                let bytes = block(moved).ok_or_else(|| GpuError::new("bad globals block"))?;
+                Self::write(&self.device, &self.context, &mut self.globals, bytes)?;
+            }
             let [x, y, width, height] = draw.scissor;
             if width == 0
                 || height == 0
