@@ -43,6 +43,7 @@ fn view(cx: mara_reactive::Scope) -> (State, Element) {
         .content(
             column()
                 .padding(12.0)
+                .gap(8.0)
                 .child(text_input(s.typed).test_id("field"))
                 .child(text_rx(move || {
                     s.done.with(|d| d.last().copied().unwrap_or("nothing"))
@@ -323,7 +324,7 @@ fn menu_bars_look_right_in_every_state() {
         press(&mut m.app, "Escape");
         hover(&mut m.app, "Edit");
         sheet(&mut m.app, &format!("menubar_{name}_hover"));
-        m.app.resize(150.0, 240.0);
+        m.app.resize(180.0, 240.0);
         click(&mut m.app, "Menu");
         sheet(&mut m.app, &format!("menubar_{name}_collapsed"));
     }

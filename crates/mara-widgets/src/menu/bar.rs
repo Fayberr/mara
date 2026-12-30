@@ -345,17 +345,14 @@ fn title(
         .placement(Placement::BottomStart)
         .gap(4.0);
     let inside = bar.clone();
-    let (close, go): (Rc<dyn Fn()>, Rc<dyn Fn(bool)>) = {
-        let (closing, going) = (bar.clone(), bar.clone());
-        (
-            Rc::new(move || closing.close()),
-            Rc::new(move |forward| {
-                let next = going.beside(index, forward);
-                going.stop.set(next);
-                going.show(next, true);
-            }),
-        )
-    };
+    let closing = bar.clone();
+    let close: Rc<dyn Fn()> = Rc::new(move || closing.close());
+    let going = bar.clone();
+    let go: Rc<dyn Fn(bool)> = Rc::new(move |forward| {
+        let next = going.beside(index, forward);
+        going.stop.set(next);
+        going.show(next, true);
+    });
     let sideways = (!collapsed_button).then_some(go);
     let panel = move |cx: Scope| {
         let (watched, keys, released) = (inside.clone(), inside.clone(), inside.clone());

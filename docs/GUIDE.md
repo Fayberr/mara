@@ -1255,6 +1255,57 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Menu bars
+
+`menu_bar()` is a row of menus, each made of the same `menu_items()` as a dropdown menu. A click opens one; while one is open, the pointer and the Left and Right arrows go to its neighbours. Alt or F10 opens the first and closes again, and on a title the arrows walk the titles and Down opens. A shortcut given to an item works while the focus is inside `content`, or with no focus at all when the bar is the view's outermost element; a text field keeps the keys it uses itself. A bar too narrow for its titles shows one button with all menus in it. The parts are `title_view`, `collapsed_view` and `bar_view`. A screen reader hears a menu bar and which menu is open.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{menu_bar, menu_item, menu_items};
+
+pub fn view(cx: Scope) -> Element {
+    let text = cx.signal(String::new());
+    let saved = cx.signal(0);
+    let zoom = cx.signal(false);
+
+    menu_bar()
+        .menu(
+            "File",
+            menu_items()
+                .item(
+                    menu_item("Save")
+                        // Shown beside the item, and it works.
+                        .shortcut("Ctrl+S")
+                        .on_select(move || saved.update(|n| *n += 1)),
+                )
+                .separator()
+                .item(menu_item("Clear").on_select(move || text.set(String::new()))),
+        )
+        .menu(
+            "View",
+            menu_items().item(
+                menu_item("Large text")
+                    .checked(zoom)
+                    .on_select(move || zoom.update(|z| *z = !*z)),
+            ),
+        )
+        .content(
+            column()
+                .padding(12.0)
+                .gap(8.0)
+                .child(text_area(text).rows(4, 8))
+                .child(text_rx(move || format!("Saved {} times", saved.get()))),
+        )
+        .into_element()
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Menu bar").size(360.0, 240.0), view)
+        .run()
+}
+```
+
 ## Lists
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.
