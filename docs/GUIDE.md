@@ -2354,10 +2354,10 @@ linker = ".cargo/linker.sh"
 Other hosts:
 
 - **x86-64 Linux:** `rustc` already links with lld, so there is nothing to do.
-- **Windows:** nothing is set up. The generated `.cargo/config.toml` has a commented `lld-link`
-  setting, which has not been tried or measured. The toolchain's own `rust-lld.exe` needs no
-  installation: [tools/windows-link](../tools/windows-link/README.md) says what to set and has a
-  script that measures whether it is worth it.
+- **Windows (MSVC):** nothing to do. The linker is a small part of a rebuild there: a one-line edit
+  took 2.35 s with `link.exe`, 2.10 s with the toolchain's own `rust-lld.exe` and 2.14 s with
+  `dynamic`. The generated `.cargo/config.toml` has the `rust-lld.exe` setting as a comment;
+  [tools/windows-link](../tools/windows-link/README.md) has the details and the measuring script.
 - A project made by `mara-ship new` on Windows has no `linker.sh`, also when it is later built on
   ARM64 Linux. Add it as above.
 

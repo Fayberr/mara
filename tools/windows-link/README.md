@@ -1,12 +1,22 @@
 # Faster Windows rebuilds
 
-Nothing here has been run on Windows yet. The scaffold's default stays as it is until
-`measure.ps1` shows that a change is worth it.
+Measured in December 2026 on a desktop PC with 16 threads, rustc 1.100.1, five one-line
+rebuilds of a small debug app each, at low process priority:
 
-## What a new app would contain
+| | median | fastest | slowest |
+| --- | ---: | ---: | ---: |
+| `link.exe` | 2.35 s | 2.19 s | 2.38 s |
+| `rust-lld.exe` | 2.10 s | 1.87 s | 2.24 s |
+| `dynamic` with `link.exe` | 2.14 s | 1.83 s | 2.26 s |
+
+The gain is about a tenth, so new apps keep `link.exe` and have the other setting as a comment. In a
+rebuild of 2.1 s with `rust-lld.exe`, linking is 0.4 s. A `cargo build` with nothing to do already
+takes 0.7 s, and leaving out debug information changes nothing.
+
+## The setting
 
 The toolchain brings its own lld, `rust-lld.exe`, so nothing has to be installed. In
-`.cargo/config.toml`, instead of the commented `lld-link` lines:
+`.cargo/config.toml`:
 
 ```toml
 [target.x86_64-pc-windows-msvc]
@@ -28,7 +38,8 @@ linker = "rust-lld.exe"
 - Changing the linker rebuilds everything once.
 
 The `dynamic` feature needs no file at all, only `cargo run --features mara/dynamic` (see
-[Build speed](../../docs/GUIDE.md#build-speed)). It has never been run on Windows.
+[Build speed](../../docs/GUIDE.md#build-speed)). It builds on Windows; an app built with it has not been
+started there yet.
 
 ## Measuring
 

@@ -208,10 +208,11 @@ fn write_cargo_config(dir: &Path) -> Result<(), String> {
     #[allow(unused_mut)]
     let mut config = String::from(
         "# Faster linking during development (see docs/GUIDE.md, \"Build speed\").\n\
-         # On Windows, uncomment if lld is installed:\n\
+         # On Windows the linker is a small part of a rebuild. The one that comes with\n\
+         # Rust makes it about a tenth faster:\n\
          #\n\
          # [target.x86_64-pc-windows-msvc]\n\
-         # rustflags = [\"-C\", \"linker=lld-link\"]\n",
+         # linker = \"rust-lld.exe\"\n",
     );
     // A script needs its executable bit, which only a Unix system can set.
     #[cfg(unix)]
