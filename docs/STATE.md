@@ -3,11 +3,12 @@
 What works, what has not been tried on real hardware, and what is missing, as of December 2026. This is an inventory, not a to-do list. For where the project is heading, see the [vision](VISION.md) and the [roadmap](ROADMAP.md). For an item by item comparison with a web browser, see [VISUALS.md](VISUALS.md).
 
 ## Works, with tests
-- **Looks:** shapes, gradients, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
+- **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
 - **Text:** styled text, wrapping, color glyphs, input methods, selection across elements, undo, and spelling marks (the app provides the checker).
-- **Lists:** 100,000 and more rows with different heights, and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
-- **Pictures:** PNG, JPEG, WebP, GIF, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Video frames can be shown; Mara does not decode video.
+- **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
+- **Pictures:** PNG, JPEG, WebP, GIF, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Pictures out of view give up their memory beyond a budget. Video frames can be shown; Mara does not decode video.
 - **Windows:** several windows, custom title bar, see-through, always on top, and popups past the window edge (Windows and X11).
+- **Windows that are not normal apps:** let clicks through (all or outside chosen areas), never take the keyboard, stay out of the taskbar, stay behind or on top, reserve a screen edge, open on a chosen monitor. Tested under a virtual X11 display. On Windows a self-checking program confirmed the settings of the first four on a hidden desktop.
 - **Frames:** quick resizes are combined into one frame, and an app can be told when a frame was handed to the window system (`Window::on_after_present`).
 - **Desktop:** tray icon, notifications, global shortcuts, single instance, deep links, file dialogs, and dragging in and out (not out on Wayland).
 - **Screen readers:** optional `access` feature, checked live on Windows and Linux.
@@ -17,6 +18,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - Touch, pen, and touchpad input, moving a window between real monitors, and Wayland.
 - The web view on Windows has never shown a page: it does not start in the windowless test setup. On Linux it opens the browser.
 - Fast glass and video were measured without a window, not watched on a screen. Only one graphics card (RTX 3080 Ti) was used.
+- Reserving a screen edge on Windows, bars next to full screen programs, clicks reaching the program below on Windows, and any of the special windows under a real X11 window manager. Wayland can do almost none of them and says so.
 - The Snap Layouts flyout, taskbar badges, a real installer run, and code signing.
 
 ## Missing
@@ -31,5 +33,6 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A box rotated by an odd angle differs between the two renderers by up to 36 of 255 levels in its four corner pixels.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
 - The graphics card renderer repaints scrolled areas instead of moving them.
-- `virtual_list` and `each` take the whole list on every change. With 20,000 rows, one change costs about 11 ms. Wanted: per item updates.
+- A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
+- At a scale such as 1.25 a cut shape follows its box to whole pixels, so its outline can be up to half a pixel off.
 - Text at scale 1.25 can show a 1 px seam between selected lines (`paint/fragment.rs`).

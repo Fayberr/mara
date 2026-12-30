@@ -5,8 +5,8 @@ The [vision](VISION.md) says where Mara is going. This page is about how it gets
 ## Next steps
 Steps 1 and 2 are settled, in this order. Steps 3 and 4 are proposals, and each will start with a written plan.
 
-1. **The web as the baseline** (in progress). Write down everything a web page can show, and therefore everything Tauri can show, then test each item in Mara and mark it "works", "missing" or "not tested" in [VISUALS.md](VISUALS.md). After that, close the gaps: first the things other toolkits struggle with (gradient text, outlined text, clipping to free shapes), then what most programs need.
-2. **Windows that are not normal apps** (next). Overlays, a taskbar, desktop widgets: windows that let clicks through, never take the keyboard, stay out of the taskbar, reserve a screen edge, sit behind other windows, or pick a monitor. Mara's own popups already do the first three on Windows, but app windows cannot ask for them yet.
+1. **The web as the baseline** (in progress). Write down everything a web page can show, and therefore everything Tauri can show, then test each item in Mara and mark it "works", "missing" or "not tested" in [VISUALS.md](VISUALS.md). It is a checklist, not a plan to rebuild a browser: a few building blocks that combine freely should cover most of it. After that, close the gaps: first the things other toolkits struggle with (gradient text, outlined text, clipping to free shapes), then what most programs need.
+2. **Windows that are not normal apps** (built, not finished). Overlays, a taskbar, desktop widgets: windows that let clicks through, never take the keyboard, stay out of the taskbar, reserve a screen edge, sit behind other windows, or pick a monitor. See `crates/mara/examples/desk.rs`. Still to do: watch them on real desktops.
 3. **Custom effects on the graphics card** (proposed). The engine runs app shaders (`ShaderEffect`), but there is no simple call, example, or guide for it, and an app cannot draw with the graphics card itself.
 4. **Real 3D inside a window** (proposed), with ordinary content around it and on top of it.
 
