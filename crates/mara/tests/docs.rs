@@ -33,6 +33,9 @@ mod guide_perf;
 #[path = "../examples/guide_reading_list.rs"]
 mod guide_reading_list;
 #[allow(dead_code)]
+#[path = "../examples/guide_select.rs"]
+mod guide_select;
+#[allow(dead_code)]
 #[path = "../examples/guide_signals.rs"]
 mod guide_signals;
 #[allow(dead_code)]
@@ -330,6 +333,16 @@ fn chapter_examples_run_headless() {
     // Dispose the video subscription before asking another app on this thread
     // to be idle. The example's background producer still has frames to send.
     drop(video);
+
+    let mut parts = TestApp::builder()
+        .size(320.0, 280.0)
+        .build(guide_select::view);
+    assert!(parts.diagnostics().is_empty());
+    parts.click(role_name(Role::ComboBox, "Source"));
+    parts.click("Remote");
+    parts.advance(400);
+    assert!(parts.find("Remote").is_some());
+    parts.assert_idle();
 
     let mut canvas = TestApp::builder()
         .size(400.0, 220.0)

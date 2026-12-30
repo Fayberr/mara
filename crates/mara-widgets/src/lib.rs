@@ -11,6 +11,7 @@ mod field;
 pub mod icons;
 mod items;
 mod menu;
+mod part;
 mod popover;
 mod reorder;
 mod select;
@@ -41,7 +42,7 @@ pub use mara_text::{Span, SpanStyle};
 pub use menu::{ContextMenu, Menu, MenuItem, MenuItems, context_menu, menu, menu_item, menu_items};
 pub use popover::{Popover, popover};
 pub use reorder::{Move, Reorder};
-pub use select::{Combobox, Select, combobox, select};
+pub use select::{Combobox, Select, SelectButton, SelectOption, combobox, select};
 pub use slider::{Slider, slider};
 pub use tabs::{Segmented, Tabs, segmented, tabs};
 pub use theme::{

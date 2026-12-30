@@ -134,6 +134,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   slider(Signal<f32>)                     // .range(min, max) .step(f32) .on_change(|f32| R)
   tabs(Signal<usize>)                     // .tab(title, |cx| E) .on_change(|usize| R)
   segmented(Signal<usize>, opts)          // .on_change(|usize| R)
+  select(Signal<usize>, opts)             // .button_view .option_view .popup_view .empty_view .option_height .popup_width .on_change(|usize| R)
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)

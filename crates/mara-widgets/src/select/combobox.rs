@@ -1,6 +1,6 @@
 //! A text field with a list of suggestions that narrows as you type.
 
-use super::list::{self, VISIBLE};
+use super::list::{self, Parts, VISIBLE};
 use super::{Changed, list_of, overlay_options};
 use crate::field::{TextInput, text_input};
 use crate::icons;
@@ -198,7 +198,13 @@ impl IntoElement for Combobox {
         let view_choose = choose.clone();
         let drop = overlay(open, overlay_options().take_focus(false), move |_| {
             let theme = use_theme();
-            list::panel(theme, &view_list, view_choose.clone(), &anchor)
+            list::panel(
+                theme,
+                &view_list,
+                view_choose.clone(),
+                anchor.get(),
+                &Parts::default(),
+            )
         });
 
         let keys = list;

@@ -78,3 +78,35 @@ impl Settled for TestApp {
         self.assert_idle();
     }
 }
+
+/// Writes the settled frame to the directory in `MARA_SHEET_DIR`, to look at
+/// states that no committed snapshot covers.
+pub fn sheet(app: &mut TestApp, name: &str) {
+    settle(app);
+    if let Some(directory) = std::env::var_os("MARA_SHEET_DIR") {
+        let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
+        app.pixels().save(&path).expect("save the frame");
+    }
+}
+
+/// Sends one mouse event, to look at a frame in the middle of a gesture.
+pub fn mouse(app: &mut TestApp, kind: mara_types::PointerEventKind, x: f32, y: f32) {
+    use mara_types::{Modifiers, Point, PointerEvent, PointerId, PointerType, WindowEvent};
+    app.window_event(WindowEvent::Pointer(PointerEvent::new(
+        PointerId::MOUSE,
+        kind,
+        PointerType::Mouse,
+        Point::new(x, y),
+        Modifiers::default(),
+    )));
+}
+
+/// Both themes at both scales, as (suffix, theme, scale).
+pub fn looks() -> [(&'static str, Theme, f32); 4] {
+    [
+        ("light_100", Theme::light(), 1.0),
+        ("light_125", Theme::light(), 1.25),
+        ("dark_100", Theme::dark(), 1.0),
+        ("dark_125", Theme::dark(), 1.25),
+    ]
+}

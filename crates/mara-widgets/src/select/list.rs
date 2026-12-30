@@ -1,16 +1,12 @@
 //! The list that drops from a select or combobox. Only the rows in view are
 //! mounted, so it takes any number of options.
 
-use crate::icons;
-use crate::style::{glyph, token};
-use crate::surface::surface;
+use super::{SelectOption, view};
+use crate::part::Part;
 use crate::theme::Theme;
 use mara_reactive::{Scope, Signal, untrack};
-use mara_types::{Color, Point, Rect, SharedStr};
-use mara_ui::{
-    Align, Element, Interactive, Role, ScrollHandle, Styled, column, row, show, text, virtual_list,
-};
-use std::cell::Cell;
+use mara_types::{Point, Rect, SharedStr};
+use mara_ui::{Element, Interactive, Role, ScrollHandle, Styled, column, show, virtual_list};
 use std::rc::Rc;
 
 pub(super) const ROW: f32 = 30.0;
@@ -26,6 +22,7 @@ pub(super) struct List {
     /// The highlighted position in `shown`.
     pub highlight: Signal<usize>,
     pub scroll: ScrollHandle,
+    pub row_height: f32,
     /// The option that is currently chosen.
     pub chosen: Rc<dyn Fn() -> Option<usize>>,
 }
@@ -37,12 +34,16 @@ impl List {
         let position = position.min(count.saturating_sub(1));
         self.highlight.set(position);
         let info = untrack(|| self.scroll.info());
-        let top = position as f32 * ROW;
+        let top = position as f32 * self.row_height;
         if top < info.offset.y {
             self.scroll.scroll_to(Point::new(0.0, top));
-        } else if top + ROW > info.offset.y + info.viewport.height && info.viewport.height > 0.0 {
-            self.scroll
-                .scroll_to(Point::new(0.0, top + ROW - info.viewport.height));
+        } else if top + self.row_height > info.offset.y + info.viewport.height
+            && info.viewport.height > 0.0
+        {
+            self.scroll.scroll_to(Point::new(
+                0.0,
+                top + self.row_height - info.viewport.height,
+            ));
         }
     }
 
@@ -73,46 +74,46 @@ impl List {
     }
 }
 
+/// The views of the parts an app replaced; `None` is the themed look.
+#[derive(Clone, Default)]
+pub(super) struct Parts {
+    pub option: Option<Part<SelectOption>>,
+    pub popup: Option<Part<Element>>,
+    pub empty: Option<Part<()>>,
+    /// The popup's width; `None` is the width of the control.
+    pub width: Option<f32>,
+}
+
 fn option_row(
     theme: Signal<Theme>,
     list: &List,
     index: usize,
     choose: Rc<dyn Fn(usize)>,
+    part: Option<&Part<SelectOption>>,
 ) -> Element {
-    let label = list.options.get(index).cloned().unwrap_or_default();
-    let (shown, highlight) = (list.shown, list.highlight);
-    let lit = move || {
-        let at = highlight.get();
-        shown.with(|s| s.get(at) == Some(&index))
+    let state = SelectOption {
+        index,
+        label: list.options.get(index).cloned().unwrap_or_default(),
+        list: list.clone(),
     };
-    let chosen = list.chosen.clone();
-    let also = list.chosen.clone();
-    let value = lit;
-    row()
-        .height(ROW)
-        .align(Align::Center)
-        .gap(8.0)
-        .padding_x(8.0)
-        .radius_rx(token(theme, |t| t.radius.sm + 1.0))
+    let label = state.label.clone();
+    let root = match part {
+        Some(build) => build(state.clone()),
+        None => view::option(theme, state.clone()),
+    };
+    let (shown, highlight) = (list.shown, list.highlight);
+    let selected = state.clone();
+    root.height(list.row_height)
         .role(Role::ListOption)
         .focusable(false)
-        .aria_label(label.clone())
+        .aria_selected_rx(move || selected.selected())
+        .aria_label(label)
         .aria_value_rx(move || {
-            SharedStr::from(match (also() == Some(index), value()) {
+            SharedStr::from(match (state.selected(), state.highlighted()) {
                 (true, true) => "selected highlighted",
                 (true, false) => "selected",
                 (false, true) => "highlighted",
                 (false, false) => "",
-            })
-        })
-        .bg_rx(move || {
-            let on = lit();
-            theme.with(|t| {
-                if on {
-                    t.colors.active
-                } else {
-                    Color::TRANSPARENT
-                }
             })
         })
         .on_pointer_move(move |_| {
@@ -125,48 +126,52 @@ fn option_row(
         // The focus stays where the typing happens.
         .on_pointer_down(|e| e.prevent_default())
         .on_click(move || choose(index))
-        .child(
-            column()
-                .size(16.0)
-                .shrink(0.0)
-                .color_rx(token(theme, |t| t.colors.accent_text))
-                .child(
-                    glyph(icons::CHECK, 16.0)
-                        .opacity_rx(move || if chosen() == Some(index) { 1.0 } else { 0.0 }),
-                ),
-        )
-        .child(text(label).grow(1.0).max_lines(1).ellipsis(true))
 }
 
 /// The panel holding the options.
-/// The list is exactly as wide as the control it belongs to (`anchor`, as
-/// last painted): a virtualized list has no widest row to size itself by.
+/// Unless told otherwise it is as wide as the control it belongs to (`anchor`,
+/// as last painted): a virtualized list has no widest row to size itself by.
 pub(super) fn panel(
     theme: Signal<Theme>,
     list: &List,
     choose: Rc<dyn Fn(usize)>,
-    anchor: &Cell<Option<Rect>>,
+    anchor: Option<Rect>,
+    parts: &Parts,
 ) -> Element {
     let shown = list.shown;
     let rows = list.clone();
+    let scroll = list.scroll;
+    let height = list.row_height;
+    let option = parts.option.clone();
     let view = move |_: Scope, item: Signal<usize>| {
-        option_row(theme, &rows, item.get_untracked(), choose.clone())
+        option_row(
+            theme,
+            &rows,
+            item.get_untracked(),
+            choose.clone(),
+            option.as_ref(),
+        )
     };
-    let items = move || shown.get();
-    let none = move || shown.with(Vec::is_empty);
-    surface(column(), theme)
-        .width(anchor.get().map_or(240.0, |r| r.width))
-        .padding(4.0)
+    let empty = parts.empty.clone();
+    let options = column()
+        .child(
+            virtual_list(shown, height, |i| *i, view)
+                .scroll_handle(scroll)
+                .height_rx(move || shown.with(|s| s.len().min(VISIBLE)) as f32 * height),
+        )
+        .child(show(
+            move || shown.with(Vec::is_empty),
+            move |_| match &empty {
+                Some(build) => build(()),
+                None => view::empty(theme),
+            },
+        ));
+    let root = match &parts.popup {
+        Some(build) => build(options),
+        None => view::popup(theme, options),
+    };
+    let width = parts.width.or_else(|| anchor.map(|r| r.width));
+    root.width(width.unwrap_or(240.0))
         .role(Role::ListBox)
         .on_pointer_down(|e| e.prevent_default())
-        .child(
-            virtual_list(items, ROW, |i| *i, view)
-                .scroll_handle(list.scroll)
-                .height_rx(move || shown.with(|s| s.len().min(VISIBLE)) as f32 * ROW),
-        )
-        .child(show(none, move |_| {
-            text("No matches")
-                .padding((6.0, 10.0))
-                .color_rx(token(theme, |t| t.colors.text_muted))
-        }))
 }
