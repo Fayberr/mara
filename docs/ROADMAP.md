@@ -14,7 +14,7 @@ Alongside each step: measure, so Mara never gets heavier for programs that do no
 
 ## Mara against the others
 
-The same small counter app in each toolkit, built with the same settings, on a shared ARM64 Linux server in December 2026. Measured before the two rounds of work described further down, and not repeated since. Memory and CPU are summed over all processes of the app. Bold marks the best value in each row.
+The same small counter app in each toolkit, built with the same settings, on a shared ARM64 Linux server in December 2026. Measured before the rounds of work described further down, and not repeated since. Memory and CPU are summed over all processes of the app. Bold marks the best value in each row.
 
 | | Mara | Iced 0.14 (CPU) | egui 0.38 (glow) | egui 0.38 (default, wgpu) | Tauri 2.13 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -23,8 +23,8 @@ The same small counter app in each toolkit, built with the same settings, on a s
 | Start to window | **34 ms** | 183 ms | 86 ms | 186 ms | 208 ms, page still empty |
 | Program size | 7.2 MB | 7.3 MB | 6.5 MB | 15.1 MB | **4.8 MB**, plus 124 MB WebKitGTK from the system |
 | Rebuild after one changed line, million instructions | 5485 | 11841 | **3930** | 9048 | 26046 |
-| Clean debug build, million instructions | **1683** | 2326 | 1705 | 3418 | 2827 |
-| Clean release build, million instructions | 1083 | 1168 | **932** | 1895 | 1163 |
+| Clean debug build, billion instructions | **1683** | 2326 | 1705 | 3418 | 2827 |
+| Clean release build, billion instructions | 1083 | 1168 | **932** | 1895 | 1163 |
 | Build folder, debug and release | 1205 MB | 1404 MB | **1141 MB** | 2237 MB | 2010 MB |
 | Packages | 174 | 205 | **141** | 282 | 254 |
 
@@ -64,7 +64,17 @@ A second round added shapes, gradients, special windows, a memory budget for pic
 | Plain list of 500 rows at rest, private memory | **31.9 MB** | 33.1 MB |
 | `virtual_list` at rest, private memory | **12.8 MB** | 12.9 MB |
 
-Scrolling, GIFs and the start time stayed within the spread. Memory grew a little: about 0.15 MB is more program code, the rest in the plain list is kept per element and is being looked at. The absolute numbers of the two tables are from different runs and cannot be compared with each other.
+Scrolling, GIFs and the start time stayed within the spread. Memory grew a little: about 0.15 MB is more program code, the rest in the plain list was kept per element and is gone again since the third round. The absolute numbers of the two tables are from different runs and cannot be compared with each other.
+
+A third round added a table, split areas, a number field, dropdowns with parts an app can replace, and roles for screen readers. It also made cut shapes and borders land on the same pixels as in Chromium at fractional scales. Scrolling now moves pixels under borders and round corners too. The processor's work per scrolled frame, in million instructions, against the second round:
+
+| | Second round | Third round |
+| --- | ---: | ---: |
+| Plain list | 1.05 | 1.04 |
+| List with round corners | 6.29 | **4.11** |
+| List with a border | 27.70 | **3.92** |
+
+The plain list of 500 rows needs 0.9 MB less private memory than in the second round, 0.2 MB more than in the first. All other times stayed within the spread.
 
 ## Built so far
 CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a basic widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
