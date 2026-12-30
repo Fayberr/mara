@@ -102,7 +102,7 @@ struct Place {
 }
 
 /// A clip between a stacking context and a descendant with a `z_index`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct PendingClip {
     shape: PaddingClip,
     affine: Affine,
@@ -387,22 +387,25 @@ impl Walker<'_> {
         let flow_ops = self.ops.split_off(mark.0);
         let flow_items = self.display.items.split_off(mark.1);
         let above = raised.partition_point(|entry| entry.z < 0);
-        for entry in &raised[..above] {
-            self.raised(entry);
+        // Neighbours cut the same way share their clip layers, so that a
+        // hundred raised rows do not open a hundred of them.
+        for run in raised[..above].chunk_by(|a, b| a.clips == b.clips) {
+            self.raised(run);
         }
         self.ops.extend(flow_ops);
         self.display.items.extend(flow_items);
-        for entry in &raised[above..] {
-            self.raised(entry);
+        for run in raised[above..].chunk_by(|a, b| a.clips == b.clips) {
+            self.raised(run);
         }
         // Raised elements are painted out of place, so nothing above them can
         // be skipped as a whole.
         None
     }
 
-    fn raised(&mut self, entry: &ZEntry) {
-        let open: Vec<(usize, Rect)> = entry
-            .clips
+    /// Paints raised elements that are cut by the same clips.
+    fn raised(&mut self, run: &[ZEntry]) {
+        let clips = run.first().map_or(&[][..], |entry| &entry.clips);
+        let open: Vec<(usize, Rect)> = clips
             .iter()
             .map(|clip| {
                 let layer = clip.shape.layer(
@@ -416,7 +419,9 @@ impl Walker<'_> {
                 (self.open(layer), area)
             })
             .collect();
-        self.node(entry.node, entry.place, &mut Vec::new(), &mut Vec::new());
+        for entry in run {
+            self.node(entry.node, entry.place, &mut Vec::new(), &mut Vec::new());
+        }
         for (at, area) in open.into_iter().rev() {
             self.close_clip(at, area);
         }

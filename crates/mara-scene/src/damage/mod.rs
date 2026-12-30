@@ -164,7 +164,8 @@ impl Frame {
                         bounds.clip.intersect(clip)
                     };
                     let layer_index = self.layers.len();
-                    let output = bounds.output;
+                    // Nothing shows outside the layers around it.
+                    let output = bounds.output.intersect(clip);
                     self.layers.push(bounds);
                     open.push(index);
                     (Kind::Push(layer_index as u32), index, output)

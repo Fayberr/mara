@@ -97,7 +97,7 @@ pub(crate) fn transform_path(path: &Path, m: Affine) -> Path {
 }
 
 /// The shape content of an overflow container is cut to, in logical pixels.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PaddingClip {
     pub rect: Rect,
     pub radii: Corners,

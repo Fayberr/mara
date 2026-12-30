@@ -37,6 +37,8 @@ pub(super) struct Scratch {
     /// Old records by content hash.
     index: Vec<(u64, usize)>,
     votes: Vec<([f64; 2], u32)>,
+    /// Edges of static backgrounds, which the copy gets wrong.
+    fringe: Vec<Bounds>,
     chain: Vec<(usize, usize)>,
     nested: Vec<(usize, usize)>,
 }
@@ -66,8 +68,24 @@ impl Scratch {
         });
         self.pairs
             .sort_unstable_by(|a, b| area(b).total_cmp(&area(a)));
-        for index in 0..self.pairs.len().min(CANDIDATES) {
+        let same = |a: usize, b: usize| match (new.ops[a].kind, new.ops[b].kind) {
+            (Kind::Push(a), Kind::Push(b)) => {
+                let (a, b) = (new.layer(a), new.layer(b));
+                a.clip == b.clip && a.solid == b.solid
+            }
+            _ => false,
+        };
+        let mut tried = 0;
+        for index in 0..self.pairs.len() {
             let (i, j) = self.pairs[index];
+            // Clips of the same area come to the same result.
+            if self.pairs[..index].iter().any(|&(_, other)| same(j, other)) {
+                continue;
+            }
+            tried += 1;
+            if tried > CANDIDATES {
+                break;
+            }
             if let Some((moved, repaint)) = self.attempt(old, new, (i, j), damage, window) {
                 let damage = repaint.finish(window);
                 let copy = Bounds::from_pixels(moved.area).area() * COPY_COST;
@@ -234,6 +252,8 @@ impl Scratch {
         self.partner.resize(new.ops.len(), NONE);
         self.used.clear();
         self.used.resize(old.ops.len(), false);
+        self.fringe.clear();
+        self.nested.clear();
         let (mut olds, mut news) = (0..old.ops.len(), 0..new.ops.len());
         for level in 0..self.chain.len() {
             let (a, b) = self.chain[level];
@@ -245,7 +265,6 @@ impl Scratch {
             olds = a + 1..old.mate(a);
             news = b + 1..new.mate(b);
         }
-        self.nested.clear();
         self.align(old, new, olds, news, Some(by), areas);
         while let Some((a, b)) = self.nested.pop() {
             let olds = a + 1..old.mate(a);
@@ -281,6 +300,12 @@ impl Scratch {
             let start = self.index.partition_point(|e| {
                 e.0 < record.key.hash || (e.0 == record.key.hash && Some(e.1) <= last)
             });
+            // A static background: one color over both places, but for its
+            // edges such as the rows of round corners.
+            let both = source.union(dest);
+            let backs = |record: &super::Record| {
+                record.inside.solid().is_some() && record.bounds.get().contains(both)
+            };
             let found = self.index[start..]
                 .iter()
                 .take_while(|e| e.0 == record.key.hash)
@@ -292,13 +317,29 @@ impl Scratch {
                             .key
                             .moved_from(&before.key, by, &new.content, &old.content)
                     });
-                    moved
-                        || (record.inside.solid().is_some_and(|(s, _)| s.contains(dest))
-                            && before
-                                .inside
-                                .solid()
-                                .is_some_and(|(s, _)| s.contains(source))
-                            && old.matches(other, new, index))
+                    if moved {
+                        return true;
+                    }
+                    if !old.matches(other, new, index) {
+                        return false;
+                    }
+                    // An unmoved clip around moved content, such as the one
+                    // raised elements are painted in: look inside it.
+                    if let Kind::Push(id) = record.kind {
+                        let layer = new.layer(id);
+                        return layer.plain && layer.solid.contains(both);
+                    }
+                    let still = backs(record) && backs(before);
+                    if still && let Some((solid, _)) = record.inside.solid() {
+                        let drawn = record.bounds.get().to_pixels();
+                        if let Some(solid) = solid.to_pixels().intersect(drawn) {
+                            self.fringe
+                                .extend(around(drawn, solid).map(Bounds::from_pixels));
+                        } else {
+                            return false;
+                        }
+                    }
+                    still
                 });
             if let Some(other) = found {
                 last = Some(other);
@@ -344,7 +385,13 @@ impl Scratch {
             }
         }
 
-        let shows = |frame: &Frame, at: usize, shift: [f64; 2]| -> Bounds {
+        // The fringe shows where it is, and the copy takes it along.
+        for &edge in &self.fringe {
+            paint.add(edge.intersect(region));
+            paint.add(edge.translate(by[0], by[1]).intersect(region));
+        }
+
+        let shows = |paint: &mut Region, frame: &Frame, at: usize, shift: [f64; 2]| {
             let record = &frame.ops[at];
             let drawn = match record.kind {
                 Kind::Draw => record.bounds.get(),
@@ -353,25 +400,28 @@ impl Scratch {
                 Kind::Push(_) | Kind::Pop(_) => Bounds::EMPTY,
             };
             let drawn = drawn.translate(shift[0], shift[1]).intersect(region);
-            if record
+            // A border leaves its inside alone: only the ring shows.
+            let hole = record
                 .inside
                 .hole()
                 .translate(shift[0], shift[1])
-                .contains(drawn)
-            {
-                Bounds::EMPTY
+                .intersect(drawn);
+            if hole.has_area() {
+                for strip in around(drawn.to_pixels(), hole.to_pixels()) {
+                    paint.add(Bounds::from_pixels(strip));
+                }
             } else {
-                drawn
+                paint.add(drawn);
             }
         };
         for (index, &partner) in self.partner.iter().enumerate().skip(first_new) {
             if partner == NONE {
-                paint.add(shows(new, index, [0.0; 2]));
+                shows(&mut paint, new, index, [0.0; 2]);
             }
         }
         for (index, &used) in self.used.iter().enumerate().skip(first_old) {
             if !used {
-                paint.add(shows(old, index, by));
+                shows(&mut paint, old, index, by);
             }
         }
         paint.coalesce();
