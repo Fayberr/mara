@@ -44,6 +44,12 @@ pub(crate) struct LayoutData {
     pub paint: PaintList,
     pub boxes: Vec<PlacedBox>,
     pub lines: Vec<LineInfo>,
+    /// In physical pixels, unrounded.
+    pub min_content: f32,
+    /// `layout` holds a cut version of the paragraph, so it cannot be broken again.
+    pub cut: bool,
+    /// Which set of fonts the text was shaped with.
+    pub fonts: u32,
 }
 
 /// Width of the rectangle returned for a caret, in logical pixels.

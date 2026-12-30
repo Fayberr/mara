@@ -1,0 +1,145 @@
+//! Moving a laid out paragraph to another width. Shaping does not depend on the
+//! width, so only the lines are made again.
+
+use crate::cache::Part;
+use crate::ellipsis::{FIT_EPSILON, line_width};
+use crate::layout::{LayoutData, Repr, TextLayout};
+use crate::source::{BoxMap, Source};
+use crate::system::{TextSystem, usable};
+use crate::types::{Constraints, RichText, TextAlign, TextStyle};
+use std::sync::Arc;
+
+/// What lines are broken from, apart from the runs themselves.
+pub(crate) struct Paragraph<'a> {
+    pub boxes: BoxMap,
+    /// In physical pixels.
+    pub min_content: f32,
+    pub empty: bool,
+    /// The text as it was shaped, when that is at hand.
+    pub source: Option<&'a Source>,
+}
+
+impl TextSystem {
+    /// The same result as [`layout`](Self::layout), made from a layout of the same paragraph
+    /// at another width: its shaped text is broken into lines again instead of being shaped.
+    ///
+    /// `previous` must come from `layout` or `relayout` of this system with the same text,
+    /// spans, boxes and style; only the width may differ. A layout of another text, scale or
+    /// set of fonts is laid out from the start, as is one that an ellipsis cut, since it no
+    /// longer holds the whole paragraph. Lines that have to be shaped differently where they
+    /// end, as in joined scripts, still are.
+    ///
+    /// ```
+    /// use mara_text::{Constraints, TextStyle, TextSystem};
+    /// let mut system = TextSystem::new();
+    /// let (text, style) = ("one two three".into(), TextStyle::default());
+    /// let wide = system.layout(&text, &style, Constraints::width(400.0));
+    /// let narrow = system.relayout(wide, &text, &style, Constraints::width(40.0));
+    /// assert!(narrow.lines().len() > 1);
+    /// ```
+    pub fn relayout(
+        &mut self,
+        previous: TextLayout,
+        text: &RichText,
+        style: &TextStyle,
+        c: Constraints,
+    ) -> TextLayout {
+        let (max_width, scale) = usable(c);
+        let data = match previous.0 {
+            Repr::One(data)
+                if !data.cut
+                    && data.fonts == self.fonts
+                    && data.scale == scale
+                    && data.text == text.text =>
+            {
+                data
+            }
+            _ => return self.layout(text, style, c),
+        };
+        if data.holds_at(style, max_width) {
+            return TextLayout(Repr::One(data));
+        }
+        let part = Part::default();
+        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+            return layout;
+        }
+        // Lines that nobody else holds are made again where they are.
+        let (layout, boxes, min_content, empty, shared) = match Arc::try_unwrap(data) {
+            Ok(d) => (d.layout, d.boxes_map, d.min_content, d.empty, false),
+            Err(d) => {
+                let boxes = d.boxes_map.clone();
+                (d.layout.clone(), boxes, d.min_content, d.empty, true)
+            }
+        };
+        let paragraph = Paragraph {
+            boxes,
+            min_content,
+            empty,
+            source: None,
+        };
+        let next = self.finish(layout, paragraph, text, style, max_width, scale, part);
+        if shared {
+            self.cache
+                .insert_layout(text, style, max_width, scale, part, next.clone());
+        }
+        next
+    }
+
+    /// Whether `layout` was made with the fonts this system has now.
+    pub fn is_current(&self, layout: &TextLayout) -> bool {
+        match &layout.0 {
+            Repr::One(data) => data.fonts == self.fonts,
+            Repr::Stack(stack) => stack.parts.iter().all(|p| self.is_current(&p.layout)),
+        }
+    }
+}
+
+impl LayoutData {
+    /// Whether these lines are also the ones of `max_width`: one line, left to right,
+    /// starting at the left, whole and still fitting.
+    fn holds_at(&self, style: &TextStyle, max_width: Option<f32>) -> bool {
+        if !matches!(style.align, TextAlign::Start | TextAlign::Left)
+            || self.truncated
+            || self.layout.len() != 1
+            || self.layout.is_rtl()
+        {
+            return false;
+        }
+        // As the size is rounded. One that its own limit clamped is not what a wider
+        // limit gives.
+        let width = (line_width(&self.layout, 0) - FIT_EPSILON).max(0.0).ceil();
+        self.size.width == width / self.scale
+            && max_width.is_none_or(|max| width <= max * self.scale + FIT_EPSILON)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::layout::{Repr, TextLayout};
+    use crate::system::TextSystem;
+    use crate::types::{Constraints, TextStyle};
+    use std::sync::Arc;
+
+    fn same_lines(a: &TextLayout, b: &TextLayout) -> bool {
+        matches!((&a.0, &b.0), (Repr::One(a), Repr::One(b)) if Arc::ptr_eq(a, b))
+    }
+
+    #[test]
+    fn one_line_that_still_fits_is_kept() {
+        let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let (text, style) = ("tide and harbor".into(), TextStyle::default());
+        let first = system.layout(&text, &style, Constraints::width(400.0));
+        let content = first.size().width;
+        for width in [900.0, content] {
+            let next = system.relayout(first.clone(), &text, &style, Constraints::width(width));
+            assert!(same_lines(&first, &next), "{width}");
+        }
+        let next = system.relayout(first.clone(), &text, &style, Constraints::default());
+        assert!(same_lines(&first, &next), "unlimited");
+        let narrow = Constraints::width(content - 1.0);
+        let next = system.relayout(first.clone(), &text, &style, narrow);
+        assert!(!same_lines(&first, &next));
+        assert_eq!(next.lines().len(), 2);
+    }
+}

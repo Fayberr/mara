@@ -9,9 +9,10 @@ use crate::layout::{LayoutData, Repr, TextLayout};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintList;
 use crate::raster::Rasterizer;
+use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
 use crate::source::{self, BoxMap, Cuts};
-use crate::types::{Constraints, LineInfo, PlacedBox, RichText, TextStyle};
+use crate::types::{Constraints, LineInfo, PlacedBox, RichText, TextStyle, WrapStyle};
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
 use mara_types::{Rect, SharedStr, Size};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
@@ -38,8 +39,9 @@ pub struct TextSystem {
     #[cfg(target_os = "linux")]
     pub(crate) on_demand: Option<crate::fontconfig::OnDemand>,
     pub(crate) cache: Cache,
+    /// Counts changes to the set of fonts, which make shaped text stale.
+    pub(crate) fonts: u32,
     /// Texts shaped so far, to tell a cache hit from work done again.
-    #[cfg(test)]
     pub(crate) shaped_count: usize,
     /// Line metrics of the styles that inline boxes stand in.
     lines: LineBoxes,
@@ -95,7 +97,7 @@ impl TextSystem {
             #[cfg(target_os = "linux")]
             on_demand: None,
             cache: Cache::default(),
-            #[cfg(test)]
+            fonts: 0,
             shaped_count: 0,
             lines: LineBoxes::default(),
             raster: Rasterizer::default(),
@@ -126,6 +128,7 @@ impl TextSystem {
         // Earlier layouts may have used a fallback that the new font replaces.
         self.cache.clear();
         self.lines.clear();
+        self.fonts = self.fonts.wrapping_add(1);
         self.families.register(&names);
         names
     }
@@ -175,6 +178,13 @@ impl TextSystem {
         }
     }
 
+    /// Paragraphs shaped since the system was made, so that tests of a caller can tell that
+    /// work was reused.
+    #[doc(hidden)]
+    pub fn shaped_count(&self) -> usize {
+        self.shaped_count
+    }
+
     /// Lays out a paragraph. Repeating a call is served from a cache.
     pub fn layout(&mut self, text: &RichText, style: &TextStyle, c: Constraints) -> TextLayout {
         self.layout_part(text, style, c, Part::default())
@@ -198,7 +208,14 @@ impl TextSystem {
                 self.cache.insert_shaped(text, style, scale, part, shaped)
             }
         };
-        let layout = self.finish(&shaped, text, style, max_width, scale, part);
+        let paragraph = Paragraph {
+            boxes: shaped.boxes.clone(),
+            min_content: shaped.min_content,
+            empty: shaped.empty,
+            source: Some(&shaped.source),
+        };
+        let unbroken = shaped.layout.clone();
+        let layout = self.finish(unbroken, paragraph, text, style, max_width, scale, part);
         self.cache
             .insert_layout(text, style, max_width, scale, part, layout.clone());
         layout
@@ -230,10 +247,7 @@ impl TextSystem {
     }
 
     fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
-        #[cfg(test)]
-        {
-            self.shaped_count += 1;
-        }
+        self.shaped_count += 1;
         let (mut source, boxes) = source::prepare(text);
         #[cfg(target_os = "linux")]
         if let Some(on_demand) = &mut self.on_demand {
@@ -288,9 +302,12 @@ impl TextSystem {
         }
     }
 
-    fn finish(
+    /// Breaks `layout`, the whole shaped paragraph, into the lines of `max_width`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish(
         &mut self,
-        shaped: &ShapedText,
+        mut layout: ParleyLayout,
+        paragraph: Paragraph<'_>,
         text: &RichText,
         style: &TextStyle,
         max_width: Option<f32>,
@@ -308,26 +325,34 @@ impl TextSystem {
             scale,
             lines: &mut self.lines,
         };
-        let mut layout = shaped.layout.clone();
         shaper.break_lines(&mut layout, max_px);
 
-        let cut = (style.ellipsis && !shaped.empty)
-            .then(|| ellipsis::truncate(&mut shaper, &shaped.source, &layout, max_px, max_lines))
-            .flatten();
+        let Paragraph {
+            boxes,
+            min_content,
+            empty,
+            source,
+        } = paragraph;
+        // Cutting and pretty wrapping read the text as it was shaped. Breaking lines again
+        // does not have it, and preparing it shapes nothing.
+        let reads_text = !empty && (style.ellipsis || style.wrap_style == WrapStyle::Pretty);
+        let prepared = (source.is_none() && reads_text).then(|| source::prepare(text).0);
+        let source = source.or(prepared.as_ref());
+
+        let cut = source
+            .filter(|_| style.ellipsis && !empty)
+            .and_then(|s| ellipsis::truncate(&mut shaper, s, &layout, max_px, max_lines));
+        let was_cut = cut.is_some();
         let (layout, cuts, hidden, truncated) = match cut {
             Some(t) => (t.layout, t.cuts, t.hidden, true),
             None => {
                 let truncated = max_lines.is_some_and(|n| layout.len() > n);
                 if !truncated
-                    && !shaped.empty
+                    && !empty
                     && let Some(max) = max_px
                 {
-                    shaper.apply_wrap_style(
-                        &mut layout,
-                        &shaped.source.text,
-                        max,
-                        shaped.min_content,
-                    );
+                    let shown = source.map_or("", |s| s.text.as_str());
+                    shaper.apply_wrap_style(&mut layout, shown, max, min_content);
                 }
                 (layout, Cuts::default(), false, truncated)
             }
@@ -337,13 +362,14 @@ impl TextSystem {
         self.assemble(Assembly {
             layout,
             text: text.text.clone(),
-            boxes: shaped.boxes.clone(),
+            boxes,
             cuts,
             visible,
             truncated,
             hidden,
-            empty: shaped.empty,
-            min_content: shaped.min_content,
+            empty,
+            min_content,
+            cut: was_cut,
             scale,
             limit: max_px,
         })
@@ -435,6 +461,9 @@ impl TextSystem {
             paint,
             boxes,
             lines,
+            min_content: a.min_content,
+            cut: a.cut,
+            fonts: self.fonts,
         })))
     }
 }
@@ -460,6 +489,7 @@ struct Assembly {
     hidden: bool,
     empty: bool,
     min_content: f32,
+    cut: bool,
     scale: f32,
     /// The wrapping width in physical pixels.
     limit: Option<f32>,
