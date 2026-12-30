@@ -81,7 +81,8 @@ fn borders_are_whole_pixels_and_never_vanish() {
             _ => None,
         })
         .collect();
-    assert_eq!(widths, [1.0, 3.0]);
+    // 2 logical pixels are 2.5 physical ones, which browsers round down.
+    assert_eq!(widths, [1.0, 2.0]);
 }
 
 #[test]

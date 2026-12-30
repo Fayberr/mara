@@ -16,7 +16,7 @@ mod video;
 
 pub use canvas::Painter;
 pub(crate) use fragment::Fragment;
-pub(crate) use geom::{as_affine, local_transform, project_rect};
+pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
 
 use crate::overlay::Anchor;

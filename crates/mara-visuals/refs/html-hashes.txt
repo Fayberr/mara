@@ -16,6 +16,8 @@ animation-typing b8e81a9fab96a1b4
 borders-dashed-corner e5a5edb2fad18697
 borders-dashed-dotted f4e51e71ea2d643e
 borders-hairline dc3c8d30d504493c
+borders-meet-dark 3ae916565a91ffef
+borders-meet-light 0926975be14e1715
 borders-per-side 1db763bb0f3611e1
 borders-see-through 1e41e1e00cec17e9
 borders-single-sides 8a99c1a974f15dda

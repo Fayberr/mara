@@ -791,6 +791,8 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+Border widths are whole device pixels, as in a browser: rounded down, and at least one when above zero. A 1 px border stays one pixel thick at a scale of 1.75, and layout uses that same width, so a child always touches its parent's border.
+
 **Common mistake:** passing a signal to `.bg(sig)` instead of `.bg_rx(sig)`. Mara has no blanket conversion from signals to static setter types. Also, `border(w, c)` takes two arguments, while `border_rx` takes a tuple `(f32, Color)`.
 
 ### Gradients

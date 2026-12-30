@@ -4,7 +4,80 @@ use mara_ui::prelude::*;
 const DASH: &str = "CSS leaves dot shape, spacing and dashes around curves to the renderer (Chromium draws thick dots square, Mara round); straight dashed sides, widths, colors and curves match";
 const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
 
-pub const CASES: &[Case] = &[case(
+pub const CASES: &[Case] = &[
+    case(
+        "borders-meet-light",
+        lines_light,
+        r#"
+        <style>
+          .b { position: absolute; box-sizing: border-box; display: flex; flex-direction: column }
+          .b > div { flex: 1 1 0 }
+        </style>
+        <div style="position: relative; width: 240px; height: 120px; background: #ffffff">
+          <div class="b" style="left: 9px; top: 9px; width: 63px; height: 45px; border: 1px solid #0f172a">
+            <div style="background: #bfdbfe"></div>
+          </div>
+          <div class="b" style="left: 82px; top: 9px; width: 63px; height: 45px; border: 2px solid #0f172a; padding: 0">
+            <div class="b" style="position: static; border: 1px solid #dc2626">
+              <div style="background: #bfdbfe"></div>
+            </div>
+          </div>
+          <div class="b" style="left: 155px; top: 9px; width: 63px; height: 45px; border: 4px solid #0f172a; border-radius: 14px; overflow: hidden">
+            <div style="background: #bfdbfe"></div>
+          </div>
+          <div class="b" style="left: 9px; top: 65px; width: 136px; height: 22px; flex-direction: row; border: 1px solid #0f172a">
+            <div style="background: #bfdbfe"></div>
+            <div style="background: #bfdbfe; border-left: 1px solid #0f172a"></div>
+            <div style="background: #bfdbfe; border-left: 1px solid #0f172a"></div>
+          </div>
+          <div class="b" style="left: 9px; top: 93px; width: 136px; height: 19px">
+            <div style="background: #bfdbfe"></div>
+            <div style="flex: none; border-top: 1px solid #0f172a"></div>
+            <div style="background: #bfdbfe"></div>
+          </div>
+          <div class="b" style="left: 155px; top: 65px; width: 63px; height: 47px; background: #bfdbfe; border-left: 3px solid #0f172a; border-bottom: 1px solid #dc2626"></div>
+        </div>
+    "#,
+    )
+    .size(240, 120)
+    .scale(1.25),
+    case(
+        "borders-meet-dark",
+        lines_dark,
+        r#"
+        <style>
+          .b { position: absolute; box-sizing: border-box; display: flex; flex-direction: column }
+          .b > div { flex: 1 1 0 }
+        </style>
+        <div style="position: relative; width: 240px; height: 120px; background: #0f172a">
+          <div class="b" style="left: 9px; top: 9px; width: 63px; height: 45px; border: 1px solid #e2e8f0">
+            <div style="background: #1d4ed8"></div>
+          </div>
+          <div class="b" style="left: 82px; top: 9px; width: 63px; height: 45px; border: 2px solid #e2e8f0; padding: 0">
+            <div class="b" style="position: static; border: 1px solid #f59e0b">
+              <div style="background: #1d4ed8"></div>
+            </div>
+          </div>
+          <div class="b" style="left: 155px; top: 9px; width: 63px; height: 45px; border: 4px solid #e2e8f0; border-radius: 14px; overflow: hidden">
+            <div style="background: #1d4ed8"></div>
+          </div>
+          <div class="b" style="left: 9px; top: 65px; width: 136px; height: 22px; flex-direction: row; border: 1px solid #e2e8f0">
+            <div style="background: #1d4ed8"></div>
+            <div style="background: #1d4ed8; border-left: 1px solid #e2e8f0"></div>
+            <div style="background: #1d4ed8; border-left: 1px solid #e2e8f0"></div>
+          </div>
+          <div class="b" style="left: 9px; top: 93px; width: 136px; height: 19px">
+            <div style="background: #1d4ed8"></div>
+            <div style="flex: none; border-top: 1px solid #e2e8f0"></div>
+            <div style="background: #1d4ed8"></div>
+          </div>
+          <div class="b" style="left: 155px; top: 65px; width: 63px; height: 47px; background: #1d4ed8; border-left: 3px solid #e2e8f0; border-bottom: 1px solid #f59e0b"></div>
+        </div>
+    "#,
+    )
+    .size(240, 120)
+    .scale(1.25),
+    case(
     "rounded-border",
     view,
     r#"
@@ -232,4 +305,124 @@ fn view(_: Scope) -> Element {
             .bg(Color::hex(0xd3e2ef))
             .border(4.0, Color::hex(0x28547b)),
     )
+}
+
+fn lines_light(_: Scope) -> Element {
+    let ink = Color::hex(0x0f172a);
+    let second = Color::hex(0xdc2626);
+    let fill = Color::hex(0xbfdbfe);
+    let cell = move || row().grow(1.0).basis(0.0).bg(fill);
+    stack()
+        .width(240.0)
+        .height(120.0)
+        .bg(Color::hex(0xffffff))
+        .child(
+            at(9.0, 9.0, 63.0, 45.0)
+                .border(1.0, ink)
+                .child(row().grow(1.0).bg(fill)),
+        )
+        .child(
+            at(82.0, 9.0, 63.0, 45.0).border(2.0, ink).child(
+                column()
+                    .grow(1.0)
+                    .border(1.0, second)
+                    .child(row().grow(1.0).bg(fill)),
+            ),
+        )
+        .child(
+            at(155.0, 9.0, 63.0, 45.0)
+                .border(4.0, ink)
+                .radius(14.0)
+                .overflow(Overflow::Hidden)
+                .child(row().grow(1.0).bg(fill)),
+        )
+        .child(
+            row()
+                .absolute()
+                .left(9.0)
+                .top(65.0)
+                .width(136.0)
+                .height(22.0)
+                .border(1.0, ink)
+                .child(cell())
+                .child(cell().border_left(1.0, ink))
+                .child(cell().border_left(1.0, ink)),
+        )
+        .child(
+            column()
+                .absolute()
+                .left(9.0)
+                .top(93.0)
+                .width(136.0)
+                .height(19.0)
+                .child(row().grow(1.0).basis(0.0).bg(fill))
+                .child(divider().bg(ink))
+                .child(row().grow(1.0).basis(0.0).bg(fill)),
+        )
+        .child(
+            at(155.0, 65.0, 63.0, 47.0)
+                .bg(fill)
+                .border_left(3.0, ink)
+                .border_bottom(1.0, second),
+        )
+}
+
+fn lines_dark(_: Scope) -> Element {
+    let ink = Color::hex(0xe2e8f0);
+    let second = Color::hex(0xf59e0b);
+    let fill = Color::hex(0x1d4ed8);
+    let cell = move || row().grow(1.0).basis(0.0).bg(fill);
+    stack()
+        .width(240.0)
+        .height(120.0)
+        .bg(Color::hex(0x0f172a))
+        .child(
+            at(9.0, 9.0, 63.0, 45.0)
+                .border(1.0, ink)
+                .child(row().grow(1.0).bg(fill)),
+        )
+        .child(
+            at(82.0, 9.0, 63.0, 45.0).border(2.0, ink).child(
+                column()
+                    .grow(1.0)
+                    .border(1.0, second)
+                    .child(row().grow(1.0).bg(fill)),
+            ),
+        )
+        .child(
+            at(155.0, 9.0, 63.0, 45.0)
+                .border(4.0, ink)
+                .radius(14.0)
+                .overflow(Overflow::Hidden)
+                .child(row().grow(1.0).bg(fill)),
+        )
+        .child(
+            row()
+                .absolute()
+                .left(9.0)
+                .top(65.0)
+                .width(136.0)
+                .height(22.0)
+                .border(1.0, ink)
+                .child(cell())
+                .child(cell().border_left(1.0, ink))
+                .child(cell().border_left(1.0, ink)),
+        )
+        .child(
+            column()
+                .absolute()
+                .left(9.0)
+                .top(93.0)
+                .width(136.0)
+                .height(19.0)
+                .child(row().grow(1.0).basis(0.0).bg(fill))
+                .child(divider().bg(ink))
+                .child(row().grow(1.0).basis(0.0).bg(fill)),
+        )
+        .child(
+            at(155.0, 65.0, 63.0, 47.0)
+                .bg(fill)
+                .border_left(3.0, ink)
+                .border_bottom(1.0, second),
+        )
 }

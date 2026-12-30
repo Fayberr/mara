@@ -4,6 +4,7 @@ use super::{Node, NodeId, NodeKind, Tree};
 use crate::anim::{NodeAnim, Start, Timing};
 use crate::element::BoxLayout;
 use crate::overlay::Anchor;
+use crate::paint::snap_width;
 use crate::style::{Computed, Inherited, StateKind};
 use std::rc::Rc;
 use std::time::Instant;
@@ -82,7 +83,43 @@ fn with_layout(change: impl FnOnce(&mut taffy::Style)) -> Computed {
     computed
 }
 
-fn compute(node: &Node, parent: &Inherited, in_stack: bool, entering: bool) -> Computed {
+/// Layout gets border widths as whole device pixels, the ones paint draws. A
+/// child then starts exactly where its parent's border ends, wherever the two
+/// land between pixels.
+fn snap_borders(kind: &NodeKind, computed: &mut Computed, scale: f32) {
+    let snapped = |width: f32| snap_width(width, scale) / scale;
+    let length = |raw: ts::CompactLength| {
+        (raw.tag() == ts::CompactLength::LENGTH_TAG).then(|| snapped(raw.value()))
+    };
+    let border = &mut computed.layout.border;
+    for side in [
+        &mut border.left,
+        &mut border.right,
+        &mut border.top,
+        &mut border.bottom,
+    ] {
+        if let Some(width) = length(side.into_raw()) {
+            *side = ts::LengthPercentage::length(width);
+        }
+    }
+    // A divider's own thickness is a line like any border.
+    if matches!(kind, NodeKind::Divider) {
+        let min = &mut computed.layout.min_size;
+        for side in [&mut min.width, &mut min.height] {
+            if let Some(width) = length(side.into_raw()) {
+                *side = ts::LengthPercentageAuto::length(width);
+            }
+        }
+    }
+}
+
+fn compute(
+    node: &Node,
+    parent: &Inherited,
+    in_stack: bool,
+    entering: bool,
+    scale: f32,
+) -> Computed {
     let mut computed = initial(&node.kind);
     for prop in &node.base {
         prop.apply(&mut computed);
@@ -133,6 +170,7 @@ fn compute(node: &Node, parent: &Inherited, in_stack: bool, entering: bool) -> C
             computed.layout.grid_column = first;
         }
     }
+    snap_borders(&node.kind, &mut computed, scale);
     computed
 }
 
@@ -211,9 +249,10 @@ impl Tree {
         }
 
         let mut force_children = false;
+        let scale = self.scale;
         if own {
             *restyled += 1;
-            let target = compute(node, parent, in_stack, false);
+            let target = compute(node, parent, in_stack, false, scale);
             // Transitions run from what is on screen. A new element appears
             // as it is, unless it has a style to enter from.
             let mut start = start;
@@ -224,7 +263,7 @@ impl Tree {
                 && node.states.iter().any(|(k, _)| *k == StateKind::Enter)
             {
                 start.fallback = Some(Timing::DEFAULT);
-                compute(node, parent, in_stack, true)
+                compute(node, parent, in_stack, true, scale)
             } else {
                 target.clone()
             };
@@ -232,7 +271,11 @@ impl Tree {
             if std::mem::take(&mut node.resumed) || node.exiting {
                 start.fallback = Some(Timing::DEFAULT);
             }
-            let computed = NodeAnim::retarget(&mut node.anim, &shown, target, parent, start);
+            let mut computed = NodeAnim::retarget(&mut node.anim, &shown, target, parent, start);
+            // A width on its way to another one steps in whole pixels too.
+            if node.anim.is_some() {
+                snap_borders(&node.kind, &mut computed, scale);
+            }
             let inherited = parent.extend(&computed);
             let animating = node.anim.is_some();
 

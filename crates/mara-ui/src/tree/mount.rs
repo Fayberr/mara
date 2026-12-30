@@ -30,6 +30,7 @@ impl Tree {
             autofocus: None,
             diagnostics: Vec::new(),
             leaf: Default::default(),
+            scale: 1.0,
             reduced_motion: false,
             animating: Default::default(),
             leaving: Default::default(),

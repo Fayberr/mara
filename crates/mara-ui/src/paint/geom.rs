@@ -3,19 +3,30 @@
 use crate::style::PaintStyle;
 use mara_types::{Affine, Homography, Insets, Point, Rect, Transform3d};
 
+/// The whole pixel an edge falls on.
+fn pixel(edge: f32) -> f32 {
+    // The same edge reached over two sums, a box's own place or its parent's
+    // plus a border, can miss half a pixel by a hair on one of them. Rounded
+    // to 1/256 first, both count as the half and land together.
+    ((edge * 256.0).round() / 256.0).round()
+}
+
 /// Snaps the edges, not the size, so that neighbors never leave a gap.
 pub(crate) fn snap_rect(rect: Rect, scale: f32) -> Rect {
-    let left = (rect.x * scale).round();
-    let top = (rect.y * scale).round();
-    let right = (rect.right() * scale).round();
-    let bottom = (rect.bottom() * scale).round();
+    let left = pixel(rect.x * scale);
+    let top = pixel(rect.y * scale);
+    let right = pixel(rect.right() * scale);
+    let bottom = pixel(rect.bottom() * scale);
     Rect::from_ltrb(left, top, right, bottom)
 }
 
-/// A non-zero border is never thinner than one physical pixel.
+/// A line's width in whole physical pixels, as browsers have it: rounded down,
+/// and never less than one unless it is zero.
 pub(crate) fn snap_width(width: f32, scale: f32) -> f32 {
     if width > 0.0 {
-        (width * scale).round().max(1.0)
+        // A width already snapped and divided by the scale may come back as
+        // a hair under its whole number.
+        (width * scale + 1e-3).floor().max(1.0)
     } else {
         0.0
     }

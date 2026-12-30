@@ -271,6 +271,7 @@ impl Ui {
         };
         // The window must own its scope before invoking app code that can panic.
         let element: Element = with_owner(root_scope, || root(root_scope));
+        ui.tree.scale = ui.scale;
         ui.tree.reduced_motion = still;
         ui.tree.leaf.reduced_motion = still;
         ui.tree.mount_root(element, root_scope);
@@ -573,8 +574,13 @@ impl Ui {
             return;
         }
         self.scale = scale;
-        // Text is shaped for physical pixels, so every measurement is stale.
+        // Line widths are snapped to device pixels in the style itself, and
+        // text is shaped for them, so every style and measurement is stale.
+        self.tree.scale = scale;
+        self.tree.style_dirty = true;
         for (_, node) in &mut self.tree.nodes {
+            node.style_dirty = true;
+            node.child_style_dirty = true;
             node.cache.clear();
             node.fragment = None;
             if let NodeKind::Text(text) = &mut node.kind {

@@ -383,6 +383,8 @@ pub(crate) struct Tree {
     pub autofocus: Option<NodeId>,
     pub diagnostics: Vec<SharedStr>,
     pub leaf: crate::leaf::LeafState,
+    /// Physical pixels per logical pixel, which line widths are snapped to.
+    pub scale: f32,
     pub reduced_motion: bool,
     /// Nodes with something running.
     pub animating: FxHashSet<NodeId>,
