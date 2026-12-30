@@ -281,6 +281,7 @@ fn convert_role(role: AccessRole, multiline: bool) -> AccessNodeRole {
             Role::Heading => AccessNodeRole::Heading,
             Role::Dialog => AccessNodeRole::Dialog,
             Role::Menu => AccessNodeRole::Menu,
+            Role::MenuBar => AccessNodeRole::MenuBar,
             Role::MenuItem => AccessNodeRole::MenuItem,
             Role::Tab => AccessNodeRole::Tab,
             Role::TabList => AccessNodeRole::TabList,

@@ -53,7 +53,11 @@ struct Panel {
     focus: FocusHandle,
     scope: Scope,
     close_all: Rc<dyn Fn()>,
+    sideways: Sideways,
 }
+
+/// Goes to the next (`true`) or previous menu of a menu bar.
+pub(super) type Sideways = Option<Rc<dyn Fn(bool)>>;
 
 /// Indices of the entries that can be highlighted, with their labels.
 fn labels(entries: &[Entry]) -> Vec<Option<&str>> {
@@ -145,6 +149,7 @@ impl Panel {
             .gap(5.0)
             .take_focus(by_key);
         let close_all = self.close_all.clone();
+        let sideways = self.sideways.clone();
         let report = rect.clone();
         let handle = self.scope.overlay(options, move |cx| {
             let entries = entries.clone();
@@ -155,6 +160,7 @@ impl Panel {
                 Some(parent.clone()),
                 by_key,
                 Some(report.clone()),
+                sideways.clone(),
             )
         });
         *self.open.borrow_mut() = Some(Submenu {
@@ -242,15 +248,18 @@ impl Panel {
             Key::Home | Key::PageUp => self.jump(false),
             Key::End | Key::PageDown => self.jump(true),
             Key::ArrowRight => {
-                if let Some(i) = active {
-                    self.open_submenu(i, true);
+                let deeper = active.filter(|&i| self.item(i).is_some_and(|i| i.submenu.is_some()));
+                match (deeper, &self.sideways) {
+                    (Some(i), _) => self.open_submenu(i, true),
+                    (None, Some(go)) => go(true),
+                    (None, None) => {}
                 }
             }
-            Key::ArrowLeft => {
-                if let Some(parent) = parent {
-                    (parent.close_self)();
-                }
-            }
+            Key::ArrowLeft => match (parent, &self.sideways) {
+                (Some(parent), _) => (parent.close_self)(),
+                (None, Some(go)) => go(false),
+                (None, None) => {}
+            },
             Key::Tab => (self.close_all)(),
             Key::Enter => {
                 if let Some(i) = active {
@@ -386,6 +395,7 @@ pub(super) fn panel(
     parent: Option<Parent>,
     first: bool,
     report: Option<Rc<Cell<Option<Rect>>>>,
+    sideways: Sideways,
 ) -> Element {
     let theme = use_theme();
     let start = if first {
@@ -403,6 +413,7 @@ pub(super) fn panel(
         focus: cx.focus_handle(),
         scope: cx,
         close_all,
+        sideways,
         entries: entries.clone(),
     });
 

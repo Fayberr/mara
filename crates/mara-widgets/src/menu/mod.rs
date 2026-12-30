@@ -1,7 +1,9 @@
 //! Dropdown menus and context menus.
 
+mod bar;
 mod panel;
 mod pointing;
+mod shortcut;
 
 use crate::style::hug;
 use mara_reactive::{Reactive, Scope, Signal, signal};
@@ -13,6 +15,7 @@ use mara_ui::{
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+pub use bar::{MenuBar, MenuTitle, menu_bar};
 pub(crate) use pointing::{TypeAhead, starts_with};
 
 type Flag = Rc<dyn Fn() -> bool>;
@@ -280,6 +283,7 @@ impl IntoElement for Menu {
                 None,
                 view_key.get(),
                 None,
+                None,
             )
         }))
     }
@@ -315,7 +319,7 @@ fn open_entries_with(
         }
     });
     let opened = scope.overlay(options, move |cx| {
-        panel::panel(cx, entries.clone(), close.clone(), None, by_key, None)
+        panel::panel(cx, entries.clone(), close.clone(), None, by_key, None, None)
     });
     handle.set(Some(opened));
     opened

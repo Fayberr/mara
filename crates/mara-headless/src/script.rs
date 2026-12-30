@@ -415,6 +415,7 @@ pub fn parse_role(name: &str) -> Result<Role, String> {
         "listbox" => Ok(Role::ListBox),
         "listoption" | "option" => Ok(Role::ListOption),
         "menu" => Ok(Role::Menu),
+        "menubar" => Ok(Role::MenuBar),
         "menuitem" => Ok(Role::MenuItem),
         "tab" => Ok(Role::Tab),
         "tablist" => Ok(Role::TabList),

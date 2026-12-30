@@ -897,6 +897,7 @@ fn map_role(data: &AccessNodeData) -> Role {
         AccessNodeRole::Heading => Role::Heading,
         AccessNodeRole::Dialog => Role::Dialog,
         AccessNodeRole::Menu => Role::Menu,
+        AccessNodeRole::MenuBar => Role::MenuBar,
         AccessNodeRole::MenuItem => Role::MenuItem,
         AccessNodeRole::Tab => Role::Tab,
         AccessNodeRole::TabList => Role::TabList,
@@ -1003,6 +1004,7 @@ mod tests {
             (AccessNodeRole::ColumnHeader, Role::ColumnHeader),
             (AccessNodeRole::Separator, Role::Splitter),
             (AccessNodeRole::SpinButton, Role::SpinButton),
+            (AccessNodeRole::MenuBar, Role::MenuBar),
         ] {
             let mut detail = AccessDetail::default();
             detail.row_count = Some(10);

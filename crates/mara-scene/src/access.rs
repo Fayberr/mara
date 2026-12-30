@@ -56,6 +56,8 @@ pub enum AccessNodeRole {
     Separator,
     /// A number that can be typed and stepped.
     SpinButton,
+    /// A row of menus.
+    MenuBar,
 }
 
 /// Which way a column is sorted.

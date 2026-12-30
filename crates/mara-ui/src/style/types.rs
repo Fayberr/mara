@@ -591,6 +591,8 @@ pub enum Role {
     Separator,
     /// A number that can be typed and stepped.
     SpinButton,
+    /// A row of menus; its entries are [`MenuItem`](Self::MenuItem)s.
+    MenuBar,
 }
 
 /// Which finger drags on an element the system-like gestures may take, as
