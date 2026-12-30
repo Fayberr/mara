@@ -24,6 +24,9 @@ mod guide_layout;
 #[path = "../examples/guide_lists.rs"]
 mod guide_lists;
 #[allow(dead_code)]
+#[path = "../examples/guide_number.rs"]
+mod guide_number;
+#[allow(dead_code)]
 #[path = "../examples/guide_overlays.rs"]
 mod guide_overlays;
 #[allow(dead_code)]
@@ -357,6 +360,22 @@ fn chapter_examples_run_headless() {
     assert!(split.find("Files").is_some());
     split.advance(400);
     split.assert_idle();
+
+    let mut number = TestApp::builder()
+        .size(320.0, 220.0)
+        .build(guide_number::view);
+    assert!(number.diagnostics().is_empty());
+    let width = number
+        .find(role_name(Role::TextInput, "Width"))
+        .expect("width field");
+    number.click(role_name(Role::TextInput, "Width"));
+    number.key("Up");
+    let heard = number
+        .ui()
+        .access_tree()
+        .get(width)
+        .and_then(|n| n.value.clone());
+    assert_eq!(heard.as_deref(), Some("241 px"));
 
     let mut canvas = TestApp::builder()
         .size(400.0, 220.0)

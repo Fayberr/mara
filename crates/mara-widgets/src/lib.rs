@@ -11,6 +11,7 @@ mod field;
 pub mod icons;
 mod items;
 mod menu;
+mod number;
 mod part;
 mod popover;
 mod reorder;
@@ -41,6 +42,7 @@ pub use mara_text::{Document, OBJECT, Piece, TextObject};
 /// What [`TextArea::highlight`] returns.
 pub use mara_text::{Span, SpanStyle};
 pub use menu::{ContextMenu, Menu, MenuItem, MenuItems, context_menu, menu, menu_item, menu_items};
+pub use number::{NumberField, NumberState, StepButton, Steppers, number_field};
 pub use popover::{Popover, popover};
 pub use reorder::{Move, Reorder};
 pub use select::{Combobox, Select, SelectButton, SelectOption, combobox, select};

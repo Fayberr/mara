@@ -136,6 +136,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   segmented(Signal<usize>, opts)          // .on_change(|usize| R)
   select(Signal<usize>, opts)             // .button_view .option_view .popup_view .empty_view .option_height .popup_width .on_change(|usize| R)
   split_row() split_column()              // .pane(pane(el).size(px)|.share(w).min().max().collapsible(Signal<bool>).label()) .sizes(Signal<Vec<PaneSize>>) .divider_view .grab
+  number_field(Signal<f64>)               // .range .step .precision .unit .prefix .scrub .steppers(Steppers) .decimal_mark .frame_view .button_view .unit_view .on_change(|f64|)
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)

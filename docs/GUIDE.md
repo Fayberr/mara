@@ -1041,6 +1041,86 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Number fields
+
+`number_field(signal)` shows and edits an `f64`, with `range`, `step`, `precision`, `unit`, a `prefix` and `scrub` to drag the value by it. The value changes only when an entry is finished: by Enter, by leaving the field or by a step, so a half-typed number is never used. Text that is no number gives the old value back, a number outside the range becomes the limit and Escape takes back what was typed. Comma and point are both read as the decimal mark; `decimal_mark` picks the one that is written, and there are no thousands separators. Up and Down step, ten steps with Shift or Page Up and Down, and so does the wheel while the field has the focus.
+
+The parts are `frame_view`, `button_view` and `unit_view`; `steppers` puts the buttons after the value, on both sides or nowhere. An own frame is a row that gets the focus, the keys and the text.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{Steppers, number_field};
+
+pub fn view(cx: Scope) -> Element {
+    let theme = use_theme();
+    let width = cx.signal(240.0);
+    let opacity = cx.signal(1.0);
+    let weight = cx.signal(2.5);
+    column()
+        .gap(12.0)
+        .padding(16.0)
+        .align(Align::Start)
+        .child(
+            number_field(width)
+                .range(0.0, 2000.0)
+                .unit("px")
+                .prefix(text("W"))
+                .scrub()
+                .width(200.0)
+                .aria_label("Width"),
+        )
+        .child(
+            number_field(opacity)
+                .range(0.0, 1.0)
+                .step(0.05)
+                .steppers(Steppers::Sides)
+                .width(200.0)
+                .aria_label("Opacity"),
+        )
+        // Your own box, buttons and unit. The behaviour stays.
+        .child(
+            number_field(weight)
+                .min(0.0)
+                .step(0.5)
+                .decimal_mark(',')
+                .unit("kg")
+                .button_view(|button| {
+                    text(if button.increases() { "more" } else { "less" })
+                        .padding_x(6.0)
+                        .disabled_style(|s| s.opacity(0.4))
+                })
+                .unit_view(|unit| text(unit).bold())
+                .frame_view(move |state| {
+                    row()
+                        .align(Align::Center)
+                        .gap(6.0)
+                        .padding(6.0)
+                        .color_rx(move || theme.with(|t| t.colors.text))
+                        .border_rx(move || {
+                            theme.with(|t| {
+                                let edge = if state.invalid() {
+                                    t.colors.danger
+                                } else if state.focused() {
+                                    t.colors.accent
+                                } else {
+                                    t.colors.border_strong
+                                };
+                                (1.0, edge)
+                            })
+                        })
+                })
+                .width(220.0)
+                .aria_label("Weight"),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Number fields").size(320.0, 220.0), view)
+        .run()
+}
+```
+
 ## Lists
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.
