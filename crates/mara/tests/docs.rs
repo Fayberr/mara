@@ -39,6 +39,9 @@ mod guide_select;
 #[path = "../examples/guide_signals.rs"]
 mod guide_signals;
 #[allow(dead_code)]
+#[path = "../examples/guide_split.rs"]
+mod guide_split;
+#[allow(dead_code)]
 #[path = "../examples/guide_styling.rs"]
 mod guide_styling;
 #[allow(dead_code)]
@@ -343,6 +346,17 @@ fn chapter_examples_run_headless() {
     parts.advance(400);
     assert!(parts.find("Remote").is_some());
     parts.assert_idle();
+
+    let mut split = TestApp::builder()
+        .size(480.0, 300.0)
+        .build(guide_split::view);
+    assert!(split.diagnostics().is_empty());
+    split.click("Toggle files");
+    assert!(split.find("Files").is_none());
+    split.click("Toggle files");
+    assert!(split.find("Files").is_some());
+    split.advance(400);
+    split.assert_idle();
 
     let mut canvas = TestApp::builder()
         .size(400.0, 220.0)

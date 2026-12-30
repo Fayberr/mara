@@ -977,6 +977,70 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Split areas
+
+`split_row` puts panes side by side, `split_column` on top of each other. A pane takes a fixed number of pixels (`size`) or a share of the rest (`share`), has a `min`, a `max` and, with `collapsible`, can be closed. Dividers are dragged, or focused and moved with the arrow keys (Shift or Page Up and Down for larger steps, Home and End for the limits). Enter closes and opens a collapsible pane, Escape takes back a drag and a double click restores the declared sizes. The split fills the element around it; give that a height.
+
+The example's own divider is one `row` as its view. A divider of a `split_column` is the same with the padding above and below; `divider.axis()` says which it is.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{PaneSize, pane, split_column, split_row};
+
+pub fn view(cx: Scope) -> Element {
+    let theme = use_theme();
+    // One entry per pane: read it to save the layout, set it to restore one.
+    let sizes = cx.signal(vec![PaneSize::Px(140.0), PaneSize::Share(1.0)]);
+    let hidden = cx.signal(false);
+
+    let files = column().padding(8.0).child("Files");
+    let editor = column()
+        .padding(8.0)
+        .gap(8.0)
+        .child(button("Toggle files").on_click(move || hidden.update(|h| *h = !*h)));
+    let terminal = column().padding(8.0).child("Terminal");
+    // Splits nest: any element can be a pane, another split too.
+    let work = split_column()
+        .pane(pane(editor).share(2.0).min(60.0))
+        .pane(pane(terminal).min(40.0));
+
+    split_row()
+        .sizes(sizes)
+        .pane(
+            pane(files)
+                .size(140.0)
+                .min(100.0)
+                .max(260.0)
+                .collapsible(hidden)
+                .label("files"),
+        )
+        .pane(pane(work).min(200.0))
+        // Optional: your own divider. It is as wide as the area that takes
+        // the pointer, and `inset` leaves exactly the line in the middle.
+        .divider_view(move |divider| {
+            let inset = divider.inset();
+            let line = column().grow(1.0).bg_rx(move || {
+                let used = divider.dragging() || divider.keyboard_focused();
+                theme.with(|t| {
+                    if used {
+                        t.colors.accent
+                    } else {
+                        t.colors.border
+                    }
+                })
+            });
+            row().padding_x(inset).child(line)
+        })
+        .into_element()
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Split areas").size(480.0, 300.0), view)
+        .run()
+}
+```
+
 ## Lists
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.

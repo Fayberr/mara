@@ -16,6 +16,7 @@ mod popover;
 mod reorder;
 mod select;
 mod slider;
+mod split;
 mod style;
 mod surface;
 mod tabs;
@@ -44,6 +45,7 @@ pub use popover::{Popover, popover};
 pub use reorder::{Move, Reorder};
 pub use select::{Combobox, Select, SelectButton, SelectOption, combobox, select};
 pub use slider::{Slider, slider};
+pub use split::{Pane, PaneSize, Split, SplitAxis, SplitDivider, pane, split_column, split_row};
 pub use tabs::{Segmented, Tabs, segmented, tabs};
 pub use theme::{
     ControlHeights, Motion, Palette, Radii, Spacing, Theme, TypeScale, provide_theme, themed,
