@@ -1,5 +1,6 @@
 //! Painting an overlay that leaves the window into a scene of its own.
 
+use super::geom::snap_rect;
 use super::{EVERYWHERE, Place, Walker};
 use crate::overlay::popup::PopupLayer;
 use crate::tree::NodeId;
@@ -130,7 +131,8 @@ impl Walker<'_> {
         let Some(content) = content else {
             return IntRect::default();
         };
-        let at = physical(content, self.scale);
+        // The pixels it is painted on, which may be fewer than those it touches.
+        let at = painted(content, self.scale);
         at.intersect(area).map_or_else(IntRect::default, |r| {
             IntRect::new(r.x - area.x, r.y - area.y, r.width, r.height)
         })
@@ -179,6 +181,13 @@ fn physical(rect: Rect, scale: f32) -> IntRect {
     let width = (up(rect.right()) - left).clamp(0, LARGEST);
     let height = (up(rect.bottom()) - top).clamp(0, LARGEST);
     IntRect::new(left, top, width, height)
+}
+
+/// The whole pixels a box at `rect` is painted on.
+fn painted(rect: Rect, scale: f32) -> IntRect {
+    let r = snap_rect(rect, scale);
+    let side = |v: f32| (v as i32).clamp(0, LARGEST);
+    IntRect::new(r.x as i32, r.y as i32, side(r.width), side(r.height))
 }
 
 /// The surface for `wanted`. While the overlay's box and the scale stay as they

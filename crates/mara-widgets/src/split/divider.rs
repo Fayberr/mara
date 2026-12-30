@@ -286,7 +286,7 @@ struct Hairline(Rc<Cell<f32>>);
 impl Leaf for Hairline {
     fn measure(&mut self, cx: &mut LeafCx<'_>, _width: Option<f32>) -> Size {
         self.0.set(cx.scale);
-        let side = cx.scale.round().max(1.0) / cx.scale;
+        let side = (cx.scale + 1e-3).floor().max(1.0) / cx.scale;
         Size::new(side, side)
     }
 

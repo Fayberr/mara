@@ -113,29 +113,23 @@ pub(super) fn header(theme: Signal<Theme>, state: TableHeader) -> Element {
 
 pub(super) fn grip(theme: Signal<Theme>, state: TableGrip) -> Element {
     row().justify(Justify::End).padding((6.0, 0.0)).child(
-        column()
-            .width_rx(move || {
-                if state.dragging() || state.hovered() {
-                    2.0
+        // A border, which is whole pixels wide at every scale.
+        column().border_right_rx(move || {
+            let (dragging, hovered) = (state.dragging(), state.hovered());
+            let lined = state.at_frozen_edge();
+            let color = theme.with(|t| {
+                if dragging {
+                    t.colors.accent
+                } else if hovered {
+                    t.colors.border_control
+                } else if lined {
+                    Color::TRANSPARENT
                 } else {
-                    1.0
+                    t.colors.border
                 }
-            })
-            .bg_rx(move || {
-                let (dragging, hovered) = (state.dragging(), state.hovered());
-                let lined = state.at_frozen_edge();
-                theme.with(|t| {
-                    if dragging {
-                        t.colors.accent
-                    } else if hovered {
-                        t.colors.border_control
-                    } else if lined {
-                        Color::TRANSPARENT
-                    } else {
-                        t.colors.border
-                    }
-                })
-            }),
+            });
+            (if dragging || hovered { 2.0 } else { 1.0 }, color)
+        }),
     )
 }
 

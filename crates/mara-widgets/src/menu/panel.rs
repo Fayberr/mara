@@ -468,10 +468,9 @@ pub(super) fn panel(
         root = root.child(match entry {
             Entry::Item(item) => item_row(&panel, theme, index, item, marked),
             Entry::Separator => column()
-                .height(1.0)
                 .shrink(0.0)
                 .margin((4.0, 2.0))
-                .bg_rx(token(theme, |t| t.colors.border)),
+                .border_top_rx(move || (1.0, theme.with(|t| t.colors.border))),
             Entry::Heading(title) => row()
                 .padding((5.0, 8.0, 3.0, 8.0))
                 .font_size_rx(token(theme, |t| t.text.caption))
