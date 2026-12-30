@@ -627,32 +627,24 @@ fn mix_oklch(a: vec4<f32>, b: vec4<f32>, u: f32) -> vec4<f32> {
 }
 
 fn euclid(v: f32, m: f32) -> f32 {
-    let r = v - m * floor(v / m);
-    return select(r, 0.0, r >= m);
+    if (!(m > 0.0) || !(v - v == 0.0)) {
+        return 0.0;
+    }
+    let q = floor(v / m);
+    if (!(q - q == 0.0)) {
+        return 0.0;
+    }
+    let r = v - m * q;
+    return select(r, 0.0, r >= m || r < 0.0);
 }
 
-// Brush records: [type, extend, space, stops], geometry, inverse affine (2),
-// then 3 texels per stop: straight color, premultiplied bytes, offset.
-fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, x: i32, y: i32) -> vec4<u32> {
-    if (count == 0u) {
-        return vec4<u32>(0u);
-    }
-    let first = data(at + 2u).x;
-    let last = data(at + (count - 1u) * 3u + 2u).x;
-    let period = last - first;
-    var t = t_in;
-    if (extend != 0u) {
-        if (period <= 0.0) {
-            return bytes(data(at + (count - 1u) * 3u + 1u));
-        }
-        if (extend == 1u) {
-            t = first + euclid(t - first, period);
-        } else {
-            let phase = euclid(t - first, 2.0 * period);
-            t = first + min(phase, 2.0 * period - phase);
-        }
-    }
-    // Stops are sorted: count those at or before t.
+struct GradSample {
+    value: vec4<f32>,
+    exact: vec4<u32>,
+    is_exact: bool,
+}
+
+fn eval_gradient_stops(at: u32, t: f32, space: u32, count: u32) -> GradSample {
     var hi = 0u;
     for (var i = 0u; i < count; i = i + 1u) {
         if (data(at + i * 3u + 2u).x <= t) {
@@ -662,20 +654,28 @@ fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, x: i3
         }
     }
     if (hi == 0u) {
-        return bytes(data(at + 1u));
+        let p = data(at + 1u);
+        return GradSample(p, bytes(p), true);
     }
     if (hi == count) {
-        return bytes(data(at + (count - 1u) * 3u + 1u));
+        let p = data(at + (count - 1u) * 3u + 1u);
+        return GradSample(p, bytes(p), true);
     }
     let a_at = at + (hi - 1u) * 3u;
     let b_at = at + hi * 3u;
     let oa = data(a_at + 2u).x;
     let ob = data(b_at + 2u).x;
-    let u = (t - oa) / (ob - oa);
+    let delta = ob - oa;
+    if (!(delta > 0.0)) {
+        let p = data(a_at + 1u);
+        return GradSample(p, bytes(p), true);
+    }
+    let u = (t - oa) / delta;
     let ca = data(a_at);
     let cb = data(b_at);
     if (u == 0.0 || all(ca == cb)) {
-        return bytes(data(a_at + 1u));
+        let p = data(a_at + 1u);
+        return GradSample(p, bytes(p), true);
     }
     var value: vec4<f32>;
     if (space == 0u) {
@@ -685,7 +685,124 @@ fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, x: i3
     } else {
         value = mix_oklch(ca, cb, u);
     }
-    return quantize_dithered(value, x, y);
+    return GradSample(value, vec4<u32>(0u), false);
+}
+
+fn premul_stop(c: vec4<f32>) -> vec4<f32> {
+    let a = clamp(c.w, 0.0, 1.0);
+    return vec4<f32>(clamp(c.xyz, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
+}
+
+// Brush records: [type, extend, space, stops], geometry, inverse affine (2),
+// then 3 texels per stop: straight color, premultiplied bytes, offset.
+fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, dt: vec2<f32>, x: i32, y: i32) -> vec4<u32> {
+    if (count == 0u) {
+        return vec4<u32>(0u);
+    }
+    let last_px = data(at + (count - 1u) * 3u + 1u);
+    if (!(t_in - t_in == 0.0)) {
+        return bytes(last_px);
+    }
+    if (extend == 0u) {
+        let s = eval_gradient_stops(at, t_in, space, count);
+        if (s.is_exact) {
+            return s.exact;
+        }
+        return quantize_dithered(s.value, x, y);
+    }
+    let first = data(at + 2u).x;
+    let last = data(at + (count - 1u) * 3u + 2u).x;
+    let period = last - first;
+    if (!(period > 0.0) || !(period - period == 0.0)) {
+        return bytes(last_px);
+    }
+    let dx = abs(dt.x);
+    let dy = abs(dt.y);
+    let span = 0.5 * (dx + dy);
+    if (!(span - span == 0.0)) {
+        return bytes(last_px);
+    }
+    if (period <= dx + dy) {
+        var sum = vec4<f32>(0.0);
+        for (var i = 0u; i + 1u < count; i = i + 1u) {
+            let step = max(data(at + (i + 1u) * 3u + 2u).x - data(at + i * 3u + 2u).x, 0.0);
+            if (step > 0.0 && step - step == 0.0) {
+                let pa = premul_stop(data(at + i * 3u));
+                let pb = premul_stop(data(at + (i + 1u) * 3u));
+                sum = sum + 0.5 * (pa + pb) * step;
+            }
+        }
+        return pack_premul(sum / period);
+    }
+    var phase: f32;
+    if (extend == 1u) {
+        phase = euclid(t_in - first, period);
+    } else {
+        let raw = euclid(t_in - first, 2.0 * period);
+        phase = min(raw, 2.0 * period - raw);
+    }
+    let tw = first + phase;
+    let base = eval_gradient_stops(at, tw, space, count);
+    if (span == 0.0) {
+        if (base.is_exact) {
+            return base.exact;
+        }
+        return quantize_dithered(base.value, x, y);
+    }
+    let first_c = data(at);
+    let last_c = data(at + (count - 1u) * 3u);
+    if (extend == 1u && any(first_c != last_c)) {
+        if (phase < span) {
+            let w = half_plane(-phase, dx, dy);
+            return pack_premul(mix(premul_stop(last_c), base.value, w));
+        }
+        if (period - phase < span) {
+            let w = half_plane(phase - period, dx, dy);
+            return pack_premul(mix(premul_stop(first_c), base.value, w));
+        }
+    }
+    var hi = 0u;
+    for (var i = 0u; i < count; i = i + 1u) {
+        if (data(at + i * 3u + 2u).x <= tw) {
+            hi = i + 1u;
+        } else {
+            break;
+        }
+    }
+    if (hi >= 2u) {
+        var l = hi - 1u;
+        let edge = data(at + l * 3u + 2u).x;
+        if (tw - edge < span) {
+            while (l > 0u && data(at + (l - 1u) * 3u + 2u).x == edge) {
+                l = l - 1u;
+            }
+            let lc = data(at + l * 3u);
+            let rc = data(at + (hi - 1u) * 3u);
+            if (l < hi - 1u && any(lc != rc)) {
+                let w = half_plane(edge - tw, dx, dy);
+                return pack_premul(mix(premul_stop(lc), base.value, w));
+            }
+        }
+    }
+    if (hi + 1u < count) {
+        let edge = data(at + hi * 3u + 2u).x;
+        if (edge - tw < span) {
+            var r = hi;
+            while (r + 1u < count && data(at + (r + 1u) * 3u + 2u).x == edge) {
+                r = r + 1u;
+            }
+            let lc = data(at + hi * 3u);
+            let rc = data(at + r * 3u);
+            if (r > hi && any(lc != rc)) {
+                let w = half_plane(tw - edge, dx, dy);
+                return pack_premul(mix(premul_stop(rc), base.value, w));
+            }
+        }
+    }
+    if (base.is_exact) {
+        return base.exact;
+    }
+    return quantize_dithered(base.value, x, y);
 }
 
 // Where and how to read `image_tex`.
@@ -721,15 +838,32 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
         let q = vec2<f32>(m.x * p.x + m.z * p.y + t2.x, m.y * p.x + m.w * p.y + t2.y);
         if (kind != 4u) {
             var t = 1.0;
+            var dt = vec2<f32>(0.0);
             if (kind == 1u) {
                 let d = geometry.zw - geometry.xy;
                 let len2 = dot(d, d);
                 if (len2 > 0.0) {
                     t = dot(q - geometry.xy, d) / len2;
+                    if (u32(head.y) != 0u) {
+                        dt = vec2<f32>(dot(d, m.xy), dot(d, m.zw)) / len2;
+                    }
                 }
             } else if (kind == 2u) {
-                if (geometry.z > 0.0) {
-                    t = length(q - geometry.xy) / geometry.z;
+                let rx = geometry.z;
+                let ry = geometry.w;
+                let valid = rx > 0.0 && ry > 0.0 && rx - rx == 0.0 && ry - ry == 0.0;
+                if (valid) {
+                    let d = q - geometry.xy;
+                    if (rx == ry) {
+                        t = length(d) / rx;
+                    } else {
+                        t = length(d / vec2<f32>(rx, ry));
+                    }
+                    if (u32(head.y) != 0u && t > 0.0 && t - t == 0.0) {
+                        let u = d / vec2<f32>(rx, ry);
+                        let g = (u / t) / vec2<f32>(rx, ry);
+                        dt = vec2<f32>(dot(g, m.xy), dot(g, m.zw));
+                    }
                 }
             } else {
                 let d = q - geometry.xy;
@@ -738,9 +872,17 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
                     angle = 0.0;
                 }
                 t = euclid(angle - geometry.z, TAU) / TAU;
+                if (u32(head.y) != 0u) {
+                    let len2 = dot(d, d);
+                    if (len2 > 0.0 && len2 - len2 == 0.0) {
+                        let scale = 1.0 / (TAU * len2);
+                        let g = vec2<f32>(-d.y * scale, d.x * scale);
+                        dt = vec2<f32>(dot(g, m.xy), dot(g, m.zw));
+                    }
+                }
             }
             let pixel = vec2<i32>(floor(p));
-            return gradient_color(at + 4u, t, u32(head.y), u32(head.z), u32(head.w), pixel.x, pixel.y);
+            return gradient_color(at + 4u, t, u32(head.y), u32(head.z), u32(head.w), dt, pixel.x, pixel.y);
         }
         // Image pattern: head = [4, quality, lod, levels], geometry = [size, extends].
         request.p = q;

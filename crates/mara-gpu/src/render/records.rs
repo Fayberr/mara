@@ -125,7 +125,7 @@ impl Records {
             ),
             Brush::Radial(g) => self.gradient(
                 2.0,
-                [g.center.x, g.center.y, g.radius, 0.0],
+                [g.center.x, g.center.y, g.radius, g.radius_y],
                 &g.stops,
                 g.space,
                 g.extend,
