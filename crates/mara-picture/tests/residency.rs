@@ -456,6 +456,48 @@ fn a_new_source_out_of_view_lets_go_of_the_old_pixels() {
     wait_for(&mut page, &mut decodes, 1);
 }
 
+/// The file is gone when a larger box asks for more pixels: the picture keeps
+/// what it has and does not ask again and again.
+#[test]
+fn a_decode_that_fails_for_a_larger_box_is_not_asked_for_again() {
+    let path = std::env::temp_dir().join(format!("mara-grow-{}.png", std::process::id()));
+    std::fs::write(&path, png_bytes(0)).expect("write");
+    let media = MediaContext::new();
+    let height: Rc<Cell<Option<Signal<f32>>>> = Rc::default();
+    let (chosen, context, file) = (height.clone(), media.clone(), path.clone());
+    let mut app = TestApp::builder()
+        .size(200.0, VIEW)
+        .verify_damage(false)
+        .build(move |cx: Scope| {
+            let tall = cx.signal(30.0f32);
+            chosen.set(Some(tall));
+            column().child(
+                picture(file.clone())
+                    .context(context.clone())
+                    .width(50.0)
+                    .height_rx(tall),
+            )
+        });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while drawn(&app)
+        .first()
+        .is_none_or(|(_, opacity)| *opacity < 1.0)
+    {
+        assert!(Instant::now() < deadline, "never loaded");
+        app.advance(50);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::fs::remove_file(&path).expect("remove");
+    media.clear_cache();
+    height.get().expect("height").set(60.0);
+    for _ in 0..40 {
+        app.advance(16);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(drawn(&app).len(), 1, "what it had stays");
+    app.assert_idle();
+}
+
 /// The box grows, and the larger decode arrives after the picture has been
 /// scrolled away: nothing paints it, so the smaller pixels must not stay.
 #[cfg(unix)]

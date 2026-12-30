@@ -253,7 +253,11 @@ impl PictureInner {
                 }
             }
             Err(msg) => {
-                if self.image.is_none() {
+                if self.image.is_some() {
+                    // It keeps the pixels it has, and does not ask for these
+                    // again.
+                    self.delivered_target = Some(target);
+                } else {
                     // One that was shown keeps its box.
                     if !self.shown {
                         sizes::forget(&self.source);
