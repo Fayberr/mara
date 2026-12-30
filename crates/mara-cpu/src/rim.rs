@@ -232,7 +232,22 @@ fn is_zero_rim(node: &ClipNode<'_>) -> bool {
     }
 }
 
-fn collect_candidates(rect: IntRect, node: &ClipNode<'_>, out: &mut Vec<(IntRect, u8)>) {
+/// The tiles of the clip that have partial pixels inside `rect`. Tiles are
+/// laid out on the whole clip, not on `rect`: whether draws are grouped is
+/// decided per tile, and grouping rounds differently, so a partial repaint
+/// has to cut the same tiles as a full one.
+fn collect_candidates(
+    whole: IntRect,
+    rect: IntRect,
+    node: &ClipNode<'_>,
+    out: &mut Vec<(IntRect, u8)>,
+) {
+    let mut add = |tile: IntRect| {
+        let part = intersect(tile, rect);
+        if !part.is_empty() && has_rim_pixel(part, node) {
+            out.push((tile, 0));
+        }
+    };
     // Small integer-aligned rounded rects only have partial pixels in their corners.
     if node.bounds.is_none()
         && let Coverage::Shape(round, _) = &node.coverage
@@ -252,26 +267,21 @@ fn collect_candidates(rect: IntRect, node: &ClipNode<'_>, out: &mut Vec<(IntRect
             Rect::new(r.x, r.bottom() - round.ry[3], round.rx[3], round.ry[3]),
         ];
         for c in corners {
-            let t = intersect(bounds(c), rect);
-            if !t.is_empty() && has_rim_pixel(t, node) {
-                out.push((t, 0));
-            }
+            add(intersect(bounds(c), whole));
         }
         return;
     }
-    let mut y = rect.y;
+    let first = |at: i32, origin: i32| origin + (at - origin).max(0) / TILE * TILE;
+    let mut y = first(rect.y, whole.y);
     while y < rect.bottom() {
-        let th = TILE.min(rect.bottom() - y);
-        let mut x = rect.x;
+        let th = TILE.min(whole.bottom() - y);
+        let mut x = first(rect.x, whole.x);
         while x < rect.right() {
-            let tw = TILE.min(rect.right() - x);
-            let tile = IntRect::new(x, y, tw, th);
-            if has_rim_pixel(tile, node) {
-                out.push((tile, 0));
-            }
-            x += tw;
+            let tw = TILE.min(whole.right() - x);
+            add(IntRect::new(x, y, tw, th));
+            x += TILE;
         }
-        y += th;
+        y += TILE;
     }
 }
 
@@ -424,7 +434,7 @@ impl CpuRenderer {
         start: usize,
         dst: &mut Surface<'_>,
         pass: Pass<'_>,
-        rect: IntRect,
+        (whole, rect): (IntRect, IntRect),
         node: &ClipNode<'_>,
         frame: &mut Frame<'_>,
     ) -> bool {
@@ -432,7 +442,7 @@ impl CpuRenderer {
             return false;
         }
         let tile_base = self.rim_tiles.len();
-        collect_candidates(rect, node, &mut self.rim_tiles);
+        collect_candidates(whole, rect, node, &mut self.rim_tiles);
         if self.rim_tiles.len() == tile_base {
             return false;
         }
@@ -441,7 +451,7 @@ impl CpuRenderer {
         let mut i = 0;
         let mut active_tiles = 0usize;
         let total = self.rim_tiles.len() - tile_base;
-        while let Some((db, step)) = self.reach(ops, start, i, rect) {
+        while let Some((db, step)) = self.reach(ops, start, i, whole) {
             if !db.is_empty() {
                 for tile in &mut self.rim_tiles[tile_base..] {
                     if tile.1 < 2 && !intersect(tile.0, db).is_empty() {
@@ -473,6 +483,10 @@ impl CpuRenderer {
         }
         self.rim_tiles.truncate(write);
         let tile_end = write;
+        // Counted over whole tiles; painted only inside `rect`.
+        for tile in &mut self.rim_tiles[tile_base..tile_end] {
+            tile.0 = intersect(tile.0, rect);
+        }
 
         // Save original dst pixels at partial rim coordinates before direct drawing.
         let saved_base = self.rim_saved.len();

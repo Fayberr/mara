@@ -73,6 +73,10 @@ struct Look {
     nested: bool,
     translucent_panel: bool,
     fractional_glyphs: bool,
+    /// A rounded background behind the list and a border over it.
+    framed: bool,
+    /// Rows in two sibling clips of the same shape, as raised rows are.
+    split: bool,
 }
 
 /// What changes from frame to frame.
@@ -312,7 +316,14 @@ fn build(look: &Look, state: &State) -> Scene {
     if radius > 0.0 {
         clip.clip = Some(Clip::Shape(Shape::rounded(list, radius)));
     }
-    s.push_layer(clip);
+    if look.framed {
+        rect(
+            &mut s,
+            Shape::rounded(list, radius + k),
+            Color::hex(0x20263a),
+        );
+    }
+    s.push_layer(clip.clone());
     let first = ((state.scroll as f32 / (36.0 * k)) as u32).saturating_sub(1);
     for index in first..first + 9 {
         let mut top = 30.0 + index as f32 * 36.0;
@@ -320,6 +331,18 @@ fn build(look: &Look, state: &State) -> Scene {
             top += 36.0;
         }
         row(&mut s, look, state, index, top, 48.0);
+    }
+    if look.split {
+        // Parts of the rows, painted after all of them in a clip of their own.
+        s.pop_layer();
+        s.push_layer(clip);
+        for index in first..first + 9 {
+            let top = 30.0 + index as f32 * 36.0;
+            let tag = snapped(Rect::new(48.0, top, 5.0, 30.0), k)
+                .translate(Point::new(0.0, -(state.scroll as f32)));
+            let shade = 0x40_4040 + (index % 7) * 0x10_1010;
+            rect(&mut s, tag, Color::hex(shade));
+        }
     }
     if look.sticky {
         // Stays in place while the rows move under it.
@@ -336,6 +359,17 @@ fn build(look: &Look, state: &State) -> Scene {
         );
     }
     s.pop_layer();
+    if look.framed {
+        let mut border = BorderOp::new(
+            Shape::rounded(list, radius),
+            Insets::from(1.0 + (look.seed % 3) as f32),
+            Color::hex(0x8890b0),
+        );
+        if look.seed % 5 == 0 {
+            border.style = BorderStyle::Dashed;
+        }
+        s.push(Op::Border(border));
+    }
 
     // The scrollbar, above the list.
     let thumb = Rect::new(
@@ -439,6 +473,8 @@ fn sequence(seed: u64, frames: u32, tally: &mut Tally) {
         nested: rng.chance(70),
         translucent_panel: rng.chance(20),
         fractional_glyphs: rng.chance(15),
+        framed: rng.chance(40),
+        split: rng.chance(30),
     };
     let mut state = State {
         scroll: rng.below(200) as i32,
@@ -579,6 +615,8 @@ fn a_scrolled_list_repaints_little_more_than_the_new_strip() {
         nested: false,
         translucent_panel: false,
         fractional_glyphs: false,
+        framed: false,
+        split: false,
     };
     let mut state = State {
         scroll: 100,

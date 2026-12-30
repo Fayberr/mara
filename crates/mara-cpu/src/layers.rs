@@ -455,7 +455,7 @@ impl CpuRenderer {
                 && !matches!(node.coverage, Coverage::Empty)
                 && desc.halo == 0
                 && !desc.unlimited
-                && self.try_rim_group(ops, start, dst, pass, rect, &node, frame)
+                && self.try_rim_group(ops, start, dst, pass, (layer_bounds, rect), &node, frame)
             {
                 return;
             }
