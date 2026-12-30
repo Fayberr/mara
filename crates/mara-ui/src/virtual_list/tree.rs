@@ -34,8 +34,8 @@ pub(crate) struct VirtualState {
     pub seek_end: bool,
     /// Just reset: the next rows are not anchored to the old ones.
     reset: bool,
-    /// A row being scrolled to.
-    seek: Option<Seek>,
+    /// A row that was scrolled to and is held in its place.
+    pub seek: Option<Seek>,
     pub hook: Option<ViewHook>,
     /// The ids of the first and last row last reported, and where the first was.
     pub reported: Option<(Option<u64>, Option<u64>, f32)>,
@@ -148,17 +148,19 @@ impl Tree {
             let NodeKind::VirtualList(state) = &mut node.kind else {
                 continue;
             };
-            // A row being scrolled to moves as the rows around it are measured.
-            let mut seek = state.seek.take();
-            let target = seek
-                .as_mut()
-                .and_then(|seek| seek.target(&state.heights, window, max));
-            let arrived = target.is_none_or(|t| (t - scroll).abs() <= 0.5);
-            if let Some(target) = target.filter(|_| !arrived) {
-                scroll = target;
-                node.scroll.y = target;
-                self.paint_dirty = true;
-                changed = true;
+            // Goes to a row just scrolled to, so that the rows around it are
+            // mounted. Layout holds it in place from then on.
+            if let Some(seek) = &mut state.seek {
+                match seek.target(&state.heights, window) {
+                    Some(target) if (target - scroll).abs() > 0.5 => {
+                        scroll = target;
+                        node.scroll.y = target;
+                        self.paint_dirty = true;
+                        changed = true;
+                    }
+                    Some(_) => {}
+                    None => state.seek = None,
+                }
             }
             let count = state.heights.len();
             let range = if count == 0 {
@@ -169,9 +171,6 @@ impl Tree {
                 let to = f64::from((scroll - padding + view + OVERSCAN).max(0.0));
                 state.heights.index_at(from)..state.heights.index_at(to) + 1
             };
-            if !arrived || state.stale || range != state.mounted {
-                state.seek = seek.filter(|_| target.is_some());
-            }
             if !state.stale && range == state.mounted {
                 // Everything at the end has been measured by now.
                 state.seek_end &= gliding || scroll < max - 0.5;
@@ -220,13 +219,11 @@ impl Tree {
         let NodeKind::VirtualList(state) = &mut node.kind else {
             return;
         };
-        let Some(row) = state
-            .heights
-            .id(index.min(state.heights.len().saturating_sub(1)))
-        else {
+        let index = index.min(state.heights.len().saturating_sub(1));
+        let Some(row) = state.heights.id(index) else {
             return;
         };
-        state.seek = Some(Seek::new(row, align));
+        state.seek = Some(Seek::new(row, index, align));
         state.seek_end = false;
         state.anchor = None;
         if let Some(scroller) = &mut node.scroller {

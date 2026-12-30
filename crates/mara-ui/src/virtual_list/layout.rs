@@ -87,7 +87,18 @@ impl LayoutTree<'_> {
         }
         let hint = state.mounted.start;
         let resized = std::mem::replace(&mut state.width, width) != width;
-        let restored = anchor.and_then(|a| state.heights.restore(&a, hint, resized));
+        // A row that was scrolled to is held where it was asked to be instead.
+        let window = Window {
+            height: output.size.height - border.top - border.bottom,
+            padding_top: padding.top,
+            padding_bottom: padding.bottom,
+        };
+        let sought = state
+            .seek
+            .as_mut()
+            .and_then(|seek| seek.target(&state.heights, window));
+        let restored =
+            sought.or_else(|| anchor.and_then(|a| state.heights.restore(&a, hint, resized)));
         let top = border.top + padding.top;
         let places: Vec<f32> = measured
             .iter()

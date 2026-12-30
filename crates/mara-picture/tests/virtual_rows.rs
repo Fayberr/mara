@@ -400,3 +400,34 @@ fn a_picture_arriving_below_the_top_row_moves_only_what_follows_it() {
     assert_eq!(l.scroll.info().max.y, 5760.0);
     l.app.advance(16);
 }
+
+#[test]
+fn a_row_scrolled_to_stays_in_the_middle_while_pictures_load_around_it() {
+    let items = (0..200)
+        .map(|id| Item {
+            id,
+            content: match id {
+                98..=102 => Content::Captioned(png_bytes(200, 40 + id - 98)),
+                _ => Content::Plain(30.0),
+            },
+        })
+        .collect();
+    let mut l = list(items);
+    l.scroll.scroll_to_index_aligned(100, mara_ui::RowAlign::Center);
+    wait(&mut l.app, "the pictures around", |app| {
+        [99, 100, 101].iter().all(|row| {
+            app.ui()
+                .find(&format!("row-{row}"))
+                .and_then(|row| app.ui().bounds(row))
+                .is_some_and(|b| b.height > 60.0)
+        })
+    });
+    l.app.advance(400);
+    let row = l.bounds(100);
+    assert_eq!(row.height, 72.0);
+    assert!(
+        (row.y + row.height / 2.0 - 150.0).abs() <= 0.5,
+        "{}",
+        l.app.tree()
+    );
+}

@@ -7,9 +7,6 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// How often a row being scrolled to may move before it is left where it is.
-const TRIES: u8 = 6;
-
 /// Where [`scroll_to_index_aligned`](crate::ScrollHandle::scroll_to_index_aligned)
 /// puts a row.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,12 +57,14 @@ pub(crate) fn hook<K: Clone + 'static>(mut f: impl FnMut(RowsInView<K>) + 'stati
     ))
 }
 
-/// A row being scrolled to, known by its id so that new data does not shift it.
+/// A row that was scrolled to, known by its id so that new data does not shift
+/// it. It is held where it was asked to be until something else scrolls.
 #[derive(Clone, Copy)]
 pub(crate) struct Seek {
     id: u64,
     align: RowAlign,
-    tries: u8,
+    /// Where the row was last found, so that it is not searched for again.
+    index: usize,
 }
 
 /// The view of a list: the box it scrolls in, without its border.
@@ -83,6 +82,12 @@ impl Window {
             padding_top: layout.padding.top,
             padding_bottom: layout.padding.bottom,
         }
+    }
+
+    /// The largest offset a list of these rows allows.
+    fn max(self, heights: &Heights) -> f32 {
+        let content = self.padding_top + heights.total() as f32 + self.padding_bottom;
+        (content - self.height).max(0.0)
     }
 
     /// The offset that puts a row where `align` says, before clamping.
@@ -111,26 +116,19 @@ impl Window {
 }
 
 impl Seek {
-    pub fn new(id: u64, align: RowAlign) -> Self {
-        Self {
-            id,
-            align,
-            tries: TRIES,
-        }
+    pub fn new(id: u64, index: usize, align: RowAlign) -> Self {
+        Self { id, align, index }
     }
 
-    /// The offset to be at, or `None` once the row is gone or has moved too
-    /// often to keep following it.
-    pub fn target(&mut self, heights: &Heights, window: Window, max: f32) -> Option<f32> {
-        let index = heights.index_of(self.id)?;
-        let top = heights.top(index) as f32;
-        let height = heights.top(index + 1) as f32 - top;
-        self.tries = self.tries.checked_sub(1)?;
-        Some(
-            window
-                .offset(self.align, top, height)
-                .clamp(0.0, max.max(0.0)),
-        )
+    /// The offset to be at, or `None` once the row is gone.
+    pub fn target(&mut self, heights: &Heights, window: Window) -> Option<f32> {
+        if heights.id(self.index) != Some(self.id) {
+            self.index = heights.index_of(self.id)?;
+        }
+        let top = heights.top(self.index) as f32;
+        let height = heights.top(self.index + 1) as f32 - top;
+        let offset = window.offset(self.align, top, height);
+        Some(offset.clamp(0.0, window.max(heights)))
     }
 }
 
@@ -238,7 +236,7 @@ mod tests {
     #[test]
     fn a_row_is_put_at_the_top_middle_bottom_or_where_it_was() {
         let heights = rows();
-        let offset = |align| Seek::new(20, align).target(&heights, WINDOW, 1000.0);
+        let offset = |align| Seek::new(20, 20, align).target(&heights, WINDOW);
         assert_eq!(offset(RowAlign::Start), Some(200.0));
         // Row 20 spans 204 to 214 in the content.
         assert_eq!(offset(RowAlign::Center), Some(184.0));

@@ -149,8 +149,9 @@ impl ScrollHandle {
     }
 
     /// Show a row of a [`virtual_list`](crate::virtual_list) at a place in the
-    /// view, as far as the ends of the list allow. The row stays there while
-    /// the rows around it are measured.
+    /// view, as far as the ends of the list allow. The row is held there, also
+    /// while content around it arrives late, until the list is scrolled by
+    /// something else or [reset](crate::Element::reset_on).
     ///
     /// ```
     /// use mara_reactive::Scope;

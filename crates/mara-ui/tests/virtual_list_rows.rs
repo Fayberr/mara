@@ -357,3 +357,112 @@ fn every_row_moves_by_what_was_scrolled() {
     }
     assert!(compared > 30, "{compared}");
 }
+
+fn middle(l: &List, row: u32) -> f32 {
+    let (top, height) = l.span(row);
+    top + height / 2.0
+}
+
+#[test]
+fn a_row_scrolled_to_stays_put_while_content_arrives_late() {
+    let mut l = list((0..10_000).map(mixed).collect());
+    l.scroll.scroll_to_index_aligned(5000, RowAlign::Center);
+    l.app.advance(50);
+    assert!((middle(&l, 5000) - 150.0).abs() <= 0.5);
+
+    // Rows above that show, the row itself, and rows added far above. Checked
+    // after one frame each: no frame shows it anywhere else.
+    let grow = |l: &mut List, row: usize, height: f32| {
+        l.items.update(|all| all[row].body = Body::Fixed(height));
+        l.app.advance(0);
+        assert!(
+            (middle(l, 5000) - 150.0).abs() <= 0.5,
+            "after row {row}: {}",
+            middle(l, 5000)
+        );
+    };
+    grow(&mut l, 4999, 90.0);
+    grow(&mut l, 4998, 110.0);
+    grow(&mut l, 5000, 130.0);
+    grow(&mut l, 5001, 75.0);
+    l.items.update(|all| {
+        all.splice(0..0, (20_000..20_100).map(mixed));
+    });
+    l.app.advance(0);
+    assert!((middle(&l, 5000) - 150.0).abs() <= 0.5);
+
+    l.app.resize(120.0, 300.0);
+    assert!((middle(&l, 5000) - 150.0).abs() <= 0.5);
+}
+
+#[test]
+fn the_bottom_and_top_of_the_view_hold_a_row_too() {
+    let mut l = list((0..1000).map(mixed).collect());
+    l.scroll.scroll_to_index_aligned(500, RowAlign::End);
+    l.app.advance(50);
+    l.items.update(|all| all[500].body = Body::Fixed(100.0));
+    l.app.advance(50);
+    assert_eq!(l.span(500), (200.0, 100.0));
+
+    l.scroll.scroll_to_index_aligned(500, RowAlign::At(40.0));
+    l.app.advance(50);
+    l.items.update(|all| all[499].body = Body::Fixed(100.0));
+    l.app.advance(50);
+    assert_eq!(l.top(500), 40.0);
+}
+
+#[test]
+fn scrolling_lets_go_of_the_row_scrolled_to() {
+    type Scrolls = (&'static str, fn(&mut List));
+    let scrolls: [Scrolls; 4] = [
+        ("wheel", |l| l.wheel(10.0)),
+        ("key", |l| {
+            l.app.key("ArrowDown");
+            l.app.advance(600);
+        }),
+        ("handle", |l| {
+            l.scroll.scroll_by(Point::new(0.0, 10.0));
+            l.app.advance(600);
+        }),
+        ("thumb", |l| {
+            // Pressed and let go in place, on a thumb at the middle.
+            l.pointer(PointerEventKind::Move, 150.0);
+            l.pointer(PointerEventKind::Down(PointerButton::Primary), 150.0);
+            l.pointer(PointerEventKind::Up(PointerButton::Primary), 150.0);
+        }),
+    ];
+    for (name, scroll) in scrolls {
+        let mut l = list((0..100).map(|id| fixed(id, 30.0)).collect());
+        l.scroll.scroll_to_index_aligned(50, RowAlign::Center);
+        l.app.advance(50);
+        scroll(&mut l);
+        // The row above it shows whole, so that one is held from now on.
+        let above = l.top(48);
+        l.items.update(|all| all[49].body = Body::Fixed(60.0));
+        l.app.advance(50);
+        assert_eq!(l.top(48), above, "after {name}");
+    }
+}
+
+#[test]
+fn a_row_scrolled_to_that_is_removed_leaves_its_place_to_the_next() {
+    let mut l = list((0..1000).map(mixed).collect());
+    l.show_row(500);
+    l.items.update(|all| all.retain(|i| i.id != 500));
+    l.app.advance(50);
+    assert!(l.node(500).is_none());
+    assert_eq!(l.top(501), 0.0, "the next takes its place");
+}
+
+#[test]
+fn in_a_chat_an_old_message_jumped_to_is_held_while_new_ones_arrive() {
+    let mut l = built((0..200).map(mixed).collect(), true);
+    l.scroll.scroll_to_index_aligned(50, RowAlign::Center);
+    l.app.advance(50);
+    l.items.update(|all| {
+        all[49].body = Body::Fixed(90.0);
+        all.push(mixed(200));
+    });
+    l.app.advance(50);
+    assert!((middle(&l, 50) - 150.0).abs() <= 0.5);
+}
