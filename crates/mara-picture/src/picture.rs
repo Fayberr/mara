@@ -390,7 +390,6 @@ impl IntoElement for Picture {
             let delivery = cx.signal::<Option<DecodeDelivery>>(None);
             let phase = cx.signal(initial_phase);
             let revision = cx.signal(0u64);
-            let epoch = cx.signal(0u64);
 
             let inner = Rc::new(RefCell::new(PictureInner {
                 media: media.clone(),
@@ -419,7 +418,6 @@ impl IntoElement for Picture {
                 bounds: placed.clone(),
                 seen: 0,
                 cached_as: None,
-                epoch,
                 shown: false,
                 listed: false,
             }));
@@ -451,16 +449,11 @@ impl IntoElement for Picture {
             });
 
             let drawn = Rc::clone(&inner);
-            let leaf_el = dynamic(move |_| {
-                // A new leaf, with nothing drawn yet, when asked to draw anew.
-                epoch.get();
-                let inner = Rc::clone(&drawn);
-                leaf(PictureLeaf { inner }, revision)
-                    .grow(1.0)
-                    .full()
-                    .min_width(0.0)
-                    .min_height(0.0)
-            });
+            let leaf_el = leaf(PictureLeaf { inner: drawn }, revision)
+                .grow(1.0)
+                .full()
+                .min_width(0.0)
+                .min_height(0.0);
 
             let mut container = mara_ui::stack()
                 .grow(1.0)

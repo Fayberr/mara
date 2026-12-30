@@ -83,9 +83,6 @@ pub(crate) struct PictureInner {
     pub(crate) seen: u64,
     /// Where the cache has the pixels, if it kept them.
     pub(crate) cached_as: Option<ImageKey>,
-    /// Bumped to be drawn anew: a picture out of view is not painted again by
-    /// itself, and keeps what it drew.
-    pub(crate) epoch: Signal<u64>,
     /// Its pixels have been here before, so they do not fade in again.
     pub(crate) shown: bool,
     /// It is among those a look at the budget goes through.
@@ -148,8 +145,9 @@ impl PictureInner {
         self.draw_anew();
     }
 
+    /// Drops what the leaf has drawn, in view or not, and measures it again.
     fn draw_anew(&mut self) {
-        self.epoch.update(|e| *e = e.wrapping_add(1));
+        self.revision.update(|r| *r = r.wrapping_add(1));
     }
 
     pub(crate) fn cancel_in_flight(&mut self) {
@@ -237,11 +235,6 @@ impl PictureInner {
                         self.revision.update(|r| *r = r.wrapping_add(1));
                         return true;
                     }
-                }
-                // What was drawn holds the pixels this replaces, and stays
-                // as long as nothing paints it again.
-                if self.image.is_some() && self.bounds.get().is_none() {
-                    self.draw_anew();
                 }
                 self.delivered_target = Some(target);
                 let first_ready = !self.shown;

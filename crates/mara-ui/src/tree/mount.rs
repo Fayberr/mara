@@ -410,6 +410,9 @@ impl Tree {
             }
             NodeUpdate::Invalidate => {
                 node.paint_dirty = true;
+                // Out of view nothing paints it again, and the old drawing
+                // would keep what it holds, the pixels of a picture say.
+                node.fragment = None;
                 self.invalidate_layout(id);
             }
             NodeUpdate::Canvas(new) => {
