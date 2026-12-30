@@ -801,6 +801,60 @@ fn main() -> mara::Result<()> {
 - **Repeat and reflect:** `.repeat()` and `.reflect()` work on linear, radial, and conic gradients. Hard edges on repeating gradients are smoothed analytically at any scale.
 - **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)`. Like CSS color hints, `at` is a `Length` (`pct(25.0)` or `px(40.0)`) measured from the start of the gradient line, not relative to the two stops around it. Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
 
+### Clipping shapes
+
+Every element accepts `.clip(ClipShape)` (and reactive `.clip_rx(...)`) to cut everything it draws: background, border, children, pictures, video, and text. Ready shapes are `ClipShape::circle(r)`, `ClipShape::ellipse(rx, ry)`, `ClipShape::inset(edges)` (with `.radius(...)` and `.smoothing(...)`), and `ClipShape::polygon(points)`. For free shapes or holes, pass `ClipShape::path(|size| ...)` with `.fill_rule(FillRule::EvenOdd)` or opposite winding. Lengths take logical pixels or `pct(...)`; negative insets and coordinates outside `0..size` cut a little outside the box.
+
+Clicks, hover, and the cursor follow the visible shape including holes, while keyboard focus and accessibility stay unchanged. Adding `Prop::Clip` to a `Transition` interpolates matching shape kinds, units, and point counts; different shapes switch immediately. Axis-aligned rectangles and rounded rectangles given as a path or polygon reuse the fast analytic clip.
+
+```rust
+use mara::prelude::*;
+
+pub fn shapes_demo(cx: Scope) -> Element {
+    let open = cx.signal(false);
+    let badge = stack()
+        .size(96.0)
+        .bg(Color::hex(0x2563eb))
+        .cursor(CursorIcon::Pointer)
+        .transition(Transition::new([Prop::Clip], ms(200), Ease::OUT))
+        .clip_rx(move || {
+            if open.get() {
+                ClipShape::inset(-8.0).radius(18.0)
+            } else {
+                ClipShape::circle(pct(45.0))
+            }
+        })
+        .on_click(move || open.update(|v| *v = !*v))
+        .child(row().absolute().left(-6.0).top(36.0).width(108.0).height(24.0).bg(Color::hex(0xf59e0b)));
+
+    let frame = row().size(96.0).bg(Color::hex(0x0f172a)).clip(
+        ClipShape::path(|s| {
+            let mut p = Path::rect(Rect::new(0.0, 0.0, s.width, s.height));
+            p.move_to(Point::new(20.0, 20.0))
+                .line_to(Point::new(s.width - 20.0, 20.0))
+                .line_to(Point::new(s.width - 20.0, s.height - 20.0))
+                .line_to(Point::new(20.0, s.height - 20.0))
+                .close();
+            p
+        })
+        .fill_rule(FillRule::EvenOdd),
+    );
+
+    let tag = row()
+        .size(96.0)
+        .bg(Color::hex(0x16a34a))
+        .clip(ClipShape::polygon([
+            (pct(0.0), pct(0.0)),
+            (pct(80.0), pct(0.0)),
+            (pct(100.0), pct(50.0)),
+            (pct(80.0), pct(100.0)),
+            (pct(0.0), pct(100.0)),
+        ]));
+
+    row().gap(16.0).child(badge).child(frame).child(tag)
+}
+```
+
 ## Theme
 
 `Theme` is a plain struct of colors, radii, spacing, type scale, control heights, motion timings, and font list. Widgets read it from context via `use_theme()`. Put `themed(theme, ...)` at the root (or call `provide_theme(Theme::light())` once) so switching the signal restyles every widget in place.

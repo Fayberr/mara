@@ -29,9 +29,14 @@ boxes-half-pixels a5439d0a489335e6
 boxes-picture-background 6e6058e96afabdaf
 boxes-pill-circle 06278f543779bae6
 clipping-box aa613982ba87de0e
+clipping-compose dfbee76100692133
 clipping-fade-mask 56f7aebc8d0a07bd
+clipping-hole aa7b2f89d4f68c21
+clipping-outside cc0c373de174de8a
 clipping-picture-mask dbbfafd298adc5a6
 clipping-round 1456610436230e79
+clipping-shapes fc7f8974f876bac2
+clipping-shapes-dark df4acfb901fa2622
 color-alpha c4614754d4a51d67
 color-contrast e4959072282f9da2
 color-oklch 9658639e522b8100

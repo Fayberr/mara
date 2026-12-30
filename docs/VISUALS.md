@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 169, missing 121, not tested 8, together 298.**
+**Works 174, missing 116, not tested 8, together 298.**
 
 ## Text
 
@@ -197,16 +197,16 @@ Cases: `crates/mara-visuals/src/cases/clipping.rs`
 | --- | --- | --- |
 | Cut content to a box | works | `clipping-box` |
 | Cut content to round corners | works | `clipping-round` |
-| Cut any element to a circle, polygon or free shape | missing | the engine can, no way for an app |
-| Cut to a shape with holes | missing | by hand with `leaf`, no simple call |
-| Clicks follow the cut shape | missing | with the cut itself |
-| Animated cut shape | missing | with the cut itself |
+| Cut any element to a circle, polygon or free shape | works | `clipping-shapes`, `clipping-shapes-dark`, `clipping-compose`, `crates/mara-ui/tests/clip.rs::video_and_image_are_clipped_by_clip_shape`; axis-aligned rect and rounded-rect paths use the fast analytic clip |
+| Cut to a shape with holes | works | `clipping-hole`, `clipping-shapes-dark`; `FillRule::EvenOdd` or opposite-winding `FillRule::NonZero` |
+| Clicks follow the cut shape | works | `crates/mara-ui/tests/clip.rs::hit_hover_and_cursor_follow_shape_and_holes`, `crates/mara-ui/tests/clip.rs::rotated_clip_hit_test_follows_rotated_shape`; hover and cursor follow too, keyboard focus and accessibility are unchanged |
+| Animated cut shape | works | `crates/mara-ui/tests/clip.rs::prop_clip_interpolates_matching_shapes_and_switches_otherwise`, `crates/mara-ui/tests/clip.rs::polygon_animation_same_count_interpolates_and_different_count_switches`; `Prop::Clip` interpolates matching shapes and point counts, switches otherwise |
 | Fade out edges with a gradient mask | works | `clipping-fade-mask` |
 | Picture as a mask | works | `clipping-picture-mask` |
 | Brightness as a mask, several masks | missing | only the alpha of one |
 | Content cut to text | missing | gradients and pictures can fill letters (`text_fill`); elements and video cannot be cut to them |
 | Mask with own size, place and repeat | missing | always fills the box |
-| Cut a little outside the box | missing | no call |
+| Cut a little outside the box | works | `clipping-outside`, `crates/mara-ui/tests/clip.rs::negative_inset_clips_outside_box_and_hits_overflowing_child`; negative insets and out-of-box coordinates expand the clip |
 
 ## Mixing and filters
 

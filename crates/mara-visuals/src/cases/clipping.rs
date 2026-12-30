@@ -82,6 +82,106 @@ pub const CASES: &[Case] = &[
     "#,
     )
     .size(240, 140),
+    case(
+        "clipping-shapes",
+        shapes_light,
+        r#"
+        <style>.b { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 160px; background: #fff">
+          <div class="b" style="left: 10px; top: 10px; width: 70px; height: 70px; background: #1e293b; border: 4px solid #f8fafc; clip-path: circle(30px at 50% 50%)">
+            <div class="b" style="left: 0; top: 0; width: 31px; height: 62px; background: #dc2626"></div>
+            <div class="b" style="left: 0; top: 40px; width: 62px; height: 22px; background: #f59e0b"></div>
+          </div>
+          <div class="b" style="left: 90px; top: 10px; width: 80px; height: 60px; background: linear-gradient(90deg, #7c3aed, #06b6d4); clip-path: ellipse(36px 24px at 50% 50%)">
+            <div class="b" style="left: 0; top: 24px; width: 80px; height: 12px; background: #fff"></div>
+          </div>
+          <div class="b" style="left: 180px; top: 10px; width: 50px; height: 70px; background: #0f766e; clip-path: inset(6px 4px 10px 8px round 12px)">
+            <div class="b" style="left: 0; top: 28px; width: 50px; height: 18px; background: #fde047"></div>
+          </div>
+          <div class="b" style="left: 10px; top: 90px; width: 100px; height: 60px; background: #be123c; clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)">
+            <div class="b" style="left: 0; top: 24px; width: 100px; height: 14px; background: #fde047"></div>
+          </div>
+          <div class="b" style="left: 125px; top: 90px; width: 105px; height: 60px; background: #1d4ed8; clip-path: circle(45% at 50% 50%)">
+            <div class="b" style="left: 8px; top: 16px; color: #fff; font-size: 22px; line-height: 28px; white-space: nowrap">Clipped!</div>
+          </div>
+        </div>
+    "#,
+    )
+    .text(),
+    case(
+        "clipping-shapes-dark",
+        shapes_dark,
+        r#"
+        <style>.b { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 160px; background: #0f172a">
+          <div class="b" style="left: 12px; top: 12px; width: 64px; height: 64px; background: linear-gradient(135deg, #38bdf8, #a855f7); clip-path: circle(50% at 50% 50%)"></div>
+          <div class="b" style="left: 88px; top: 12px; width: 72px; height: 64px; background: #1e293b; clip-path: inset(6px round 14px)">
+            <div class="b" style="left: 0; top: 0; width: 72px; height: 28px; background: #22c55e"></div>
+          </div>
+          <div class="b" style="left: 170px; top: 12px; width: 58px; height: 64px; background: #f97316; clip-path: polygon(0% 0%, 82% 0%, 100% 50%, 82% 100%, 0% 100%, 18% 50%)"></div>
+          <div class="b" style="left: 12px; top: 88px; width: 80px; height: 60px; background: #e2e8f0"></div>
+          <div class="b" style="left: 12px; top: 88px; width: 80px; height: 60px; background: #3b82f6; clip-path: path(evenodd, 'M0 0 H80 V60 H0 Z M20 15 H60 V45 H20 Z')"></div>
+          <div class="b" style="left: 108px; top: 88px; width: 120px; height: 60px; background: #334155; clip-path: inset(4px 0px round 12px)">
+            <div class="b" style="left: 12px; top: 18px; color: #f8fafc; font-size: 18px; line-height: 24px; white-space: nowrap">Dark 1.25x</div>
+          </div>
+        </div>
+    "#,
+    )
+    .scale(1.25)
+    .text(),
+    case(
+        "clipping-hole",
+        holes,
+        r#"
+        <style>.b { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 120px; background: #fff">
+          <div class="b" style="left: 16px; top: 16px; width: 96px; height: 88px; background: #e2e8f0">
+            <div class="b" style="left: 0; top: 34px; width: 96px; height: 20px; background: #f59e0b"></div>
+          </div>
+          <div class="b" style="left: 16px; top: 16px; width: 96px; height: 88px; background: #0f172a; clip-path: path(evenodd, 'M0 0 H96 V88 H0 Z M22 20 H74 V68 H22 Z')"></div>
+          <div class="b" style="left: 128px; top: 16px; width: 96px; height: 88px; background: #e2e8f0">
+            <div class="b" style="left: 38px; top: 0; width: 20px; height: 88px; background: #10b981"></div>
+          </div>
+          <div class="b" style="left: 128px; top: 16px; width: 96px; height: 88px; background: #2563eb; clip-path: path('M0 0 H96 V88 H0 Z M22 20 V68 H74 V20 Z')"></div>
+        </div>
+    "#,
+    )
+    .size(240, 120),
+    case(
+        "clipping-outside",
+        outside_box,
+        r#"
+        <style>.b { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 120px; background: #fff">
+          <div class="b" style="left: 32px; top: 28px; width: 64px; height: 64px; background: #1e293b; clip-path: inset(-12px)">
+            <div class="b" style="left: -18px; top: 12px; width: 100px; height: 40px; background: #dc2626"></div>
+          </div>
+          <div class="b" style="left: 138px; top: 28px; width: 64px; height: 64px; background: #2563eb; clip-path: inset(-10px round 18px)">
+            <div class="b" style="left: -16px; top: -16px; width: 96px; height: 44px; background: #fde047"></div>
+          </div>
+        </div>
+    "#,
+    )
+    .size(240, 120),
+    case(
+        "clipping-compose",
+        compose,
+        r#"
+        <style>.b { position: absolute }</style>
+        <div style="position: relative; width: 240px; height: 140px; background: #fff">
+          <div class="b" style="left: 12px; top: 12px; width: 64px; height: 64px; clip-path: circle(50% at 50% 50%)">
+            <div class="b" style="left: 0; top: 0; width: 64px; height: 64px; background: #2563eb; clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)"></div>
+          </div>
+          <div class="b" style="left: 88px; top: 34px; width: 64px; height: 20px; background: #f59e0b"></div>
+          <div class="b" style="left: 88px; top: 12px; width: 64px; height: 64px; background: #0f766e; opacity: 0.6; clip-path: circle(50% at 50% 50%)"></div>
+          <div class="b" style="left: 164px; top: 12px; width: 64px; height: 64px; background: #be123c; transform: rotate(18deg); clip-path: inset(6px round 10px)">
+            <div class="b" style="left: 0; top: 24px; width: 64px; height: 16px; background: #fde047"></div>
+          </div>
+          <div class="b" style="left: 12px; top: 82px; width: 216px; height: 48px; background: linear-gradient(90deg, #7c3aed, #ec4899); clip-path: circle(48% at 50% 50%); mask-image: linear-gradient(180deg, #000, #0000)"></div>
+        </div>
+    "#,
+    )
+    .size(240, 140),
 ];
 
 pub const FLAWS: &[Case] = &[];
@@ -244,5 +344,292 @@ fn picture_mask(_: Scope) -> Element {
                 .bg(Color::hex(0x15803d))
                 .mask(mask)
                 .child(at(0.0, 30.0, 104.0, 14.0).bg(Color::hex(0xfde047))),
+        )
+}
+
+fn shapes_light(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(160.0)
+        .bg(Color::WHITE)
+        .child(
+            stack()
+                .absolute()
+                .left(10.0)
+                .top(10.0)
+                .size(70.0)
+                .bg(Color::hex(0x1e293b))
+                .border(4.0, Color::hex(0xf8fafc))
+                .clip(ClipShape::circle(30.0))
+                .child(at(0.0, 0.0, 31.0, 62.0).bg(Color::hex(0xdc2626)))
+                .child(at(0.0, 40.0, 62.0, 22.0).bg(Color::hex(0xf59e0b))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(90.0)
+                .top(10.0)
+                .width(80.0)
+                .height(60.0)
+                .bg(linear_gradient(
+                    90.0,
+                    [Color::hex(0x7c3aed), Color::hex(0x06b6d4)],
+                ))
+                .clip(ClipShape::ellipse(36.0, 24.0))
+                .child(at(0.0, 24.0, 80.0, 12.0).bg(Color::WHITE)),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(180.0)
+                .top(10.0)
+                .width(50.0)
+                .height(70.0)
+                .bg(Color::hex(0x0f766e))
+                .clip(ClipShape::inset((6.0, 4.0, 10.0, 8.0)).radius(12.0))
+                .child(at(0.0, 28.0, 50.0, 18.0).bg(Color::hex(0xfde047))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(10.0)
+                .top(90.0)
+                .width(100.0)
+                .height(60.0)
+                .bg(Color::hex(0xbe123c))
+                .clip(ClipShape::polygon([
+                    (pct(50.0), pct(0.0)),
+                    (pct(100.0), pct(38.0)),
+                    (pct(82.0), pct(100.0)),
+                    (pct(18.0), pct(100.0)),
+                    (pct(0.0), pct(38.0)),
+                ]))
+                .child(at(0.0, 24.0, 100.0, 14.0).bg(Color::hex(0xfde047))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(125.0)
+                .top(90.0)
+                .width(105.0)
+                .height(60.0)
+                .bg(Color::hex(0x1d4ed8))
+                .clip(ClipShape::circle(pct(45.0)))
+                .child(
+                    text("Clipped!")
+                        .absolute()
+                        .left(8.0)
+                        .top(16.0)
+                        .color(Color::WHITE)
+                        .font_size(22.0)
+                        .line_height(LineHeight::Px(28.0))
+                        .text_wrap(false),
+                ),
+        )
+}
+
+fn shapes_dark(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(160.0)
+        .bg(Color::hex(0x0f172a))
+        .child(
+            at(12.0, 12.0, 64.0, 64.0)
+                .bg(linear_gradient(
+                    135.0,
+                    [Color::hex(0x38bdf8), Color::hex(0xa855f7)],
+                ))
+                .clip(ClipShape::circle(pct(50.0))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(88.0)
+                .top(12.0)
+                .width(72.0)
+                .height(64.0)
+                .bg(Color::hex(0x1e293b))
+                .clip(ClipShape::inset(6.0).radius(14.0))
+                .child(at(0.0, 0.0, 72.0, 28.0).bg(Color::hex(0x22c55e))),
+        )
+        .child(
+            at(170.0, 12.0, 58.0, 64.0)
+                .bg(Color::hex(0xf97316))
+                .clip(ClipShape::polygon([
+                    (pct(0.0), pct(0.0)),
+                    (pct(82.0), pct(0.0)),
+                    (pct(100.0), pct(50.0)),
+                    (pct(82.0), pct(100.0)),
+                    (pct(0.0), pct(100.0)),
+                    (pct(18.0), pct(50.0)),
+                ])),
+        )
+        .child(at(12.0, 88.0, 80.0, 60.0).bg(Color::hex(0xe2e8f0)))
+        .child(
+            at(12.0, 88.0, 80.0, 60.0).bg(Color::hex(0x3b82f6)).clip(
+                ClipShape::path(|s| {
+                    let mut p = Path::rect(Rect::new(0.0, 0.0, s.width, s.height));
+                    p.move_to(Point::new(20.0, 15.0))
+                        .line_to(Point::new(60.0, 15.0))
+                        .line_to(Point::new(60.0, 45.0))
+                        .line_to(Point::new(20.0, 45.0))
+                        .close();
+                    p
+                })
+                .fill_rule(FillRule::EvenOdd),
+            ),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(108.0)
+                .top(88.0)
+                .width(120.0)
+                .height(60.0)
+                .bg(Color::hex(0x334155))
+                .clip(ClipShape::inset((4.0, 0.0)).radius(12.0))
+                .child(
+                    text("Dark 1.25x")
+                        .absolute()
+                        .left(12.0)
+                        .top(18.0)
+                        .color(Color::hex(0xf8fafc))
+                        .font_size(18.0)
+                        .line_height(LineHeight::Px(24.0))
+                        .text_wrap(false),
+                ),
+        )
+}
+
+fn holes(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(120.0)
+        .bg(Color::WHITE)
+        .child(
+            stack()
+                .absolute()
+                .left(16.0)
+                .top(16.0)
+                .width(96.0)
+                .height(88.0)
+                .bg(Color::hex(0xe2e8f0))
+                .child(at(0.0, 34.0, 96.0, 20.0).bg(Color::hex(0xf59e0b))),
+        )
+        .child(
+            at(16.0, 16.0, 96.0, 88.0).bg(Color::hex(0x0f172a)).clip(
+                ClipShape::path(|s| {
+                    let mut p = Path::rect(Rect::new(0.0, 0.0, s.width, s.height));
+                    p.move_to(Point::new(22.0, 20.0))
+                        .line_to(Point::new(74.0, 20.0))
+                        .line_to(Point::new(74.0, 68.0))
+                        .line_to(Point::new(22.0, 68.0))
+                        .close();
+                    p
+                })
+                .fill_rule(FillRule::EvenOdd),
+            ),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(128.0)
+                .top(16.0)
+                .width(96.0)
+                .height(88.0)
+                .bg(Color::hex(0xe2e8f0))
+                .child(at(38.0, 0.0, 20.0, 88.0).bg(Color::hex(0x10b981))),
+        )
+        .child(
+            at(128.0, 16.0, 96.0, 88.0)
+                .bg(Color::hex(0x2563eb))
+                .clip(ClipShape::path(|s| {
+                    let mut p = Path::rect(Rect::new(0.0, 0.0, s.width, s.height));
+                    p.move_to(Point::new(22.0, 20.0))
+                        .line_to(Point::new(22.0, 68.0))
+                        .line_to(Point::new(74.0, 68.0))
+                        .line_to(Point::new(74.0, 20.0))
+                        .close();
+                    p
+                })),
+        )
+}
+
+fn outside_box(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(120.0)
+        .bg(Color::WHITE)
+        .child(
+            stack()
+                .absolute()
+                .left(32.0)
+                .top(28.0)
+                .size(64.0)
+                .bg(Color::hex(0x1e293b))
+                .clip(ClipShape::inset(-12.0))
+                .child(at(-18.0, 12.0, 100.0, 40.0).bg(Color::hex(0xdc2626))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(138.0)
+                .top(28.0)
+                .size(64.0)
+                .bg(Color::hex(0x2563eb))
+                .clip(ClipShape::inset(-10.0).radius(18.0))
+                .child(at(-16.0, -16.0, 96.0, 44.0).bg(Color::hex(0xfde047))),
+        )
+}
+
+fn compose(_: Scope) -> Element {
+    stack()
+        .width(240.0)
+        .height(140.0)
+        .bg(Color::WHITE)
+        .child(
+            stack()
+                .absolute()
+                .left(12.0)
+                .top(12.0)
+                .size(64.0)
+                .clip(ClipShape::circle(pct(50.0)))
+                .child(
+                    at(0.0, 0.0, 64.0, 64.0)
+                        .bg(Color::hex(0x2563eb))
+                        .clip(ClipShape::polygon([
+                            (pct(50.0), pct(0.0)),
+                            (pct(100.0), pct(50.0)),
+                            (pct(50.0), pct(100.0)),
+                            (pct(0.0), pct(50.0)),
+                        ])),
+                ),
+        )
+        .child(at(88.0, 34.0, 64.0, 20.0).bg(Color::hex(0xf59e0b)))
+        .child(
+            at(88.0, 12.0, 64.0, 64.0)
+                .bg(Color::hex(0x0f766e))
+                .opacity(0.6)
+                .clip(ClipShape::circle(pct(50.0))),
+        )
+        .child(
+            stack()
+                .absolute()
+                .left(164.0)
+                .top(12.0)
+                .size(64.0)
+                .bg(Color::hex(0xbe123c))
+                .rotate(18.0)
+                .clip(ClipShape::inset(6.0).radius(10.0))
+                .child(at(0.0, 24.0, 64.0, 16.0).bg(Color::hex(0xfde047))),
+        )
+        .child(
+            at(12.0, 82.0, 216.0, 48.0)
+                .bg(linear_gradient(
+                    90.0,
+                    [Color::hex(0x7c3aed), Color::hex(0xec4899)],
+                ))
+                .clip(ClipShape::circle(pct(48.0)))
+                .mask(linear_gradient(180.0, [Color::BLACK, Color::TRANSPARENT])),
         )
 }
