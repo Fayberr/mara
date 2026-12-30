@@ -658,6 +658,7 @@ impl ApplicationHandler<LoopMessage> for App {
         ) && w.flush_pending_move()
         {
             w.apply_requests(&mut self.clipboard);
+            w.scheduler.wakeup = w.content.next_wakeup();
         }
 
         match event {

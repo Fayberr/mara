@@ -139,10 +139,7 @@ impl ManagedWindow {
         self.cursor_inside = true;
         self.update_csd_cursor_override(pos);
         let ev = self.translator.pointer_event(PointerEventKind::Move, pos);
-        let result = self.content.handle(WindowEvent::Pointer(ev));
-        if result.redraw {
-            self.scheduler.needs_redraw = true;
-        }
+        deliver_pointer_move(&mut self.scheduler, self.content.as_mut(), ev);
         true
     }
 
@@ -533,6 +530,18 @@ fn read_clipboard_image(_: &mut Option<arboard::Clipboard>) -> Option<ClipboardI
     None
 }
 
+fn deliver_pointer_move(
+    scheduler: &mut WindowScheduler,
+    content: &mut dyn WindowContent,
+    event: PointerEvent,
+) {
+    let result = content.handle(WindowEvent::Pointer(event));
+    if result.redraw {
+        scheduler.needs_redraw = true;
+    }
+    scheduler.wakeup = content.next_wakeup();
+}
+
 /// Says once why nothing happened, so that a missing feature is not a silent failure.
 #[cfg(not(feature = "clipboard-image"))]
 fn missing_clipboard_image_feature() {
@@ -540,4 +549,94 @@ fn missing_clipboard_image_feature() {
     SAID.call_once(|| {
         eprintln!("mara: images on the clipboard need the `clipboard-image` feature of `mara`");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scheduler::WindowAction;
+    use mara_scene::host::{EventResult, Frame, Wakeup};
+    use mara_scene::{GlyphKey, GlyphSource, Scene};
+    use mara_types::{Color, Modifiers, PointerId, PointerType};
+    use std::time::Duration;
+
+    struct NoGlyphs;
+    impl GlyphSource for NoGlyphs {
+        fn rasterize(&mut self, _: &GlyphKey) -> Option<mara_scene::GlyphBitmap> {
+            None
+        }
+    }
+
+    struct HoverTimer {
+        deadline: Instant,
+        armed: bool,
+        scene: Scene,
+        glyphs: NoGlyphs,
+    }
+
+    impl WindowContent for HoverTimer {
+        fn handle(&mut self, event: WindowEvent) -> EventResult {
+            if matches!(
+                event,
+                WindowEvent::Pointer(PointerEvent {
+                    kind: PointerEventKind::Move,
+                    ..
+                })
+            ) {
+                self.armed = true;
+            }
+            EventResult {
+                redraw: false,
+                ..EventResult::default()
+            }
+        }
+
+        fn frame(&mut self, _: Instant) -> Frame<'_> {
+            Frame {
+                scene: &self.scene,
+                glyphs: &mut self.glyphs,
+            }
+        }
+
+        fn take_requests(&mut self) -> Vec<HostRequest> {
+            Vec::new()
+        }
+
+        fn set_waker(&mut self, _: Arc<dyn Fn() + Send + Sync>) {}
+
+        fn next_wakeup(&self) -> Wakeup {
+            if self.armed {
+                Wakeup::At(self.deadline)
+            } else {
+                Wakeup::Idle
+            }
+        }
+    }
+
+    #[test]
+    fn early_pointer_flush_preserves_wakeup_at_without_redraw() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_millis(250);
+        let mut sched = WindowScheduler::default();
+        sched.mark_presented(now);
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+
+        let mut content = HoverTimer {
+            deadline,
+            armed: false,
+            scene: Scene::new((100, 100), Color::BLACK),
+            glyphs: NoGlyphs,
+        };
+        let move_event = PointerEvent::new(
+            PointerId::MOUSE,
+            PointerEventKind::Move,
+            PointerType::Mouse,
+            Point::new(10.0, 20.0),
+            Modifiers::NONE,
+        );
+        deliver_pointer_move(&mut sched, &mut content, move_event);
+        assert!(!sched.needs_redraw);
+        assert_eq!(sched.wakeup, Wakeup::At(deadline));
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(deadline));
+    }
 }
