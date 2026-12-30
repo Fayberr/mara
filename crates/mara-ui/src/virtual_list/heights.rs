@@ -135,7 +135,9 @@ impl Heights {
         })
     }
 
-    /// The offset that puts the anchored row back where it was.
+    /// The offset that puts the anchored row back where it was. A row that is
+    /// now shorter than what had been scrolled past of it keeps its last pixel
+    /// in view, as after the list got wider.
     pub fn restore(&self, anchor: &Anchor, hint: usize) -> Option<f32> {
         // Usually it has hardly moved, so look near the hint first.
         let near = |id: u64| {
@@ -146,7 +148,8 @@ impl Heights {
                 .or_else(|| self.ids.iter().position(|&x| x == id))
         };
         let index = anchor.ids.iter().find_map(|&id| near(id))?;
-        Some((self.top(index) - anchor.at) as f32)
+        let lowest = (1.0 - f64::from(self.height[index])).min(0.0);
+        Some((self.top(index) - anchor.at.max(lowest)) as f32)
     }
 }
 

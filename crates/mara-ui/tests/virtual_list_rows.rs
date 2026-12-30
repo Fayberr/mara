@@ -1,0 +1,196 @@
+//! What is being read stays where it is while rows of a virtual list change
+//! their height: with the width of the list, with content that arrives late, and
+//! while the scrollbar thumb is held.
+
+use mara_testing::{TestApp, test_id};
+use mara_ui::prelude::*;
+use mara_ui::{NodeId, Point};
+use std::cell::Cell;
+use std::rc::Rc;
+
+#[derive(Clone, PartialEq)]
+struct Item {
+    id: u32,
+    body: Body,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Body {
+    Fixed(f32),
+    /// Boxes of 50 by 20 that wrap: how tall depends on the width of the list.
+    Boxes(u32),
+}
+
+/// 20, 40 or 60 pixels, so that the estimate of 30 is always wrong.
+fn mixed(id: u32) -> Item {
+    fixed(id, 20.0 + 20.0 * (id % 3) as f32)
+}
+
+fn fixed(id: u32, height: f32) -> Item {
+    Item {
+        id,
+        body: Body::Fixed(height),
+    }
+}
+
+/// 20, 40 or 60 pixels at a width of 200.
+fn wrapping(id: u32) -> Item {
+    Item {
+        id,
+        body: Body::Boxes(4 * (1 + id % 3)),
+    }
+}
+
+struct List {
+    app: TestApp,
+    items: Signal<Vec<Item>>,
+    scroll: ScrollHandle,
+}
+
+/// A 200 by 300 list with an estimate of 30.
+fn list(items: Vec<Item>) -> List {
+    let out = Rc::new(Cell::new(None));
+    let handle = out.clone();
+    let app = TestApp::builder().size(200.0, 300.0).build(move |cx| {
+        let items = cx.signal(items);
+        let scroll = cx.scroll_handle();
+        handle.set(Some((items, scroll)));
+        virtual_list(
+            items,
+            30.0,
+            |i| i.id,
+            |_, item| {
+                let id = item.get_untracked().id;
+                column()
+                    .test_id(format!("row-{id}"))
+                    .child(dynamic(move |_| match item.get().body {
+                        Body::Fixed(height) => row().height(height),
+                        Body::Boxes(count) => row().wrap(true).children(
+                            (0..count).map(|_| row().width(50.0).height(20.0).shrink(0.0)),
+                        ),
+                    }))
+            },
+        )
+        .test_id("list")
+        .scroll_handle(scroll)
+    });
+    let (items, scroll) = out.get().expect("mounted");
+    List { app, items, scroll }
+}
+
+impl List {
+    fn node(&self, row: u32) -> Option<NodeId> {
+        self.app.ui().find(&format!("row-{row}"))
+    }
+
+    /// The top and height of a mounted row, relative to the top of the view.
+    fn span(&self, row: u32) -> (f32, f32) {
+        let node = self
+            .node(row)
+            .unwrap_or_else(|| panic!("row {row} not mounted\n{}", self.app.tree()));
+        let bounds = self.app.ui().bounds(node).expect("bounds");
+        (bounds.y, bounds.height)
+    }
+
+    fn top(&self, row: u32) -> f32 {
+        self.span(row).0
+    }
+
+    /// The mounted rows in order, as ids.
+    fn mounted(&self) -> Vec<u32> {
+        let list = self.app.ui().find("list").expect("list");
+        let mut ids = Vec::new();
+        let mut stack = vec![list];
+        while let Some(node) = stack.pop() {
+            if let Some(id) = self.app.ui().test_id(node).as_deref()
+                && let Some(n) = id.strip_prefix("row-")
+            {
+                ids.push(n.parse().expect("number"));
+            }
+            stack.extend(self.app.ui().children(node).iter().rev());
+        }
+        ids
+    }
+
+    fn offset(&self) -> f32 {
+        self.scroll.info().offset.y
+    }
+
+    /// The mounted rows cover the view without gaps or overlaps.
+    fn assert_covered(&self) {
+        let mounted = self.mounted();
+        let first = self.top(mounted[0]);
+        let mut bottom = first;
+        for &row in &mounted {
+            let (top, height) = self.span(row);
+            assert!(
+                (top - bottom).abs() < 0.01,
+                "row {row}: {}",
+                self.app.tree()
+            );
+            bottom += height;
+        }
+        assert!(first <= 0.0 && bottom >= 300.0, "{first} to {bottom}");
+    }
+
+    /// Jumps to a row and lets the list settle.
+    fn show_row(&mut self, index: usize) {
+        self.scroll.scroll_to_index(index);
+        self.app.advance(50);
+    }
+
+    /// Positive goes down, toward the end.
+    fn wheel(&mut self, down: f32) {
+        self.app.scroll(test_id("list"), Point::new(0.0, -down));
+    }
+}
+
+#[test]
+fn a_narrower_and_wider_list_keeps_the_row_at_the_top() {
+    let mut l = list((0..500).map(wrapping).collect());
+    l.show_row(100);
+    let offset = l.offset();
+    assert_eq!(l.span(100), (0.0, 40.0));
+
+    l.app.resize(120.0, 300.0);
+    assert_eq!(l.span(100), (0.0, 80.0));
+    l.assert_covered();
+
+    l.app.resize(200.0, 300.0);
+    assert_eq!(l.span(100), (0.0, 40.0));
+    l.assert_covered();
+    assert!(
+        (l.offset() - offset).abs() <= 1.0,
+        "{} {offset}",
+        l.offset()
+    );
+}
+
+#[test]
+fn a_row_that_gets_shorter_than_the_offset_into_it_stays_in_view() {
+    let mut items: Vec<Item> = (0..200).map(wrapping).collect();
+    items[100].body = Body::Boxes(100);
+    let mut l = list(items);
+    l.show_row(100);
+    l.wheel(420.0);
+    assert_eq!(l.span(100), (-420.0, 500.0));
+
+    // Twice as wide: the row is 260 tall, less than what was scrolled past.
+    l.app.resize(400.0, 300.0);
+    assert_eq!(l.span(100), (-259.0, 260.0), "its last pixel still shows");
+}
+
+#[test]
+fn a_row_changed_while_away_takes_its_new_height_when_it_comes_back() {
+    let mut l = list((0..500).map(|id| fixed(id, 30.0)).collect());
+    l.show_row(200);
+    let y = l.top(200);
+    l.items.update(|all| all[2].body = Body::Fixed(90.0));
+    l.app.advance(50);
+    assert!(l.node(2).is_none());
+    assert_eq!(l.top(200), y);
+
+    l.show_row(0);
+    assert_eq!(l.span(2), (60.0, 90.0));
+    assert_eq!(l.top(3), 150.0);
+}
