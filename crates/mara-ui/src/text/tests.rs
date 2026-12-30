@@ -121,3 +121,83 @@ fn content_spans_style_scale_and_fonts_shape_again() {
     system.register_font(MONO.to_vec());
     assert_eq!(shapes(&mut system, &mut node, &larger, 2.0), 1, "fonts");
 }
+
+const LONG: &str = "the tide comes in over the flats and the harbor fills while the boats \
+                    wait for enough water to leave, and the gulls wait with them";
+
+fn lines(layout: &TextLayout) -> Vec<String> {
+    let text = layout.text();
+    let shown = layout.lines().iter();
+    shown.map(|l| text[l.range.clone()].to_owned()).collect()
+}
+
+/// What `spare_width` asks of an overlay's text.
+fn look(node: &mut TextNode, system: &mut TextSystem, style: &TextStyle, width: f32) -> TextLayout {
+    node.peek(system, style, Some(width), 1.0)
+}
+
+#[test]
+fn looking_at_other_lines_leaves_the_painted_ones() {
+    let (mut system, style) = (system(), TextStyle::default());
+    let mut node = TextNode::new(LONG.into());
+    let painted = lines(&node.fit(&mut system, &style, 300.0, 1.0));
+    let other = lines(&look(&mut node, &mut system, &style, 120.0));
+    assert!(other.len() > painted.len());
+    assert_eq!(node.shown().map(lines), Some(painted));
+}
+
+#[test]
+fn a_tooltips_text_is_painted_as_it_is_hit_tested() {
+    let config = UiConfig {
+        size: Size::new(400.0, 600.0),
+        fonts: vec![INTER.to_vec()],
+        system_fonts: false,
+        ..UiConfig::default()
+    };
+    // Sizing a tooltip looks at its lines at other widths in between.
+    let mut ui = Ui::new(
+        |cx| {
+            let open = cx.signal(true);
+            // Low enough that the tooltip fits above it without being resized.
+            // The overlay is anchored to the inner column, low enough for it
+            // to fit above without being resized.
+            let anchor = column()
+                .child(text("anchor"))
+                .child(crate::overlay::overlay(
+                    open,
+                    crate::overlay::Overlay::tooltip(),
+                    |_| column().child(text(LONG)),
+                ));
+            column().padding_top(400.0).child(anchor)
+        },
+        config,
+    );
+    ui.frame(Instant::now());
+
+    let style = TextStyle {
+        color: mara_types::Color::BLACK,
+        size: 14.0,
+        ..TextStyle::default()
+    };
+    let mut fresh = system();
+    let mut seen = 0;
+    for (_, node) in &ui.tree.nodes {
+        let NodeKind::Text(text) = &node.kind else {
+            continue;
+        };
+        if text.content.text.as_str() != LONG {
+            continue;
+        }
+        let width = node.layout.content_box_width();
+        let shown = text.shown().expect("painted text can be hit tested");
+        let constraints = Constraints {
+            max_width: Some(width),
+            scale: 1.0,
+        };
+        let new = fresh.layout(&text.content, &style, constraints);
+        assert!(new.lines().len() > 1, "wraps");
+        assert_eq!(lines(shown), lines(&new));
+        seen += 1;
+    }
+    assert_eq!(seen, 1);
+}

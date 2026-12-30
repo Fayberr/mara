@@ -106,6 +106,30 @@ impl TextNode {
         self.lines_at(system, style, max_width, scale).clone()
     }
 
+    /// The layout at another width, for a look at its lines. What the node holds
+    /// and shows stays as it is.
+    pub fn peek(
+        &self,
+        system: &mut TextSystem,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> TextLayout {
+        let constraints = Constraints { max_width, scale };
+        match &self.held {
+            Some((limit, layout))
+                if same_width(*limit, max_width)
+                    && layout.scale() == scale
+                    && system.is_current(layout) =>
+            {
+                layout.clone()
+            }
+            // A copy is broken again, which shapes nothing.
+            Some((_, layout)) => system.relayout(layout.clone(), &self.content, style, constraints),
+            None => system.layout(&self.content, style, constraints),
+        }
+    }
+
     /// The layout to paint and hit test in a content box `width` wide.
     ///
     /// Alignment is relative to the width limit, so anything but a single left

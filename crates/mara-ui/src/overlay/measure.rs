@@ -106,7 +106,7 @@ impl Tree {
             let layout = node.layout;
             if let NodeKind::Text(content) = &mut node.kind {
                 let width = layout.content_box_width();
-                let shaped = content.measure(text, &node.inherited.text, Some(width), scale);
+                let shaped = content.peek(text, &node.inherited.text, Some(width), scale);
                 if shaped.lines().len() > 1 {
                     let widest = shaped.lines().iter().map(|l| l.width).fold(0.0, f32::max);
                     let free = (width - widest).max(0.0);
