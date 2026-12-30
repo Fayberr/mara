@@ -1,8 +1,9 @@
 //! Geometric clipping shapes resolved against an element's border box.
 
+use super::clip_place::keep_straight_edges;
 use crate::units::{Edges, Length, pct};
 use mara_scene::{FillRule, Path, Shape};
-use mara_types::{Corners, Point, Rect, Size};
+use mara_types::{Affine, Corners, Point, Rect, Size};
 use std::fmt;
 use std::rc::Rc;
 
@@ -227,6 +228,52 @@ impl ClipShape {
         self
     }
 
+    /// Resolves this clip for a box painted at `size` from the origin, which
+    /// layout put at `layout` in the same logical coordinates.
+    ///
+    /// Circles, ellipses, slants and curves follow `layout`. Insets, rounded
+    /// rectangles and straight edges along an axis stay on the painted box.
+    pub(crate) fn resolve_placed(&self, size: Size, layout: Rect) -> Option<ResolvedClip> {
+        let data = self.0.as_deref()?;
+        let whole = layout.x.abs() <= 1e-3
+            && layout.y.abs() <= 1e-3
+            && (layout.width - size.width).abs() <= 1e-3
+            && (layout.height - size.height).abs() <= 1e-3;
+        if whole || matches!(data, ClipData::Inset { .. }) {
+            return self.resolve(size);
+        }
+        if matches!(data, ClipData::Circle { .. } | ClipData::Ellipse { .. }) {
+            return Some(self.resolve(layout.size())?.moved(layout.origin()));
+        }
+        // Compared as outlines: an outline that only one of the two sizes turns
+        // into a `Shape` would otherwise be built in another order.
+        let (Some((exact, rule)), Some((snapped, _))) =
+            (data.outline(layout.size()), data.outline(size))
+        else {
+            return self.resolve(size);
+        };
+        let by = Affine::translate(layout.x, layout.y);
+        let exact = crate::paint::transform_path(&exact, by);
+        // A circle has no straight edge to keep.
+        if let Some(shape) = exact.as_shape()
+            && is_circle(&shape)
+        {
+            return Some(ResolvedClip::Shape(shape));
+        }
+        // A rectangle, rounded or not, is what the background beside it is.
+        if exact.as_shape().is_some()
+            && let Some(shape) = snapped.as_shape()
+            && !is_circle(&shape)
+        {
+            return Some(ResolvedClip::Shape(shape));
+        }
+        match keep_straight_edges(&exact, &snapped) {
+            Some(path) => Some(shape_or_path(path, rule)),
+            // Built differently for the two sizes: keep to the painted box.
+            None => self.resolve(size),
+        }
+    }
+
     /// Resolves this clip in local logical coordinates for a box of `size`.
     /// Returns `None` only when this clip is [`none`](Self::none) (uncut).
     /// Empty or invalid (non-finite) shapes resolve to an empty rect so they
@@ -301,16 +348,29 @@ impl ClipShape {
                     ResolvedClip::Shape(Shape::new(Rect::new(left, top, w, h), *radii, *smoothing))
                 }
             }
-            ClipData::Polygon { points, rule } => {
-                if points.len() < 3 {
-                    return Some(empty_clip());
+            ClipData::Polygon { .. } | ClipData::Path { .. } => match data.outline(size) {
+                Some((path, rule)) => shape_or_path(path, rule),
+                None => empty_clip(),
+            },
+        })
+    }
+}
+
+impl ClipData {
+    /// The outline of a polygon or a free path for a box of `size`. `None` when
+    /// there is nothing valid to draw, and for the other kinds.
+    fn outline(&self, size: Size) -> Option<(Path, FillRule)> {
+        match self {
+            Self::Polygon { points, rule } => {
+                if points.len() < 3 || !size.width.is_finite() || !size.height.is_finite() {
+                    return None;
                 }
                 let mut path = Path::new();
                 for (i, &(x, y)) in points.iter().enumerate() {
                     let px = resolve_len(x, size.width);
                     let py = resolve_len(y, size.height);
                     if !px.is_finite() || !py.is_finite() {
-                        return Some(empty_clip());
+                        return None;
                     }
                     let p = Point::new(px, py);
                     if i == 0 {
@@ -320,24 +380,46 @@ impl ClipShape {
                     }
                 }
                 path.close();
-                if let Some(shape) = path.as_shape() {
-                    ResolvedClip::Shape(shape)
-                } else {
-                    ResolvedClip::Path(path, *rule)
-                }
+                Some((path, *rule))
             }
-            ClipData::Path { build, rule } => {
+            Self::Path { build, rule } => {
                 let path = (build.0)(size);
-                if path.is_empty() || !path_is_finite(&path) {
-                    empty_clip()
-                } else if let Some(shape) = path.as_shape() {
-                    ResolvedClip::Shape(shape)
-                } else {
-                    ResolvedClip::Path(path, *rule)
-                }
+                (!path.is_empty() && path_is_finite(&path)).then_some((path, *rule))
             }
-        })
+            Self::Circle { .. } | Self::Ellipse { .. } | Self::Inset { .. } => None,
+        }
     }
+}
+
+fn shape_or_path(path: Path, rule: FillRule) -> ResolvedClip {
+    match path.as_shape() {
+        Some(shape) => ResolvedClip::Shape(shape),
+        None => ResolvedClip::Path(path, rule),
+    }
+}
+
+impl ResolvedClip {
+    fn moved(self, by: Point) -> Self {
+        match self {
+            Self::Shape(mut shape) => {
+                shape.rect = shape.rect.translate(by);
+                Self::Shape(shape)
+            }
+            Self::Path(path, rule) => Self::Path(
+                crate::paint::transform_path(&path, Affine::translate(by.x, by.y)),
+                rule,
+            ),
+        }
+    }
+}
+
+fn is_circle(shape: &Shape) -> bool {
+    let r = shape.radii.top_left;
+    let diameter = |side: f32| (side - 2.0 * r).abs() <= 1e-3;
+    r > 0.0
+        && shape.radii == Corners::new(r, r, r, r)
+        && diameter(shape.rect.width)
+        && diameter(shape.rect.height)
 }
 
 fn empty_clip() -> ResolvedClip {

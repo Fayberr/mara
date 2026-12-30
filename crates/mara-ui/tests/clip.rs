@@ -374,10 +374,10 @@ fn scale_125_aligns_circle_and_inset_to_device_edges() {
     );
     let layers = clip_layers(&ui);
     assert_eq!(layers.len(), 2);
-    // Logical 10..90 at 1.25 -> snapped 13..113 (100x100 physical px), radius 50.
+    // A circle follows the exact box: logical 10..90 at 1.25 is 12.5..112.5.
     match layers[0].1.as_ref() {
         Some(Clip::Shape(s)) => {
-            assert_eq!(s.rect, Rect::new(13.0, 13.0, 100.0, 100.0));
+            assert_eq!(s.rect, Rect::new(12.5, 12.5, 100.0, 100.0));
             assert_eq!(s.radii, Corners::from(50.0));
         }
         other => panic!("expected fast circle shape, got {other:?}"),

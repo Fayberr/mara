@@ -1,6 +1,7 @@
 //! Style properties: what elements declare and what layout and paint read.
 
 mod clip;
+mod clip_place;
 mod computed;
 mod parts;
 mod shared;

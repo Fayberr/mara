@@ -81,7 +81,7 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
     layer
 }
 
-pub(super) fn transform_path(path: &Path, m: Affine) -> Path {
+pub(crate) fn transform_path(path: &Path, m: Affine) -> Path {
     let t = |p| m.transform_point(p);
     let mut out = Path::new();
     for verb in path.verbs() {

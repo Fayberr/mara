@@ -17,6 +17,7 @@ mod video;
 pub use canvas::Painter;
 pub(crate) use fragment::Fragment;
 pub(crate) use geom::{as_affine, local_transform, project_rect};
+pub(crate) use layers::transform_path;
 
 use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
@@ -26,7 +27,7 @@ use crate::text::TextSystem;
 use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
 use geom::{physical_affine, physical_homography};
-use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer, transform_path};
+use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer};
 use mara_scene::{Clip, FillRule, Filter, Layer, Op, Path, RectOp, Scene, Shape};
 use mara_types::{Affine, Color, Corners, Homography, Insets, Point, Rect, Size};
 use popup::PopupRoot;
@@ -573,8 +574,29 @@ impl Walker<'_> {
                 .rect
                 .translate(Point::new(-place.shift.x, -place.shift.y));
             let size = Size::new(dev_rect.width / s, dev_rect.height / s);
-            c.resolve(size)
+            if place.moving {
+                return c.resolve(size);
+            }
+            // The layout box, seen from the painted one.
+            let at = geometry.rect;
+            let layout = Rect::new(
+                unscrolled.x - at.x / s,
+                unscrolled.y - at.y / s,
+                unscrolled.width,
+                unscrolled.height,
+            );
+            c.resolve_placed(size, layout)
         });
+        // Where the clip's own coordinates start: with the painted box, so that
+        // clicks follow what is seen.
+        let clip_origin = if place.moving {
+            rect.origin()
+        } else {
+            Point::new(
+                (geometry.rect.x - place.shift.x) / s,
+                (geometry.rect.y - place.shift.y) / s,
+            )
+        };
         let layered = needs_layer(style, has_backdrop) || projection.is_some();
         let has_own_clip = own_clip.is_some();
         let matrix = physical_affine(place.affine, s, !place.moving);
@@ -605,7 +627,7 @@ impl Walker<'_> {
                 } else {
                     place
                         .affine
-                        .transform_rect(local_bounds.translate(rect.origin()))
+                        .transform_rect(local_bounds.translate(clip_origin))
                 };
                 (Some(clip), dev_bounds, Some(win_bounds))
             }
@@ -681,11 +703,12 @@ impl Walker<'_> {
                 let geom = match resolved {
                     crate::style::ResolvedClip::Shape(shape) => {
                         let mut s = *shape;
-                        s.rect = s.rect.translate(rect.origin());
+                        s.rect = s.rect.translate(clip_origin);
                         HitClipGeom::Shape(s)
                     }
                     crate::style::ResolvedClip::Path(path, rule) => {
-                        let moved = transform_path(path, Affine::translate(rect.x, rect.y));
+                        let by = Affine::translate(clip_origin.x, clip_origin.y);
+                        let moved = transform_path(path, by);
                         HitClipGeom::Path(Arc::new(moved), *rule)
                     }
                 };
