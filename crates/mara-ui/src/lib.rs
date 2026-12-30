@@ -44,6 +44,7 @@ mod input;
 mod inspect;
 mod layout;
 mod leaf;
+mod list;
 #[cfg(feature = "native-view")]
 mod native_view;
 mod overlay;
@@ -70,6 +71,7 @@ pub use events::{Event, FocusExt, FocusHandle};
 pub use fonts::font_families;
 pub use inspect::{NodeInspect, NodeKindInfo, TextLayoutInfo, TextLineInfo};
 pub use leaf::{Leaf, LeafCx, leaf};
+pub use list::{ListExt, ListSignal};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::Painter;
 pub use port::{
@@ -129,6 +131,7 @@ pub mod prelude {
     };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
+    pub use crate::{ListExt, ListSignal};
     pub use crate::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
     pub use crate::{RichText, Span, SpanStyle, TextStyle, TextWrap, WrapStyle};
     pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};

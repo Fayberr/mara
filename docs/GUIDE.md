@@ -913,6 +913,19 @@ fn main() -> mara::Result<()> {
 
 Use `.children(...)` for static iterators, `each(items, key, view)` for dynamic lists, and `virtual_list(items, estimated_height, key, view)` for large scrolling lists. Both `each` and `virtual_list` match items by key and hand each row its own `Scope` and `Signal<T>`. On a `virtual_list`, use `.reset_on(source)` to reset row heights and scroll position when switching datasets (such as chat channels), and `ScrollHandle::jump_to`, `jump_to_start`, and `jump_to_end` when you want an instant jump instead of a glide.
 
+Use `cx.list_signal(items)` when a long list changes a few rows at a time. Both list views can use its changes directly. For example, an app that already knows the index of the selected message can edit it in place:
+
+```rust
+let messages = cx.list_signal(vec![(1, String::from("Hello"))]);
+let chat = virtual_list(messages, 32.0, |message| message.0, |_, message| {
+    text_rx(move || message.with(|message| message.1.clone()))
+});
+messages.push((2, String::from("See you soon")));
+messages.update_at(0, |message| message.1.push('!'));
+```
+
+Use a stable key such as a message ID in the view. For inserts and removes, use `insert` and `remove`. To put an item at a new final index, use `move_item`. Use `update` or `set` for wholesale edits such as sorting the list.
+
 ```rust
 //! Keyed dynamic lists with `each` and large lists with `virtual_list`.
 

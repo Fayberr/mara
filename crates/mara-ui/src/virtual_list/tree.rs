@@ -3,7 +3,7 @@
 
 use super::heights::Anchor;
 use super::view::{Seek, Window};
-use super::{Heights, RowAlign, Rows, ViewHook, VirtualSpec};
+use super::{HeightEdit, Heights, RowAlign, Rows, ViewHook, VirtualSpec};
 use crate::tree::{NodeId, NodeKind, Tree};
 use mara_types::Point;
 use std::cell::RefCell;
@@ -18,6 +18,7 @@ pub(crate) enum VirtualUpdate {
     /// The rows that follow belong to something else: start over.
     Reset,
     Rows(Vec<u64>),
+    Edit(Vec<HeightEdit>),
 }
 
 pub(crate) struct VirtualState {
@@ -102,7 +103,7 @@ impl Tree {
                 }
                 self.mark_layout(list);
             }
-            VirtualUpdate::Rows(ids) => {
+            update @ (VirtualUpdate::Rows(_) | VirtualUpdate::Edit(_)) => {
                 if !std::mem::take(&mut state.reset) && state.anchor.is_none() {
                     state.anchor = state.heights.anchor(
                         scroll,
@@ -112,7 +113,11 @@ impl Tree {
                         state.scale,
                     );
                 }
-                state.heights.set_rows(ids);
+                match update {
+                    VirtualUpdate::Rows(ids) => state.heights.set_rows(ids),
+                    VirtualUpdate::Edit(edits) => state.heights.edit(edits),
+                    _ => unreachable!(),
+                }
                 state.stale = true;
                 self.mark_layout(list);
             }
@@ -189,7 +194,10 @@ impl Tree {
             state.stale = false;
             state.mounted = range.clone();
             if let Some(source) = state.source.clone() {
-                source.borrow_mut().mount(range);
+                let gone = source.borrow_mut().mount(range);
+                for scope in gone {
+                    scope.dispose();
+                }
                 changed = true;
             }
         }

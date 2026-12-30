@@ -2,8 +2,10 @@
 
 mod basic;
 mod control;
+mod each;
 mod rich;
 
 pub use basic::*;
 pub use control::*;
+pub use each::each;
 pub use rich::*;

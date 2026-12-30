@@ -21,6 +21,15 @@ const SPARES: usize = 32;
 /// Sums of heights are this far off at most.
 const SLACK: f64 = 0.01;
 
+/// Order changes from the row source. Assignments come after the splices,
+/// so a moved row can take its measured height with it.
+pub(crate) enum HeightEdit {
+    Insert(usize),
+    Remove(usize),
+    Set(usize, u64),
+    Forget(u64),
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Heights {
     estimate: f32,
@@ -66,8 +75,13 @@ impl Heights {
             .map(|id| self.measured.get(id).copied().unwrap_or(self.estimate))
             .collect();
         self.ids = ids;
+        self.rebuild();
+    }
+
+    fn rebuild(&mut self) {
         let n = self.ids.len();
-        self.sums = vec![0.0; n + 1];
+        self.sums.clear();
+        self.sums.resize(n + 1, 0.0);
         for i in 1..=n {
             self.sums[i] += f64::from(self.height[i - 1]);
             let parent = i + (i.isolate_lowest_one());
@@ -78,12 +92,60 @@ impl Heights {
         }
     }
 
+    pub fn edit(&mut self, edits: Vec<HeightEdit>) {
+        if self.sums.is_empty() {
+            self.sums.push(0.0);
+        }
+        let mut rebuild = false;
+        for edit in edits {
+            match edit {
+                HeightEdit::Insert(index) => {
+                    self.ids.insert(index, 0);
+                    self.height.insert(index, self.estimate);
+                    rebuild |= index + 1 != self.len();
+                    if !rebuild {
+                        let end = self.len();
+                        let prev = self.top(end - 1) - self.top(end - end.isolate_lowest_one());
+                        self.sums.push(prev + f64::from(self.estimate));
+                    }
+                }
+                HeightEdit::Remove(index) => {
+                    self.ids.remove(index);
+                    self.height.remove(index);
+                    rebuild |= index != self.len();
+                    if !rebuild {
+                        self.sums.pop();
+                    }
+                }
+                HeightEdit::Set(index, id) => {
+                    self.ids[index] = id;
+                    let height = self.measured.get(&id).copied().unwrap_or(self.estimate);
+                    if rebuild {
+                        self.height[index] = height;
+                    } else {
+                        self.change_height(index, height);
+                    }
+                }
+                HeightEdit::Forget(id) => {
+                    self.measured.remove(&id);
+                }
+            }
+        }
+        if rebuild {
+            self.rebuild();
+        }
+    }
+
     /// Records the measured height of a row. Returns whether it changed.
     pub fn set(&mut self, index: usize, height: f32) -> bool {
         let Some(&id) = self.ids.get(index) else {
             return false;
         };
         self.measured.insert(id, height);
+        self.change_height(index, height)
+    }
+
+    fn change_height(&mut self, index: usize, height: f32) -> bool {
         let change = f64::from(height) - f64::from(self.height[index]);
         if change == 0.0 {
             return false;
