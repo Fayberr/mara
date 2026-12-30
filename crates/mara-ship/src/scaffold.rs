@@ -201,12 +201,12 @@ fn counter_updates_and_passes_lint() {{
     Ok(())
 }
 
-/// The script Mara's own repository links with, so that the two cannot drift apart.
-#[cfg(unix)]
 /// The dependencies a new app builds unoptimized in debug. The workspace `Cargo.toml` and the guide
 /// hold the same list, which a test checks.
 const DEV_PACKAGES: &str = include_str!("dev-packages.toml");
 
+/// The script Mara's own repository links with, so that the two cannot drift apart.
+#[cfg(unix)]
 const LINKER: &str = include_str!("../../../scripts/linker");
 
 fn write_cargo_config(dir: &Path) -> Result<(), String> {
