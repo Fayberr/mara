@@ -792,6 +792,15 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** passing a signal to `.bg(sig)` instead of `.bg_rx(sig)`. Mara has no blanket conversion from signals to static setter types. Also, `border(w, c)` takes two arguments, while `border_rx` takes a tuple `(f32, Color)`.
 
+### Gradients
+
+`linear_gradient`, `radial_gradient`, and `conic_gradient` work everywhere a `Background` is accepted (backgrounds, `text_fill`, `text_stroke`, `mask`, `canvas` fills, and `span(...).fill(...)`). Stops can be evenly spaced colors, `(share, Color)` pairs (0 to 1), or `(Length, Color)` pairs mixing logical pixels (`px(...)`) and percentages (`pct(...)`).
+
+- **Radial shape and size:** `.circle()` or `.ellipse()`, `.at(x, y)` in logical pixels or `pct(...)`, `.extent(RadialExtent::{ClosestSide, FarthestSide, ClosestCorner, FarthestCorner})`, `.circle_radius(r)`, or `.radii(rx, ry)`.
+- **Conic center:** `.at(x, y)` moves the center; the start angle stays in CSS degrees (0 points up).
+- **Repeat and reflect:** `.repeat()` and `.reflect()` work on linear, radial, and conic gradients. Hard edges on repeating gradients are smoothed analytically at any scale.
+- **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)` (taking a `Length` such as `pct(25.0)` or `px(40.0)`). Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
+
 ## Theme
 
 `Theme` is a plain struct of colors, radii, spacing, type scale, control heights, motion timings, and font list. Widgets read it from context via `use_theme()`. Put `themed(theme, ...)` at the root (or call `provide_theme(Theme::light())` once) so switching the signal restyles every widget in place.

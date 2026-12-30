@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 163, missing 127, not tested 8, together 298.**
+**Works 169, missing 121, not tested 8, together 298.**
 
 ## Text
 
@@ -176,18 +176,18 @@ Cases: `crates/mara-visuals/src/cases/gradients.rs`
 | Linear, any angle | works | `linear-gradient` |
 | Several stops, hard edges between colors | works | `gradients-stops` |
 | Circle gradient from the middle | works | `gradients-radial` |
-| Circle gradient with own center and size | missing | by hand with `leaf`, no simple call |
-| Oval gradient | missing | no call |
+| Circle gradient with own center and size | works | `gradients-radial-circle` |
+| Oval gradient | works | `gradients-radial-ellipse` |
 | Cone gradient | works | `gradients-conic`; hard edges not smoothed, as in the browser |
-| Cone gradient with own center | missing | by hand with `leaf`, no simple call |
-| Repeating gradients (stripes) | missing | by hand with `leaf`, no simple call |
+| Cone gradient with own center | works | `gradients-conic-center` |
+| Repeating gradients (stripes) | works | `gradients-repeating`, `gradients-repeating-scaled`; hard edges smoothed analytically, jagged in the browser |
 | Smooth color path (OKLCH) | works | `gradients-oklch` |
 | Fade to see-through without gray | works | `gradients-fade` |
-| Stops in pixels instead of shares | missing | only shares |
+| Stops in pixels instead of shares | works | `gradients-pixel-stops`, `gradients-pixel-stops-scaled` |
 | Several gradients layered | works | `gradients-layered`; by stacking |
 | Mesh gradient | missing | new for both renderers; the web only fakes it |
 | Focus off center, between two circles | missing | new for both renderers |
-| Other color paths, the long way around, midpoints | missing | only sRGB and OKLCH |
+| Other color paths, the long way around, midpoints | works | `gradients-color-paths`, `gradients-reuse-dark`; OKLab, linear sRGB, HSL, OKLCH/HSL hue directions and midpoints |
 
 ## Cutting and masking
 
