@@ -33,6 +33,8 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A box rotated by an odd angle differs between the two renderers by up to 36 of 255 levels in its four corner pixels.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
 - The graphics card renderer repaints scrolled areas instead of moving them.
+- In a rounded box with a border that cuts its content, a little of the content's color shows in the border at the corners. It is invisible with the theme's own borders and visible with a solid black one.
+- The graphics card renderer changed how it draws the edges of cut elements. That was tested with a software driver on Linux and only compiled for Direct3D 11.
 - A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
 - At a scale such as 1.25 a cut shape follows its box to whole pixels, so its outline can be up to half a pixel off.
 - Text at scale 1.25 can show a 1 px seam between selected lines (`paint/fragment.rs`).
