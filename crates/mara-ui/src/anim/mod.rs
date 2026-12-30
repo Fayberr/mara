@@ -45,6 +45,8 @@ pub enum Prop {
     BackdropBlur,
     Glass,
     Mask,
+    /// Clip shape (same kind, units, and point count interpolate; otherwise switches).
+    Clip,
     Width,
     Height,
     /// Width, height, their minimums and maximums, and the flex basis.

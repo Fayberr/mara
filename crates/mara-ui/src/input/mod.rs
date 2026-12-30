@@ -110,7 +110,7 @@ impl DisplayList {
             }
             let mut clip = item.clip;
             while let Some(c) = clip.and_then(|i| self.clips.get(i as usize)) {
-                if !c.shape.contains(c.inverse.transform_point(point)?) {
+                if !c.contains(c.inverse.transform_point(point)?) {
                     return None;
                 }
                 clip = c.parent;

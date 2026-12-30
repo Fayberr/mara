@@ -43,6 +43,7 @@ fields!(
     BackdropBlur,
     Glass,
     Mask,
+    Clip,
     Width,
     Height,
     MinWidth,
@@ -94,6 +95,7 @@ pub(crate) fn mask(prop: Prop) -> u64 {
         Prop::BackdropBlur => &[F::BackdropBlur],
         Prop::Glass => &[F::Glass],
         Prop::Mask => &[F::Mask],
+        Prop::Clip => &[F::Clip],
         Prop::Width => &[F::Width],
         Prop::Height => &[F::Height],
         Prop::Size => &[
@@ -249,7 +251,8 @@ impl Field {
             Self::BackdropFilter => p.backdrop_filters != q.backdrop_filters,
             Self::BackdropBlur => p.backdrop_blur != q.backdrop_blur,
             Self::Glass => p.glass != q.glass,
-            Self::Mask => p.mask != q.mask,
+            Self::Mask => p.mask() != q.mask(),
+            Self::Clip => p.clip() != q.clip(),
             Self::Width => l.size.width != m.size.width,
             Self::Height => l.size.height != m.size.height,
             Self::MinWidth => l.min_size.width != m.min_size.width,
@@ -328,9 +331,9 @@ impl Field {
                 ])
             }
             Self::Mask => p
-                .mask
-                .as_ref()
+                .mask()
                 .map_or_else(|| Value::colors([Color::WHITE]), Value::background),
+            Self::Clip => p.clip().map_or_else(Value::fixed, Value::clip),
             Self::Width => lengths([l.size.width.into_raw()]),
             Self::Height => lengths([l.size.height.into_raw()]),
             Self::MinWidth => lengths([l.min_size.width.into_raw()]),
@@ -436,7 +439,12 @@ impl Field {
             }
             Self::Mask => {
                 if let Some(mask) = v.to_background() {
-                    c.paint.mask = Some(mask);
+                    c.paint.set_mask(Some(mask));
+                }
+            }
+            Self::Clip => {
+                if let Some(clip) = v.to_clip() {
+                    c.paint.set_clip(Some(clip));
                 }
             }
             Self::Width => c.layout.size.width = dimension(v, 0),

@@ -77,9 +77,9 @@ pub use port::{
 };
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo};
 pub use style::{
-    Background, BorderColors, Filters, Gradient, HueArc, ImageFit, RadialExtent, Role, Shadow,
-    Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction, conic_gradient,
-    linear_gradient, radial_gradient, weight,
+    Background, BorderColors, ClipShape, Filters, Gradient, HueArc, ImageFit, RadialExtent, Role,
+    Shadow, Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
+    conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
     BoxAlign, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign, TextStyle, TextWrap,
@@ -95,9 +95,10 @@ pub use virtual_list::{RowAlign, RowsInView, virtual_list};
 #[cfg(unix)]
 pub use mara_scene::DmaBufPlane;
 pub use mara_scene::{
-    BlendMode, BorderStyle, ColorMatrix, ColorRange, Filter, Glass, Image, ImageId, LineCap,
-    LineJoin, Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor,
-    VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
+    BlendMode, BorderStyle, ColorMatrix, ColorRange, FillRule, Filter, Glass, Image, ImageId,
+    LineCap, LineJoin, Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke,
+    VideoColor, VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource,
+    VideoStats,
 };
 pub use mara_types::{
     ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest, DragResult,
@@ -111,16 +112,16 @@ pub mod prelude {
     pub use crate::TextStroke;
     pub use crate::font_families;
     pub use crate::{
-        Align, Background, BlendMode, BorderStyle, ClipboardImage, Color, Corners, CursorIcon,
-        DataDropEvent, DragData, DragRequest, DragResult, Edges, Element, Event, FileDropEvent,
-        Filter, Glass, HueArc, Image, ImageFit, ImageId, ImeEvent, Interactive, IntoElement,
-        Justify, Key, KeyCode, KeyEvent, Length, LineHeight, Modifiers, NodeId, Overflow, Point,
-        PointerButton, PointerType, Position, RadialExtent, Rect, Role, Shadow, Shadows, SharedStr,
-        Size, StateStyle, Styled, TextAlign, TouchAction, Tracks, Transform3d, Ui, UiConfig,
-        WheelDelta, auto, canvas, column, conic_gradient, divider, dynamic, each, fr, grid,
-        grid_span, image, image_rx, inline, linear_gradient, path, pct, px, radial_gradient,
-        rich_text, rich_text_rx, row, show, show_else, spacer, span, stack, svg_path, text,
-        text_rx, video, video_rx, weight,
+        Align, Background, BlendMode, BorderStyle, ClipShape, ClipboardImage, Color, Corners,
+        CursorIcon, DataDropEvent, DragData, DragRequest, DragResult, Edges, Element, Event,
+        FileDropEvent, FillRule, Filter, Glass, HueArc, Image, ImageFit, ImageId, ImeEvent,
+        Interactive, IntoElement, Justify, Key, KeyCode, KeyEvent, Length, LineHeight, Modifiers,
+        NodeId, Overflow, Point, PointerButton, PointerType, Position, RadialExtent, Rect, Role,
+        Shadow, Shadows, SharedStr, Size, StateStyle, Styled, TextAlign, TouchAction, Tracks,
+        Transform3d, Ui, UiConfig, WheelDelta, auto, canvas, column, conic_gradient, divider,
+        dynamic, each, fr, grid, grid_span, image, image_rx, inline, linear_gradient, path, pct,
+        px, radial_gradient, rich_text, rich_text_rx, row, show, show_else, spacer, span, stack,
+        svg_path, text, text_rx, video, video_rx, weight,
     };
     pub use crate::{
         Animated, Ease, FocusExt, FocusHandle, Keyframes, Prop, Spring, Timing, Transition,

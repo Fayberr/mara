@@ -1,10 +1,12 @@
 //! Style values as lists of numbers, so that one kind of animation fits all.
 
 use crate::style::{
-    Background, Gradient, GradientKind, GradientSpace, HueArc, Shadow, Shadows, Stops, StopsData,
+    Background, ClipData, ClipShape, Gradient, GradientKind, GradientSpace, HueArc, Shadow,
+    Shadows, Stops, StopsData,
 };
-use mara_scene::{ExtendMode, Filter, GradientStop};
-use mara_types::{Color, Point};
+use crate::units::{Edges, Length};
+use mara_scene::{ExtendMode, FillRule, Filter, GradientStop};
+use mara_types::{Color, Corners, Point};
 use std::sync::Arc;
 
 /// The unit of one length.
@@ -25,6 +27,28 @@ pub(crate) enum FilterKind {
     Grayscale,
     Invert,
     DropShadow,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ClipAnim {
+    Circle {
+        radius: Unit,
+        cx: Unit,
+        cy: Unit,
+    },
+    Ellipse {
+        rx: Unit,
+        ry: Unit,
+        cx: Unit,
+        cy: Unit,
+    },
+    Inset {
+        edges: [Unit; 4],
+    },
+    Polygon {
+        units: Vec<(Unit, Unit)>,
+        rule: FillRule,
+    },
 }
 
 /// What the numbers of a [`Value`] mean.
@@ -48,6 +72,7 @@ pub(crate) enum Shape {
     /// Whether each shadow is inset.
     Shadows(Vec<bool>),
     Filters(Vec<FilterKind>),
+    Clip(ClipAnim),
     /// Something that cannot be blended, such as an image.
     Fixed,
 }
@@ -103,11 +128,156 @@ impl Value {
     /// Numbers clamped to what the shape allows: springs overshoot.
     pub fn clamped(&self, i: usize) -> f32 {
         let v = self.n[i];
-        match self.shape {
+        match &self.shape {
             Shape::Sizes => v.max(0.0),
             Shape::Opacity => v.clamp(0.0, 1.0),
+            Shape::Clip(ClipAnim::Circle { .. }) if i == 0 => v.max(0.0),
+            Shape::Clip(ClipAnim::Ellipse { .. }) if i < 2 => v.max(0.0),
+            Shape::Clip(ClipAnim::Inset { .. }) if (4..8).contains(&i) => v.max(0.0),
+            Shape::Clip(ClipAnim::Inset { .. }) if i == 8 => v.clamp(0.0, 1.0),
             _ => v,
         }
+    }
+
+    pub fn clip(clip: &ClipShape) -> Self {
+        let Some(data) = clip.0.as_deref() else {
+            return Self::fixed();
+        };
+        let len_pair = |l: Length| match l {
+            Length::Px(v) => (Unit::Px, v),
+            Length::Pct(v) => (Unit::Pct, v),
+            Length::Auto | Length::Fr(_) => (Unit::Auto, 0.0),
+        };
+        match data {
+            ClipData::Circle {
+                radius,
+                center: (cx, cy),
+            } => {
+                let (ru, rv) = len_pair(*radius);
+                let (xu, xv) = len_pair(*cx);
+                let (yu, yv) = len_pair(*cy);
+                Self {
+                    shape: Shape::Clip(ClipAnim::Circle {
+                        radius: ru,
+                        cx: xu,
+                        cy: yu,
+                    }),
+                    n: vec![rv, xv, yv],
+                }
+            }
+            ClipData::Ellipse {
+                rx,
+                ry,
+                center: (cx, cy),
+            } => {
+                let (rxu, rxv) = len_pair(*rx);
+                let (ryu, ryv) = len_pair(*ry);
+                let (xu, xv) = len_pair(*cx);
+                let (yu, yv) = len_pair(*cy);
+                Self {
+                    shape: Shape::Clip(ClipAnim::Ellipse {
+                        rx: rxu,
+                        ry: ryu,
+                        cx: xu,
+                        cy: yu,
+                    }),
+                    n: vec![rxv, ryv, xv, yv],
+                }
+            }
+            ClipData::Inset {
+                edges,
+                radii,
+                smoothing,
+            } => {
+                let (tu, tv) = len_pair(edges.top);
+                let (ru, rv) = len_pair(edges.right);
+                let (bu, bv) = len_pair(edges.bottom);
+                let (lu, lv) = len_pair(edges.left);
+                Self {
+                    shape: Shape::Clip(ClipAnim::Inset {
+                        edges: [tu, ru, bu, lu],
+                    }),
+                    n: vec![
+                        tv,
+                        rv,
+                        bv,
+                        lv,
+                        radii.top_left,
+                        radii.top_right,
+                        radii.bottom_right,
+                        radii.bottom_left,
+                        *smoothing,
+                    ],
+                }
+            }
+            ClipData::Polygon { points, rule } => {
+                let mut units = Vec::with_capacity(points.len());
+                let mut n = Vec::with_capacity(points.len() * 2);
+                for &(x, y) in points.iter() {
+                    let (xu, xv) = len_pair(x);
+                    let (yu, yv) = len_pair(y);
+                    units.push((xu, yu));
+                    n.push(xv);
+                    n.push(yv);
+                }
+                Self {
+                    shape: Shape::Clip(ClipAnim::Polygon { units, rule: *rule }),
+                    n,
+                }
+            }
+            ClipData::Path { .. } => Self::fixed(),
+        }
+    }
+
+    pub fn to_clip(&self) -> Option<ClipShape> {
+        let Shape::Clip(kind) = &self.shape else {
+            return None;
+        };
+        let to_len = |u: Unit, v: f32| match u {
+            Unit::Px => Length::Px(v),
+            Unit::Pct => Length::Pct(v),
+            Unit::Auto => Length::Auto,
+        };
+        let data = match kind {
+            ClipAnim::Circle { radius, cx, cy } => ClipData::Circle {
+                radius: to_len(*radius, self.clamped(0)),
+                center: (to_len(*cx, self.n[1]), to_len(*cy, self.n[2])),
+            },
+            ClipAnim::Ellipse { rx, ry, cx, cy } => ClipData::Ellipse {
+                rx: to_len(*rx, self.clamped(0)),
+                ry: to_len(*ry, self.clamped(1)),
+                center: (to_len(*cx, self.n[2]), to_len(*cy, self.n[3])),
+            },
+            ClipAnim::Inset { edges } => ClipData::Inset {
+                edges: Edges {
+                    top: to_len(edges[0], self.n[0]),
+                    right: to_len(edges[1], self.n[1]),
+                    bottom: to_len(edges[2], self.n[2]),
+                    left: to_len(edges[3], self.n[3]),
+                },
+                radii: Corners::new(
+                    self.clamped(4),
+                    self.clamped(5),
+                    self.clamped(6),
+                    self.clamped(7),
+                ),
+                smoothing: self.clamped(8),
+            },
+            ClipAnim::Polygon { units, rule } => {
+                let points = units
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(xu, yu))| {
+                        (to_len(xu, self.n[i * 2]), to_len(yu, self.n[i * 2 + 1]))
+                    })
+                    .collect();
+                ClipData::Polygon {
+                    points,
+                    rule: *rule,
+                }
+            }
+        };
+        Some(ClipShape(Some(std::rc::Rc::new(data))))
     }
 
     pub fn background(bg: &Background) -> Self {

@@ -395,6 +395,9 @@ pub(crate) struct Tree {
     pub videos: FxHashSet<NodeId>,
     /// Only rich texts with filled spans.
     pub span_fills: FxHashMap<NodeId, Box<[Background]>>,
+    /// Cached device-space paths for nodes with path clips so CPU and GPU
+    /// mask caches keep hitting across frames.
+    pub clip_cache: FxHashMap<NodeId, Arc<mara_scene::Path>>,
     pub overlay_layer: NodeId,
     pub overlay_slots: u64,
     /// Screen areas overlays may leave the window into. Empty: none may.

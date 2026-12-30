@@ -4,6 +4,7 @@
 //! Row modes: `val` takes the type itself, `into` takes `impl Into<T>`, and
 //! `pair` takes two arguments (its twin takes a tuple).
 
+use super::ClipShape;
 use super::computed::Computed;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
@@ -433,7 +434,10 @@ style_table! {
     /// Refracting glass over what is behind the element.
     Glass: val glass / glass_rx Glass => |s, v| s.paint.glass = Some(v);
     /// Fade the element by the alpha of a gradient or image.
-    Mask: into mask / mask_rx Background => |s, v| s.paint.mask = Some(v);
+    Mask: into mask / mask_rx Background => |s, v| s.paint.set_mask(Some(v));
+    /// Cut the element and everything it draws to a shape (circle, ellipse,
+    /// inset with radii, polygon, or a function from size to path).
+    Clip: into clip / clip_rx ClipShape => |s, v| s.paint.set_clip(if v.is_none() { None } else { Some(v) });
 
     // Transforms (paint only, layout does not move)
 

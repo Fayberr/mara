@@ -122,11 +122,7 @@ impl Ui {
 
     fn in_clips(&self, mut clip: Option<u32>, at: Point) -> bool {
         while let Some(c) = clip.and_then(|i| self.display.clips.get(i as usize)) {
-            if !c
-                .inverse
-                .transform_point(at)
-                .is_some_and(|p| c.shape.contains(p))
-            {
+            if !c.inverse.transform_point(at).is_some_and(|p| c.contains(p)) {
                 return false;
             }
             clip = c.parent;

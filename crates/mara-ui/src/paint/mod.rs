@@ -26,10 +26,11 @@ use crate::text::TextSystem;
 use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
 use geom::{physical_affine, physical_homography};
-use layers::{ClipShape, effect_layer, filter_reach, needs_layer};
-use mara_scene::{Clip, Filter, Layer, Op, RectOp, Scene, Shape};
+use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer, transform_path};
+use mara_scene::{Clip, FillRule, Filter, Layer, Op, Path, RectOp, Scene, Shape};
 use mara_types::{Affine, Color, Corners, Homography, Insets, Point, Rect, Size};
 use popup::PopupRoot;
+use std::sync::Arc;
 use taffy::style::Overflow;
 
 /// One hittable box, in paint order.
@@ -46,11 +47,26 @@ pub(crate) struct HitItem {
     pub part: Option<BarPart>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
+pub(crate) enum HitClipGeom {
+    Shape(Shape),
+    Path(Arc<Path>, FillRule),
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct HitClip {
-    pub shape: Shape,
+    pub geom: HitClipGeom,
     pub inverse: Homography,
     pub parent: Option<u32>,
+}
+
+impl HitClip {
+    pub(crate) fn contains(&self, point: Point) -> bool {
+        match &self.geom {
+            HitClipGeom::Shape(shape) => shape.contains(point),
+            HitClipGeom::Path(path, rule) => path.contains(point, *rule),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -87,7 +103,7 @@ struct Place {
 /// A clip between a stacking context and a descendant with a `z_index`.
 #[derive(Clone, Copy)]
 struct PendingClip {
-    shape: ClipShape,
+    shape: PaddingClip,
     affine: Affine,
     border: Insets,
     outer: (Rect, Point),
@@ -169,7 +185,7 @@ pub(crate) fn paint(
         // The pointer may then be outside the window, where nothing of the
         // window's own content is.
         walker.display.clips.push(HitClip {
-            shape: Shape::rect(place.cull),
+            geom: HitClipGeom::Shape(Shape::rect(place.cull)),
             inverse: Homography::IDENTITY,
             parent: None,
         });
@@ -551,15 +567,64 @@ impl Walker<'_> {
         let hittable = visible && node.inherited.pointer_events;
         let reach = filter_reach(style);
         let has_backdrop = visible && style.has_backdrop();
+        let own_clip_def = style.clip().cloned();
+        let own_clip = own_clip_def.as_ref().and_then(|c| {
+            let dev_rect = geometry
+                .rect
+                .translate(Point::new(-place.shift.x, -place.shift.y));
+            let size = Size::new(dev_rect.width / s, dev_rect.height / s);
+            c.resolve(size)
+        });
         let layered = needs_layer(style, has_backdrop) || projection.is_some();
+        let has_own_clip = own_clip.is_some();
+        let matrix = physical_affine(place.affine, s, !place.moving);
+        let (own_dev_clip, own_clip_dev_bounds, own_clip_logical) = match &own_clip {
+            Some(resolved) => {
+                let dev_rect = geometry
+                    .rect
+                    .translate(Point::new(-place.shift.x, -place.shift.y));
+                let to_device = matrix * Affine::new(s, 0.0, 0.0, s, dev_rect.x, dev_rect.y);
+                let reuse = self.tree.clip_cache.get(&id);
+                let (clip, dev_bounds) = device_clip(resolved, to_device, reuse);
+                match &clip {
+                    Clip::Path(arc, _) => {
+                        self.tree.clip_cache.insert(id, arc.clone());
+                    }
+                    Clip::Shape(_) => {
+                        self.tree.clip_cache.remove(&id);
+                    }
+                }
+                let local_bounds = match resolved {
+                    crate::style::ResolvedClip::Shape(shape) => shape.rect,
+                    crate::style::ResolvedClip::Path(path, _) => {
+                        path.bounds().unwrap_or(Rect::ZERO)
+                    }
+                };
+                let win_bounds = if local_bounds.is_empty() {
+                    Rect::ZERO
+                } else {
+                    place
+                        .affine
+                        .transform_rect(local_bounds.translate(rect.origin()))
+                };
+                (Some(clip), dev_bounds, Some(win_bounds))
+            }
+            None => (None, Rect::ZERO, None),
+        };
+        let node = self.tree.nodes.get_mut(id)?;
 
         let content = geometry.content.translate(lag);
         let bounds = visual_bounds(node, rect, content, system, s);
-        let on_screen = place
-            .affine
-            .transform_rect(bounds.outset(reach))
-            .intersect(place.cull)
-            .is_some();
+        let on_screen = match own_clip_logical {
+            Some(clip_bounds) if projection.is_none() => {
+                clip_bounds.intersect(place.cull).is_some()
+            }
+            _ => place
+                .affine
+                .transform_rect(bounds.outset(reach))
+                .intersect(place.cull)
+                .is_some(),
+        };
         // In the parent's space, after this node's own movement.
         let moved = move |area: Rect| {
             let area = match own_transform {
@@ -569,23 +634,33 @@ impl Walker<'_> {
             area.translate(shift)
         };
         // Nothing inside a clipping box can show outside it.
-        if !on_screen && clipping && !has_backdrop {
-            let reach = moved(bounds.outset(reach));
+        if !on_screen && (clipping || has_own_clip) && !has_backdrop {
+            let reach = moved(own_clip_logical.unwrap_or_else(|| bounds.outset(reach)));
             node.reach = Some(reach.translate(Point::new(-rect.x, -rect.y)));
             self.forget_subtree_leaves(id);
             return Some(reach);
         }
         // Children can add to this unless they are clipped to the box.
-        let mut covered = Some(bounds.outset(reach));
+        let mut covered = Some(match own_clip_logical {
+            Some(clip_bounds) if projection.is_none() => clip_bounds,
+            _ => bounds.outset(reach),
+        });
 
-        let layer = layered.then(|| {
+        let layer = (layered || has_own_clip).then(|| {
             let area = if place.affine == Affine::IDENTITY {
                 geom::snap_rect(unscrolled, s).translate(Point::new(-place.shift.x, -place.shift.y))
             } else {
                 geom::snap_rect(place.affine.transform_rect(rect), s)
             };
-            let mut layer = effect_layer(&node.computed.paint, area, s, has_backdrop);
+            let mut layer = if layered {
+                effect_layer(&node.computed.paint, area, s, has_backdrop)
+            } else {
+                Layer::new(own_clip_dev_bounds)
+            };
             layer.projection = projection.map(|p| physical_homography(p, s));
+            if let Some(clip) = own_dev_clip {
+                layer.clip = Some(clip);
+            }
             layer
         });
         let (scroll, scroll_max) = (node.scroll, node.scroll_max);
@@ -596,9 +671,37 @@ impl Walker<'_> {
             layout.border.left,
         );
         let clip_shape =
-            clipping.then(|| ClipShape::padding_box(rect, border, &node.computed.paint));
+            clipping.then(|| PaddingClip::padding_box(rect, border, &node.computed.paint));
         let layer_start = layer.map(|layer| self.open(layer));
         let videos_start = self.videos.len();
+        let saved_clip = place.clip;
+        let saved_cull = place.cull;
+        if let Some(resolved) = &own_clip {
+            if let Some(inverse) = place.hit.inverse() {
+                let geom = match resolved {
+                    crate::style::ResolvedClip::Shape(shape) => {
+                        let mut s = *shape;
+                        s.rect = s.rect.translate(rect.origin());
+                        HitClipGeom::Shape(s)
+                    }
+                    crate::style::ResolvedClip::Path(path, rule) => {
+                        let moved = transform_path(path, Affine::translate(rect.x, rect.y));
+                        HitClipGeom::Path(Arc::new(moved), *rule)
+                    }
+                };
+                self.display.clips.push(HitClip {
+                    geom,
+                    inverse,
+                    parent: place.clip,
+                });
+                place.clip = Some(self.display.clips.len() as u32 - 1);
+            }
+            if let Some(clip_bounds) = own_clip_logical
+                && projection.is_none()
+            {
+                place.cull = place.cull.intersect(clip_bounds).unwrap_or(Rect::ZERO);
+            }
+        }
 
         if visible && on_screen {
             let occluded = self.tree.leaf.window_occluded;
@@ -713,7 +816,11 @@ impl Walker<'_> {
             if let Some(shape) = clip_shape {
                 if let Some(inverse) = place.hit.inverse() {
                     self.display.clips.push(HitClip {
-                        shape: Shape::new(shape.rect, shape.radii, shape.smoothing),
+                        geom: HitClipGeom::Shape(Shape::new(
+                            shape.rect,
+                            shape.radii,
+                            shape.smoothing,
+                        )),
                         inverse,
                         parent: place.clip,
                     });
@@ -748,7 +855,12 @@ impl Walker<'_> {
                     below = below.zip(inner).map(|(a, b)| a.union(b));
                 }
                 below
-            } else if layered || transformed || z_index.is_some() || id == self.tree.root {
+            } else if layered
+                || has_own_clip
+                || transformed
+                || z_index.is_some()
+                || id == self.tree.root
+            {
                 self.context(&children, inside)
             } else {
                 let mut below = Some(Rect::ZERO);
@@ -758,7 +870,7 @@ impl Walker<'_> {
                 }
                 below
             };
-            if !clipping {
+            if !clipping && !has_own_clip {
                 covered = covered.zip(below).map(|(a, b)| a.union(b));
             }
             if let Some((at, area)) = clip_start {
@@ -778,10 +890,29 @@ impl Walker<'_> {
             self.scrollbars(id, (rect, unscrolled), place);
         }
 
+        place.clip = saved_clip;
+        place.cull = saved_cull;
+
         if let Some(at) = layer_start {
             let inner = self.drawn.pop().unwrap_or(Rect::ZERO);
+            if !layered {
+                if self.ops.len() == at + 1 || own_clip_dev_bounds.is_empty() {
+                    self.ops.truncate(at);
+                    self.videos.truncate(videos_start);
+                    return self.remember(id, covered.map(moved), rect);
+                }
+                let shown = own_clip_logical
+                    .and_then(|c| inner.intersect(c))
+                    .unwrap_or(Rect::ZERO);
+                self.ops.push(Op::PopLayer);
+                self.add(shown);
+                return self.remember(id, covered.map(moved), rect);
+            }
             // A backdrop effect shows even with nothing drawn on top.
-            if opacity <= 0.0 || (self.ops.len() == at + 1 && !has_backdrop) {
+            if opacity <= 0.0
+                || (self.ops.len() == at + 1 && !has_backdrop)
+                || (has_own_clip && own_clip_dev_bounds.is_empty())
+            {
                 self.ops.truncate(at);
                 // Nothing of it shows, so its videos need no pictures.
                 self.videos.truncate(videos_start);
@@ -797,17 +928,22 @@ impl Walker<'_> {
             }
             // Edges that are whole pixels but for float error must stay so, or a
             // scrolled layer would grow and shrink by one.
-            let device = Rect::from_ltrb(
+            let mut device = Rect::from_ltrb(
                 (area.x * s + 1.0 / 64.0).floor(),
                 (area.y * s + 1.0 / 64.0).floor(),
                 (area.right() * s - 1.0 / 64.0).ceil(),
                 (area.bottom() * s - 1.0 / 64.0).ceil(),
             );
+            if has_own_clip && projection.is_none() && reach == 0.0 {
+                device = device.intersect(own_clip_dev_bounds).unwrap_or(Rect::ZERO);
+            }
             let mut shown = area;
             if let Some(Op::PushLayer(layer)) = self.ops.get_mut(at) {
                 layer.bounds = if area.is_empty() { Rect::ZERO } else { device };
                 if let Some(matrix) = projection {
                     shown = project_rect(matrix, area, EVERYWHERE);
+                } else if let Some(clip_bounds) = own_clip_logical {
+                    shown = area.intersect(clip_bounds).unwrap_or(Rect::ZERO);
                 }
             }
             self.ops.push(Op::PopLayer);

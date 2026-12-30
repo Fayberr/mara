@@ -1,0 +1,365 @@
+//! Geometric clipping shapes resolved against an element's border box.
+
+use crate::units::{Edges, Length, pct};
+use mara_scene::{FillRule, Path, Shape};
+use mara_types::{Corners, Point, Rect, Size};
+use std::fmt;
+use std::rc::Rc;
+
+const K_CIRCLE: f32 = 0.552_284_8;
+
+/// A shape builder closure from an element's logical border-box size to a path.
+pub(crate) struct ClipPathFn(pub(crate) Box<dyn Fn(Size) -> Path + 'static>);
+
+impl fmt::Debug for ClipPathFn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<clip path>")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ClipData {
+    Circle {
+        radius: Length,
+        center: (Length, Length),
+    },
+    Ellipse {
+        rx: Length,
+        ry: Length,
+        center: (Length, Length),
+    },
+    Inset {
+        edges: Edges,
+        radii: Corners,
+        smoothing: f32,
+    },
+    Polygon {
+        points: Rc<[(Length, Length)]>,
+        rule: FillRule,
+    },
+    Path {
+        build: Rc<ClipPathFn>,
+        rule: FillRule,
+    },
+}
+
+impl PartialEq for ClipPathFn {
+    fn eq(&self, _other: &Self) -> bool {
+        // Callers compare the wrapping Rc with ptr_eq.
+        false
+    }
+}
+
+/// An element's clip geometry, resolved against its border box size.
+///
+/// Use [`circle`](Self::circle), [`ellipse`](Self::ellipse),
+/// [`inset`](Self::inset), [`polygon`](Self::polygon), or [`path`](Self::path)
+/// and pass it to [`Styled::clip`](crate::Styled::clip) or
+/// [`Styled::clip_rx`](crate::Styled::clip_rx). Lengths may be logical pixels
+/// or [`pct`](crate::pct); negative insets and coordinates outside the box
+/// expand the clipped region beyond the element's edges.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let avatar = row().size(64.0).clip(ClipShape::circle(pct(50.0)));
+/// let badge = row().size(80.0).clip(
+///     ClipShape::polygon([
+///         (pct(50.0), pct(0.0)),
+///         (pct(100.0), pct(100.0)),
+///         (pct(0.0), pct(100.0)),
+///     ]),
+/// );
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct ClipShape(pub(crate) Option<Rc<ClipData>>);
+
+impl PartialEq for ClipShape {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                if Rc::ptr_eq(a, b) {
+                    return true;
+                }
+                match (&**a, &**b) {
+                    (
+                        ClipData::Path {
+                            build: f1,
+                            rule: r1,
+                        },
+                        ClipData::Path {
+                            build: f2,
+                            rule: r2,
+                        },
+                    ) => Rc::ptr_eq(f1, f2) && r1 == r2,
+                    _ => **a == **b,
+                }
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The resolved clip in an element's local logical coordinates (origin `0, 0`).
+#[derive(Clone, Debug)]
+pub(crate) enum ResolvedClip {
+    Shape(Shape),
+    Path(Path, FillRule),
+}
+
+impl ClipShape {
+    /// Removes any clip on the element.
+    pub const fn none() -> Self {
+        Self(None)
+    }
+
+    /// True when this represents no clip.
+    pub fn is_none(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// A circle centered on the box (`50%, 50%`). Percentage radii resolve
+    /// against `hypot(w, h) / sqrt(2)`, matching CSS `circle()`.
+    pub fn circle(radius: impl Into<Length>) -> Self {
+        Self(Some(Rc::new(ClipData::Circle {
+            radius: radius.into(),
+            center: (pct(50.0), pct(50.0)),
+        })))
+    }
+
+    /// An ellipse centered on the box (`50%, 50%`). Percentage radii resolve
+    /// against the box width and height respectively.
+    pub fn ellipse(rx: impl Into<Length>, ry: impl Into<Length>) -> Self {
+        Self(Some(Rc::new(ClipData::Ellipse {
+            rx: rx.into(),
+            ry: ry.into(),
+            center: (pct(50.0), pct(50.0)),
+        })))
+    }
+
+    /// A rectangle inset from the box edges. Negative values cut outside the box.
+    pub fn inset(edges: impl Into<Edges>) -> Self {
+        Self(Some(Rc::new(ClipData::Inset {
+            edges: edges.into(),
+            radii: Corners::ZERO,
+            smoothing: 0.0,
+        })))
+    }
+
+    /// A closed polygon whose vertices are `(x, y)` lengths relative to the box.
+    pub fn polygon<L1, L2>(points: impl IntoIterator<Item = (L1, L2)>) -> Self
+    where
+        L1: Into<Length>,
+        L2: Into<Length>,
+    {
+        let points: Rc<[(Length, Length)]> = points
+            .into_iter()
+            .map(|(x, y)| (x.into(), y.into()))
+            .collect();
+        Self(Some(Rc::new(ClipData::Polygon {
+            points,
+            rule: FillRule::NonZero,
+        })))
+    }
+
+    /// A free shape computed from the element's logical border-box size.
+    /// Axis-aligned rectangles and rounded rectangles automatically use the fast
+    /// analytic clip.
+    pub fn path(build: impl Fn(Size) -> Path + 'static) -> Self {
+        Self(Some(Rc::new(ClipData::Path {
+            build: Rc::new(ClipPathFn(Box::new(build))),
+            rule: FillRule::NonZero,
+        })))
+    }
+
+    /// Moves the center of a [`circle`](Self::circle) or [`ellipse`](Self::ellipse).
+    pub fn at(mut self, cx: impl Into<Length>, cy: impl Into<Length>) -> Self {
+        if let Some(rc) = self.0.as_mut() {
+            match Rc::make_mut(rc) {
+                ClipData::Circle { center, .. } | ClipData::Ellipse { center, .. } => {
+                    *center = (cx.into(), cy.into());
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Sets corner radii (in logical pixels) on an [`inset`](Self::inset) clip.
+    pub fn radius(mut self, radii: impl Into<Corners>) -> Self {
+        if let Some(rc) = self.0.as_mut()
+            && let ClipData::Inset { radii: out, .. } = Rc::make_mut(rc)
+        {
+            *out = radii.into();
+        }
+        self
+    }
+
+    /// Sets corner smoothing (`0.0` circular, `1.0` squircle) on an [`inset`](Self::inset) clip.
+    pub fn smoothing(mut self, smoothing: f32) -> Self {
+        if let Some(rc) = self.0.as_mut()
+            && let ClipData::Inset { smoothing: out, .. } = Rc::make_mut(rc)
+        {
+            *out = if smoothing.is_nan() {
+                0.0
+            } else {
+                smoothing.clamp(0.0, 1.0)
+            };
+        }
+        self
+    }
+
+    /// Sets the winding rule (`NonZero` or `EvenOdd`) for a [`polygon`](Self::polygon)
+    /// or [`path`](Self::path) clip. Use `EvenOdd` for shapes with holes.
+    pub fn fill_rule(mut self, rule: FillRule) -> Self {
+        if let Some(rc) = self.0.as_mut() {
+            match Rc::make_mut(rc) {
+                ClipData::Polygon { rule: out, .. } | ClipData::Path { rule: out, .. } => {
+                    *out = rule;
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Resolves this clip in local logical coordinates for a box of `size`.
+    pub(crate) fn resolve(&self, size: Size) -> Option<ResolvedClip> {
+        let data = self.0.as_deref()?;
+        Some(match data {
+            ClipData::Circle {
+                radius,
+                center: (cx, cy),
+            } => {
+                let ref_r = (size.width * size.width + size.height * size.height).sqrt()
+                    * std::f32::consts::FRAC_1_SQRT_2;
+                let r = resolve_len(*radius, ref_r).max(0.0);
+                let x = resolve_len(*cx, size.width);
+                let y = resolve_len(*cy, size.height);
+                if r <= 0.0 {
+                    ResolvedClip::Shape(Shape::rect(Rect::new(x, y, 0.0, 0.0)))
+                } else {
+                    ResolvedClip::Shape(Shape::rounded(
+                        Rect::new(x - r, y - r, 2.0 * r, 2.0 * r),
+                        r,
+                    ))
+                }
+            }
+            ClipData::Ellipse {
+                rx,
+                ry,
+                center: (cx, cy),
+            } => {
+                let rx = resolve_len(*rx, size.width).max(0.0);
+                let ry = resolve_len(*ry, size.height).max(0.0);
+                let x = resolve_len(*cx, size.width);
+                let y = resolve_len(*cy, size.height);
+                if rx <= 0.0 || ry <= 0.0 {
+                    ResolvedClip::Shape(Shape::rect(Rect::new(x, y, 0.0, 0.0)))
+                } else if (rx - ry).abs() <= 1e-4 {
+                    ResolvedClip::Shape(Shape::rounded(
+                        Rect::new(x - rx, y - ry, 2.0 * rx, 2.0 * ry),
+                        rx,
+                    ))
+                } else {
+                    ResolvedClip::Path(ellipse_path(x, y, rx, ry), FillRule::NonZero)
+                }
+            }
+            ClipData::Inset {
+                edges,
+                radii,
+                smoothing,
+            } => {
+                let top = resolve_len(edges.top, size.height);
+                let right = resolve_len(edges.right, size.width);
+                let bottom = resolve_len(edges.bottom, size.height);
+                let left = resolve_len(edges.left, size.width);
+                let w = size.width - left - right;
+                let h = size.height - top - bottom;
+                if w <= 0.0 || h <= 0.0 {
+                    ResolvedClip::Shape(Shape::rect(Rect::new(
+                        left + w * 0.5,
+                        top + h * 0.5,
+                        0.0,
+                        0.0,
+                    )))
+                } else {
+                    ResolvedClip::Shape(Shape::new(Rect::new(left, top, w, h), *radii, *smoothing))
+                }
+            }
+            ClipData::Polygon { points, rule } => {
+                if points.len() < 3 {
+                    return Some(ResolvedClip::Shape(Shape::rect(Rect::ZERO)));
+                }
+                let mut path = Path::new();
+                for (i, &(x, y)) in points.iter().enumerate() {
+                    let p = Point::new(resolve_len(x, size.width), resolve_len(y, size.height));
+                    if i == 0 {
+                        path.move_to(p);
+                    } else {
+                        path.line_to(p);
+                    }
+                }
+                path.close();
+                if let Some(shape) = path.as_shape() {
+                    ResolvedClip::Shape(shape)
+                } else {
+                    ResolvedClip::Path(path, *rule)
+                }
+            }
+            ClipData::Path { build, rule } => {
+                let path = (build.0)(size);
+                if path.is_empty() {
+                    ResolvedClip::Shape(Shape::rect(Rect::ZERO))
+                } else if let Some(shape) = path.as_shape() {
+                    ResolvedClip::Shape(shape)
+                } else {
+                    ResolvedClip::Path(path, *rule)
+                }
+            }
+        })
+    }
+}
+
+impl From<Option<ClipShape>> for ClipShape {
+    fn from(value: Option<ClipShape>) -> Self {
+        value.unwrap_or_default()
+    }
+}
+
+fn resolve_len(len: Length, extent: f32) -> f32 {
+    match len {
+        Length::Px(v) => v,
+        Length::Pct(p) => p * 0.01 * extent,
+        Length::Auto | Length::Fr(_) => 0.0,
+    }
+}
+
+fn ellipse_path(cx: f32, cy: f32, rx: f32, ry: f32) -> Path {
+    let kx = rx * K_CIRCLE;
+    let ky = ry * K_CIRCLE;
+    let mut path = Path::new();
+    path.move_to(Point::new(cx, cy - ry))
+        .cubic_to(
+            Point::new(cx + kx, cy - ry),
+            Point::new(cx + rx, cy - ky),
+            Point::new(cx + rx, cy),
+        )
+        .cubic_to(
+            Point::new(cx + rx, cy + ky),
+            Point::new(cx + kx, cy + ry),
+            Point::new(cx, cy + ry),
+        )
+        .cubic_to(
+            Point::new(cx - kx, cy + ry),
+            Point::new(cx - rx, cy + ky),
+            Point::new(cx - rx, cy),
+        )
+        .cubic_to(
+            Point::new(cx - rx, cy - ky),
+            Point::new(cx - kx, cy - ry),
+            Point::new(cx, cy - ry),
+        )
+        .close();
+    path
+}

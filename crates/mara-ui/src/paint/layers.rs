@@ -3,7 +3,7 @@
 use super::brush::brush_for;
 use super::fragment::{inner_radii, scale_corners};
 use super::geom::{physical_affine, snap_rect, snap_width};
-use crate::style::PaintStyle;
+use crate::style::{PaintStyle, ResolvedClip};
 use mara_scene::{
     Backdrop, Clip, FillRule, Filter, Glass, Layer, Mask, MaskMode, Path, PathVerb, Shape,
 };
@@ -46,7 +46,7 @@ pub(crate) fn needs_layer(style: &PaintStyle, backdrop: bool) -> bool {
         || style.blend != mara_scene::BlendMode::Normal
         || !style.filters.0.is_empty()
         || backdrop
-        || style.mask.is_some()
+        || style.mask().is_some()
 }
 
 /// The layer for a node's effects. `area` is its border box in device pixels.
@@ -76,8 +76,7 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
         layer.backdrop = Some(Arc::new(backdrop));
     }
     layer.mask = style
-        .mask
-        .as_ref()
+        .mask()
         .map(|mask| Mask::new(brush_for(mask, area, s), MaskMode::Alpha));
     layer
 }
@@ -99,13 +98,13 @@ pub(super) fn transform_path(path: &Path, m: Affine) -> Path {
 
 /// The shape content of an overflow container is cut to, in logical pixels.
 #[derive(Clone, Copy)]
-pub(crate) struct ClipShape {
+pub(crate) struct PaddingClip {
     pub rect: Rect,
     pub radii: Corners,
     pub smoothing: f32,
 }
 
-impl ClipShape {
+impl PaddingClip {
     /// The padding box of a node, following its rounded corners.
     pub fn padding_box(rect: Rect, border: Insets, style: &PaintStyle) -> Self {
         let radii = Shape::new(rect, style.radius, style.smoothing).normalized_radii();
@@ -150,5 +149,65 @@ impl ClipShape {
             layer.clip = Some(Clip::Path(Arc::new(path), FillRule::NonZero));
         }
         layer
+    }
+}
+
+/// Rounds a device rectangle outward to whole physical pixels so anti-aliased
+/// clip edges are never truncated.
+pub(crate) fn round_out(rect: Rect) -> Rect {
+    if rect.is_empty() {
+        return Rect::ZERO;
+    }
+    Rect::from_ltrb(
+        (rect.x + 1.0 / 64.0).floor(),
+        (rect.y + 1.0 / 64.0).floor(),
+        (rect.right() - 1.0 / 64.0).ceil(),
+        (rect.bottom() - 1.0 / 64.0).ceil(),
+    )
+}
+
+/// Converts a local logical [`ResolvedClip`] into a device-space [`Clip`] and
+/// its rounded-out integer device bounds.
+pub(crate) fn device_clip(
+    resolved: &ResolvedClip,
+    to_device: Affine,
+    reuse: Option<&Arc<Path>>,
+) -> (Clip, Rect) {
+    let [a, b, c, d, _, _] = to_device.0;
+    let axis_aligned = b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0;
+    let uniform = (a - d).abs() <= 1e-4;
+    match resolved {
+        ResolvedClip::Shape(shape) => {
+            if shape.rect.is_empty() {
+                return (Clip::Shape(Shape::rect(Rect::ZERO)), Rect::ZERO);
+            }
+            if axis_aligned && (uniform || shape.radii == Corners::ZERO) {
+                let rect = to_device.transform_rect(shape.rect);
+                let radii = if shape.radii == Corners::ZERO {
+                    Corners::ZERO
+                } else {
+                    scale_corners(shape.radii, a)
+                };
+                let dev = Shape::new(rect, radii, shape.smoothing);
+                (Clip::Shape(dev), round_out(rect))
+            } else {
+                let path = transform_path(&shape.to_path(), to_device);
+                let dev_bounds = path.bounds().map_or(Rect::ZERO, round_out);
+                let arc = reuse
+                    .filter(|p| ***p == path)
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(path));
+                (Clip::Path(arc, FillRule::NonZero), dev_bounds)
+            }
+        }
+        ResolvedClip::Path(path, rule) => {
+            let dev_path = transform_path(path, to_device);
+            let dev_bounds = dev_path.bounds().map_or(Rect::ZERO, round_out);
+            let arc = reuse
+                .filter(|p| ***p == dev_path)
+                .cloned()
+                .unwrap_or_else(|| Arc::new(dev_path));
+            (Clip::Path(arc, *rule), dev_bounds)
+        }
     }
 }

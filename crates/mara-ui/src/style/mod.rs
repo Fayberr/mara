@@ -1,11 +1,14 @@
 //! Style properties: what elements declare and what layout and paint read.
 
+mod clip;
 mod computed;
 mod parts;
 mod shared;
 mod table;
 mod types;
 
+pub use clip::ClipShape;
+pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
 pub use parts::StyleParts;
 pub(crate) use table::Setting;

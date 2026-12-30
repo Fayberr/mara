@@ -49,7 +49,10 @@ impl Ui {
         let mut clip = item.clip;
         while let Some(index) = clip {
             let item = self.display.clips.get(index as usize)?;
-            let shape = physical(item.shape, item.inverse.inverse()?, scale)?;
+            let crate::paint::HitClipGeom::Shape(raw) = &item.geom else {
+                return None;
+            };
+            let shape = physical(*raw, item.inverse.inverse()?, scale)?;
             visible = visible.intersect(shape.rect)?;
             if shape.radii != Corners::ZERO {
                 rounded_clips.push(shape);

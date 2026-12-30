@@ -1,5 +1,6 @@
 //! The result of applying an element's properties: what layout and paint read.
 
+use super::clip::ClipShape;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
@@ -56,6 +57,13 @@ impl Default for Computed {
     }
 }
 
+/// Paint properties set on few elements, boxed so common styles stay smaller.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RarePaint {
+    pub mask: Option<Background>,
+    pub clip: Option<ClipShape>,
+}
+
 /// Everything that changes pixels but not sizes.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PaintStyle {
@@ -72,7 +80,7 @@ pub(crate) struct PaintStyle {
     pub backdrop_filters: Filters,
     pub backdrop_blur: f32,
     pub glass: Option<Glass>,
-    pub mask: Option<Background>,
+    pub rare: Option<Box<RarePaint>>,
     pub translate: Point,
     pub scale: (f32, f32),
     /// Degrees, clockwise.
@@ -105,7 +113,7 @@ impl Default for PaintStyle {
             backdrop_filters: Filters::default(),
             backdrop_blur: 0.0,
             glass: None,
-            mask: None,
+            rare: None,
             translate: Point::ZERO,
             scale: (1.0, 1.0),
             rotate: 0.0,
@@ -133,6 +141,42 @@ impl PaintStyle {
 
     pub fn has_backdrop(&self) -> bool {
         self.backdrop_blur > 0.0 || !self.backdrop_filters.0.is_empty() || self.glass.is_some()
+    }
+
+    pub fn mask(&self) -> Option<&Background> {
+        self.rare.as_ref().and_then(|r| r.mask.as_ref())
+    }
+
+    pub fn clip(&self) -> Option<&ClipShape> {
+        self.rare.as_ref().and_then(|r| r.clip.as_ref())
+    }
+
+    pub fn set_mask(&mut self, mask: Option<Background>) {
+        match mask {
+            Some(mask) => self.rare.get_or_insert_with(Box::default).mask = Some(mask),
+            None => {
+                if let Some(rare) = self.rare.as_mut() {
+                    rare.mask = None;
+                    if rare.clip.is_none() {
+                        self.rare = None;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn set_clip(&mut self, clip: Option<ClipShape>) {
+        match clip {
+            Some(clip) => self.rare.get_or_insert_with(Box::default).clip = Some(clip),
+            None => {
+                if let Some(rare) = self.rare.as_mut() {
+                    rare.clip = None;
+                    if rare.mask.is_none() {
+                        self.rare = None;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -305,4 +349,22 @@ pub(crate) struct Meta {
     pub invalid_ranges: Vec<(usize, usize)>,
     /// What is copied for the whole element, when it is selected.
     pub copy_text: Option<SharedStr>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rare_paint_keeps_common_style_small() {
+        eprintln!(
+            "sizes: Node={} Computed={} PaintStyle={} Setting={} RarePaint={}",
+            std::mem::size_of::<crate::tree::Node>(),
+            std::mem::size_of::<Computed>(),
+            std::mem::size_of::<PaintStyle>(),
+            std::mem::size_of::<crate::style::Setting>(),
+            std::mem::size_of::<RarePaint>(),
+        );
+        assert_eq!(std::mem::size_of::<Option<Box<RarePaint>>>(), 8);
+    }
 }
