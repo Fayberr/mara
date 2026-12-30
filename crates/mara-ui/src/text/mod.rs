@@ -6,48 +6,138 @@ pub use mara_text::{
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
-use mara_text::Constraints;
+use mara_text::{Constraints, PlacedBox};
+use mara_types::Size;
+
+/// How many measurements a node remembers: the unlimited one, its narrowest
+/// and its width now.
+const ANSWERS: usize = 3;
+
+/// A measurement at one width limit.
+#[derive(Clone, Copy, Default)]
+struct Answer {
+    /// `f32::INFINITY` for no limit.
+    limit: f32,
+    size: Size,
+    baseline: f32,
+}
+
+/// Measurements made before, so that asking again breaks no lines.
+#[derive(Default)]
+struct Memo {
+    /// The most recently used last.
+    answers: [Answer; ANSWERS],
+    len: u8,
+    /// The same at every width.
+    min_content: f32,
+}
+
+impl Memo {
+    fn recall(&mut self, limit: f32) -> Option<Answer> {
+        let len = usize::from(self.len);
+        let answers = &mut self.answers[..len];
+        let at = answers.iter().position(|a| same_width(a.limit, limit))?;
+        answers[at..].rotate_left(1);
+        answers.last().copied()
+    }
+
+    /// Adds an answer for a limit that is not remembered yet.
+    fn record(&mut self, answer: Answer) {
+        let len = usize::from(self.len);
+        if len < ANSWERS {
+            self.answers[len] = answer;
+            self.len += 1;
+            return;
+        }
+        // The unlimited answer holds at every window size, so the oldest other goes.
+        let oldest = self.answers.iter().position(|a| a.limit.is_finite());
+        self.answers[oldest.unwrap_or(0)..].rotate_left(1);
+        self.answers[ANSWERS - 1] = answer;
+    }
+}
+
+/// The measurements of a paragraph at one width limit.
+pub(crate) struct Measured {
+    size: Size,
+    baseline: f32,
+    min_content: f32,
+    /// Only for text with inline boxes, whose places the lines say.
+    boxed: Option<TextLayout>,
+}
+
+impl Measured {
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    pub fn first_baseline(&self) -> f32 {
+        self.baseline
+    }
+
+    pub fn min_content_width(&self) -> f32 {
+        self.min_content
+    }
+
+    pub fn boxes(&self) -> &[PlacedBox] {
+        self.boxed.as_ref().map_or(&[], |layout| layout.boxes())
+    }
+}
 
 /// A text node's content and the one layout made of it.
 ///
 /// [`TextSystem`] has its own cache, but it is bounded; this one keeps the shaped
 /// paragraph of every node, however many there are, so that a new width only
 /// breaks its lines again.
+///
+/// Every node of the tree is as large as this, so it stays small.
 pub(crate) struct TextNode {
     pub content: RichText,
-    /// The layout and the width limit its lines are for.
-    held: Option<(Option<f32>, TextLayout)>,
+    layout: Option<TextLayout>,
+    /// The width limit the lines of `layout` are for, `f32::INFINITY` for none.
+    limit: f32,
     /// Whether the lines are the painted ones and not those of a measurement.
     fitted: bool,
+    /// Only for text whose lines move with the width. It must go whenever
+    /// `layout` does.
+    memo: Option<Box<Memo>>,
 }
 
-fn same_width(a: Option<f32>, b: Option<f32>) -> bool {
-    match (a, b) {
-        // Layout and paint derive the same width along different float paths.
-        (Some(a), Some(b)) => (a - b).abs() < 0.01,
-        (None, None) => true,
-        _ => false,
-    }
+fn same_width(a: f32, b: f32) -> bool {
+    // Layout and paint derive the same width along different float paths.
+    a == b || (a - b).abs() < 0.01
+}
+
+fn limit_of(max_width: Option<f32>) -> f32 {
+    max_width.filter(|w| !w.is_nan()).unwrap_or(f32::INFINITY)
 }
 
 impl TextNode {
     pub fn new(content: RichText) -> Self {
         Self {
             content,
-            held: None,
+            layout: None,
+            limit: f32::INFINITY,
             fitted: false,
+            memo: None,
         }
     }
 
     /// How many layouts the node holds.
     #[cfg(test)]
     fn retained(&self) -> usize {
-        usize::from(self.held.is_some())
+        usize::from(self.layout.is_some())
+    }
+
+    /// How many measurements the node remembers.
+    #[cfg(test)]
+    fn remembered(&self) -> usize {
+        self.memo.as_ref().map_or(0, |memo| usize::from(memo.len))
     }
 
     /// Forgets the shaped text, after the content, style or scale changed.
     pub fn invalidate(&mut self) {
-        self.held = None;
+        self.layout = None;
+        self.memo = None;
         self.fitted = false;
     }
 
@@ -61,10 +151,8 @@ impl TextNode {
 
     /// Forgets what was shaped for another scale or set of fonts.
     fn drop_stale(&mut self, system: &TextSystem, scale: f32) {
-        let stale = |(_, layout): &(Option<f32>, TextLayout)| {
-            layout.scale() != scale || !system.is_current(layout)
-        };
-        if self.held.as_ref().is_some_and(stale) {
+        let stale = |layout: &TextLayout| layout.scale() != scale || !system.is_current(layout);
+        if self.layout.as_ref().is_some_and(stale) {
             self.invalidate();
         }
     }
@@ -78,32 +166,69 @@ impl TextNode {
         scale: f32,
     ) -> &TextLayout {
         let constraints = Constraints { max_width, scale };
-        let next = match self.held.take() {
-            Some((limit, layout)) if same_width(limit, max_width) => (limit, layout),
-            Some((_, layout)) => {
+        let limit = limit_of(max_width);
+        let next = match self.layout.take() {
+            Some(layout) if same_width(self.limit, limit) => layout,
+            Some(layout) => {
                 self.fitted = false;
-                let layout = system.relayout(layout, &self.content, style, constraints);
-                (max_width, layout)
+                self.limit = limit;
+                system.relayout(layout, &self.content, style, constraints)
             }
             None => {
                 self.fitted = true;
-                let layout = system.layout(&self.content, style, constraints);
-                (max_width, layout)
+                self.limit = limit;
+                system.layout(&self.content, style, constraints)
             }
         };
-        &self.held.insert(next).1
+        self.layout.insert(next)
     }
 
-    /// Lays out with a width limit, for measuring.
+    /// Measures with a width limit.
     pub fn measure(
         &mut self,
         system: &mut TextSystem,
         style: &TextStyle,
         max_width: Option<f32>,
         scale: f32,
-    ) -> TextLayout {
+    ) -> Measured {
         self.drop_stale(system, scale);
-        self.lines_at(system, style, max_width, scale).clone()
+        let limit = limit_of(max_width);
+        // Places of inline boxes are not remembered.
+        let plain = self.content.boxes.is_empty();
+        if plain
+            && let Some(memo) = &mut self.memo
+            && let Some(answer) = memo.recall(limit)
+        {
+            return Measured {
+                size: answer.size,
+                baseline: answer.baseline,
+                min_content: memo.min_content,
+                boxed: None,
+            };
+        }
+        let layout = self.lines_at(system, style, max_width, scale);
+        let measured = Measured {
+            size: layout.size(),
+            baseline: layout.first_baseline(),
+            min_content: layout.min_content_width(),
+            boxed: (!plain).then(|| layout.clone()),
+        };
+        // A single line from the left serves other widths as it is, so there is
+        // nothing to save by remembering it.
+        let one_line = layout.lines().len() == 1
+            && !layout.is_rtl()
+            && !layout.is_truncated()
+            && matches!(style.align, TextAlign::Start | TextAlign::Left);
+        if plain && (self.memo.is_some() || !one_line) {
+            let memo = self.memo.get_or_insert_default();
+            memo.min_content = measured.min_content;
+            memo.record(Answer {
+                limit,
+                size: measured.size,
+                baseline: measured.baseline,
+            });
+        }
+        measured
     }
 
     /// The layout at another width, for a look at its lines. What the node holds
@@ -116,16 +241,16 @@ impl TextNode {
         scale: f32,
     ) -> TextLayout {
         let constraints = Constraints { max_width, scale };
-        match &self.held {
-            Some((limit, layout))
-                if same_width(*limit, max_width)
+        match &self.layout {
+            Some(layout)
+                if same_width(self.limit, limit_of(max_width))
                     && layout.scale() == scale
                     && system.is_current(layout) =>
             {
                 layout.clone()
             }
             // A copy is broken again, which shapes nothing.
-            Some((_, layout)) => system.relayout(layout.clone(), &self.content, style, constraints),
+            Some(layout) => system.relayout(layout.clone(), &self.content, style, constraints),
             None => system.layout(&self.content, style, constraints),
         }
     }
@@ -142,16 +267,15 @@ impl TextNode {
         scale: f32,
     ) -> TextLayout {
         self.drop_stale(system, scale);
-        let width = Some(width.max(0.0));
-        let layout = self.lines_at(system, style, width, scale).clone();
+        let layout = self.lines_at(system, style, Some(width.max(0.0)), scale);
+        let layout = layout.clone();
         self.fitted = true;
         layout
     }
 
     /// The layout last painted.
     pub fn shown(&self) -> Option<&TextLayout> {
-        let held = self.held.as_ref().filter(|_| self.fitted);
-        held.map(|(_, layout)| layout)
+        self.layout.as_ref().filter(|_| self.fitted)
     }
 }
 
