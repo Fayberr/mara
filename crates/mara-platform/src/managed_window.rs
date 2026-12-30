@@ -52,6 +52,7 @@ pub(crate) struct ManagedWindow {
     pub(crate) dragging_files: bool,
     pub(crate) pending_drag: Option<DragRequest>,
     pub(crate) close_requested: bool,
+    pub(crate) shown: bool,
     /// X11 keeps the mark in the taskbar until the window takes it back.
     pub(crate) wants_attention: bool,
     /// The last place reported to the content.
@@ -355,24 +356,45 @@ impl ManagedWindow {
         let first = !self.scheduler.first_frame_presented;
         self.scheduler.drew_this_turn = true;
         self.scheduler.resize_layout_pending = false;
-        self.after_present = after_present::draw(
-            self.after_present.take(),
-            self,
+        let after_present = self.after_present.take();
+        let mut ctx = (self, clipboard);
+        let observer = after_present::draw(
+            after_present,
+            &mut ctx,
             Instant::now,
-            |w| {
+            |(w, clipboard)| {
                 popups.provide_if_needed(w, now);
                 let frame = w.content.frame(now);
-                w.presenter
-                    .draw(&w.window, frame, w.scheduler.full_redraw || first)
+                let drawn = w
+                    .presenter
+                    .draw(&w.window, frame, w.scheduler.full_redraw || first);
+                if let Drawn::SizeMismatch(surface) = drawn
+                    && w.scheduler.prepare_size_mismatch_retry(surface)
+                {
+                    let current = w.window.inner_size();
+                    if current.width > 0 && current.height > 0 {
+                        w.scheduler.physical_size = (current.width, current.height);
+                        let logical = w.translator.to_logical_size(current);
+                        let _ = w.content.handle(WindowEvent::Resized(logical));
+                        w.apply_requests(clipboard);
+                        popups.provide_if_needed(w, now);
+                        let frame = w.content.frame(now);
+                        return w
+                            .presenter
+                            .draw(&w.window, frame, w.scheduler.full_redraw || first);
+                    }
+                }
+                drawn
             },
-            |w, drawn| w.finish_draw(now, first, drawn, clipboard),
+            // Measure retry backoff from the end of the attempt, not its start.
+            |(w, clipboard), drawn| w.finish_draw(Instant::now(), drawn, clipboard),
         );
+        ctx.0.after_present = observer;
     }
 
     fn finish_draw(
         &mut self,
         now: Instant,
-        first: bool,
         drawn: Drawn,
         clipboard: &mut Option<arboard::Clipboard>,
     ) {
@@ -384,7 +406,12 @@ impl ManagedWindow {
 
         // Update wakeup and drain any requests generated during frame().
         self.scheduler.wakeup = self.content.next_wakeup();
-        self.scheduler.finish_draw(now, drawn);
+        let outcome = self.scheduler.finish_draw(now, drawn);
+        if outcome.log_size_mismatch {
+            eprintln!(
+                "mara: scene size did not match window surface after 3 attempts; showing window anyway"
+            );
+        }
         self.apply_requests(clipboard);
         #[cfg(any(windows, feature = "access"))]
         self.access
@@ -392,7 +419,10 @@ impl ManagedWindow {
 
         // Reveal the window only after its first complete frame is presented.
         // A screen that cannot take it yet must not keep the window hidden.
-        if first && (drawn.submitted() || matches!(drawn, Drawn::Later(_))) {
+        if !self.shown
+            && (drawn.submitted() || matches!(drawn, Drawn::Later(_)) || outcome.show_window)
+        {
+            self.shown = true;
             self.window.set_visible(true);
             // Window managers take a position asked for at creation as a wish.
             if let Some(wanted) = self.restore.take()

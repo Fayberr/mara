@@ -8,6 +8,20 @@ pub const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 /// How long a window stays idle before renderer caches and scratch pools are trimmed.
 pub const IDLE_TRIM_DELAY: Duration = Duration::from_secs(2);
 const MAX_RESIZE_WAIT: Duration = Duration::from_millis(50);
+const MAX_RETRY_BACKOFF: Duration = Duration::from_millis(500);
+const MAX_SIZE_MISMATCH_BEFORE_SHOW: u32 = 3;
+
+/// Side effects the runner should perform after finishing a draw attempt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DrawOutcome {
+    pub(crate) show_window: bool,
+    pub(crate) log_size_mismatch: bool,
+}
+
+fn retry_backoff(refresh: Duration, doubling_step: u32) -> Duration {
+    let shift = doubling_step.min(16);
+    refresh.saturating_mul(1u32 << shift).min(MAX_RETRY_BACKOFF)
+}
 
 /// Per-window frame scheduling and pointer-move coalescing state.
 #[derive(Clone, Debug)]
@@ -27,6 +41,9 @@ pub struct WindowScheduler {
     /// `wakeup`, so a hidden window still counts as idle and trims its caches.
     retry: Option<Instant>,
     first_undrawn_resize: Option<Instant>,
+    size_mismatch_surface: Option<(u32, u32)>,
+    size_mismatch_count: u32,
+    size_mismatch_logged: bool,
     pub(crate) physical_size: (u32, u32),
     pub(crate) full_redraw: bool,
     pub(crate) resize_layout_pending: bool,
@@ -74,6 +91,9 @@ impl WindowScheduler {
             last_unpresented: None,
             retry: None,
             first_undrawn_resize: None,
+            size_mismatch_surface: None,
+            size_mismatch_count: 0,
+            size_mismatch_logged: false,
             physical_size: (0, 0),
             full_redraw: false,
             resize_layout_pending: false,
@@ -145,12 +165,37 @@ impl WindowScheduler {
         self.pending_move.take()
     }
 
+    fn reset_size_mismatch(&mut self) {
+        self.size_mismatch_surface = None;
+        self.size_mismatch_count = 0;
+        self.size_mismatch_logged = false;
+    }
+
     /// Keep input at the latest delivered geometry, independently of when we draw.
     pub(crate) fn resized(&mut self, size: (u32, u32), synchronous: bool) -> bool {
-        self.resize_layout_pending |= self.physical_size != size;
+        if self.physical_size != size {
+            self.resize_layout_pending = true;
+            self.reset_size_mismatch();
+        }
         self.physical_size = size;
         self.restore();
         synchronous
+    }
+
+    /// Records the first mismatch at `surface` and asks the caller to redeliver
+    /// the current size and retry right away (covering synchronous modal loops).
+    pub(crate) fn prepare_size_mismatch_retry(&mut self, surface: (u32, u32)) -> bool {
+        if self.size_mismatch_surface != Some(surface) {
+            self.size_mismatch_surface = Some(surface);
+            self.size_mismatch_count = 0;
+            self.size_mismatch_logged = false;
+        }
+        if self.size_mismatch_count == 0 {
+            self.size_mismatch_count = 1;
+            self.full_redraw = true;
+            return true;
+        }
+        false
     }
 
     pub(crate) fn restore(&mut self) {
@@ -223,16 +268,38 @@ impl WindowScheduler {
     }
 
     /// Retry after a paced delay, even if content has no work of its own.
-    pub(crate) fn finish_draw(&mut self, now: Instant, drawn: Drawn) {
+    pub(crate) fn finish_draw(&mut self, now: Instant, drawn: Drawn) -> DrawOutcome {
         self.finish_frame(now, drawn.submitted());
+        let mut outcome = DrawOutcome::default();
         match drawn {
+            Drawn::Presented(_) | Drawn::Restored | Drawn::Unchanged => {
+                self.reset_size_mismatch();
+            }
             Drawn::Later(delay) => self.retry_at(now + delay),
-            Drawn::SizeMismatch(_) | Drawn::Failed => {
+            Drawn::SizeMismatch(surface) => {
+                if self.size_mismatch_surface != Some(surface) {
+                    self.size_mismatch_surface = Some(surface);
+                    self.size_mismatch_count = 0;
+                    self.size_mismatch_logged = false;
+                }
+                self.size_mismatch_count = self.size_mismatch_count.saturating_add(1);
+                self.full_redraw = true;
+                let step = self.size_mismatch_count.saturating_sub(2);
+                self.retry_at(now + retry_backoff(self.refresh_interval, step));
+                if self.size_mismatch_count >= MAX_SIZE_MISMATCH_BEFORE_SHOW {
+                    outcome.show_window = true;
+                    if !self.size_mismatch_logged {
+                        self.size_mismatch_logged = true;
+                        outcome.log_size_mismatch = true;
+                    }
+                }
+            }
+            Drawn::Failed => {
                 self.full_redraw = true;
                 self.retry_at(now + self.refresh_interval);
             }
-            _ => {}
         }
+        outcome
     }
 
     /// Computes what the event loop should do for this window at `now`.
@@ -299,6 +366,92 @@ pub fn combine_wait<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_mismatch_first_retries_immediately_then_shows_and_logs_once_on_third() {
+        let interval = Duration::from_millis(16);
+        let mut sched = WindowScheduler::new(interval);
+        let mut now = Instant::now();
+        let surface = (200, 100);
+
+        // First mismatch triggers immediate redelivery and retry.
+        assert!(sched.prepare_size_mismatch_retry(surface));
+        assert!(!sched.prepare_size_mismatch_retry(surface));
+        // If that immediate retry still mismatches, back off 1x refresh.
+        let out2 = sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert!(!out2.show_window);
+        assert!(!out2.log_size_mismatch);
+        assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + interval));
+        // Third failure shows window, logs once, and doubles backoff to 2x refresh.
+        now += interval;
+        let out3 = sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert!(out3.show_window);
+        assert!(out3.log_size_mismatch);
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval * 2)
+        );
+        // Fourth failure does not log a second time.
+        now += interval * 2;
+        let out4 = sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert!(out4.show_window);
+        assert!(!out4.log_size_mismatch);
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval * 4)
+        );
+        // A different size resets so the next mismatch may retry immediately again.
+        assert!(!sched.resized((240, 120), false));
+        assert!(sched.prepare_size_mismatch_retry((240, 120)));
+    }
+
+    #[test]
+    fn size_mismatch_backs_off_up_to_500ms_and_resets_on_size_change() {
+        let interval = Duration::from_millis(16);
+        let max_backoff = Duration::from_millis(500);
+        let mut sched = WindowScheduler::new(interval);
+        let mut now = Instant::now();
+        let surface = (200, 100);
+
+        // Attempt 1 (if deferred via finish_draw) waits 1x refresh.
+        sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval)
+        );
+        // Attempt 2 waits 1x refresh (the first backoff after the immediate retry).
+        now += interval;
+        sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval)
+        );
+        // Attempt 3 doubles to 2x refresh.
+        now += interval;
+        sched.finish_draw(now, Drawn::SizeMismatch(surface));
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval * 2)
+        );
+        // Subsequent attempts double until capped at 500 ms.
+        let mut expected = interval * 4;
+        for _ in 0..8 {
+            now += Duration::from_millis(30);
+            let clamped = expected.min(max_backoff);
+            sched.finish_draw(now, Drawn::SizeMismatch(surface));
+            assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + clamped));
+            expected = expected.saturating_mul(2);
+        }
+
+        // A real size change resets the backoff.
+        let changed = (210, 100);
+        assert!(!sched.resized(changed, false));
+        sched.finish_draw(now, Drawn::SizeMismatch(changed));
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval)
+        );
+    }
 
     #[test]
     fn continuous_resizes_draw_after_fifty_ms_and_restart_the_clock() {

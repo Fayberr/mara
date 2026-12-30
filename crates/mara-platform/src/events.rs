@@ -626,6 +626,23 @@ mod tests {
     }
 
     #[test]
+    fn physical_to_logical_to_physical_is_exact_for_common_scales() {
+        for scale in [1.0_f64, 1.25, 1.333, 1.5, 1.75, 2.0] {
+            let tr = EventTranslator::new(scale);
+            let host_scale = scale as f32;
+            for width in 1..=4096_u32 {
+                let logical = tr.to_logical_size(PhysicalSize::new(width, width));
+                let roundtrip = (logical.width * host_scale).round().max(0.0) as u32;
+                assert_eq!(
+                    roundtrip, width,
+                    "width {width} at scale {scale} -> logical {} -> {roundtrip}",
+                    logical.width
+                );
+            }
+        }
+    }
+
+    #[test]
     fn touch_id_does_not_collide_with_mouse_id() {
         let ev = map_touch_event(
             Touch {

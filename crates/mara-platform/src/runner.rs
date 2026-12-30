@@ -374,6 +374,7 @@ impl App {
             dragging_files: false,
             pending_drag: None,
             close_requested: false,
+            shown: false,
             wants_attention: false,
             bounds: None,
             restore,

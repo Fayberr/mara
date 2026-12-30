@@ -302,7 +302,7 @@ impl CpuOutput {
         let (width, height) = (buffer.width().get(), buffer.height().get());
         if check_size(scene.size, (width, height)).is_err() {
             self.size = (0, 0);
-            return Drawn::SizeMismatch(scene.size);
+            return Drawn::SizeMismatch((width, height));
         }
         let Some(mut plan) = self
             .ring
