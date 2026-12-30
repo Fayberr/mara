@@ -56,7 +56,8 @@ impl std::fmt::Debug for Picture {
 /// [`Signal`]/[`Memo`] of any of them.
 ///
 /// Decoding happens off the UI thread at the displayed physical size using the
-/// shared [`MediaContext`] cache.
+/// shared [`MediaContext`] cache, whose capacity is also the budget for what
+/// mounted pictures keep: see [`MediaContext`].
 pub fn picture(source: impl IntoPictureSource) -> Picture {
     Picture::new(source.into_source_fn())
 }

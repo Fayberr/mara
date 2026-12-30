@@ -1916,6 +1916,24 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Pictures and memory
+
+With the `media` feature, `picture(source)` takes a file path, encoded bytes or an `Image`, and `animated_picture(source)` plays a GIF or WebP.
+
+**Size before pixels.** A picture without a size of its own in the layout takes its natural size, capped to the width it has. For bytes that size is read from the header when the picture is mounted. A file is not read on the UI thread: it is asked for when the picture comes into view, tells its size from the header first, and is remembered for the next time it is mounted. Until then it has a box of one pixel. In a `virtual_list` made only of files with no `.intrinsic_size(..)` or height, many such boxes fit into the view, so many rows are mounted for a moment; give the size if you know it.
+
+**Decoding.** Pictures are decoded off the UI thread, at the size they are shown, when they are first seen. A header that lies changes nothing for long: what the decode says counts, and a picture that fails to decode shows its `.error(..)` view.
+
+**The budget.** The capacity of the media context's cache, 32 MiB unless you say otherwise, is the budget for decoded picture pixels: `provide_image_cache(cx, bytes)`, `MediaContext::with_cache_bytes(bytes)`, or `use_media_context().set_cache_capacity_bytes(bytes)`. Under it, nothing is ever dropped. Over it, decodes that no picture holds go first, then pictures out of view give up their pixels, the one seen longest ago first. They keep their box, so nothing moves, and are decoded again when they are seen, without fading in a second time; what is still cached shows at once. This also holds on a long page that is not virtual.
+
+The budget is a target and not a hard limit:
+
+- Pictures in view are never dropped, even if they alone are more.
+- It is looked at when new pixels arrive or the budget changes, not on a timer, so nothing wakes an idle app. What counts as in view is where the last frame painted each picture.
+- An `Image` you made yourself, and a `.preview(..)`, belong to your app and are neither counted nor dropped.
+- A picture hidden with `visible(false)` but still laid out on screen counts as in view. `show` unmounts instead.
+- Animated pictures keep their frames as long as they are mounted and are not counted. Put long lists of them in a `virtual_list`.
+
 ## Build speed
 
 Most of a rebuild after a one-line edit is the linker: in a debug build of a small app it is about
