@@ -364,7 +364,11 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     let stats = gpu.stats();
     let mem = gpu.memory();
     println!("cards50: stats={stats:?} pooled={}", mem.pooled_bytes);
-    assert!(stats.passes <= 4, "cards50 used {} passes > 4", stats.passes);
+    assert!(
+        stats.passes <= 4,
+        "cards50 used {} passes > 4",
+        stats.passes
+    );
     assert!(
         mem.pooled_bytes <= 256 * 1024,
         "cards50 allocated too much: {}",

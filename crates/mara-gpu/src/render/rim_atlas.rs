@@ -83,10 +83,7 @@ fn pack(
 ) -> usize {
     let (mut x, mut y, mut shelf, mut placed) = (0u32, 0u32, 0u32, 0);
     for &job in order {
-        let (w, h) = (
-            jobs[job].tile.width as u32,
-            jobs[job].tile.height as u32,
-        );
+        let (w, h) = (jobs[job].tile.width as u32, jobs[job].tile.height as u32);
         if x + w > width {
             x = 0;
             y += shelf;
@@ -264,15 +261,14 @@ impl<D: Device> Renderer<D> {
                         // Draws nothing.
                     } else if layer.requires_offscreen() {
                         if let Some(area) = self.offscreen_area(layer, start, clip) {
-                            let below =
-                                self.plan_tiles(inner, start, area.work, false, source)?;
+                            let below = self.plan_tiles(inner, start, area.work, false, source)?;
                             levels = levels.max(below);
                         }
                     } else {
                         let rect = intersect(layer_bounds, clip);
                         if !rect.is_empty() {
-                            let edges = (Rect::from(layer_bounds) != layer.bounds)
-                                .then_some(layer.bounds);
+                            let edges =
+                                (Rect::from(layer_bounds) != layer.bounds).then_some(layer.bounds);
                             let cells = if self.groupable(layer, inner, start) {
                                 self.rim_cells(layer, inner, start, rect, edges)?
                             } else {
@@ -310,20 +306,19 @@ impl<D: Device> Renderer<D> {
                                     continue;
                                 }
                                 let jobs = &mut self.rim_atlas.jobs;
-                                let index = *self
-                                    .rim_atlas
-                                    .planned
-                                    .entry((start, cut))
-                                    .or_insert_with(|| {
-                                        jobs.push(Job {
-                                            start,
-                                            end: start + inner.len(),
-                                            tile: cut,
-                                            level: below,
-                                            opaque,
-                                        });
-                                        jobs.len() - 1
-                                    });
+                                let index =
+                                    *self.rim_atlas.planned.entry((start, cut)).or_insert_with(
+                                        || {
+                                            jobs.push(Job {
+                                                start,
+                                                end: start + inner.len(),
+                                                tile: cut,
+                                                level: below,
+                                                opaque,
+                                            });
+                                            jobs.len() - 1
+                                        },
+                                    );
                                 levels = levels.max(jobs[index].level + 1);
                             }
                         }
@@ -374,7 +369,9 @@ impl<D: Device> Renderer<D> {
         level: usize,
         source: &mut dyn GlyphSource,
     ) -> Result<(), GpuError> {
-        let mut order: Vec<usize> = (0..jobs.len()).filter(|&i| jobs[i].level == level).collect();
+        let mut order: Vec<usize> = (0..jobs.len())
+            .filter(|&i| jobs[i].level == level)
+            .collect();
         if order.is_empty() {
             return Ok(());
         }
@@ -467,12 +464,7 @@ impl<D: Device> Renderer<D> {
         parent: Surface,
     ) -> Result<(), GpuError> {
         let instance = Instance {
-            p: [
-                (slot.x - tile.x) as f32,
-                (slot.y - tile.y) as f32,
-                0.0,
-                0.0,
-            ],
+            p: [(slot.x - tile.x) as f32, (slot.y - tile.y) as f32, 0.0, 0.0],
             ids: [KIND_GLYPH | FORMAT_BGRA, NONE, node, 0],
             ..Instance::default()
         };

@@ -37,12 +37,7 @@ fn text(x: f32, y: f32) -> Op {
     let glyphs: Vec<Glyph> = (0..9)
         .map(|k| Glyph::new(65 + k, x + k as f32 * 8.0, y))
         .collect();
-    Op::Glyphs(GlyphRun::new(
-        FontId(1),
-        12.0,
-        Color::hex(0x0f172a),
-        glyphs,
-    ))
+    Op::Glyphs(GlyphRun::new(FontId(1), 12.0, Color::hex(0x0f172a), glyphs))
 }
 
 fn clip(rect: Rect, radius: f32) -> Layer {

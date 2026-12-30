@@ -166,7 +166,14 @@ fn shape_nine_slice(shape: Shape, rect: IntRect) -> Option<Vec<Cell>> {
     let x1 = (x0 + near(r.x, c.top_left.max(c.bottom_left), cut_left, x0)).min(x3);
     let x2 = (x3 - far(r.right(), c.top_right.max(c.bottom_right), cut_right, x3)).max(x1);
     let y1 = (y0 + near(r.y, c.top_left.max(c.top_right), cut_top, y0)).min(y3);
-    let y2 = (y3 - far(r.bottom(), c.bottom_left.max(c.bottom_right), cut_bottom, y3)).max(y1);
+    let y2 = (y3
+        - far(
+            r.bottom(),
+            c.bottom_left.max(c.bottom_right),
+            cut_bottom,
+            y3,
+        ))
+    .max(y1);
 
     let mut cells = Vec::with_capacity(9);
     // Long strips are cut so that each piece fits a tile.

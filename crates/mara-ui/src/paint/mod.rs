@@ -748,11 +748,8 @@ impl Walker<'_> {
             {
                 let matrix = physical_affine(place.affine, s, !place.moving);
                 let [ma, mb, mc, md, _, _] = matrix.0;
-                let axis_uniform = mb == 0.0
-                    && mc == 0.0
-                    && ma > 0.0
-                    && md > 0.0
-                    && (ma - md).abs() <= 1e-4;
+                let axis_uniform =
+                    mb == 0.0 && mc == 0.0 && ma > 0.0 && md > 0.0 && (ma - md).abs() <= 1e-4;
                 // Wrap a borderless rounded `overflow: hidden` box's own
                 // background inside its padding clip layer (removing its
                 // duplicate rounded corner) so rim grouping covers background

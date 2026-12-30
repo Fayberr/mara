@@ -322,10 +322,7 @@ impl<D: Device> Renderer<D> {
             Some(transform) => Some(Projection::new(transform, layer.bounds, clip)?),
             None => None,
         };
-        let visible = intersect(
-            clip,
-            projection.as_ref().map_or(layer_bounds, |p| p.output),
-        );
+        let visible = intersect(clip, projection.as_ref().map_or(layer_bounds, |p| p.output));
         if visible.is_empty() {
             return None;
         }
