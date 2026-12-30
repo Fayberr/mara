@@ -1,4 +1,6 @@
-use mara_types::{Point, SharedStr, Size};
+use mara_types::{
+    ClickThrough, EdgeReserve, FocusPolicy, MonitorPlacement, Point, SharedStr, Size, WindowLayer,
+};
 use std::fmt;
 
 /// Identifies a window managed by the platform runner.
@@ -76,6 +78,18 @@ pub struct WindowOptions {
     pub screen_position: Option<(i32, i32)>,
     pub maximized: bool,
     pub always_on_top: bool,
+    /// Click-through mode for this window.
+    pub click_through: ClickThrough,
+    /// Whether this window accepts keyboard focus.
+    pub focus_policy: FocusPolicy,
+    /// Whether this window appears in the taskbar and window switcher.
+    pub show_in_taskbar: bool,
+    /// Stacking layer relative to normal windows.
+    pub layer: WindowLayer,
+    /// Optional screen edge reservation (strut / AppBar).
+    pub edge_reserve: Option<EdgeReserve>,
+    /// Optional initial placement relative to a monitor corner or edge.
+    pub monitor_placement: Option<MonitorPlacement>,
     pub render_mode: RenderMode,
 }
 
@@ -94,6 +108,12 @@ impl Default for WindowOptions {
             screen_position: None,
             maximized: false,
             always_on_top: false,
+            click_through: ClickThrough::Normal,
+            focus_policy: FocusPolicy::Normal,
+            show_in_taskbar: true,
+            layer: WindowLayer::Normal,
+            edge_reserve: None,
+            monitor_placement: None,
             render_mode: RenderMode::default(),
         }
     }
@@ -107,6 +127,27 @@ impl WindowOptions {
             size,
             ..Self::default()
         }
+    }
+
+    /// Resolves the effective stacking layer, honoring legacy `always_on_top`.
+    pub fn effective_layer(&self) -> WindowLayer {
+        if self.layer != WindowLayer::Normal {
+            self.layer
+        } else if self.always_on_top {
+            WindowLayer::AlwaysOnTop
+        } else {
+            WindowLayer::Normal
+        }
+    }
+
+    /// Returns `true` when any non-normal window building block is requested.
+    pub fn has_desk_settings(&self) -> bool {
+        self.click_through != ClickThrough::Normal
+            || self.focus_policy != FocusPolicy::Normal
+            || !self.show_in_taskbar
+            || self.effective_layer() != WindowLayer::Normal
+            || self.edge_reserve.is_some()
+            || self.monitor_placement.is_some()
     }
 }
 

@@ -1,4 +1,10 @@
 use crate::after_present::{self, PresentObserver};
+#[cfg(not(windows))]
+use crate::desk::basic_monitors;
+use crate::desk::{
+    BackendKind, capabilities_for, check_click_through, check_edge_reserve, check_focus_policy,
+    check_layer, check_placement, check_show_in_taskbar, place_on_monitor,
+};
 use crate::events::{EventTranslator, map_cursor_icon, map_resize_edge};
 #[cfg(not(windows))]
 use crate::options::Decorations;
@@ -12,14 +18,15 @@ use crate::titlebar::{DoubleClickTracker, csd_resize_cursor_override};
 use mara_scene::host::TitlebarRegions;
 use mara_scene::host::{HostRequest, WindowContent};
 use mara_types::{
-    ClipboardImage, CursorIcon, DragRequest, FileDropEvent, Point, PointerEvent, PointerEventKind,
-    SharedStr, WindowBounds, WindowEvent,
+    ClickThrough, ClipboardImage, CursorIcon, DragRequest, EdgeReserve, FileDropEvent, FocusPolicy,
+    IntRect, MonitorInfo, MonitorPlacement, Point, PointerEvent, PointerEventKind, SharedStr,
+    WindowBounds, WindowCapabilities, WindowEvent, WindowLayer, WindowSetting,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
-use winit::window::{Fullscreen, Window};
+use winit::window::{Fullscreen, Window, WindowLevel};
 
 pub(crate) struct ManagedWindow {
     #[cfg(all(windows, feature = "native-view"))]
@@ -64,6 +71,17 @@ pub(crate) struct ManagedWindow {
     pub(crate) win32_state: Option<crate::win32::Win32WindowState>,
     #[cfg(windows)]
     pub(crate) _drop_target: Option<crate::drag::win32_target::DropTargetGuard>,
+    pub(crate) backend: BackendKind,
+    pub(crate) capabilities: WindowCapabilities,
+    pub(crate) desk_focus_policy: FocusPolicy,
+    pub(crate) desk_show_in_taskbar: bool,
+    pub(crate) desk_layer: WindowLayer,
+    pub(crate) desk_edge_reserve: Option<EdgeReserve>,
+    pub(crate) desk_last_monitors: Option<Vec<MonitorInfo>>,
+    pub(crate) desk_monitor_bounds: Option<IntRect>,
+    pub(crate) desk_watching_monitors: bool,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(crate) x11_desk: Option<std::rc::Rc<std::cell::RefCell<crate::desk_x11::X11Desk>>>,
 }
 
 #[cfg(windows)]
@@ -261,10 +279,296 @@ impl ManagedWindow {
                         crate::front::request_attention(&self.window, attention);
                         self.wants_attention = true;
                     }
+                    HostRequest::SetClickThrough(mode) => {
+                        self.apply_click_through(&mode);
+                    }
+                    HostRequest::SetFocusPolicy(policy) => {
+                        self.apply_focus_policy(policy);
+                    }
+                    HostRequest::SetShowInTaskbar(show) => {
+                        self.apply_show_in_taskbar(show);
+                    }
+                    HostRequest::SetLayer(layer) => {
+                        self.apply_layer(layer);
+                    }
+                    HostRequest::SetEdgeReserve(reserve) => {
+                        self.apply_edge_reserve(reserve);
+                    }
+                    HostRequest::PlaceOnMonitor(placement) => {
+                        self.desk_watching_monitors = true;
+                        self.apply_monitor_placement(&placement);
+                    }
+                    HostRequest::RefreshMonitors => {
+                        self.desk_watching_monitors = true;
+                        self.emit_monitors_if_changed(true);
+                    }
                     _ => {}
                 }
             }
         }
+    }
+
+    fn report_unsupported(&mut self, setting: WindowSetting, reason: &'static str) {
+        eprintln!("mara: {setting:?} not supported on this backend: {reason}");
+        let res = self.content.handle(WindowEvent::UnsupportedSetting {
+            setting,
+            reason: SharedStr::from(reason),
+        });
+        if res.redraw {
+            self.scheduler.needs_redraw = true;
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn ensure_x11_desk(
+        &mut self,
+    ) -> Option<std::rc::Rc<std::cell::RefCell<crate::desk_x11::X11Desk>>> {
+        if self.backend != BackendKind::X11 {
+            return None;
+        }
+        if self.x11_desk.is_none() {
+            let desk = crate::desk_x11::X11Desk::connect(&self.window)?;
+            self.x11_desk = Some(std::rc::Rc::new(std::cell::RefCell::new(desk)));
+        }
+        self.x11_desk.clone()
+    }
+
+    pub(crate) fn current_monitors(&mut self) -> Vec<MonitorInfo> {
+        #[cfg(windows)]
+        {
+            return crate::desk_win32::list_monitors(&self.window);
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk() {
+            return desk.borrow().list_monitors(&self.window);
+        }
+        #[cfg(not(windows))]
+        {
+            let primary = self.window.primary_monitor();
+            basic_monitors(
+                self.window.available_monitors(),
+                primary.as_ref(),
+                |_, bounds| bounds,
+            )
+        }
+    }
+
+    pub(crate) fn emit_monitors_if_changed(&mut self, force: bool) {
+        let monitors = self.current_monitors();
+        let changed = force || self.desk_last_monitors.as_ref() != Some(&monitors);
+        if changed {
+            self.desk_last_monitors = Some(monitors.clone());
+            let res = self.content.handle(WindowEvent::MonitorsChanged(monitors));
+            if res.redraw {
+                self.scheduler.needs_redraw = true;
+            }
+        }
+    }
+
+    pub(crate) fn apply_click_through(&mut self, mode: &ClickThrough) {
+        if let Some((setting, reason)) = check_click_through(&self.capabilities, mode) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        let scale = self.window.scale_factor() as f32;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_click_through(mode, scale);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk() {
+            if !desk.borrow().apply_click_through(&self.window, mode, scale) {
+                self.report_unsupported(
+                    match mode {
+                        ClickThrough::Regions(_) => WindowSetting::ClickThroughRegions,
+                        _ => WindowSetting::ClickThroughAll,
+                    },
+                    "X11 SHAPE request failed",
+                );
+            }
+            return;
+        }
+        let _ = scale;
+    }
+
+    pub(crate) fn apply_focus_policy(&mut self, policy: FocusPolicy) {
+        if let Some((setting, reason)) = check_focus_policy(&self.capabilities, policy) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        self.desk_focus_policy = policy;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_focus_policy(policy);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk()
+            && !desk.borrow().apply_focus_policy(&self.window, policy)
+        {
+            self.report_unsupported(WindowSetting::FocusPolicy, "X11 WM_HINTS update failed");
+        }
+    }
+
+    pub(crate) fn apply_show_in_taskbar(&mut self, show: bool) {
+        if let Some((setting, reason)) = check_show_in_taskbar(&self.capabilities, show) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        self.desk_show_in_taskbar = show;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_show_in_taskbar(show);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk() {
+            desk.borrow()
+                .apply_wm_state(&self.window, self.shown, show, self.desk_layer);
+        }
+    }
+
+    pub(crate) fn apply_layer(&mut self, layer: WindowLayer) {
+        if let Some((setting, reason)) = check_layer(&self.capabilities, layer) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        self.desk_layer = layer;
+        match layer {
+            WindowLayer::AlwaysOnTop => self.window.set_window_level(WindowLevel::AlwaysOnTop),
+            WindowLayer::Normal | WindowLayer::Desktop => {
+                self.window.set_window_level(WindowLevel::Normal)
+            }
+        }
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_layer(layer);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk() {
+            let has_reserve = self.desk_edge_reserve.is_some();
+            let desk = desk.borrow();
+            desk.apply_window_type(&self.window, layer, has_reserve);
+            desk.apply_wm_state(&self.window, self.shown, self.desk_show_in_taskbar, layer);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn current_monitor_bounds_px(&self) -> IntRect {
+        if let Some(bounds) = self.desk_monitor_bounds {
+            return bounds;
+        }
+        if let Some(mon) = self
+            .window
+            .current_monitor()
+            .or_else(|| self.window.primary_monitor())
+        {
+            let pos = mon.position();
+            let size = mon.size();
+            return IntRect::new(pos.x, pos.y, size.width as i32, size.height as i32);
+        }
+        IntRect::default()
+    }
+
+    pub(crate) fn apply_edge_reserve(&mut self, reserve: Option<EdgeReserve>) {
+        if let Some((setting, reason)) = check_edge_reserve(&self.capabilities, reserve.is_some()) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        self.desk_edge_reserve = reserve;
+        let scale = self.window.scale_factor() as f32;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_edge_reserve(reserve, scale);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let bounds = self.current_monitor_bounds_px();
+            let layer = self.desk_layer;
+            if let Some(desk) = self.ensure_x11_desk() {
+                desk.borrow_mut()
+                    .apply_edge_reserve(&self.window, bounds, reserve, layer, scale);
+            }
+        }
+        let _ = scale;
+    }
+
+    pub(crate) fn refresh_edge_reserve(&mut self) {
+        let Some(reserve) = self.desk_edge_reserve else {
+            return;
+        };
+        if let Some(mon) = self.window.current_monitor() {
+            let pos = mon.position();
+            let size = mon.size();
+            self.desk_monitor_bounds = Some(IntRect::new(
+                pos.x,
+                pos.y,
+                size.width as i32,
+                size.height as i32,
+            ));
+        }
+        let scale = self.window.scale_factor() as f32;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.refresh_appbar(scale);
+            return;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let bounds = self.current_monitor_bounds_px();
+            let layer = self.desk_layer;
+            if let Some(desk) = self.ensure_x11_desk() {
+                desk.borrow_mut().apply_edge_reserve(
+                    &self.window,
+                    bounds,
+                    Some(reserve),
+                    layer,
+                    scale,
+                );
+            }
+        }
+        let _ = (reserve, scale);
+    }
+
+    pub(crate) fn apply_monitor_placement(&mut self, placement: &MonitorPlacement) {
+        if let Some((setting, reason)) = check_placement(&self.capabilities) {
+            self.report_unsupported(setting, reason);
+            return;
+        }
+        let monitors = self.current_monitors();
+        let phys = self.window.inner_size();
+        let current_scale = self.window.scale_factor() as f32;
+        let logical_size = if phys.width > 0 && phys.height > 0 {
+            mara_types::Size::new(
+                phys.width as f32 / current_scale.max(0.01),
+                phys.height as f32 / current_scale.max(0.01),
+            )
+        } else {
+            self.translator
+                .to_logical_size(winit::dpi::PhysicalSize::new(1, 1))
+        };
+        let Some(((x, y), target)) = place_on_monitor(&monitors, placement, logical_size) else {
+            return;
+        };
+        self.desk_monitor_bounds = Some(target.bounds_px);
+        self.desk_last_monitors = Some(monitors);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(desk) = self.ensure_x11_desk() {
+            desk.borrow().set_position_px(&self.window, x, y);
+            return;
+        }
+        self.window.set_outer_position(PhysicalPosition::new(x, y));
+    }
+
+    pub(crate) fn send_initial_capabilities(&mut self) {
+        let caps = capabilities_for(self.backend);
+        self.capabilities = caps;
+        let _ = self
+            .content
+            .handle(WindowEvent::Capabilities(Box::new(caps)));
     }
 
     /// A file drag is over the window.
@@ -443,6 +747,15 @@ impl ManagedWindow {
             && (drawn.submitted() || matches!(drawn, Drawn::Later(_)) || outcome.show_window)
         {
             self.shown = true;
+            #[cfg(windows)]
+            if let Some(state) = &self.win32_state
+                && state.is_no_focus()
+            {
+                state.show_no_activate();
+            } else {
+                self.window.set_visible(true);
+            }
+            #[cfg(not(windows))]
             self.window.set_visible(true);
             // Window managers take a position asked for at creation as a wish.
             if let Some(wanted) = self.restore.take()

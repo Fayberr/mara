@@ -10,6 +10,11 @@ mod after_present;
 mod damage;
 #[cfg(target_os = "linux")]
 mod dbus;
+mod desk;
+#[cfg(windows)]
+mod desk_win32;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod desk_x11;
 #[cfg(feature = "dev")]
 pub mod dev;
 mod dialogs;

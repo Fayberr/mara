@@ -258,10 +258,16 @@ impl App {
             // Stay hidden until the first frame is presented to eliminate blank/white flashes.
             .with_visible(false);
 
-        // Hidden test-harness switch: show via SW_SHOWNOACTIVATE on Windows so automated runs
-        // never steal focus from the user.
-        if std::env::var_os("MARA_NO_ACTIVATE").is_some_and(|v| v == "1") {
+        // Hidden test-harness switch or explicit FocusPolicy::Never: show without stealing focus.
+        if options.focus_policy == mara_types::FocusPolicy::Never
+            || std::env::var_os("MARA_NO_ACTIVATE").is_some_and(|v| v == "1")
+        {
             attrs = attrs.with_active(false);
+        }
+        #[cfg(windows)]
+        if !options.show_in_taskbar {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_skip_taskbar(true);
         }
 
         // On Windows custom frames keep native WS_CAPTION | WS_THICKFRAME styles and remove the
@@ -296,9 +302,17 @@ impl App {
         if let Some(at) = restore {
             attrs = attrs.with_position(at);
         }
-        if options.always_on_top {
+        let effective_layer = options.effective_layer();
+        if effective_layer == mara_types::WindowLayer::AlwaysOnTop {
             attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
         }
+        let has_desk = options.has_desk_settings();
+        let initial_click_through = options.click_through.clone();
+        let initial_focus_policy = options.focus_policy;
+        let initial_show_in_taskbar = options.show_in_taskbar;
+        let initial_edge_reserve = options.edge_reserve;
+        let initial_monitor_placement = options.monitor_placement.clone();
+
         if let Some(icon) = options.icon {
             let winit_icon = Icon::from_rgba(icon.rgba, icon.width, icon.height)
                 .map_err(|e| PlatformError::Window(e.to_string()))?;
@@ -353,6 +367,9 @@ impl App {
             self.runner_handle.proxy.clone(),
         );
 
+        let backend = crate::desk::detect_backend(&window);
+        let capabilities = crate::desk::capabilities_for(backend);
+
         let mut managed = ManagedWindow {
             #[cfg(all(windows, feature = "native-view"))]
             native_views: crate::native_view::NativeViews::new(self.ui_waker.clone()),
@@ -394,10 +411,45 @@ impl App {
             win32_state,
             #[cfg(windows)]
             _drop_target: drop_target,
+            backend,
+            capabilities,
+            desk_focus_policy: mara_types::FocusPolicy::Normal,
+            desk_show_in_taskbar: true,
+            desk_layer: mara_types::WindowLayer::Normal,
+            desk_edge_reserve: None,
+            desk_last_monitors: None,
+            desk_monitor_bounds: None,
+            desk_watching_monitors: has_desk,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            x11_desk: None,
         };
 
         #[cfg(windows)]
         managed.access.bind_content(managed.content.as_mut());
+
+        managed.send_initial_capabilities();
+        if has_desk {
+            if let Some(placement) = &initial_monitor_placement {
+                managed.apply_monitor_placement(placement);
+            } else {
+                managed.emit_monitors_if_changed(true);
+            }
+            if initial_focus_policy != mara_types::FocusPolicy::Normal {
+                managed.apply_focus_policy(initial_focus_policy);
+            }
+            if !initial_show_in_taskbar {
+                managed.apply_show_in_taskbar(false);
+            }
+            if effective_layer != mara_types::WindowLayer::Normal {
+                managed.apply_layer(effective_layer);
+            }
+            if let Some(reserve) = initial_edge_reserve {
+                managed.apply_edge_reserve(Some(reserve));
+            }
+            if initial_click_through != mara_types::ClickThrough::Normal {
+                managed.apply_click_through(&initial_click_through);
+            }
+        }
 
         // Inform content of the initial logical size and scale factor before its first frame.
         let initial_phys = managed.window.inner_size();
@@ -718,6 +770,9 @@ impl ApplicationHandler<LoopMessage> for App {
             }
             WinitEvent::Moved(_) => {
                 w.update_refresh_rate();
+                if w.desk_edge_reserve.is_some() {
+                    w.refresh_edge_reserve();
+                }
                 #[cfg(all(windows, feature = "native-view"))]
                 w.native_views.parent_moved();
                 self.popups.refresh(w);
@@ -744,6 +799,12 @@ impl ApplicationHandler<LoopMessage> for App {
                 let scale = w.translator.set_scale_factor(scale_factor);
                 w.refresh_csd_cursor_override();
                 w.update_refresh_rate();
+                if w.desk_edge_reserve.is_some() {
+                    w.refresh_edge_reserve();
+                }
+                if w.desk_watching_monitors {
+                    w.emit_monitors_if_changed(false);
+                }
                 let res = w.content.handle(WindowEvent::ScaleFactorChanged(scale));
                 if res.redraw {
                     w.scheduler.needs_redraw = true;
@@ -950,6 +1011,17 @@ impl ApplicationHandler<LoopMessage> for App {
         #[cfg(windows)]
         if crate::win32::SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
             self.reread_settings();
+        }
+        #[cfg(windows)]
+        if crate::win32::MONITORS_CHANGED.swap(false, Ordering::AcqRel) {
+            for w in self.windows.values_mut() {
+                if w.desk_edge_reserve.is_some() {
+                    w.refresh_edge_reserve();
+                }
+                if w.desk_watching_monitors {
+                    w.emit_monitors_if_changed(false);
+                }
+            }
         }
         self.flush_local_opens(event_loop);
         self.popups.check_frame_press(self.windows.values_mut());

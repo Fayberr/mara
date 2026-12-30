@@ -2,9 +2,13 @@
 //! resize borders, Snap Layouts (`HTMAXBUTTON`) forwarding, dark title bar,
 //! maximized insets including auto-hide taskbars, and no white flash.
 
+use crate::desk_win32::{
+    WM_MARA_APPBAR, Win32DeskState, apply_click_through, apply_edge_reserve, apply_focus_policy,
+    apply_layer, apply_show_in_taskbar, position_appbar, remove_appbar, show_no_activate,
+};
 use crate::titlebar::{TitlebarHit, hit_test_titlebar};
 use mara_scene::host::TitlebarRegions;
-use mara_types::Point;
+use mara_types::{ClickThrough, EdgeReserve, FocusPolicy, Point, WindowLayer};
 use std::cell::RefCell;
 use std::mem::size_of;
 use std::rc::Rc;
@@ -23,18 +27,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, DefSubclassProc,
-    RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABN_POSCHANGED, APPBARDATA,
+    DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION,
-    HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsWindow, IsZoomed,
-    NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
-    WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-    WS_THICKFRAME,
+    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT,
+    HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+    HWND_BOTTOM, IsWindow, IsZoomed, MA_NOACTIVATE, NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME,
+    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_WINDOWPOSCHANGING, WS_CAPTION,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::BOOL;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -52,6 +57,7 @@ struct SharedState {
     dark_mode: bool,
     titlebar: TitlebarRegions,
     tracking_nc_leave: bool,
+    desk: Option<Box<Win32DeskState>>,
 }
 
 /// Handle held by `ManagedWindow` to push state updates into the window subclass.
@@ -62,6 +68,16 @@ pub struct Win32WindowState {
 }
 
 impl Win32WindowState {
+    fn ensure_desk<'a>(shared: &'a mut SharedState, hwnd: HWND) -> &'a mut Win32DeskState {
+        if shared.desk.is_none() {
+            // SAFETY: `hwnd` is a live window owned by this thread.
+            let base = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 };
+            shared.desk = Some(Box::new(Win32DeskState::new(base)));
+        }
+        // `ensure_desk` just populated `shared.desk`.
+        shared.desk.as_mut().expect("desk initialized")
+    }
+
     pub fn set_titlebar(&self, regions: TitlebarRegions) {
         self.shared.borrow_mut().titlebar = regions;
     }
@@ -85,6 +101,61 @@ impl Win32WindowState {
     pub fn set_dark_mode(&self, dark: bool) {
         self.shared.borrow_mut().dark_mode = dark;
         apply_dark_mode(HWND(self.hwnd as *mut _), dark);
+    }
+
+    pub fn set_click_through(&self, mode: &ClickThrough, scale: f32) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut s = self.shared.borrow_mut();
+        let desk = Self::ensure_desk(&mut s, hwnd);
+        apply_click_through(hwnd, desk, mode, scale);
+    }
+
+    pub fn set_focus_policy(&self, policy: FocusPolicy) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut s = self.shared.borrow_mut();
+        let desk = Self::ensure_desk(&mut s, hwnd);
+        apply_focus_policy(hwnd, desk, policy);
+    }
+
+    pub fn set_show_in_taskbar(&self, show: bool) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut s = self.shared.borrow_mut();
+        let desk = Self::ensure_desk(&mut s, hwnd);
+        apply_show_in_taskbar(hwnd, desk, show);
+    }
+
+    pub fn set_layer(&self, layer: WindowLayer) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut s = self.shared.borrow_mut();
+        let desk = Self::ensure_desk(&mut s, hwnd);
+        apply_layer(hwnd, desk, layer);
+    }
+
+    pub fn set_edge_reserve(&self, reserve: Option<EdgeReserve>, scale: f32) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let mut s = self.shared.borrow_mut();
+        let desk = Self::ensure_desk(&mut s, hwnd);
+        apply_edge_reserve(hwnd, desk, reserve, scale);
+    }
+
+    pub fn refresh_appbar(&self, scale: f32) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        let reserve = self.shared.borrow().desk.as_ref().and_then(|d| d.appbar);
+        if let Some(res) = reserve {
+            position_appbar(hwnd, res, scale);
+        }
+    }
+
+    pub fn is_no_focus(&self) -> bool {
+        self.shared
+            .borrow()
+            .desk
+            .as_ref()
+            .is_some_and(|d| d.no_focus)
+    }
+
+    pub fn show_no_activate(&self) {
+        show_no_activate(HWND(self.hwnd as *mut _));
     }
 }
 
@@ -112,6 +183,7 @@ pub fn attach(
         dark_mode,
         titlebar: TitlebarRegions::default(),
         tracking_nc_leave: false,
+        desk: None,
     }));
 
     apply_dark_mode(hwnd, dark_mode);
@@ -311,6 +383,9 @@ fn forward_nc_mouse(hwnd: HWND, msg: u32, wparam: usize, lparam: LPARAM) {
 /// Set when Windows says a setting changed.
 pub(crate) static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 
+/// Set when Windows reports a monitor layout or DPI change.
+pub(crate) static MONITORS_CHANGED: AtomicBool = AtomicBool::new(false);
+
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -326,8 +401,16 @@ unsafe extern "system" fn subclass_proc(
     }
 
     if msg == WM_NCDESTROY {
-        // SAFETY: Remove subclass and reclaim the boxed Rc before destruction completes.
+        // SAFETY: Release any registered AppBar, remove subclass, and reclaim the boxed Rc.
         unsafe {
+            let has_appbar = (*state_ptr)
+                .borrow()
+                .desk
+                .as_ref()
+                .is_some_and(|d| d.appbar.is_some());
+            if has_appbar {
+                remove_appbar(hwnd);
+            }
             let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID);
             let res = DefSubclassProc(hwnd, msg, wparam, lparam);
             drop(Box::from_raw(state_ptr));
@@ -341,6 +424,52 @@ unsafe extern "system" fn subclass_proc(
     let shared = unsafe { Rc::clone(&*state_ptr) };
 
     match msg {
+        WM_MOUSEACTIVATE => {
+            let no_focus = shared.borrow().desk.as_ref().is_some_and(|d| d.no_focus);
+            if no_focus {
+                return LRESULT(MA_NOACTIVATE as isize);
+            }
+            // SAFETY: Forwarding unhandled activation message.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
+        WM_WINDOWPOSCHANGING => {
+            let is_desktop = shared
+                .borrow()
+                .desk
+                .as_ref()
+                .is_some_and(|d| d.layer == WindowLayer::Desktop);
+            if is_desktop && lparam.0 != 0 {
+                // SAFETY: `lParam` points to a mutable `WINDOWPOS` for `WM_WINDOWPOSCHANGING`.
+                unsafe {
+                    let wp = &mut *(lparam.0 as *mut WINDOWPOS);
+                    wp.hwndInsertAfter = HWND_BOTTOM;
+                }
+            }
+            // SAFETY: Forwarding after optionally pinning desktop z-order.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
+        WM_MARA_APPBAR if wparam.0 as u32 == ABN_POSCHANGED => {
+            let reserve = shared.borrow().desk.as_ref().and_then(|d| d.appbar);
+            if let Some(res) = reserve {
+                let scale = get_dpi(hwnd) as f32 / 96.0;
+                position_appbar(hwnd, res, scale);
+            }
+            LRESULT(0)
+        }
+
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            MONITORS_CHANGED.store(true, Ordering::Release);
+            let reserve = shared.borrow().desk.as_ref().and_then(|d| d.appbar);
+            if let Some(res) = reserve {
+                let scale = get_dpi(hwnd) as f32 / 96.0;
+                position_appbar(hwnd, res, scale);
+            }
+            // SAFETY: Forwarding display/DPI change message to winit.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
         // Sent to every top level window; the runner reads the settings again.
         WM_SETTINGCHANGE => {
             SETTINGS_CHANGED.store(true, Ordering::Release);
