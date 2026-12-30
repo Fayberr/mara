@@ -67,6 +67,19 @@ impl Bounds {
         )
     }
 
+    /// Grown to the cells of a grid starting at `within`, but not past it.
+    pub(super) fn to_grid(self, within: Self, cell: f64) -> Self {
+        let down = |v: f64, from: f64| from + ((v - from) / cell).floor() * cell;
+        let up = |v: f64, from: f64| from + ((v - from) / cell).ceil() * cell;
+        Self::new(
+            down(self.left, within.left),
+            down(self.top, within.top),
+            up(self.right, within.left),
+            up(self.bottom, within.top),
+        )
+        .intersect(within)
+    }
+
     /// The whole pixels entirely inside.
     pub(super) fn round_in(self) -> Self {
         Self::new(
@@ -287,6 +300,59 @@ pub(super) struct LayerBounds {
     pub(super) filters: Option<Reach>,
     pub(super) group_wide: bool,
     pub(super) backdrop: Option<(Bounds, Bounds)>,
+    pub(super) rim: Rim,
+}
+
+/// Where a renderer may blend the clip's edge for all draws together, which
+/// rounds a little differently from blending them one by one. Whether it does
+/// depends on what is drawn there, so these places are repainted as a whole.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Rim {
+    None,
+    /// The squares of the round corners of a box on whole pixels.
+    Corners([Bounds; 4]),
+    /// Any other edge, in tiles of 16 pixels from this corner.
+    Tiles(Bounds),
+}
+
+impl Rim {
+    fn of(clip: Option<&Clip>) -> Self {
+        let shape = match clip {
+            None => return Self::None,
+            Some(Clip::Path(path, _)) => {
+                return path.bounds().map_or(Self::None, |b| {
+                    Self::Tiles(Bounds::from_rect(b).round_out())
+                });
+            }
+            Some(Clip::Shape(shape)) => shape,
+        };
+        let rect = Bounds::from_rect(shape.rect);
+        if rect != rect.round_out() {
+            return Self::Tiles(rect.round_out());
+        }
+        let r = shape.radii;
+        let radii = [r.top_left, r.top_right, r.bottom_right, r.bottom_left];
+        if radii.iter().all(|&r| r <= 0.0) {
+            return Self::None;
+        }
+        let reach = 1.0 + f64::from(shape.smoothing.clamp(0.0, 1.0));
+        let [tl, tr, br, bl] = radii.map(|r| (f64::from(r.max(0.0)) * reach).ceil());
+        let Bounds {
+            left: x0,
+            top: y0,
+            right: x1,
+            bottom: y1,
+        } = rect;
+        Self::Corners(
+            [
+                Bounds::new(x0, y0, x0 + tl, y0 + tl),
+                Bounds::new(x1 - tr, y0, x1, y0 + tr),
+                Bounds::new(x1 - br, y1 - br, x1, y1),
+                Bounds::new(x0, y1 - bl, x0 + bl, y1),
+            ]
+            .map(|corner| corner.intersect(rect)),
+        )
+    }
 }
 
 impl LayerBounds {
@@ -348,6 +414,7 @@ impl LayerBounds {
             filters: (!layer.filters.is_empty()).then_some(reach),
             group_wide: layer.projection.is_some() || layer.mask.is_some(),
             backdrop,
+            rim: Rim::of(layer.clip.as_ref()),
         }
     }
 }

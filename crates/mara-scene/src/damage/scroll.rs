@@ -152,6 +152,7 @@ impl Scratch {
         for &rect in paint.bounds() {
             damage.add(rect);
         }
+        new.widen_to_rims(&mut damage);
         let moved = Move {
             area: dest.to_pixels(),
             dx: by[0] as i32,

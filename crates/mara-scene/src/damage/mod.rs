@@ -10,7 +10,7 @@ mod tests;
 pub use region::{Damage, DamageRects};
 pub use update::{Move, Update};
 
-use self::bounds::{Bounds, Inside, LayerBounds, Packed, draw_bounds, inside};
+use self::bounds::{Bounds, Inside, LayerBounds, Packed, Rim, draw_bounds, inside};
 use self::content::ContentKey;
 use self::region::Region;
 use crate::{Op, Scene};
@@ -72,7 +72,9 @@ impl DamageTracker {
             let mut damage = Region::default();
             self.previous.propagate(&mut damage, window);
             self.current.propagate(&mut damage, window);
-            let plain = damage.finish(window);
+            let mut whole = damage;
+            self.current.widen_to_rims(&mut whole);
+            let plain = whole.finish(window);
             moves
                 .then(|| {
                     self.scroll
@@ -235,6 +237,36 @@ impl Frame {
 
     fn last(&self, end: usize) -> usize {
         self.mate(end - 1)
+    }
+
+    /// Grows `damage` to whole rims where it reaches into one.
+    fn widen_to_rims(&self, damage: &mut Region) {
+        const TILE: f64 = 16.0;
+        for layer in &self.layers {
+            match layer.rim {
+                Rim::None => {}
+                Rim::Corners(corners) => {
+                    for corner in corners {
+                        if damage
+                            .bounds()
+                            .iter()
+                            .any(|rect| rect.intersect(corner).has_area())
+                        {
+                            damage.add(corner);
+                        }
+                    }
+                }
+                Rim::Tiles(within) => {
+                    let start = *damage;
+                    for &rect in start.bounds() {
+                        let part = rect.intersect(within);
+                        if part.has_area() {
+                            damage.add(part.to_grid(within, TILE));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn propagate(&mut self, damage: &mut Region, window: Bounds) {

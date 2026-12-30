@@ -18,7 +18,7 @@ use mara_scene::Scene;
 use mara_types::{Rect, Size};
 use mara_ui::{
     BoundsRef, Element, Interactive, IntoElement, Leaf, LeafCx, ListSignal, Overflow, ScrollExt,
-    ScrollHandle, Shadow, StyleParts, Styled, column, show,
+    ScrollHandle, StyleParts, Styled, column, show,
 };
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -116,17 +116,17 @@ pub fn table<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
     key: impl Fn(&T) -> K + 'static,
 ) -> Table<T, K> {
     let theme = use_theme();
-    // Square, and ringed by a shadow instead of a border: a border or rounded
-    // corners over the rows would make every scrolled frame a full repaint.
     Table {
         root: column()
             .min_width(0.0)
             .min_height(0.0)
             .overflow(Overflow::Hidden)
             .bg_rx(token(theme, |t| t.colors.surface))
-            .shadow_rx(move || {
-                theme.with(|t| Shadow::new(0.0, 0.0, 0.0, t.colors.border).spread(1.0))
-            }),
+            .border_width(1.0)
+            .radius_rx(token(theme, |t| t.radius.md))
+            .border_color_rx(token(theme, |t| {
+                mara_ui::BorderColors([t.colors.border; 4])
+            })),
         rows,
         key: Rc::new(key),
         columns: Vec::new(),

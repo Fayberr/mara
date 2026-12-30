@@ -167,7 +167,8 @@ fn columns_are_fixed_shared_or_as_wide_as_their_content() {
     // "plain text" and the padding of the cell.
     assert!((70.0..100.0).contains(&kind), "{kind}");
     // The share takes the rest of the table.
-    assert_eq!(name + size + kind, 400.0);
+    // Less the border on each side.
+    assert_eq!(name + size + kind, 398.0);
     assert_eq!(header(&m.app, "Size").x, header(&m.app, "Name").right());
     // The cell of a row is under its header.
     let cell = first(&m.app, "plain text");
@@ -285,10 +286,10 @@ fn dragging_a_header_moves_its_column_and_a_click_sorts() {
     m.app.drag((size.x + 20.0, y), (30.0, y));
     assert_eq!(m.state.order.get(), [1, 0, 2]);
     assert_eq!(m.state.asked.get().len(), 2, "a drag is no click");
-    assert_eq!(header(&m.app, "Size").x, 20.0);
+    assert_eq!(header(&m.app, "Size").x, 21.0);
     // Rows follow the header.
-    assert_eq!(header(&m.app, "Name").x, 110.0);
-    assert_eq!(bounds(&m.app, "file 0").x, 120.0);
+    assert_eq!(header(&m.app, "Name").x, 111.0);
+    assert_eq!(bounds(&m.app, "file 0").x, 121.0);
 }
 
 #[test]
