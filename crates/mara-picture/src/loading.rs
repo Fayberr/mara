@@ -88,6 +88,8 @@ pub(crate) struct PictureInner {
     pub(crate) epoch: Signal<u64>,
     /// Its pixels have been here before, so they do not fade in again.
     pub(crate) shown: bool,
+    /// It is among those a look at the budget goes through.
+    pub(crate) listed: bool,
 }
 
 impl PictureInner {

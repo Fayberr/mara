@@ -1929,7 +1929,8 @@ With the `media` feature, `picture(source)` takes a file path, encoded bytes or 
 The budget is a target and not a hard limit:
 
 - Pictures in view are never dropped, even if they alone are more.
-- It is looked at when new pixels arrive or the budget changes, not on a timer, so nothing wakes an idle app. What counts as in view is where the last frame painted each picture.
+- It is looked at when new pixels arrive or the budget changes, not on a timer, so nothing wakes an idle app. What counts as in view is where the last frame painted each picture, and "seen longest ago" is as of those looks.
+- Nothing is asked for ahead of time: a picture is decoded once it is in view, not while it is only near it.
 - An `Image` you made yourself, and a `.preview(..)`, belong to your app and are neither counted nor dropped.
 - A picture hidden with `visible(false)` but still laid out on screen counts as in view. `show` unmounts instead.
 - Animated pictures keep their frames as long as they are mounted and are not counted. Put long lists of them in a `virtual_list`.

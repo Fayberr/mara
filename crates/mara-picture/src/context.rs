@@ -95,9 +95,16 @@ impl MediaContext {
         self.trim();
     }
 
-    /// Takes note of a mounted picture, whose pixels count towards the budget.
-    pub(crate) fn mounted(&self, picture: &Rc<RefCell<PictureInner>>) {
+    /// Takes note of a picture that has asked for pixels, which count towards
+    /// the budget.
+    pub(crate) fn listed(&self, picture: &Rc<RefCell<PictureInner>>) {
         self.residency.borrow_mut().add(picture);
+    }
+
+    /// How many pictures a look at the budget goes through.
+    #[cfg(test)]
+    pub(crate) fn residency_len(&self) -> usize {
+        self.residency.borrow().len()
     }
 
     /// See [`Residency::trim`].

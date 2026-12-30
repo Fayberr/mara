@@ -257,6 +257,11 @@ impl Leaf for PictureLeaf {
             }
         }
         inner.ensure_loaded(target);
+        // Only painting asks for pixels, so this finds all that have any.
+        if !inner.listed && (inner.decoded().is_some() || inner.in_flight.is_some()) {
+            inner.listed = true;
+            inner.media.listed(&self.inner);
+        }
         // Nothing to show in a box that is only there to be asked.
         if probing && inner.image.is_none() {
             return;
@@ -409,8 +414,8 @@ impl IntoElement for Picture {
                 cached_as: None,
                 epoch,
                 shown: false,
+                listed: false,
             }));
-            media.mounted(&inner);
 
             // Cancel any in-flight decode when this picture unmounts.
             let cleanup_inner = Rc::clone(&inner);
