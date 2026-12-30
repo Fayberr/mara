@@ -61,7 +61,18 @@ impl Heights {
     }
 
     pub fn index_of(&self, id: u64) -> Option<usize> {
-        self.ids.iter().position(|&i| i == id)
+        self.ids.iter().position(|&row| row == id)
+    }
+
+    pub fn index_near(&self, id: u64, hint: usize) -> Option<usize> {
+        if self.id(hint) == Some(id) {
+            return Some(hint);
+        }
+        let from = hint.saturating_sub(SPARES);
+        let to = hint.saturating_add(SPARES).min(self.len());
+        (from..to)
+            .find(|&index| self.ids[index] == id)
+            .or_else(|| self.index_of(id))
     }
 
     /// Replaces the rows. Heights already measured are kept by id.
@@ -75,16 +86,28 @@ impl Heights {
             .map(|id| self.measured.get(id).copied().unwrap_or(self.estimate))
             .collect();
         self.ids = ids;
-        self.rebuild();
+        self.sums = Vec::with_capacity(self.ids.len() + 1);
+        self.rebuild_from(0);
     }
 
-    fn rebuild(&mut self) {
+    /// Keep Fenwick entries whose entire range precedes the first splice.
+    /// The prefix entries feed into the new suffix just like its new leaves.
+    fn rebuild_from(&mut self, from: usize) {
         let n = self.ids.len();
-        self.sums.clear();
+        self.sums.truncate(from + 1);
         self.sums.resize(n + 1, 0.0);
-        for i in 1..=n {
+        let mut i = from;
+        while i > 0 {
+            let parent = i + i.isolate_lowest_one();
+            if parent <= n {
+                let value = self.sums[i];
+                self.sums[parent] += value;
+            }
+            i -= i.isolate_lowest_one();
+        }
+        for i in from + 1..=n {
             self.sums[i] += f64::from(self.height[i - 1]);
-            let parent = i + (i.isolate_lowest_one());
+            let parent = i + i.isolate_lowest_one();
             if parent <= n {
                 let value = self.sums[i];
                 self.sums[parent] += value;
@@ -93,34 +116,23 @@ impl Heights {
     }
 
     pub fn edit(&mut self, edits: Vec<HeightEdit>) {
-        if self.sums.is_empty() {
-            self.sums.push(0.0);
-        }
-        let mut rebuild = false;
+        let mut from: Option<usize> = None;
         for edit in edits {
             match edit {
                 HeightEdit::Insert(index) => {
                     self.ids.insert(index, 0);
                     self.height.insert(index, self.estimate);
-                    rebuild |= index + 1 != self.len();
-                    if !rebuild {
-                        let end = self.len();
-                        let prev = self.top(end - 1) - self.top(end - end.isolate_lowest_one());
-                        self.sums.push(prev + f64::from(self.estimate));
-                    }
+                    from = Some(from.map_or(index, |at| at.min(index)));
                 }
                 HeightEdit::Remove(index) => {
                     self.ids.remove(index);
                     self.height.remove(index);
-                    rebuild |= index != self.len();
-                    if !rebuild {
-                        self.sums.pop();
-                    }
+                    from = Some(from.map_or(index, |at| at.min(index)));
                 }
                 HeightEdit::Set(index, id) => {
                     self.ids[index] = id;
                     let height = self.measured.get(&id).copied().unwrap_or(self.estimate);
-                    if rebuild {
+                    if from.is_some_and(|from| index >= from) {
                         self.height[index] = height;
                     } else {
                         self.change_height(index, height);
@@ -131,8 +143,8 @@ impl Heights {
                 }
             }
         }
-        if rebuild {
-            self.rebuild();
+        if let Some(from) = from {
+            self.rebuild_from(from);
         }
     }
 
@@ -250,15 +262,10 @@ impl Heights {
         border_top: f32,
         scale: f32,
     ) -> Option<f32> {
-        // Usually it has hardly moved, so look near the hint first.
-        let near = |id: u64| {
-            let from = hint.saturating_sub(SPARES);
-            let to = (hint + SPARES).min(self.len());
-            (from..to)
-                .find(|&i| self.ids[i] == id)
-                .or_else(|| self.ids.iter().position(|&x| x == id))
-        };
-        let index = anchor.ids.iter().find_map(|&id| near(id))?;
+        let index = anchor
+            .ids
+            .iter()
+            .find_map(|&id| self.index_near(id, hint))?;
         let mut wanted = anchor.wanted;
         if resized {
             let border = f64::from(border_top);
@@ -283,6 +290,31 @@ mod tests {
         let mut h = Heights::new(10.0);
         h.set_rows((0..n).collect());
         h
+    }
+
+    #[test]
+    fn splices_keep_the_same_height_sums_as_a_rebuild() {
+        for start in 0..80 {
+            let mut retained = rows(80);
+            for index in 0..80 {
+                retained.set(index, 20.25 + (index % 7) as f32);
+            }
+            let mut fresh = rows(80);
+            fresh.measured = retained.measured.clone();
+            let id = retained.id(start).expect("row");
+            retained.edit(vec![
+                HeightEdit::Remove(start),
+                HeightEdit::Insert(76),
+                HeightEdit::Set(76, id),
+                HeightEdit::Insert(80),
+                HeightEdit::Set(80, 90),
+            ]);
+            fresh.set_rows(retained.ids.clone());
+            assert_eq!(retained.height, fresh.height);
+            for at in 0..=retained.len() {
+                assert_eq!(retained.top(at), fresh.top(at), "edit {start}, top {at}");
+            }
+        }
     }
 
     #[test]

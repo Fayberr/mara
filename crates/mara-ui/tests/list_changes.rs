@@ -122,7 +122,7 @@ fn shared_lists_follow_batches_and_writes_during_mount() {
                         if signal.with_untracked(|i| i.id) == 5000 && name == "one" {
                             list.update_at(0, |item| item.title = "from row view".into());
                         }
-                        row_view(cx, signal)
+                        row_view(cx, signal).focusable(true)
                     };
                     if virtual_rows {
                         virtual_list(list, 30.0, key, view).height(180.0)
@@ -137,6 +137,9 @@ fn shared_lists_follow_batches_and_writes_during_mount() {
             });
         let (list, trigger) = out.get().expect("mounted");
         let retained = app.find_all(test_id("row-3"));
+        let at = app.ui().bounds(retained[0]).expect("row").center();
+        app.click_at(at.x, at.y);
+        assert_eq!(app.ui().focused(), Some(retained[0]));
         let start = mounted.get();
         KEYS.with(|n| n.set(0));
         batch(|| {
@@ -155,6 +158,7 @@ fn shared_lists_follow_batches_and_writes_during_mount() {
         assert_eq!(app.find_all("from row view").len(), 2);
         assert_eq!(app.find_all("from effect").len(), 2);
         assert_eq!(app.find_all(test_id("row-3")), retained);
+        assert_eq!(app.ui().focused(), Some(retained[0]));
         assert!(mounted.get() - start <= 4);
         assert!(KEYS.with(Cell::get) <= 12, "unchanged keys were visited");
     }
@@ -237,7 +241,7 @@ fn scrolling_keeps_the_anchor_and_follows_appends_only_at_the_end() {
     app.settle();
     assert_eq!(bounds(&app, 1000).bottom(), 300.0);
 
-    scroll.scroll_to_index(500);
+    scroll.jump_to(Point::new(0.0, 15_000.0));
     app.settle();
     let y = bounds(&app, 500).y;
     assert_eq!(y, 0.0);
@@ -251,4 +255,36 @@ fn scrolling_keeps_the_anchor_and_follows_appends_only_at_the_end() {
     app.settle();
     assert_eq!(bounds(&app, 500).y, y);
     assert!(!scroll.info().at_end());
+}
+
+#[test]
+fn nested_readers_keep_their_rows_when_the_outer_list_moves() {
+    let handles = Rc::new(Cell::new(None));
+    let out = handles.clone();
+    let mut app = TestApp::builder().size(220.0, 120.0).build(move |cx| {
+        let items = cx.list_signal(vec![(1, "first")]);
+        let lists = cx.list_signal(vec![1, 2]);
+        out.set(Some((lists, items)));
+        column().child(each(
+            lists,
+            |&key| key,
+            move |_, list| {
+                let key = list.get_untracked();
+                column().child(each(
+                    items,
+                    |item| item.0,
+                    move |_, item| text_rx(move || item.with(|item| format!("{key}: {}", item.1))),
+                ))
+            },
+        ))
+    });
+    let (lists, items) = handles.get().expect("mounted");
+    let row = app.find("1: first").expect("row");
+    batch(|| {
+        items.update_at(0, |item| item.1 = "changed");
+        lists.move_item(0, 1);
+    });
+    app.settle();
+    assert_eq!(app.find("1: changed"), Some(row));
+    assert!(app.find("2: changed").is_some());
 }

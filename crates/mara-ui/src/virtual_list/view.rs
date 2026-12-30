@@ -145,7 +145,7 @@ impl Seek {
     /// The offset to be at, or `None` once the row is gone.
     pub fn target(&mut self, heights: &Heights, window: Window, scale: f32) -> Option<f32> {
         if heights.id(self.index) != Some(self.id) {
-            self.index = heights.index_of(self.id)?;
+            self.index = heights.index_near(self.id, self.index)?;
         }
         let origin_top = window.border_top + window.padding_top;
         let top = f64::from(placed_top(heights, self.index, origin_top, scale));

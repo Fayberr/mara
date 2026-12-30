@@ -159,12 +159,7 @@ impl LayoutTree<'_> {
             .enumerate()
             .filter_map(|(position, (slot, &row))| {
                 let guess = state.mounted.start + position;
-                let index = if state.heights.id(guess) == Some(slot.id) {
-                    guess
-                } else {
-                    // The data changed and the rows are about to be listed anew.
-                    (0..state.heights.len()).find(|&i| state.heights.id(i) == Some(slot.id))?
-                };
+                let index = state.heights.index_near(slot.id, guess)?;
                 Some((row, index))
             })
             .collect()
