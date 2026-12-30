@@ -7,9 +7,7 @@ use crate::popup::Popups;
 use crate::presenter::{Drawn, Presenter};
 use crate::scheduler::WindowScheduler;
 #[cfg(not(windows))]
-use crate::titlebar::{
-    CSD_RESIZE_BORDER, DoubleClickTracker, hit_test_resize_edge, resize_edge_cursor,
-};
+use crate::titlebar::{DoubleClickTracker, csd_resize_cursor_override};
 #[cfg(not(windows))]
 use mara_scene::host::TitlebarRegions;
 use mara_scene::host::{HostRequest, WindowContent};
@@ -42,6 +40,7 @@ pub(crate) struct ManagedWindow {
     pub(crate) ime_allowed: bool,
     pub(crate) cursor_icon: CursorIcon,
     pub(crate) cursor_visible: bool,
+    pub(crate) cursor_inside: bool,
     pub(crate) csd_override_cursor: Option<CursorIcon>,
     #[cfg(not(windows))]
     pub(crate) titlebar: TitlebarRegions,
@@ -113,21 +112,32 @@ impl ManagedWindow {
             .to_logical_size(winit::dpi::PhysicalSize::new(width, height))
     }
 
-    pub(crate) fn flush_pending_move(&mut self) -> bool {
-        let Some(pos) = self.scheduler.take_pending_move() else {
-            return false;
-        };
+    pub(crate) fn update_csd_cursor_override(&mut self, pos: Point) {
         #[cfg(not(windows))]
         if self.decorations == Decorations::Custom {
             let size = self.logical_size();
             let can_resize = self.resizable && !self.maximized && !self.fullscreen;
-            let edge = hit_test_resize_edge(pos, size, CSD_RESIZE_BORDER, can_resize);
-            let next_override = edge.map(resize_edge_cursor);
+            let next_override =
+                csd_resize_cursor_override(self.cursor_inside, pos, size, can_resize);
             if next_override != self.csd_override_cursor {
                 self.csd_override_cursor = next_override;
                 self.sync_cursor();
             }
         }
+        #[cfg(windows)]
+        let _ = pos;
+    }
+
+    pub(crate) fn refresh_csd_cursor_override(&mut self) {
+        self.update_csd_cursor_override(self.translator.cursor_position);
+    }
+
+    pub(crate) fn flush_pending_move(&mut self) -> bool {
+        let Some(pos) = self.scheduler.take_pending_move() else {
+            return false;
+        };
+        self.cursor_inside = true;
+        self.update_csd_cursor_override(pos);
         let ev = self.translator.pointer_event(PointerEventKind::Move, pos);
         let result = self.content.handle(WindowEvent::Pointer(ev));
         if result.redraw {
@@ -229,6 +239,7 @@ impl ManagedWindow {
                         if let Some(state) = &self.win32_state {
                             state.set_maximized(next);
                         }
+                        self.refresh_csd_cursor_override();
                     }
                     HostRequest::SetFullscreen(on) => {
                         self.fullscreen = on;
@@ -238,6 +249,7 @@ impl ManagedWindow {
                         if let Some(state) = &self.win32_state {
                             state.set_fullscreen(on);
                         }
+                        self.refresh_csd_cursor_override();
                     }
                     HostRequest::Close => {
                         self.close_requested = true;
@@ -374,6 +386,7 @@ impl ManagedWindow {
                     let current = w.window.inner_size();
                     if current.width > 0 && current.height > 0 {
                         w.scheduler.physical_size = (current.width, current.height);
+                        w.refresh_csd_cursor_override();
                         let logical = w.translator.to_logical_size(current);
                         let _ = w.content.handle(WindowEvent::Resized(logical));
                         w.apply_requests(clipboard);

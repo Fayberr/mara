@@ -374,6 +374,7 @@ impl App {
             ime_allowed: false,
             cursor_icon: CursorIcon::Default,
             cursor_visible: true,
+            cursor_inside: false,
             csd_override_cursor: None,
             #[cfg(not(windows))]
             titlebar: TitlebarRegions::default(),
@@ -698,6 +699,7 @@ impl ApplicationHandler<LoopMessage> for App {
                     cfg!(windows),
                     now,
                 );
+                w.refresh_csd_cursor_override();
                 let _ = w.content.handle(WindowEvent::Resized(logical));
                 self.popups.refresh(w);
                 w.apply_requests(&mut self.clipboard);
@@ -737,6 +739,7 @@ impl ApplicationHandler<LoopMessage> for App {
                     let _ = inner_size_writer.request_inner_size(size);
                 }
                 let scale = w.translator.set_scale_factor(scale_factor);
+                w.refresh_csd_cursor_override();
                 w.update_refresh_rate();
                 let res = w.content.handle(WindowEvent::ScaleFactorChanged(scale));
                 if res.redraw {
@@ -797,6 +800,8 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::CursorEntered { .. } => {
+                w.cursor_inside = true;
+                w.refresh_csd_cursor_override();
                 let ev = w
                     .translator
                     .pointer_event(PointerEventKind::Enter, w.translator.cursor_position);
@@ -807,6 +812,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::CursorLeft { .. } => {
+                w.cursor_inside = false;
                 #[cfg(not(windows))]
                 if w.csd_override_cursor.take().is_some() {
                     w.sync_cursor();
@@ -821,6 +827,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::CursorMoved { position, .. } => {
+                w.cursor_inside = true;
                 let logical = w.translator.to_logical_point(position);
                 w.translator.cursor_position = logical;
                 if w.dragging_files {
@@ -953,6 +960,7 @@ impl ApplicationHandler<LoopMessage> for App {
                     let size = w.window.inner_size();
                     if size.width > 0 && size.height > 0 {
                         w.scheduler.resized((size.width, size.height), false);
+                        w.refresh_csd_cursor_override();
                         let logical = w.translator.to_logical_size(size);
                         let _ = w.content.handle(WindowEvent::Resized(logical));
                         w.apply_requests(&mut self.clipboard);

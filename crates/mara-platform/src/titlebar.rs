@@ -79,6 +79,20 @@ pub fn resize_edge_cursor(edge: ResizeEdge) -> CursorIcon {
     }
 }
 
+/// Computes the CSD resize-edge cursor override for the current pointer and geometry.
+#[cfg(any(test, not(windows)))]
+pub fn csd_resize_cursor_override(
+    cursor_inside: bool,
+    point: Point,
+    size: Size,
+    can_resize: bool,
+) -> Option<CursorIcon> {
+    if !cursor_inside {
+        return None;
+    }
+    hit_test_resize_edge(point, size, CSD_RESIZE_BORDER, can_resize).map(resize_edge_cursor)
+}
+
 /// Tracks consecutive clicks in a titlebar drag region to toggle maximize.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DoubleClickTracker {
@@ -159,6 +173,34 @@ mod tests {
         assert_eq!(
             hit_test_titlebar(Point::new(300.0, 100.0), &regions),
             TitlebarHit::Client
+        );
+    }
+
+    #[test]
+    fn cursor_override_recomputes_after_geometry_change() {
+        let edge_point = Point::new(398.0, 150.0);
+        // Move flushed at the old 400x300 size sets the east resize cursor.
+        assert_eq!(
+            csd_resize_cursor_override(true, edge_point, Size::new(400.0, 300.0), true),
+            Some(CursorIcon::EResize)
+        );
+        // Growing the window to 600x300 clears the stale override.
+        assert_eq!(
+            csd_resize_cursor_override(true, edge_point, Size::new(600.0, 300.0), true),
+            None
+        );
+        // Shrinking back restores it; losing resizability (e.g. maximize) or leaving clears it.
+        assert_eq!(
+            csd_resize_cursor_override(true, edge_point, Size::new(400.0, 300.0), true),
+            Some(CursorIcon::EResize)
+        );
+        assert_eq!(
+            csd_resize_cursor_override(true, edge_point, Size::new(400.0, 300.0), false),
+            None
+        );
+        assert_eq!(
+            csd_resize_cursor_override(false, edge_point, Size::new(400.0, 300.0), true),
+            None
         );
     }
 
