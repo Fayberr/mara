@@ -397,7 +397,32 @@ mod tests {
     use mara_scene::host::WindowContent;
     use mara_testing::TestApp;
 
-    fn render_to_png(name: &str, scheme: ColorScheme, scale: f32) {
+    fn write_png(path: &std::path::Path, rgba: &[u8], w: u32, h: u32) {
+        let file = std::fs::File::create(path).expect("create png");
+        let mut enc = png::Encoder::new(file, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().expect("png header");
+        writer.write_image_data(rgba).expect("png data");
+    }
+
+    fn crop_scale_3x(src: &[u8], src_w: u32, x0: u32, y0: u32, cw: u32, ch: u32) -> Vec<u8> {
+        let out_w = (cw * 3) as usize;
+        let out_h = (ch * 3) as usize;
+        let mut out = vec![0u8; out_w * out_h * 4];
+        for dy in 0..out_h {
+            let sy = (y0 + (dy / 3) as u32) as usize;
+            for dx in 0..out_w {
+                let sx = (x0 + (dx / 3) as u32) as usize;
+                let si = (sy * src_w as usize + sx) * 4;
+                let di = (dy * out_w + dx) * 4;
+                out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+            }
+        }
+        out
+    }
+
+    fn render_to_sheet(name: &str, scheme: ColorScheme, scale: f32, crops: bool) {
         let mut app = TestApp::builder()
             .size(960.0, 540.0)
             .scale(scale)
@@ -415,25 +440,41 @@ mod tests {
             let [b, g, r, a] = px.to_le_bytes();
             rgba.extend_from_slice(&[r, g, b, a]);
         }
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(|p| p.parent())
-            .expect("workspace root")
-            .join(".desk_shots");
-        let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join(name);
-        let file = std::fs::File::create(&path).expect("create png");
-        let mut enc = png::Encoder::new(file, w, h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().expect("png header");
-        writer.write_image_data(&rgba).expect("png data");
+        let dir = std::path::Path::new("/tmp/mara-d2-sheet");
+        let _ = std::fs::create_dir_all(dir);
+        write_png(&dir.join(name), &rgba, w, h);
+        if crops {
+            let ox = (590.0 * scale) as u32;
+            let oy = (40.0 * scale) as u32;
+            let ow = ((370.0 * scale) as u32).min(w.saturating_sub(ox));
+            let oh = ((100.0 * scale) as u32).min(h.saturating_sub(oy));
+            let pill = crop_scale_3x(&rgba, w, ox, oy, ow, oh);
+            write_png(
+                &dir.join(format!("crop3x_overlay_{name}")),
+                &pill,
+                ow * 3,
+                oh * 3,
+            );
+            let wx = (660.0 * scale) as u32;
+            let wy = (290.0 * scale) as u32;
+            let ww = ((295.0 * scale) as u32).min(w.saturating_sub(wx));
+            let wh = ((245.0 * scale) as u32).min(h.saturating_sub(wy));
+            let widget = crop_scale_3x(&rgba, w, wx, wy, ww, wh);
+            write_png(
+                &dir.join(format!("crop3x_widget_{name}")),
+                &widget,
+                ww * 3,
+                wh * 3,
+            );
+        }
     }
 
     #[test]
+    #[ignore = "writes review renders to /tmp/mara-d2-sheet/"]
     fn desk_renders_light_and_dark() {
-        render_to_png("desk_light_1x.png", ColorScheme::Light, 1.0);
-        render_to_png("desk_dark_1x.png", ColorScheme::Dark, 1.0);
-        render_to_png("desk_dark_125.png", ColorScheme::Dark, 1.25);
+        render_to_sheet("desk_light_1x.png", ColorScheme::Light, 1.0, true);
+        render_to_sheet("desk_light_125.png", ColorScheme::Light, 1.25, false);
+        render_to_sheet("desk_dark_1x.png", ColorScheme::Dark, 1.0, true);
+        render_to_sheet("desk_dark_125.png", ColorScheme::Dark, 1.25, false);
     }
 }
