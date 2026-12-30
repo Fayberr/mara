@@ -29,6 +29,9 @@ pub(crate) enum Drawn {
     /// The screen could not take the frame; ask again after this long.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     Later(Duration),
+    /// Creating a fallback CPU window buffer failed after GPU loss/promotion.
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    CpuUnavailable,
     /// The window buffer is unusable right now.
     Failed,
 }
@@ -139,7 +142,9 @@ impl Presenter {
             return mismatch;
         }
         #[cfg(feature = "gpu")]
-        self.promote(window, scene);
+        if !self.promote(window, scene) {
+            return Drawn::CpuUnavailable;
+        }
         let (drawn, unchanged) = match &mut self.tier {
             Tier::Cpu(cpu) => {
                 let update = self.tracker.update_scrolling(scene);
@@ -169,7 +174,7 @@ impl Presenter {
                 }
             }
             #[cfg(feature = "gpu")]
-            Tier::None => (Drawn::Failed, false),
+            Tier::None => (self.recover_cpu(window, scene, glyphs), false),
         };
         // A failed draw of changed content leaves the buffers behind the
         // tracker. A failed expose still restores the same scene on retry.
@@ -197,30 +202,36 @@ impl Presenter {
     }
 
     /// Moves an `Auto` window to the GPU once it shows a shader that only the
-    /// GPU can run.
+    /// GPU can run. Returns `false` if neither tier could be created.
     #[cfg(feature = "gpu")]
-    fn promote(&mut self, window: &Arc<Window>, scene: &Scene) {
+    fn promote(&mut self, window: &Arc<Window>, scene: &Scene) -> bool {
         if self.promotion.is_none() || !crate::gpu::needs_gpu(scene) {
-            return;
+            return true;
         }
         // One attempt: without a GPU the window stays as it is.
         let Some(shared) = self.promotion.take() else {
-            return;
+            return true;
         };
         let Tier::Cpu(cpu) = std::mem::replace(&mut self.tier, Tier::None) else {
-            return;
+            return true;
         };
         // The window buffer must be gone before a swapchain takes the window.
         drop(cpu);
-        match crate::gpu::GpuOutput::open(&shared, window) {
-            Some(gpu) => self.tier = Tier::Gpu(Box::new(gpu)),
-            None => {
-                if let Ok(cpu) = CpuOutput::new(&self.context, window) {
-                    self.tier = Tier::Cpu(Box::new(cpu));
-                }
+        let ready = match crate::gpu::GpuOutput::open(&shared, window) {
+            Some(gpu) => {
+                self.tier = Tier::Gpu(Box::new(gpu));
+                true
             }
-        }
+            None => match CpuOutput::new(&self.context, window) {
+                Ok(cpu) => {
+                    self.tier = Tier::Cpu(Box::new(cpu));
+                    true
+                }
+                Err(_) => false,
+            },
+        };
         self.tracker = DamageTracker::new();
+        ready
     }
 
     /// Replaces a GPU tier that stopped working, and draws with the CPU.
@@ -232,11 +243,23 @@ impl Presenter {
         glyphs: &mut dyn GlyphSource,
     ) -> Drawn {
         let Tier::Gpu(gpu) = std::mem::replace(&mut self.tier, Tier::None) else {
-            return Drawn::Failed;
+            return Drawn::CpuUnavailable;
         };
         drop(gpu);
+        self.recover_cpu(window, scene, glyphs)
+    }
+
+    /// Tries to create a CPU window buffer after leaving the GPU tier (or a
+    /// failed promotion) and draws the complete scene on success.
+    #[cfg(feature = "gpu")]
+    fn recover_cpu(
+        &mut self,
+        window: &Arc<Window>,
+        scene: &Scene,
+        glyphs: &mut dyn GlyphSource,
+    ) -> Drawn {
         let Ok(mut cpu) = CpuOutput::new(&self.context, window) else {
-            return Drawn::Failed;
+            return Drawn::CpuUnavailable;
         };
         let drawn = cpu.draw(window, scene, glyphs, &Update::repaint(Damage::Full), true);
         self.tier = Tier::Cpu(Box::new(cpu));

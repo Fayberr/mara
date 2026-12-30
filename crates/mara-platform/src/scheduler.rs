@@ -10,12 +10,14 @@ pub const IDLE_TRIM_DELAY: Duration = Duration::from_secs(2);
 const MAX_RESIZE_WAIT: Duration = Duration::from_millis(50);
 const MAX_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 const MAX_SIZE_MISMATCH_BEFORE_SHOW: u32 = 3;
+const MAX_CPU_RECOVERY_ATTEMPTS: u32 = 5;
 
 /// Side effects the runner should perform after finishing a draw attempt.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DrawOutcome {
     pub(crate) show_window: bool,
     pub(crate) log_size_mismatch: bool,
+    pub(crate) log_cpu_unavailable: bool,
 }
 
 fn retry_backoff(refresh: Duration, doubling_step: u32) -> Duration {
@@ -44,6 +46,9 @@ pub struct WindowScheduler {
     size_mismatch_surface: Option<(u32, u32)>,
     size_mismatch_count: u32,
     size_mismatch_logged: bool,
+    cpu_recovery_attempts: u32,
+    cpu_recovery_exhausted: bool,
+    cpu_recovery_logged: bool,
     pub(crate) physical_size: (u32, u32),
     pub(crate) full_redraw: bool,
     pub(crate) resize_layout_pending: bool,
@@ -94,6 +99,9 @@ impl WindowScheduler {
             size_mismatch_surface: None,
             size_mismatch_count: 0,
             size_mismatch_logged: false,
+            cpu_recovery_attempts: 0,
+            cpu_recovery_exhausted: false,
+            cpu_recovery_logged: false,
             physical_size: (0, 0),
             full_redraw: false,
             resize_layout_pending: false,
@@ -117,7 +125,11 @@ impl WindowScheduler {
 
     /// Returns the instant when the idle cache trim should run, if scheduled.
     pub fn trim_deadline(&self) -> Option<Instant> {
-        if self.trimmed || self.needs_redraw || !matches!(self.wakeup, Wakeup::Idle) {
+        if self.trimmed
+            || self.cpu_recovery_exhausted
+            || self.needs_redraw
+            || !matches!(self.wakeup, Wakeup::Idle)
+        {
             return None;
         }
         self.idle_since.map(|t| t + IDLE_TRIM_DELAY)
@@ -274,6 +286,9 @@ impl WindowScheduler {
         match drawn {
             Drawn::Presented(_) | Drawn::Restored | Drawn::Unchanged => {
                 self.reset_size_mismatch();
+                self.cpu_recovery_attempts = 0;
+                self.cpu_recovery_exhausted = false;
+                self.cpu_recovery_logged = false;
             }
             Drawn::Later(delay) => self.retry_at(now + delay),
             Drawn::SizeMismatch(surface) => {
@@ -294,6 +309,21 @@ impl WindowScheduler {
                     }
                 }
             }
+            Drawn::CpuUnavailable => {
+                if self.cpu_recovery_attempts < MAX_CPU_RECOVERY_ATTEMPTS {
+                    let delay = retry_backoff(self.refresh_interval, self.cpu_recovery_attempts);
+                    self.cpu_recovery_attempts += 1;
+                    self.full_redraw = true;
+                    self.retry_at(now + delay);
+                } else {
+                    self.full_redraw = false;
+                    self.cpu_recovery_exhausted = true;
+                    if !self.cpu_recovery_logged {
+                        self.cpu_recovery_logged = true;
+                        outcome.log_cpu_unavailable = true;
+                    }
+                }
+            }
             Drawn::Failed => {
                 self.full_redraw = true;
                 self.retry_at(now + self.refresh_interval);
@@ -306,6 +336,23 @@ impl WindowScheduler {
     pub fn evaluate(&self, now: Instant) -> WindowAction {
         if self.is_hidden_from_compositor() {
             return WindowAction::Idle;
+        }
+        if self.cpu_recovery_exhausted {
+            // Only a subsequent resize or expose (`full_redraw` + `needs_redraw`) tries once more.
+            return if self.full_redraw && self.needs_redraw {
+                WindowAction::DrawNow
+            } else {
+                WindowAction::Idle
+            };
+        }
+        if (self.cpu_recovery_attempts > 0 || self.size_mismatch_count > 0)
+            && let Some(at) = self.retry
+        {
+            return if at <= now {
+                WindowAction::DrawNow
+            } else {
+                WindowAction::WaitUntil(at)
+            };
         }
         if self.needs_redraw || self.retry.is_some_and(|at| at <= now) {
             return WindowAction::DrawNow;
@@ -368,9 +415,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cpu_unavailable_backs_off_five_times_logs_once_and_stops_waking() {
+        let interval = Duration::from_millis(16);
+        let max_backoff = Duration::from_millis(500);
+        let mut sched = WindowScheduler::new(interval);
+        sched.wakeup = Wakeup::NextFrame;
+        let mut now = Instant::now();
+        sched.wakeup = Wakeup::NextFrame;
+
+        // Initial failure plus 4 more retries schedule 5 backed-off attempts total.
+        let mut expected = interval;
+        for attempt in 0..5 {
+            let out = sched.finish_draw(now, Drawn::CpuUnavailable);
+            assert!(
+                !out.log_cpu_unavailable,
+                "should not log on retry {attempt}"
+            );
+            let clamped = expected.min(max_backoff);
+            assert_eq!(sched.evaluate(now), WindowAction::WaitUntil(now + clamped));
+            now += clamped;
+            expected = expected.saturating_mul(2);
+        }
+
+        // After 5 retries fail, log once and stop waking up even with NextFrame.
+        let out = sched.finish_draw(now, Drawn::CpuUnavailable);
+        assert!(out.log_cpu_unavailable);
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+        assert_eq!(combine_wait([&sched], now), LoopWait::Wait);
+
+        // An unrelated redraw request does not wake it.
+        sched.needs_redraw = true;
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+
+        // A later resize or expose may try once more, without logging again or restarting retries.
+        sched.restore();
+        assert_eq!(sched.evaluate(now), WindowAction::DrawNow);
+        let out = sched.finish_draw(now, Drawn::CpuUnavailable);
+        assert!(!out.log_cpu_unavailable);
+        assert_eq!(sched.evaluate(now), WindowAction::Idle);
+
+        // A later resize that succeeds resets the recovery state.
+        assert!(!sched.resized((300, 200), false));
+        assert_eq!(sched.evaluate(now), WindowAction::DrawNow);
+        let out = sched.finish_draw(now, Drawn::Presented(crate::PresentBackend::Cpu));
+        assert!(!out.log_cpu_unavailable);
+        assert!(!sched.finish_draw(now, Drawn::CpuUnavailable).log_cpu_unavailable);
+        assert_eq!(
+            sched.evaluate(now),
+            WindowAction::WaitUntil(now + interval)
+        );
+    }
+
+    #[test]
     fn size_mismatch_first_retries_immediately_then_shows_and_logs_once_on_third() {
         let interval = Duration::from_millis(16);
         let mut sched = WindowScheduler::new(interval);
+        sched.wakeup = Wakeup::NextFrame;
         let mut now = Instant::now();
         let surface = (200, 100);
 
@@ -410,6 +510,7 @@ mod tests {
         let interval = Duration::from_millis(16);
         let max_backoff = Duration::from_millis(500);
         let mut sched = WindowScheduler::new(interval);
+        sched.wakeup = Wakeup::NextFrame;
         let mut now = Instant::now();
         let surface = (200, 100);
 

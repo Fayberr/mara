@@ -412,6 +412,11 @@ impl ManagedWindow {
                 "mara: scene size did not match window surface after 3 attempts; showing window anyway"
             );
         }
+        if outcome.log_cpu_unavailable {
+            eprintln!(
+                "mara: could not create a CPU window buffer after GPU failure; waiting for resize or expose"
+            );
+        }
         self.apply_requests(clipboard);
         #[cfg(any(windows, feature = "access"))]
         self.access
