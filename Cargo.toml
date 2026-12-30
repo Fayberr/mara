@@ -31,7 +31,8 @@ mara-webview = { path = "crates/mara-webview" }
 winit = "0.30.13"
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 parley = "0.14"
-taffy = "0.17"
+# Mara lays out flexbox and grid only and keeps its own tree.
+taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "grid", "content_size"] }
 tiny-skia = "0.12"
 png = "0.18"
 slotmap = "1.1"
