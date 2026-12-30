@@ -167,7 +167,7 @@ impl Tree {
     }
 
     /// Moves a container by `dy` without it being a scroll: the content above
-    /// changed size. A glide in progress moves along.
+    /// changed size. A glide in progress and a held thumb move along.
     pub fn shift_scroll(&mut self, id: NodeId, dy: f32) {
         if dy == 0.0 {
             return;
@@ -178,9 +178,16 @@ impl Tree {
         node.scroll.y += dy;
         // The end moved by the same amount, so the distance to it is what it was.
         node.scroll_max.y += dy;
-        if let Some(glide) = node.scroller.as_mut().and_then(|s| s.glide.as_mut()) {
-            glide.run.shift(&[0.0, dy]);
-            glide.target.y += dy;
+        if let Some(scroller) = node.scroller.as_mut() {
+            if let Some(glide) = scroller.glide.as_mut() {
+                glide.run.shift(&[0.0, dy]);
+                glide.target.y += dy;
+            }
+            // Its ratio stays as it was, so that the pointer is still worth the
+            // same, and where it counts from moves with the content.
+            if let Some(drag) = scroller.drag.as_mut().filter(|d| d.vertical) {
+                drag.from += dy;
+            }
         }
         self.paint_dirty = true;
     }

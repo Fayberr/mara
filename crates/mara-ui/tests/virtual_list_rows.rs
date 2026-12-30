@@ -3,6 +3,9 @@
 //! while the scrollbar thumb is held.
 
 use mara_testing::{TestApp, test_id};
+use mara_types::{
+    Modifiers, PointerButton, PointerEvent, PointerEventKind, PointerId, PointerType, WindowEvent,
+};
 use mara_ui::prelude::*;
 use mara_ui::{NodeId, Point};
 use std::cell::Cell;
@@ -139,6 +142,17 @@ impl List {
         self.app.advance(50);
     }
 
+    fn pointer(&mut self, kind: PointerEventKind, y: f32) {
+        let event = PointerEvent::new(
+            PointerId::MOUSE,
+            kind,
+            PointerType::Mouse,
+            Point::new(194.0, y),
+            Modifiers::default(),
+        );
+        self.app.window_event(WindowEvent::Pointer(event));
+    }
+
     /// Positive goes down, toward the end.
     fn wheel(&mut self, down: f32) {
         self.app.scroll(test_id("list"), Point::new(0.0, -down));
@@ -193,4 +207,34 @@ fn a_row_changed_while_away_takes_its_new_height_when_it_comes_back() {
     l.show_row(0);
     assert_eq!(l.span(2), (60.0, 90.0));
     assert_eq!(l.top(3), 150.0);
+}
+
+#[test]
+fn a_held_thumb_keeps_the_place_while_rows_above_grow() {
+    let mut l = list((0..100).map(|id| fixed(id, 30.0)).collect());
+    l.show_row(45);
+    assert_eq!((l.offset(), l.top(45)), (1350.0, 0.0));
+    // The thumb is 29.6 pixels for a tenth of the content, with 266.4 of travel
+    // for 2700 of scrolling.
+    let ratio = 2700.0 / 266.4;
+    l.pointer(PointerEventKind::Move, 150.0);
+    l.pointer(PointerEventKind::Down(PointerButton::Primary), 150.0);
+
+    l.items.update(|all| all[43].body = Body::Fixed(80.0));
+    l.app.advance(50);
+    assert_eq!((l.offset(), l.top(45)), (1400.0, 0.0));
+
+    // Where it was pressed: nothing has been asked for.
+    l.pointer(PointerEventKind::Move, 150.0);
+    assert_eq!(
+        (l.offset(), l.top(45)),
+        (1400.0, 0.0),
+        "the pointer is still"
+    );
+
+    // The same distance stays worth the same amount of scrolling.
+    l.pointer(PointerEventKind::Move, 160.0);
+    let expected = 1400.0 + 10.0 * ratio;
+    assert!((l.offset() - expected).abs() < 0.01, "{}", l.offset());
+    l.pointer(PointerEventKind::Up(PointerButton::Primary), 160.0);
 }
