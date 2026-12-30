@@ -251,7 +251,10 @@ mod tests {
             include_str!("../../../Cargo.toml"),
             include_str!("../../../docs/GUIDE.md"),
         ] {
-            assert!(copy.replace("\r\n", "\n").contains(&DEV_PACKAGES.replace("\r\n", "\n")));
+            assert!(
+                copy.replace("\r\n", "\n")
+                    .contains(&DEV_PACKAGES.replace("\r\n", "\n"))
+            );
         }
     }
 }
