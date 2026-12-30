@@ -370,3 +370,39 @@ fn cached_frames_stay_within_the_memory_limit() {
     }
     assert_eq!(anim.cached_frame_count(), 2);
 }
+
+#[test]
+fn zero_animation_id_assigns_unique_id_shared_across_frames() {
+    let frames: Vec<GifFrameSpec> = (0..2)
+        .map(|i| GifFrameSpec {
+            left: 0,
+            top: 0,
+            width: 2,
+            height: 2,
+            delay_cs: 10,
+            dispose: DisposalMethod::Keep,
+            transparent: None,
+            indices: vec![i; 4],
+        })
+        .collect();
+    let gif = encode_gif(
+        2,
+        2,
+        &[255, 0, 0, 0, 255, 0],
+        Some(Repeat::Infinite),
+        &frames,
+    );
+
+    let mut a =
+        Animation::from_bytes(gif.clone(), ImageId(0), None, DecodeLimits::default()).unwrap();
+    let mut b = Animation::from_bytes(gif, ImageId(0), None, DecodeLimits::default()).unwrap();
+
+    let a0 = a.frame_at(Duration::ZERO).unwrap();
+    let a1 = a.frame_at(Duration::from_millis(100)).unwrap();
+    let b0 = b.frame_at(Duration::ZERO).unwrap();
+
+    assert_ne!(a0.image.id, ImageId(0));
+    assert_eq!(a0.image.id, a1.image.id);
+    assert_ne!(a0.image.revision, a1.image.revision);
+    assert_ne!(a0.image.id, b0.image.id);
+}

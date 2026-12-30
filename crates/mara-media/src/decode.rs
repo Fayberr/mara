@@ -20,6 +20,11 @@ pub struct DecodeOptions {
     /// Resource limits enforced before allocating large buffers.
     pub limits: DecodeLimits,
     /// Stable identity assigned to the produced [`Image`].
+    ///
+    /// `ImageId(0)` (the default) means "not chosen": the decoder assigns
+    /// [`ImageId::unique()`] once per decoded image while keeping
+    /// [`DecodeOptions::default()`] deterministic and comparable.
+    /// Explicit non-zero IDs are preserved exactly.
     pub id: ImageId,
     /// Revision assigned to the produced [`Image`].
     pub revision: u64,
@@ -137,7 +142,12 @@ pub(crate) fn finalize_pixels(
         }
         None => (pixels, ow, oh),
     };
-    let image = Image::new(options.id, (fw, fh), options.revision, pixels).with_opaque(is_opaque);
+    let id = if options.id == ImageId(0) {
+        ImageId::unique()
+    } else {
+        options.id
+    };
+    let image = Image::new(id, (fw, fh), options.revision, pixels).with_opaque(is_opaque);
     DecodedImage {
         image,
         is_opaque,

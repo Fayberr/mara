@@ -321,3 +321,43 @@ fn rejects_hostile_limits_and_unknown_format() {
         Err(MediaError::LimitExceeded { .. })
     ));
 }
+
+#[test]
+fn default_options_assign_distinct_unique_ids_and_preserve_explicit_id() {
+    let opts = DecodeOptions::default();
+    assert_eq!(opts.id, ImageId(0));
+    assert_eq!(DecodeOptions::default().id, opts.id);
+
+    let red_png = encode_png(
+        4,
+        4,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &[255, 0, 0].repeat(16),
+        None,
+    );
+    let green_png = encode_png(
+        4,
+        4,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &[0, 255, 0].repeat(16),
+        None,
+    );
+
+    let red = decode_bytes(&red_png, &opts).unwrap();
+    let green = decode_bytes(&green_png, &opts).unwrap();
+    assert_ne!(red.image.id, ImageId(0));
+    assert_ne!(green.image.id, ImageId(0));
+    assert_ne!(red.image.id, green.image.id);
+    assert_eq!(red.image.pixels[0], 0xffff_0000);
+    assert_eq!(green.image.pixels[0], 0xff00_ff00);
+
+    let explicit = decode_bytes(
+        &red_png,
+        &DecodeOptions::new().with_identity(ImageId(99), 3),
+    )
+    .unwrap();
+    assert_eq!(explicit.image.id, ImageId(99));
+    assert_eq!(explicit.image.revision, 3);
+}

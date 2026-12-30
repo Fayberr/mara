@@ -135,6 +135,11 @@ impl Animation {
                 ),
             });
         }
+        let image_id = if image_id == ImageId(0) {
+            ImageId::unique()
+        } else {
+            image_id
+        };
         let format = ImageFormat::detect(&bytes).ok_or(MediaError::UnsupportedFormat)?;
         match format {
             ImageFormat::Gif => Self::open_gif(bytes, image_id, target, limits),
