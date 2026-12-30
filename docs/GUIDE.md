@@ -2089,6 +2089,35 @@ window manager applies its own rules, and Wayland only lets an app ask for atten
 together with `maximized` is all that is needed. The position is in physical desktop pixels and is
 `None` on Wayland. `Window::bounds` uses a saved position only if a screen still shows the title bar.
 
+### Non-normal windows
+
+Overlays, docked bars, notification stacks, and desktop widgets are built by combining six
+independent window blocks on `Window` (and changed at runtime on `WindowHandle`):
+
+- `click_through(ClickThrough::Normal | All | Regions(rects))` or the `click_region(element)` helper
+  to let clicks pass through transparent areas. Per-pixel alpha hit testing is reported as
+  unsupported because X11 SHAPE operates on rectangles and Windows swapchain/softbuffer windows do
+  not use `UpdateLayeredWindow`.
+- `focus_policy(FocusPolicy::Never)` to prevent a window from taking keyboard focus when shown or
+  clicked.
+- `show_in_taskbar(false)` to keep a window out of the taskbar and Alt+Tab.
+- `layer(WindowLayer::Desktop | Normal | AlwaysOnTop)` to stack behind or above ordinary windows.
+  `always_on_top(bool)` remains supported as before.
+- `edge_reserve(EdgeReserve::top(40.0))` (or `bottom`, `left`, `right`) to reserve a strip in
+  logical pixels so maximized windows keep clear of it. Uses `_NET_WM_STRUT_PARTIAL` on X11 and
+  `SHAppBarMessage` on Windows; released on close, process exit/crash, and updated on monitor or
+  scale change.
+- `on_monitor(MonitorPlacement::new(Anchor::TopRight).offset(16.0, 16.0).in_work_area(true))` and
+  `window.monitors()` to inspect stable monitor ids, `_px` physical bounds/work areas, and scales.
+
+Check `window.capabilities().get()` to see what the active backend supports (`Supported`, `Partial`,
+or `Unsupported` with a reason). Unsupported requests log a message and update
+`window.unsupported_setting()`. On Wayland, winit exposes monitor listing and a best-effort
+`AlwaysOnTop` hint; everything else reports unsupported without adding a layer-shell dependency.
+Normal windows open no extra X11 connections, threads, timers, or wakeups. See
+`crates/mara/examples/desk.rs` for a docked bar, click-through overlay, and desktop widget built
+from these blocks.
+
 ## Live reload
 
 Mara uses **hot restart** instead of dynamic libraries. Run your app through `mara-dev`:
