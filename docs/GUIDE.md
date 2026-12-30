@@ -799,7 +799,7 @@ fn main() -> mara::Result<()> {
 - **Radial shape and size:** `.circle()` or `.ellipse()`, `.at(x, y)` in logical pixels or `pct(...)`, `.extent(RadialExtent::{ClosestSide, FarthestSide, ClosestCorner, FarthestCorner})`, `.circle_radius(r)`, or `.radii(rx, ry)`.
 - **Conic center:** `.at(x, y)` moves the center; the start angle stays in CSS degrees (0 points up).
 - **Repeat and reflect:** `.repeat()` and `.reflect()` work on linear, radial, and conic gradients. Hard edges on repeating gradients are smoothed analytically at any scale.
-- **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)` (taking a `Length` such as `pct(25.0)` or `px(40.0)`). Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
+- **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)`. Like CSS color hints, `at` is a `Length` (`pct(25.0)` or `px(40.0)`) measured from the start of the gradient line, not relative to the two stops around it. Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
 
 ## Theme
 

@@ -257,6 +257,8 @@ impl Gradient {
     }
 
     /// Place a color transition midpoint between stop `after_stop` and the next stop.
+    /// Like CSS color hints, `at` is measured from the start of the gradient line
+    /// (the same coordinate as stop positions), not between the two stops.
     pub fn midpoint(mut self, after_stop: usize, at: Length) -> Self {
         let detail = self.ensure_detail();
         if let Some(existing) = detail
