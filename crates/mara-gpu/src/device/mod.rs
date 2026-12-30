@@ -120,56 +120,6 @@ pub(crate) fn select_adapter(
     }
 }
 
-#[cfg(test)]
-mod adapter_tests {
-    use super::*;
-
-    fn cand(
-        name: &'static str,
-        vendor_id: u32,
-        device_id: u32,
-        is_cpu: bool,
-        is_low_power: bool,
-    ) -> AdapterCandidate<'static> {
-        AdapterCandidate {
-            name,
-            vendor_id,
-            device_id,
-            is_cpu,
-            is_low_power,
-        }
-    }
-
-    #[test]
-    fn hardware_mode_refuses_all_software_adapters() {
-        let software_only = [
-            cand("Microsoft Basic Render Driver", 0x1414, 0x8c, false, false),
-            cand("llvmpipe (LLVM 19, 256 bits)", 0x10005, 0x0, true, false),
-            cand("lavapipe", 0x10005, 0x0, false, false),
-            cand("SwiftShader Device", 0x1ae0, 0xc0de, false, false),
-            cand("softpipe", 0x10005, 0x0, false, false),
-            cand("WARP", 0x1234, 0x5678, false, false),
-        ];
-        assert_eq!(select_adapter(Adapter::Hardware, &software_only), None);
-        assert_eq!(select_adapter(Adapter::Software, &software_only), Some(0));
-    }
-
-    #[test]
-    fn hardware_mode_skips_software_and_prefers_low_power_gpu() {
-        let mixed = [
-            cand("llvmpipe (LLVM 19, 256 bits)", 0x10005, 0x0, true, false),
-            cand("NVIDIA GeForce RTX 4080", 0x10de, 0x2704, false, false),
-            cand("Intel Arc Graphics", 0x8086, 0x7d55, false, true),
-        ];
-        assert_eq!(select_adapter(Adapter::Hardware, &mixed), Some(2));
-        assert_eq!(select_adapter(Adapter::Software, &mixed), Some(0));
-
-        let hardware_only = [cand("AMD Radeon RX 7800", 0x1002, 0x747e, false, false)];
-        assert_eq!(select_adapter(Adapter::Hardware, &hardware_only), Some(0));
-        assert_eq!(select_adapter(Adapter::Software, &hardware_only), None);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Format {
     /// Canvas, layers, images and color glyphs.
@@ -426,4 +376,54 @@ pub(crate) trait Device: Sized {
 
     /// The reason the device stopped working, if it did.
     fn lost(&self) -> Option<String>;
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+
+    fn cand(
+        name: &'static str,
+        vendor_id: u32,
+        device_id: u32,
+        is_cpu: bool,
+        is_low_power: bool,
+    ) -> AdapterCandidate<'static> {
+        AdapterCandidate {
+            name,
+            vendor_id,
+            device_id,
+            is_cpu,
+            is_low_power,
+        }
+    }
+
+    #[test]
+    fn hardware_mode_refuses_all_software_adapters() {
+        let software_only = [
+            cand("Microsoft Basic Render Driver", 0x1414, 0x8c, false, false),
+            cand("llvmpipe (LLVM 19, 256 bits)", 0x10005, 0x0, true, false),
+            cand("lavapipe", 0x10005, 0x0, false, false),
+            cand("SwiftShader Device", 0x1ae0, 0xc0de, false, false),
+            cand("softpipe", 0x10005, 0x0, false, false),
+            cand("WARP", 0x1234, 0x5678, false, false),
+        ];
+        assert_eq!(select_adapter(Adapter::Hardware, &software_only), None);
+        assert_eq!(select_adapter(Adapter::Software, &software_only), Some(0));
+    }
+
+    #[test]
+    fn hardware_mode_skips_software_and_prefers_low_power_gpu() {
+        let mixed = [
+            cand("llvmpipe (LLVM 19, 256 bits)", 0x10005, 0x0, true, false),
+            cand("NVIDIA GeForce RTX 4080", 0x10de, 0x2704, false, false),
+            cand("Intel Arc Graphics", 0x8086, 0x7d55, false, true),
+        ];
+        assert_eq!(select_adapter(Adapter::Hardware, &mixed), Some(2));
+        assert_eq!(select_adapter(Adapter::Software, &mixed), Some(0));
+
+        let hardware_only = [cand("AMD Radeon RX 7800", 0x1002, 0x747e, false, false)];
+        assert_eq!(select_adapter(Adapter::Hardware, &hardware_only), Some(0));
+        assert_eq!(select_adapter(Adapter::Software, &hardware_only), None);
+    }
 }
