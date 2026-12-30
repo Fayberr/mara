@@ -79,6 +79,7 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
+{DEV_PACKAGES}
 [profile.release]
 opt-level = 3
 lto = "thin"
@@ -202,6 +203,10 @@ fn counter_updates_and_passes_lint() {{
 
 /// The script Mara's own repository links with, so that the two cannot drift apart.
 #[cfg(unix)]
+/// The dependencies a new app builds unoptimized in debug. The workspace `Cargo.toml` and the guide
+/// hold the same list, which a test checks.
+const DEV_PACKAGES: &str = include_str!("dev-packages.toml");
+
 const LINKER: &str = include_str!("../../../scripts/linker");
 
 fn write_cargo_config(dir: &Path) -> Result<(), String> {
@@ -234,4 +239,19 @@ fn write_cargo_config(dir: &Path) -> Result<(), String> {
 
 fn write_file(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DEV_PACKAGES;
+
+    #[test]
+    fn workspace_and_guide_hold_the_same_unoptimized_packages() {
+        for copy in [
+            include_str!("../../../Cargo.toml"),
+            include_str!("../../../docs/GUIDE.md"),
+        ] {
+            assert!(copy.replace("\r\n", "\n").contains(&DEV_PACKAGES.replace("\r\n", "\n")));
+        }
+    }
 }

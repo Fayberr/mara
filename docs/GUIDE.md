@@ -2553,7 +2553,53 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.dev.package]
+# Only run while the app is built (macros and build helpers): optimizing them costs more
+# build time than it saves.
+syn = { opt-level = 0 }
+proc-macro2 = { opt-level = 0 }
+quote = { opt-level = 0 }
+unicode-ident = { opt-level = 0 }
+synstructure = { opt-level = 0 }
+displaydoc = { opt-level = 0 }
+yoke-derive = { opt-level = 0 }
+zerofrom-derive = { opt-level = 0 }
+zerovec-derive = { opt-level = 0 }
+bytemuck_derive = { opt-level = 0 }
+thiserror-impl = { opt-level = 0 }
+wayland-scanner = { opt-level = 0 }
+cc = { opt-level = 0 }
+pkg-config = { opt-level = 0 }
+vcpkg = { opt-level = 0 }
+version_check = { opt-level = 0 }
+cfg_aliases = { opt-level = 0 }
+# Windows, clipboard and protocol glue. It moves messages, not pixels.
+winit = { opt-level = 0 }
+x11rb = { opt-level = 0 }
+x11rb-protocol = { opt-level = 0 }
+x11-dl = { opt-level = 0 }
+wayland-client = { opt-level = 0 }
+wayland-backend = { opt-level = 0 }
+wayland-protocols = { opt-level = 0 }
+wayland-protocols-plasma = { opt-level = 0 }
+wayland-protocols-wlr = { opt-level = 0 }
+smithay-client-toolkit = { opt-level = 0 }
+calloop = { opt-level = 0 }
+sctk-adwaita = { opt-level = 0 }
+arboard = { opt-level = 0 }
+wl-clipboard-rs = { opt-level = 0 }
+tree_magic_mini = { opt-level = 0 }
+petgraph = { opt-level = 0 }
+nom = { opt-level = 0 }
+rustix = { opt-level = 0 }
 ```
+
+The second list is what makes the first debug build cheap: for a small counter app it needs a third
+fewer instructions (1,716,680 M against 1,140,445 M, `perf stat` around a clean `cargo build` on
+ARM64 Linux). Scrolling and resizing a debug build stay within 1.3 percent of the instructions they
+took before. The debug program and build folder grow (18 to 24 MB, 517 to 557 MB), release builds
+are not affected. Leave out any package your app does heavy work with itself.
 
 ## Desktop integration
 

@@ -59,6 +59,9 @@ Pixel drawing is very slow in unoptimized builds, so add this to your `Cargo.tom
 opt-level = 2
 ```
 
+[Build speed](docs/GUIDE.md#optimized-dependencies) in the guide has a longer version of this that
+also makes the first build about a third cheaper.
+
 To look around first, clone the repository and run one of the demos:
 
 ```sh
