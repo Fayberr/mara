@@ -71,3 +71,7 @@ windows = { workspace = true, features = [
 [[example]]
 name = "bare"
 path = "examples/bare.rs"
+
+[[test]]
+name = "close_then_open_x11"
+harness = false

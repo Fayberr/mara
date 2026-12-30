@@ -21,10 +21,10 @@ use mara_scene::host::{Wakeup, WindowContent};
 use mara_types::ColorScheme;
 use mara_types::{CursorIcon, PointerEventKind, WindowEvent};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
@@ -91,6 +91,7 @@ impl From<crate::access::AccessEvent> for LoopMessage {
 #[derive(Clone)]
 pub struct PlatformHandle {
     proxy: EventLoopProxy<LoopMessage>,
+    pending_send_opens: Arc<AtomicUsize>,
 }
 
 impl std::fmt::Debug for PlatformHandle {
@@ -118,13 +119,19 @@ impl PlatformHandle {
     {
         validate_render_mode(options.render_mode)?;
         let id = allocate_window_id();
-        self.proxy
+        self.pending_send_opens.fetch_add(1, Ordering::AcqRel);
+        if self
+            .proxy
             .send_event(LoopMessage::OpenSend {
                 id,
                 options,
                 make_content: Box::new(make_content),
             })
-            .map_err(|_| PlatformError::Closed)?;
+            .is_err()
+        {
+            self.pending_send_opens.fetch_sub(1, Ordering::AcqRel);
+            return Err(PlatformError::Closed);
+        }
         Ok(id)
     }
 
@@ -148,7 +155,8 @@ impl PlatformHandle {
 #[derive(Clone)]
 pub struct RunnerHandle {
     proxy: EventLoopProxy<LoopMessage>,
-    local_opens: Rc<RefCell<Vec<PendingLocalOpen>>>,
+    local_opens: Rc<RefCell<VecDeque<PendingLocalOpen>>>,
+    pending_send_opens: Arc<AtomicUsize>,
 }
 
 impl std::fmt::Debug for RunnerHandle {
@@ -162,6 +170,7 @@ impl RunnerHandle {
     pub fn thread_handle(&self) -> PlatformHandle {
         PlatformHandle {
             proxy: self.proxy.clone(),
+            pending_send_opens: Arc::clone(&self.pending_send_opens),
         }
     }
 
@@ -190,7 +199,7 @@ impl RunnerHandle {
     {
         validate_render_mode(options.render_mode)?;
         let id = allocate_window_id();
-        self.local_opens.borrow_mut().push(PendingLocalOpen {
+        self.local_opens.borrow_mut().push_back(PendingLocalOpen {
             id,
             options,
             after_present,
@@ -211,7 +220,7 @@ impl RunnerHandle {
 struct App {
     runner_handle: RunnerHandle,
     surfaces: Surfaces,
-    initial_opens: Vec<PendingLocalOpen>,
+    initial_opens: VecDeque<PendingLocalOpen>,
     windows: HashMap<WinitWindowId, ManagedWindow>,
     id_map: HashMap<WindowId, WinitWindowId>,
     clipboard: Option<arboard::Clipboard>,
@@ -455,9 +464,11 @@ impl App {
     }
 
     fn flush_local_opens(&mut self, event_loop: &ActiveEventLoop) {
-        let pending: Vec<PendingLocalOpen> =
-            std::mem::take(&mut *self.runner_handle.local_opens.borrow_mut());
-        for open in pending {
+        // Pop one at a time so remaining opens stay visible if a callback checks empty exit.
+        loop {
+            let Some(open) = self.runner_handle.local_opens.borrow_mut().pop_front() else {
+                break;
+            };
             if let Err(err) = self.create_window(event_loop, open)
                 && self.first_error.is_none()
             {
@@ -482,7 +493,13 @@ impl App {
                 self.id_map.remove(&w.id);
             }
         }
-        if self.exit_when_empty && self.windows.is_empty() {
+        if should_exit_when_empty(
+            self.exit_when_empty,
+            self.windows.len(),
+            self.initial_opens.len(),
+            self.runner_handle.local_opens.borrow().len(),
+            self.runner_handle.pending_send_opens.load(Ordering::Acquire),
+        ) {
             event_loop.exit();
         }
     }
@@ -506,8 +523,7 @@ impl ApplicationHandler<LoopMessage> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(windows)]
         let _callback = crate::access_win::InCallback::enter();
-        let initial = std::mem::take(&mut self.initial_opens);
-        for open in initial {
+        while let Some(open) = self.initial_opens.pop_front() {
             if let Err(err) = self.create_window(event_loop, open) {
                 self.first_error = Some(err);
                 event_loop.exit();
@@ -548,6 +564,9 @@ impl ApplicationHandler<LoopMessage> for App {
                 options,
                 make_content,
             } => {
+                self.runner_handle
+                    .pending_send_opens
+                    .fetch_sub(1, Ordering::AcqRel);
                 let open = PendingLocalOpen {
                     id,
                     options,
@@ -961,6 +980,8 @@ impl ApplicationHandler<LoopMessage> for App {
         self.flush_pending_drag();
         if !self.windows.is_empty() {
             self.update_control_flow(event_loop, Instant::now());
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
         }
     }
 }
@@ -1049,10 +1070,10 @@ pub fn run_many_with_after_present<I>(windows: I) -> Result<(), PlatformError>
 where
     I: IntoIterator<Item = (WindowSpec, Option<AfterPresentCallback>)>,
 {
-    let mut initial_opens = Vec::new();
+    let mut initial_opens = VecDeque::new();
     for ((options, make_content), after_present) in windows {
         validate_render_mode(options.render_mode)?;
-        initial_opens.push(PendingLocalOpen {
+        initial_opens.push_back(PendingLocalOpen {
             id: allocate_window_id(),
             options,
             after_present,
@@ -1075,10 +1096,12 @@ where
     }
 
     let proxy = event_loop.create_proxy();
-    let local_opens = Rc::new(RefCell::new(Vec::new()));
+    let local_opens = Rc::new(RefCell::new(VecDeque::new()));
+    let pending_send_opens = Arc::new(AtomicUsize::new(0));
     let runner_handle = RunnerHandle {
         proxy: proxy.clone(),
         local_opens,
+        pending_send_opens,
     };
 
     let waker_queued = Arc::new(AtomicBool::new(false));
@@ -1126,4 +1149,33 @@ where
     F: FnOnce(WindowId, RunnerHandle) -> Box<dyn WindowContent> + 'static,
 {
     run_many([(options, Box::new(make_content) as LocalWindowFactory)])
+}
+
+fn should_exit_when_empty(
+    exit_when_empty: bool,
+    open_windows: usize,
+    initial_opens: usize,
+    local_opens: usize,
+    pending_send_opens: usize,
+) -> bool {
+    exit_when_empty
+        && open_windows == 0
+        && initial_opens == 0
+        && local_opens == 0
+        && pending_send_opens == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_window_exit_waits_for_queued_opens() {
+        assert!(!should_exit_when_empty(false, 0, 0, 0, 0));
+        assert!(!should_exit_when_empty(true, 1, 0, 0, 0));
+        assert!(!should_exit_when_empty(true, 0, 1, 0, 0));
+        assert!(!should_exit_when_empty(true, 0, 0, 1, 0));
+        assert!(!should_exit_when_empty(true, 0, 0, 0, 1));
+        assert!(should_exit_when_empty(true, 0, 0, 0, 0));
+    }
 }
