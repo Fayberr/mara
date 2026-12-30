@@ -430,22 +430,65 @@ impl<'a> Paint<'a> {
                 } else {
                     1.0
                 };
-                gradient(t, &g.stops, g.space, g.extend, x, y)
+                if g.extend == ExtendMode::Pad {
+                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
+                }
+                let [a, b, c, d, _, _] = self.inverse.0;
+                let (dt_dx, dt_dy) = if length2 > 0.0 {
+                    ((dx * a + dy * b) / length2, (dx * c + dy * d) / length2)
+                } else {
+                    (0.0, 0.0)
+                };
+                gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
             }
             Brush::Radial(g) => {
-                let t = if g.radius > 0.0 {
-                    let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
-                    (dx * dx + dy * dy).sqrt() / g.radius
+                let (rx, ry) = (g.radius, g.radius_y);
+                let valid = rx > 0.0 && ry > 0.0 && rx.is_finite() && ry.is_finite();
+                let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
+                let t = if valid {
+                    if rx == ry {
+                        (dx * dx + dy * dy).sqrt() / rx
+                    } else {
+                        let (ux, uy) = (dx / rx, dy / ry);
+                        (ux * ux + uy * uy).sqrt()
+                    }
                 } else {
                     1.0
                 };
-                gradient(t, &g.stops, g.space, g.extend, x, y)
+                if g.extend == ExtendMode::Pad {
+                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
+                }
+                let [a, b, c, d, _, _] = self.inverse.0;
+                let (dt_dx, dt_dy) = if valid && t > 0.0 && t.is_finite() {
+                    let (ux, uy) = (dx / rx, dy / ry);
+                    let (gx, gy) = ((ux / t) / rx, (uy / t) / ry);
+                    (gx * a + gy * b, gx * c + gy * d)
+                } else {
+                    (0.0, 0.0)
+                };
+                gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
             }
             Brush::Conic(g) => {
-                let t = ((p.y - g.center.y).atan2(p.x - g.center.x) - g.start_angle)
-                    .rem_euclid(TAU)
-                    / TAU;
-                gradient(t, &g.stops, g.space, g.extend, x, y)
+                let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
+                let angle = if dx == 0.0 && dy == 0.0 {
+                    0.0
+                } else {
+                    dy.atan2(dx)
+                };
+                let t = (angle - g.start_angle).rem_euclid(TAU) / TAU;
+                if g.extend == ExtendMode::Pad {
+                    return gradient(t, &g.stops, g.space, ExtendMode::Pad, x, y);
+                }
+                let [a, b, c, d, _, _] = self.inverse.0;
+                let len2 = dx * dx + dy * dy;
+                let (dt_dx, dt_dy) = if len2 > 0.0 && len2.is_finite() {
+                    let scale = 1.0 / (TAU * len2);
+                    let (gx, gy) = (-dy * scale, dx * scale);
+                    (gx * a + gy * b, gx * c + gy * d)
+                } else {
+                    (0.0, 0.0)
+                };
+                gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
             }
             Brush::Image(_) => self
                 .image
@@ -466,6 +509,17 @@ impl<'a> Paint<'a> {
         } else {
             1.0
         };
+        if g.extend != ExtendMode::Pad {
+            let [_, _, c, d, _, _] = self.inverse.0;
+            let dt_dy = if length2 > 0.0 {
+                (dx * c + dy * d) / length2
+            } else {
+                0.0
+            };
+            return std::array::from_fn(|i| {
+                gradient_aa(t, 0.0, dt_dy, &g.stops, g.space, g.extend, x + i as i32, y)
+            });
+        }
         let sample = gradient_value(t, &g.stops, g.space, g.extend);
         std::array::from_fn(|i| sample.quantize(x + i as i32, y))
     }
@@ -514,13 +568,18 @@ fn gradient_value(
     let Some((first, last)) = stops.first().zip(stops.last()) else {
         return GradientValue::Exact(0);
     };
+    if !t.is_finite() {
+        return GradientValue::Exact(last.color.to_premul_bgra8());
+    }
     let period = last.offset - first.offset;
     let t = match extend {
         ExtendMode::Pad => t,
-        _ if period <= 0.0 => return GradientValue::Exact(last.color.to_premul_bgra8()),
-        ExtendMode::Repeat => first.offset + (t - first.offset).rem_euclid(period),
+        _ if !(period > 0.0) || !period.is_finite() => {
+            return GradientValue::Exact(last.color.to_premul_bgra8());
+        }
+        ExtendMode::Repeat => first.offset + euclid(t - first.offset, period),
         ExtendMode::Reflect => {
-            let phase = (t - first.offset).rem_euclid(2.0 * period);
+            let phase = euclid(t - first.offset, 2.0 * period);
             first.offset + phase.min(2.0 * period - phase)
         }
     };
@@ -532,7 +591,11 @@ fn gradient_value(
         return GradientValue::Exact(last.color.to_premul_bgra8());
     }
     let (a, b) = (stops[hi - 1], stops[hi]);
-    let u = (t - a.offset) / (b.offset - a.offset);
+    let delta = b.offset - a.offset;
+    if !(delta > 0.0) {
+        return GradientValue::Exact(a.color.to_premul_bgra8());
+    }
+    let u = (t - a.offset) / delta;
     if u == 0.0 || a.color == b.color {
         return GradientValue::Exact(a.color.to_premul_bgra8());
     }
@@ -540,6 +603,137 @@ fn gradient_value(
         ColorSpace::Srgb => lerp(premul(a.color), premul(b.color), u),
         ColorSpace::Oklch => premul(a.color.mix_oklch(b.color, u)),
     })
+}
+
+fn euclid(v: f32, m: f32) -> f32 {
+    if !(m > 0.0) || !v.is_finite() {
+        return 0.0;
+    }
+    let q = (v / m).floor();
+    if !q.is_finite() {
+        return 0.0;
+    }
+    let r = v - m * q;
+    if r >= m || r < 0.0 { 0.0 } else { r }
+}
+
+fn half_plane(distance: f32, x: f32, y: f32) -> f32 {
+    let a = x.max(y);
+    let b = x.min(y);
+    let t = (a + b) * 0.5 - distance.abs();
+    let tail = if a == 0.0 || t <= 0.0 {
+        0.0
+    } else if t < b {
+        t * t / (2.0 * a * b)
+    } else {
+        (t - b * 0.5) / a
+    };
+    if distance <= 0.0 { 1.0 - tail } else { tail }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn gradient_aa(
+    t: f32,
+    dt_dx: f32,
+    dt_dy: f32,
+    stops: &[GradientStop],
+    space: ColorSpace,
+    extend: ExtendMode,
+    x: i32,
+    y: i32,
+) -> Pixel {
+    let Some((first, last)) = stops.first().zip(stops.last()) else {
+        return 0;
+    };
+    let period = last.offset - first.offset;
+    if !(period > 0.0) || !period.is_finite() || !t.is_finite() {
+        return last.color.to_premul_bgra8();
+    }
+    let dx = dt_dx.abs();
+    let dy = dt_dy.abs();
+    let span = 0.5 * (dx + dy);
+    if !span.is_finite() {
+        return last.color.to_premul_bgra8();
+    }
+    if period <= dx + dy {
+        let mut sum = [0.0f32; 4];
+        for pair in stops.windows(2) {
+            let dt = (pair[1].offset - pair[0].offset).max(0.0);
+            if dt > 0.0 && dt.is_finite() {
+                let pa = premul(pair[0].color);
+                let pb = premul(pair[1].color);
+                for c in 0..4 {
+                    sum[c] += 0.5 * (pa[c] + pb[c]) * dt;
+                }
+            }
+        }
+        for c in &mut sum {
+            *c /= period;
+        }
+        return pack_premul(sum);
+    }
+    let phase = match extend {
+        ExtendMode::Repeat => euclid(t - first.offset, period),
+        ExtendMode::Reflect => {
+            let raw = euclid(t - first.offset, 2.0 * period);
+            raw.min(2.0 * period - raw)
+        }
+        ExtendMode::Pad => return gradient(t, stops, space, extend, x, y),
+    };
+    let tw = first.offset + phase;
+    let base = gradient_value(tw, stops, space, ExtendMode::Pad);
+    if span == 0.0 {
+        return base.quantize(x, y);
+    }
+    let base_f = || match base {
+        GradientValue::Exact(p) => channels(p),
+        GradientValue::Dither(v) => v,
+    };
+    // Smooth the wrap-around discontinuity of Repeat gradients.
+    if extend == ExtendMode::Repeat && first.color != last.color {
+        if phase < span {
+            let w = half_plane(-phase, dx, dy);
+            return pack_premul(lerp(premul(last.color), base_f(), w));
+        }
+        if period - phase < span {
+            let w = half_plane(phase - period, dx, dy);
+            return pack_premul(lerp(premul(first.color), base_f(), w));
+        }
+    }
+    let hi = stops.partition_point(|stop| stop.offset <= tw);
+    if hi >= 2 {
+        let mut l = hi - 1;
+        let edge = stops[l].offset;
+        if tw - edge < span {
+            while l > 0 && stops[l - 1].offset == edge {
+                l -= 1;
+            }
+            if l < hi - 1 && stops[l].color != stops[hi - 1].color {
+                let w = half_plane(edge - tw, dx, dy);
+                return pack_premul(lerp(premul(stops[l].color), base_f(), w));
+            }
+        }
+    }
+    if hi + 1 < stops.len() {
+        let edge = stops[hi].offset;
+        if edge - tw < span {
+            let mut r = hi;
+            while r + 1 < stops.len() && stops[r + 1].offset == edge {
+                r += 1;
+            }
+            if r > hi && stops[hi].color != stops[r].color {
+                let w = half_plane(tw - edge, dx, dy);
+                return pack_premul(lerp(premul(stops[r].color), base_f(), w));
+            }
+        }
+    }
+    base.quantize(x, y)
+}
+
+fn pack_premul([b, g, r, a]: [f32; 4]) -> Pixel {
+    let alpha = crate::pixel::byte(a);
+    let ch = |v: f32| crate::pixel::byte(v).min(alpha);
+    u32::from_le_bytes([ch(b), ch(g), ch(r), alpha])
 }
 
 impl GradientValue {
@@ -617,6 +811,93 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "run explicitly to benchmark existing gradient fills"]
+    fn benchmark_gradient_fills() {
+        use crate::{CpuRenderer, Damage, GlyphSource, Target};
+        use mara_scene::{ColorSpace, GradientStop, LinearGradient, Op, RadialGradient, RectOp, Scene, Shape};
+        use mara_types::{Color, Point, Rect};
+        use std::sync::Arc;
+        use std::time::Instant;
+
+        struct NoGlyphs;
+        impl GlyphSource for NoGlyphs {
+            fn rasterize(&mut self, _: &mara_scene::GlyphKey) -> Option<mara_scene::GlyphBitmap> {
+                None
+            }
+        }
+
+        let (w, h) = (512u32, 512u32);
+        let stops = [
+            GradientStop::new(0.0, Color::hex(0x164570)),
+            GradientStop::new(0.5, Color::hex(0x85dbc9)),
+            GradientStop::new(1.0, Color::hex(0xe8ba75)),
+        ];
+        let scenes = [
+            (
+                "linear_srgb",
+                mara_scene::Brush::Linear(Arc::new(LinearGradient::new(
+                    Point::new(0.0, 0.0),
+                    Point::new(512.0, 384.0),
+                    stops,
+                ))),
+            ),
+            (
+                "radial_circle_srgb",
+                mara_scene::Brush::Radial(Arc::new(RadialGradient::new(
+                    Point::new(256.0, 256.0),
+                    300.0,
+                    stops,
+                ))),
+            ),
+            (
+                "linear_oklch",
+                {
+                    let mut g = LinearGradient::new(
+                        Point::new(0.0, 0.0),
+                        Point::new(512.0, 384.0),
+                        stops,
+                    );
+                    g.space = ColorSpace::Oklch;
+                    mara_scene::Brush::Linear(Arc::new(g))
+                },
+            ),
+        ];
+
+        eprintln!(
+            "sizes: Brush={} Linear={} Radial={} Conic={} Stop={}",
+            size_of::<mara_scene::Brush>(),
+            size_of::<LinearGradient>(),
+            size_of::<RadialGradient>(),
+            size_of::<mara_scene::ConicGradient>(),
+            size_of::<GradientStop>(),
+        );
+
+        let mut buf = vec![0u32; (w * h) as usize];
+        let mut renderer = CpuRenderer::new();
+        for (name, brush) in scenes {
+            let mut scene = Scene::new((w, h), Color::WHITE);
+            scene.push(Op::Rect(RectOp::new(
+                Shape::rect(Rect::new(0.0, 0.0, w as f32, h as f32)),
+                brush,
+            )));
+            let mut target = Target::new(&mut buf, w, h);
+            renderer.render(&scene, &Damage::Full, &mut NoGlyphs, &mut target);
+            let mut samples = Vec::with_capacity(7);
+            for _ in 0..7 {
+                let start = Instant::now();
+                let mut target = Target::new(&mut buf, w, h);
+                renderer.render(&scene, &Damage::Full, &mut NoGlyphs, &mut target);
+                samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            samples.sort_by(f64::total_cmp);
+            eprintln!(
+                "bench {name}: median={:.3}ms min={:.3}ms max={:.3}ms (n=7)",
+                samples[3], samples[0], samples[6]
+            );
         }
     }
 }

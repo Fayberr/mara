@@ -72,11 +72,14 @@ impl LinearGradient {
     }
 }
 
-/// A gradient from the center at offset 0 to the radius at offset 1.
+/// A gradient from the center at offset 0 to the radii at offset 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RadialGradient {
     pub center: Point,
+    /// Horizontal radius at offset 1 (equal to `radius_y` for a circle).
     pub radius: f32,
+    /// Vertical radius at offset 1 (equal to `radius` for a circle).
+    pub radius_y: f32,
     /// Stops in nondecreasing offset order.
     pub stops: Arc<[GradientStop]>,
     pub space: ColorSpace,
@@ -84,10 +87,29 @@ pub struct RadialGradient {
 }
 
 impl RadialGradient {
+    /// A circular radial gradient.
     pub fn new(center: Point, radius: f32, stops: impl Into<Arc<[GradientStop]>>) -> Self {
         Self {
             center,
             radius,
+            radius_y: radius,
+            stops: stops.into(),
+            space: ColorSpace::Srgb,
+            extend: ExtendMode::Pad,
+        }
+    }
+
+    /// An elliptical radial gradient with separate horizontal and vertical radii.
+    pub fn ellipse(
+        center: Point,
+        radius_x: f32,
+        radius_y: f32,
+        stops: impl Into<Arc<[GradientStop]>>,
+    ) -> Self {
+        Self {
+            center,
+            radius: radius_x,
+            radius_y,
             stops: stops.into(),
             space: ColorSpace::Srgb,
             extend: ExtendMode::Pad,

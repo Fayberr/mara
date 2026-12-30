@@ -312,12 +312,13 @@ impl Content<'_> {
                 let RadialGradient {
                     center,
                     radius,
+                    radius_y,
                     stops,
                     space,
                     extend,
                 } = &**gradient;
                 self.point(*center);
-                self.floats([*radius]);
+                self.floats([*radius, *radius_y]);
                 self.stops(stops);
                 (space, extend).hash(self);
             }
