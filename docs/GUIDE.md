@@ -1987,7 +1987,7 @@ fn main() -> mara::Result<()> {
 
 With the `media` feature, `picture(source)` takes a file path, encoded bytes or an `Image`, and `animated_picture(source)` plays a GIF or WebP.
 
-**Size before pixels.** A picture without a size of its own in the layout takes its natural size, capped to the width it has. For bytes that size is read from the header when the picture is mounted. A file is not read on the UI thread: it is asked for when the picture comes into view, tells its size from the header first, and is remembered for the next time it is mounted. Until then it has a box of one pixel. In a `virtual_list` made only of files with no `.intrinsic_size(..)` or height, many such boxes fit into the view, so many rows are mounted for a moment; give the size if you know it.
+**Size before pixels.** A picture without a size of its own in the layout takes its natural size, capped to the width it has. For bytes that size is read from the header when the picture is mounted. A file is not read on the UI thread: it is asked for when the picture comes into view, tells its size from the header first, and is remembered for the next time it is mounted. Until then it has a box of one pixel. A `virtual_list` can keep its row estimate for a tiny new row while the file header is pending. It uses the measured height as soon as the size is known.
 
 **Decoding.** Pictures are decoded off the UI thread, at the size they are shown, when they are first seen. A header that lies changes nothing for long: what the decode says counts, and a picture that fails to decode shows its `.error(..)` view.
 

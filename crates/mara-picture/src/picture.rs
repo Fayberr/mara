@@ -235,6 +235,13 @@ impl Leaf for PictureLeaf {
         }
     }
 
+    fn size_pending(&self) -> bool {
+        let inner = self.inner.borrow();
+        matches!(inner.source, PictureSource::Path(_))
+            && inner.size_unknown()
+            && inner.phase.get_untracked() == LoadPhase::Loading
+    }
+
     fn paint(&mut self, cx: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
         if rect.is_empty() {
             return;

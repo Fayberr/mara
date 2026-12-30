@@ -64,6 +64,37 @@ impl VirtualState {
 }
 
 impl VirtualState {
+    /// Confirmed short rows can fill much more of the view than the original
+    /// estimate predicted. Extend each uncovered edge by up to the length of
+    /// the measured run in case the rows beyond it are taller.
+    fn extend_short_run(&self, range: &mut Range<usize>, from: f64, to: f64) {
+        let old = &self.mounted;
+        if self.stale || old.is_empty() || range.start >= old.end || range.end <= old.start {
+            return;
+        }
+        let top = self.heights.top(old.start);
+        let bottom = self.heights.top(old.end);
+        let step = (bottom - top) / old.len() as f64;
+        if step >= f64::from(self.heights.estimate()) * 0.5 {
+            return;
+        }
+        let extra = |distance: f64| {
+            if step > 0.0 {
+                ((distance / step).ceil() as usize).min(old.len())
+            } else {
+                old.len()
+            }
+        };
+        if range.start < old.start {
+            range.start = range.start.min(old.start.saturating_sub(extra(top - from)));
+        }
+        if range.end > old.end {
+            range.end = range
+                .end
+                .max((old.end + extra(to - bottom)).min(self.heights.len()));
+        }
+    }
+
     pub fn source(&self) -> Option<Rc<RefCell<dyn Rows>>> {
         self.source.clone()
     }
@@ -177,13 +208,12 @@ impl Tree {
                     None => state.seek = None,
                 }
             }
-            let count = state.heights.len();
-            let range = if count == 0 {
+            // Row positions count from below the padding.
+            let from = f64::from((scroll - padding - OVERSCAN).max(0.0));
+            let to = f64::from((scroll - padding + view + OVERSCAN).max(0.0));
+            let mut range = if state.heights.len() == 0 {
                 0..0
             } else {
-                // Row positions count from below the padding.
-                let from = f64::from((scroll - padding - OVERSCAN).max(0.0));
-                let to = f64::from((scroll - padding + view + OVERSCAN).max(0.0));
                 state.heights.index_at(from)..state.heights.index_at(to) + 1
             };
             if !state.stale && range == state.mounted {
@@ -191,6 +221,7 @@ impl Tree {
                 state.seek_end &= gliding || scroll < max - 0.5;
                 continue;
             }
+            state.extend_short_run(&mut range, from, to);
             state.stale = false;
             state.mounted = range.clone();
             if let Some(source) = state.source.clone() {

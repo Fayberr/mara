@@ -61,6 +61,7 @@ fn gif_bytes(width: u16, height: u16) -> Arc<[u8]> {
 enum Content {
     /// A plain row of this height.
     Plain(f32),
+    Stripe,
     Picture(Arc<[u8]>),
     Gif(Arc<[u8]>),
     GifFile(PathBuf),
@@ -109,6 +110,9 @@ fn list(items: Vec<Item>) -> List {
                             let row = column();
                             match item.get().content {
                                 Content::Plain(height) => row.child(mara_ui::row().height(height)),
+                                Content::Stripe => {
+                                    row.child(mara_ui::row().height(1.0).bg(Color::hex(0xf1255d)))
+                                }
                                 Content::Picture(bytes) => {
                                     row.child(picture(bytes).context(context.clone()))
                                 }
@@ -692,4 +696,25 @@ fn a_list_of_only_pictures_from_files_settles() {
     }
     std::fs::remove_dir(&folder).expect("remove folder");
     assert!(settled <= 12, "{settled}");
+    assert!(most <= 18, "{most} mounted while waiting for headers");
+}
+
+#[test]
+fn genuinely_short_rows_fill_the_view_on_the_first_frame() {
+    let l = list(
+        (0..1000)
+            .map(|id| Item {
+                id,
+                content: Content::Stripe,
+            })
+            .collect(),
+    );
+    for id in 0..300 {
+        assert_eq!(l.bounds(id), Rect::new(0.0, id as f32, 200.0, 1.0));
+        assert_eq!(
+            l.app.pixels().rgba_at(20, id),
+            [241, 37, 93, 255],
+            "line {id}"
+        );
+    }
 }

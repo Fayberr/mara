@@ -5,7 +5,7 @@ use super::view::Window;
 use crate::layout::{LayoutTree, edges};
 use crate::tree::{NodeId, NodeKind};
 use taffy::geometry::{Line, Rect, Size};
-use taffy::style::AvailableSpace;
+use taffy::style::{AvailableSpace, Display};
 use taffy::{
     LayoutInput, LayoutOutput, LayoutPartialTree, RequestedAxis, RunMode, SizingMode,
     compute_leaf_layout,
@@ -19,6 +19,7 @@ impl LayoutTree<'_> {
             return LayoutOutput::HIDDEN;
         };
         let total = state.heights.total() as f32;
+        let estimate = state.heights.estimate();
         // As a box: the size it is given, or as tall as all its rows.
         let mut output = compute_leaf_layout(
             inputs,
@@ -66,11 +67,15 @@ impl LayoutTree<'_> {
             },
             vertical_margins_are_collapsible: Line::FALSE,
         };
-        let measured: Vec<(NodeId, usize, LayoutOutput)> = rows
+        let measured: Vec<_> = rows
             .into_iter()
             .map(|(row, index)| {
                 let output = self.compute_child_layout(row.taffy(), row_inputs);
-                (row, index, output)
+                let pending = output.size.height < estimate * 0.5
+                    && matches!(&self.tree.nodes[key].kind, NodeKind::VirtualList(state)
+                        if !state.heights.is_measured(index))
+                    && self.row_size_pending(row);
+                (row, index, output, pending)
             })
             .collect();
 
@@ -88,8 +93,10 @@ impl LayoutTree<'_> {
                 .anchor(scroll, border.top, padding.top, painted, scale)
         });
         let mut heights_changed = false;
-        for &(_, index, ref row) in &measured {
-            heights_changed |= state.heights.set(index, row.size.height);
+        for &(_, index, ref row, pending) in &measured {
+            if !pending {
+                heights_changed |= state.heights.set(index, row.size.height);
+            }
         }
         let hint = state.mounted.start;
         let resized = std::mem::replace(&mut state.width, width) != width;
@@ -116,13 +123,13 @@ impl LayoutTree<'_> {
         // all round tops via the same `(y * scale).round()` rule.
         let places: Vec<f32> = measured
             .iter()
-            .map(|&(_, index, _)| top + state.heights.top(index) as f32)
+            .map(|&(_, index, _, _)| top + state.heights.top(index) as f32)
             .collect();
         let total = state.heights.total() as f32;
         if let Some(offset) = restored {
             self.tree.shift_scroll(key, offset - scroll);
         }
-        for ((row, index, child), y) in measured.into_iter().zip(places) {
+        for ((row, index, child, _), y) in measured.into_iter().zip(places) {
             let mut layout = taffy::Layout::with_order(index as u32);
             layout.location = taffy::geometry::Point { x: left, y };
             layout.size = child.size;
@@ -139,6 +146,29 @@ impl LayoutTree<'_> {
             taffy::geometry::Point { x: false, y: false },
         );
         output
+    }
+
+    /// A tiny row can still be waiting for a leaf's natural size. Fixed-height,
+    /// hidden and out-of-flow descendants do not size the row.
+    fn row_size_pending(&self, id: NodeId) -> bool {
+        let node = &self.tree.nodes[id];
+        let style = &node.computed.layout;
+        if style.display == Display::None
+            || style.position.is_out_of_flow()
+            || style.size.height.into_option().is_some()
+        {
+            return false;
+        }
+        match &node.kind {
+            NodeKind::VirtualList(_) => false,
+            NodeKind::Leaf(view) if node.inherited.visible && !node.suppressed => {
+                view.size_pending()
+            }
+            _ => node
+                .layout_children
+                .iter()
+                .any(|&child| self.row_size_pending(child)),
+        }
     }
 
     /// The row boxes of a list with the index each one shows.

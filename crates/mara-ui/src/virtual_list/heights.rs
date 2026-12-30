@@ -148,6 +148,12 @@ impl Heights {
         }
     }
 
+    pub fn is_measured(&self, index: usize) -> bool {
+        self.ids
+            .get(index)
+            .is_some_and(|id| self.measured.contains_key(id))
+    }
+
     /// Records the measured height of a row. Returns whether it changed.
     pub fn set(&mut self, index: usize, height: f32) -> bool {
         let Some(&id) = self.ids.get(index) else {

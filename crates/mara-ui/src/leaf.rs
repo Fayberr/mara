@@ -32,6 +32,13 @@ pub trait Leaf: 'static {
     /// for the preferred width.
     fn measure(&mut self, cx: &mut LeafCx<'_>, width: Option<f32>) -> Size;
 
+    /// Whether this leaf is still waiting for its natural size. A virtual list
+    /// keeps its row estimate when the measured height is only a loading probe.
+    /// The leaf's revision must change when its size becomes known.
+    fn size_pending(&self) -> bool {
+        false
+    }
+
     /// Appends operations in physical pixels. `rect` is the content box, snapped
     /// to whole pixels. Layer operations are not moved by the transforms of
     /// ancestors, so clip with a parent element instead.
