@@ -574,7 +574,7 @@ fn gradient_value(
     let period = last.offset - first.offset;
     let t = match extend {
         ExtendMode::Pad => t,
-        _ if !(period > 0.0) || !period.is_finite() => {
+        _ if period <= 0.0 || !period.is_finite() => {
             return GradientValue::Exact(last.color.to_premul_bgra8());
         }
         ExtendMode::Repeat => first.offset + euclid(t - first.offset, period),
@@ -592,7 +592,7 @@ fn gradient_value(
     }
     let (a, b) = (stops[hi - 1], stops[hi]);
     let delta = b.offset - a.offset;
-    if !(delta > 0.0) {
+    if delta <= 0.0 || delta.is_nan() {
         return GradientValue::Exact(a.color.to_premul_bgra8());
     }
     let u = (t - a.offset) / delta;
@@ -606,7 +606,7 @@ fn gradient_value(
 }
 
 fn euclid(v: f32, m: f32) -> f32 {
-    if !(m > 0.0) || !v.is_finite() {
+    if m <= 0.0 || !m.is_finite() || !v.is_finite() {
         return 0.0;
     }
     let q = (v / m).floor();
@@ -646,7 +646,7 @@ fn gradient_aa(
         return 0;
     };
     let period = last.offset - first.offset;
-    if !(period > 0.0) || !period.is_finite() || !t.is_finite() {
+    if period <= 0.0 || !period.is_finite() || !t.is_finite() {
         return last.color.to_premul_bgra8();
     }
     let dx = dt_dx.abs();
@@ -818,7 +818,9 @@ mod tests {
     #[ignore = "run explicitly to benchmark existing gradient fills"]
     fn benchmark_gradient_fills() {
         use crate::{CpuRenderer, Damage, GlyphSource, Target};
-        use mara_scene::{ColorSpace, GradientStop, LinearGradient, Op, RadialGradient, RectOp, Scene, Shape};
+        use mara_scene::{
+            ColorSpace, GradientStop, LinearGradient, Op, RadialGradient, RectOp, Scene, Shape,
+        };
         use mara_types::{Color, Point, Rect};
         use std::sync::Arc;
         use std::time::Instant;
@@ -853,18 +855,12 @@ mod tests {
                     stops,
                 ))),
             ),
-            (
-                "linear_oklch",
-                {
-                    let mut g = LinearGradient::new(
-                        Point::new(0.0, 0.0),
-                        Point::new(512.0, 384.0),
-                        stops,
-                    );
-                    g.space = ColorSpace::Oklch;
-                    mara_scene::Brush::Linear(Arc::new(g))
-                },
-            ),
+            ("linear_oklch", {
+                let mut g =
+                    LinearGradient::new(Point::new(0.0, 0.0), Point::new(512.0, 384.0), stops);
+                g.space = ColorSpace::Oklch;
+                mara_scene::Brush::Linear(Arc::new(g))
+            }),
         ];
 
         eprintln!(

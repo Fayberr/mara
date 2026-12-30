@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 /// Hard cap so degenerate combinations of stops and midpoints never blow up memory.
 const MAX_STOPS: usize = 1024;
-/// Maximum adaptive subdivision depth per segment (64 sub-segments max).
-const MAX_DEPTH: u8 = 6;
+/// Maximum adaptive subdivision depth per segment (stops right where curve bends sharply).
+const MAX_DEPTH: u8 = 9;
 /// Channel error threshold (~0.5 of an 8-bit level) for adaptive subdivision.
 const ERROR_LIMIT: f32 = 1.0 / 512.0;
 
@@ -64,7 +64,7 @@ pub(super) fn build_ramp(
             .map(|m| resolve_len(m.at, line_len, scale));
 
         let delta = b.offset - a.offset;
-        if !(delta > 0.0) || !delta.is_finite() || out.len() >= MAX_STOPS {
+        if delta <= 0.0 || !delta.is_finite() || out.len() >= MAX_STOPS {
             out.push(b);
             continue;
         }
@@ -454,7 +454,11 @@ fn mix_oklab(a: Color, b: Color, t: f32) -> Color {
     }
     let (l0, a0, b0) = srgb_to_oklab(a);
     let (l1, a1, b1) = srgb_to_oklab(b);
-    let (r, g, b) = oklab_to_srgb(l0 * left + l1 * right, a0 * left + a1 * right, b0 * left + b1 * right);
+    let (r, g, b) = oklab_to_srgb(
+        l0 * left + l1 * right,
+        a0 * left + a1 * right,
+        b0 * left + b1 * right,
+    );
     Color::new(r, g, b, alpha)
 }
 

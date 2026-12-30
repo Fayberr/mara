@@ -1,9 +1,9 @@
 //! Fitting gradients and image fills to the box they paint.
 
 use super::ramp::build_ramp;
+use crate::RadialExtent;
 use crate::style::{Background, Gradient, GradientGeom, GradientKind, RadialShape, RadialSize};
 use crate::units::Length;
-use crate::RadialExtent;
 use mara_scene::{Brush, ConicGradient, ImagePattern, LinearGradient, RadialGradient};
 use mara_types::{Affine, Color, Point, Rect};
 use std::f32::consts::{SQRT_2, TAU};
@@ -51,8 +51,12 @@ fn resolve_radii(
 ) -> (f32, f32) {
     match size {
         RadialSize::Explicit(rx, ry) => {
-            let dx = (center.x - rect.x).abs().max((rect.right() - center.x).abs());
-            let dy = (center.y - rect.y).abs().max((rect.bottom() - center.y).abs());
+            let dx = (center.x - rect.x)
+                .abs()
+                .max((rect.right() - center.x).abs());
+            let dy = (center.y - rect.y)
+                .abs()
+                .max((rect.bottom() - center.y).abs());
             let far = dx.hypot(dy);
             let rx = match rx {
                 Length::Px(v) => v * scale,
@@ -76,10 +80,18 @@ fn resolve_radii(
             }
         }
         RadialSize::Extent(extent) => {
-            let dx_near = (center.x - rect.x).abs().min((rect.right() - center.x).abs());
-            let dy_near = (center.y - rect.y).abs().min((rect.bottom() - center.y).abs());
-            let dx_far = (center.x - rect.x).abs().max((rect.right() - center.x).abs());
-            let dy_far = (center.y - rect.y).abs().max((rect.bottom() - center.y).abs());
+            let dx_near = (center.x - rect.x)
+                .abs()
+                .min((rect.right() - center.x).abs());
+            let dy_near = (center.y - rect.y)
+                .abs()
+                .min((rect.bottom() - center.y).abs());
+            let dx_far = (center.x - rect.x)
+                .abs()
+                .max((rect.right() - center.x).abs());
+            let dy_far = (center.y - rect.y)
+                .abs()
+                .max((rect.bottom() - center.y).abs());
             match (shape, extent) {
                 (RadialShape::Circle, RadialExtent::ClosestSide) => {
                     let r = dx_near.min(dy_near);
@@ -133,25 +145,24 @@ fn gradient_brush(gradient: &Gradient, rect: Rect, scale: f32) -> Brush {
         linear.extend = gradient.extend;
         Brush::Linear(Arc::new(linear))
     };
-    let make_radial =
-        |c: Point, rx: f32, ry: f32, midpoints: &[crate::style::Midpoint]| {
-            let (stops, space) = build_ramp(
-                &gradient.stops.0,
-                midpoints,
-                gradient.space,
-                gradient.hue,
-                rx,
-                scale,
-            );
-            let mut radial = if rx == ry {
-                RadialGradient::new(c, rx, stops)
-            } else {
-                RadialGradient::ellipse(c, rx, ry, stops)
-            };
-            radial.space = space;
-            radial.extend = gradient.extend;
-            Brush::Radial(Arc::new(radial))
+    let make_radial = |c: Point, rx: f32, ry: f32, midpoints: &[crate::style::Midpoint]| {
+        let (stops, space) = build_ramp(
+            &gradient.stops.0,
+            midpoints,
+            gradient.space,
+            gradient.hue,
+            rx,
+            scale,
+        );
+        let mut radial = if rx == ry {
+            RadialGradient::new(c, rx, stops)
+        } else {
+            RadialGradient::ellipse(c, rx, ry, stops)
         };
+        radial.space = space;
+        radial.extend = gradient.extend;
+        Brush::Radial(Arc::new(radial))
+    };
     let make_conic = |c: Point, angle: f32, midpoints: &[crate::style::Midpoint]| {
         let circumference = rect.width.min(rect.height).max(0.0) * 0.5 * TAU;
         let (stops, space) = build_ramp(

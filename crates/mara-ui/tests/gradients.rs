@@ -3,7 +3,11 @@ use mara_scene::{Brush, ColorSpace, ExtendMode, Op};
 use mara_ui::prelude::*;
 use mara_ui::{Gradient, Stops, Ui, UiConfig};
 
-fn rect_brush(view: impl FnOnce(Scope) -> Element + 'static, size: (f32, f32), scale: f32) -> Brush {
+fn rect_brush(
+    view: impl FnOnce(Scope) -> Element + 'static,
+    size: (f32, f32),
+    scale: f32,
+) -> Brush {
     let mut ui = Ui::new(
         view,
         UiConfig {
@@ -26,7 +30,11 @@ fn rect_brush(view: impl FnOnce(Scope) -> Element + 'static, size: (f32, f32), s
 
 #[test]
 fn gradient_type_sizes_do_not_grow() {
-    assert!(size_of::<Gradient>() <= 40, "Gradient={}", size_of::<Gradient>());
+    assert!(
+        size_of::<Gradient>() <= 40,
+        "Gradient={}",
+        size_of::<Gradient>()
+    );
     assert!(size_of::<Stops>() <= 16, "Stops={}", size_of::<Stops>());
     assert!(
         size_of::<Background>() <= 48,
@@ -38,15 +46,10 @@ fn gradient_type_sizes_do_not_grow() {
 #[test]
 fn pixel_stops_resolve_and_scale_with_device_scale() {
     let view = |_: Scope| {
-        column().child(
-            row()
-                .width(200.0)
-                .height(40.0)
-                .bg(linear_gradient(
-                    90.0,
-                    [(px(0.0), Color::BLACK), (px(50.0), Color::WHITE)],
-                )),
-        )
+        column().child(row().width(200.0).height(40.0).bg(linear_gradient(
+            90.0,
+            [(px(0.0), Color::BLACK), (px(50.0), Color::WHITE)],
+        )))
     };
     let b1 = rect_brush(view, (200.0, 40.0), 1.0);
     let b2 = rect_brush(view, (200.0, 40.0), 1.25);
@@ -118,11 +121,12 @@ fn radial_circle_and_ellipse_sizes_match_css_extents() {
 fn conic_own_center_and_repeat_mode_propagate() {
     let b = rect_brush(
         |_: Scope| {
-            row().width(100.0).height(80.0).bg(
-                conic_gradient(90.0, [Color::BLACK, Color::WHITE])
+            row()
+                .width(100.0)
+                .height(80.0)
+                .bg(conic_gradient(90.0, [Color::BLACK, Color::WHITE])
                     .at(px(20.0), pct(75.0))
-                    .repeat(),
-            )
+                    .repeat())
         },
         (100.0, 80.0),
         1.0,
@@ -140,11 +144,12 @@ fn oklch_hue_directions_and_midpoints_bake_into_stops() {
     // Red (~29 deg) to orange-yellow (~85 deg): shorter is ~56 deg, longer is ~304 deg.
     let longer = rect_brush(
         |_: Scope| {
-            row().width(200.0).height(20.0).bg(
-                linear_gradient(90.0, [Color::oklch(0.65, 0.2, 30.0), Color::oklch(0.65, 0.2, 90.0)])
-                    .oklch()
-                    .hue(HueArc::Longer),
+            row().width(200.0).height(20.0).bg(linear_gradient(
+                90.0,
+                [Color::oklch(0.65, 0.2, 30.0), Color::oklch(0.65, 0.2, 90.0)],
             )
+            .oklch()
+            .hue(HueArc::Longer))
         },
         (200.0, 20.0),
         1.0,
@@ -153,14 +158,18 @@ fn oklch_hue_directions_and_midpoints_bake_into_stops() {
         panic!("expected linear brush");
     };
     assert_eq!(g.space, ColorSpace::Oklch);
-    assert!(g.stops.len() >= 3, "longer hue arc must split into sub-spans");
+    assert!(
+        g.stops.len() >= 3,
+        "longer hue arc must split into sub-spans"
+    );
 
     // Midpoint at 20% shifts the 50% mix earlier and emits baked stops.
     let mid = rect_brush(
         |_: Scope| {
-            row().width(200.0).height(20.0).bg(
-                linear_gradient(90.0, [Color::BLACK, Color::WHITE]).midpoint(0, pct(20.0)),
-            )
+            row()
+                .width(200.0)
+                .height(20.0)
+                .bg(linear_gradient(90.0, [Color::BLACK, Color::WHITE]).midpoint(0, pct(20.0)))
         },
         (200.0, 20.0),
         1.0,
