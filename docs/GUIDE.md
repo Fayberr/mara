@@ -2353,7 +2353,9 @@ Other hosts:
 
 - **x86-64 Linux:** `rustc` already links with lld, so there is nothing to do.
 - **Windows:** nothing is set up. The generated `.cargo/config.toml` has a commented `lld-link`
-  setting, which has not been tried or measured.
+  setting, which has not been tried or measured. The toolchain's own `rust-lld.exe` needs no
+  installation: [tools/windows-link](../tools/windows-link/README.md) says what to set and has a
+  script that measures whether it is worth it.
 - A project made by `mara-ship new` on Windows has no `linker.sh`, also when it is later built on
   ARM64 Linux. Add it as above.
 
