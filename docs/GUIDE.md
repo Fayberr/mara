@@ -1691,7 +1691,7 @@ Pick the constructor that matches what you have:
 - **`Image::from_premul_bgra8(width, height, pixels)`**: an existing `Arc<[u32]>` already in premultiplied `0xAARRGGBB` layout. Validates size, shares the `Arc` without copying, derives `opaque`, and assigns a fresh `ImageId`.
 - **`Image::new(id, (width, height), revision, pixels)`**: when you already manage your own `ImageId` and `revision` (for example, an image decoder or procedural texture that updates in place). `pixels` must already be tightly packed, top-down, premultiplied `0xAARRGGBB`, and `opaque` defaults to `false` unless you call `.with_opaque(true)`.
 
-Feeding straight RGBA8 bytes or unpremultiplied words directly into `Image::new` swaps red and blue and produces bright or dark fringes around translucent edges because renderers expect color channels already multiplied by alpha. Setting `.with_opaque(true)` on an image that contains any pixel with alpha below 255 lets renderers skip blending and corrupts the background behind it.
+Casting raw RGBA8 bytes directly to `u32` words for `Image::new` swaps red and blue (little-endian reads `[R, G, B, A]` as `0xAABBGGRR`), while unpremultiplied `0xAARRGGBB` words keep the right hue but produce bright or dark fringes around translucent edges because renderers expect color channels already multiplied by alpha. Setting `.with_opaque(true)` on an image that contains any pixel with alpha below 255 lets renderers skip blending and corrupts the background behind it.
 
 ## Video
 
