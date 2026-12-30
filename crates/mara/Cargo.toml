@@ -114,6 +114,11 @@ path = "examples/widgets/main.rs"
 test = true
 
 [[example]]
+name = "desk_win32"
+path = "examples/desk_win32.rs"
+test = true
+
+[[example]]
 name = "pictures"
 path = "examples/pictures.rs"
 required-features = ["media"]

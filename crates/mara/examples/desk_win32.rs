@@ -1,11 +1,18 @@
 //! Self-checking Windows verification for non-normal window building blocks.
 //!
-//! Designed for an invisible desktop: plays no sound, shows no dialogs, never
-//! activates windows, prints one line per check, exits 0 or 1, and terminates
-//! itself within 20 seconds.
+//! Designed for an invisible desktop: refuses to run (exit code 2) on a desktop
+//! named `Default` or on the input desktop unless `--allow-input-desktop` is
+//! passed, plays no sound, shows no error or crash dialogs, never activates
+//! windows, prints one line per check, exits 0 or 1, and terminates itself
+//! within 20 seconds.
+//!
+//! It is a GUI subsystem program, so starting it never opens a console window:
+//! redirect its output and wait for it to read the result.
 //!
 //! Pass `--appbar` to also verify `SHAppBarMessage` work-area reservation and
 //! release (off by default because AppBars modify the real desktop work area).
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
 fn main() {
@@ -17,23 +24,65 @@ fn main() {
     println!("desk_win32: skipped (Windows only)");
 }
 
+/// Whether a thread on the desktop `thread` may open test windows while `input`
+/// is the desktop the user sees (`None`: it cannot be opened, for example while
+/// the screen is locked). `Default` is refused in any case: it is the user's
+/// desktop even while the lock screen has the input. Names ignore case.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn is_hidden_desktop(thread: &str, input: Option<&str>) -> bool {
+    !thread.is_empty()
+        && !thread.eq_ignore_ascii_case("Default")
+        && !input.is_some_and(|input| input.eq_ignore_ascii_case(thread))
+}
+
 #[cfg(windows)]
 mod win {
+    use super::is_hidden_desktop;
     use mara::prelude::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::mem::size_of;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::time::{Duration, Instant};
-    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         CreateRectRgn, DeleteObject, GetMonitorInfoW, GetRgnBox, GetWindowRgn,
-        MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+        MonitorFromWindow,
     };
+    use windows::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
+    };
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Shell::{ABM_REMOVE, APPBARDATA, SHAppBarMessage};
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowW, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, MA_NOACTIVATE,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-        SetWindowLongPtrW, SetWindowPos, WM_MOUSEACTIVATE, WS_EX_APPWINDOW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        SMTO_ABORTIFHUNG, SMTO_BLOCK, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, WM_MOUSEACTIVATE,
+        WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT,
     };
     use windows::core::{PCWSTR, w};
+
+    const DESKTOP_READOBJECTS: u32 = 0x0001;
+    const UOI_NAME: i32 = 2;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetThreadDesktop(dw_thread_id: u32) -> *mut core::ffi::c_void;
+        fn OpenInputDesktop(
+            dw_flags: u32,
+            f_inherit: i32,
+            dw_desired_access: u32,
+        ) -> *mut core::ffi::c_void;
+        fn CloseDesktop(h_desktop: *mut core::ffi::c_void) -> i32;
+        fn GetUserObjectInformationW(
+            h_obj: *mut core::ffi::c_void,
+            n_index: i32,
+            pv_info: *mut core::ffi::c_void,
+            n_length: u32,
+            lpn_length_needed: *mut u32,
+        ) -> i32;
+    }
 
     const OVERLAY_TITLE: PCWSTR = w!("mara desk_win32 overlay");
     const NORMAL_TITLE: PCWSTR = w!("mara desk_win32 normal");
@@ -46,9 +95,86 @@ mod win {
     const APPBAR_NAME: &str = "mara desk_win32 appbar";
 
     static APPBAR_RELEASE: AtomicBool = AtomicBool::new(false);
-    static CLEAR_REGION: AtomicBool = AtomicBool::new(false);
-    static OVERLAY_TX: std::sync::OnceLock<SignalSender<bool>> = std::sync::OnceLock::new();
-    static APPBAR_TX: std::sync::OnceLock<SignalSender<bool>> = std::sync::OnceLock::new();
+    static APPBAR_HWND: AtomicIsize = AtomicIsize::new(0);
+    static APPBAR_TX: OnceLock<SignalSender<bool>> = OnceLock::new();
+
+    fn desktop_name(handle: *mut core::ffi::c_void) -> Option<String> {
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 256];
+        let mut needed = 0u32;
+        // SAFETY: `buf` is writable with byte length matching `n_length`.
+        let ok = unsafe {
+            GetUserObjectInformationW(
+                handle,
+                UOI_NAME,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * 2) as u32,
+                &mut needed,
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..len]))
+    }
+
+    /// Refuses to run on a desktop the user can see unless explicitly allowed.
+    fn ensure_non_input_desktop(allow_input: bool) {
+        if allow_input {
+            return;
+        }
+        // SAFETY: `GetCurrentThreadId` and `GetThreadDesktop` are valid for the calling thread.
+        let thread_desk = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
+        let Some(thread_name) = desktop_name(thread_desk) else {
+            eprintln!(
+                "FAIL: could not read current thread desktop name (pass --allow-input-desktop to override)"
+            );
+            std::process::exit(2);
+        };
+        // SAFETY: `OpenInputDesktop` returns null on failure; non-null is closed below.
+        let input_desk = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
+        let input_name = if input_desk.is_null() {
+            None
+        } else {
+            let name = desktop_name(input_desk);
+            // SAFETY: `input_desk` was just returned non-null by `OpenInputDesktop`.
+            unsafe {
+                let _ = CloseDesktop(input_desk);
+            }
+            let Some(name) = name else {
+                eprintln!(
+                    "FAIL: could not read input desktop name (pass --allow-input-desktop to override)"
+                );
+                std::process::exit(2);
+            };
+            Some(name)
+        };
+        if !is_hidden_desktop(&thread_name, input_name.as_deref()) {
+            eprintln!(
+                "REFUSED: desktop '{thread_name}' may be visible to the user; launch on an invisible desktop or pass --allow-input-desktop"
+            );
+            std::process::exit(2);
+        }
+        println!("INFO: running on desktop '{thread_name}', input desktop {input_name:?}");
+    }
+
+    fn cleanup_appbar() {
+        let raw = APPBAR_HWND.swap(0, Ordering::AcqRel);
+        if raw != 0 {
+            let mut abd = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                hWnd: HWND(raw as *mut _),
+                ..Default::default()
+            };
+            // SAFETY: best-effort AppBar removal before process termination.
+            unsafe {
+                let _ = SHAppBarMessage(ABM_REMOVE, &mut abd);
+            }
+        }
+    }
 
     fn wait_hwnd(title: PCWSTR, label: &str) -> Option<HWND> {
         let start = Instant::now();
@@ -70,13 +196,34 @@ mod win {
         unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 }
     }
 
+    fn primary_work_area() -> Option<RECT> {
+        // SAFETY: queries the primary monitor bounds via a valid point.
+        let hmon = unsafe {
+            MonitorFromPoint(
+                windows::Win32::Foundation::POINT { x: 0, y: 0 },
+                MONITOR_DEFAULTTOPRIMARY,
+            )
+        };
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `info` is writable and `info.cbSize` is set.
+        if unsafe { GetMonitorInfoW(hmon, &mut info) }.as_bool() {
+            Some(info.rcWork)
+        } else {
+            None
+        }
+    }
+
     fn work_area_of(hwnd: HWND) -> Option<RECT> {
         // SAFETY: `hwnd` is live and `info.cbSize` is set.
         let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
         let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
+        // SAFETY: `info` is writable and `info.cbSize` is set.
         if unsafe { GetMonitorInfoW(hmon, &mut info) }.as_bool() {
             Some(info.rcWork)
         } else {
@@ -94,7 +241,24 @@ mod win {
     }
 
     pub fn run() {
-        let run_appbar = std::env::args().any(|a| a == "--appbar");
+        let args: Vec<String> = std::env::args().collect();
+        let run_appbar = args.iter().any(|a| a == "--appbar");
+        let allow_input = args.iter().any(|a| a == "--allow-input-desktop");
+
+        ensure_non_input_desktop(allow_input);
+
+        // SAFETY: changes only this process's error reporting. It keeps a crash
+        // or a missing disk from putting a system dialog on the user's screen.
+        unsafe {
+            SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        }
+        // Release builds abort on panic, so only a hook runs before the process ends.
+        let report = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            cleanup_appbar();
+            report(info);
+        }));
+
         // SAFETY: single-threaded before launching watchdog, driver, and event loop.
         unsafe {
             std::env::set_var("MARA_NO_ACTIVATE", "1");
@@ -103,13 +267,22 @@ mod win {
         // Hard 20s deadline so an invisible run can never hang.
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(20));
+            cleanup_appbar();
             println!("FAIL: timed out after 20s");
             std::process::exit(1);
         });
 
+        // SAFETY: read-only foreground handle query.
         let baseline_fg = unsafe { GetForegroundWindow() }.0 as isize;
+        let baseline_work = if run_appbar {
+            primary_work_area()
+        } else {
+            None
+        };
+
         let driver = std::thread::spawn(move || {
-            let code = drive(baseline_fg, run_appbar);
+            let code = drive(baseline_fg, baseline_work, run_appbar);
+            cleanup_appbar();
             std::process::exit(code);
         });
 
@@ -143,8 +316,8 @@ mod win {
 
         let mut app = App::new()
             .window(normal, |_cx| column().full().bg(Color::hex(0x223344)))
-            .window(overlay, overlay_view)
-            .window(desktop, desktop_view);
+            .window(overlay, |_cx| column().full().bg(Color::hex(0x334455)))
+            .window(desktop, |_cx| column().full().bg(Color::hex(0x112233)));
 
         if run_appbar {
             let bar = Window::new(APPBAR_NAME)
@@ -159,33 +332,11 @@ mod win {
         }
 
         if let Err(err) = app.run() {
+            cleanup_appbar();
             println!("FAIL: app.run error: {err}");
             std::process::exit(1);
         }
         let _ = driver.join();
-    }
-
-    fn overlay_view(cx: Scope) -> Element {
-        let win = use_window();
-        let toggle = cx.signal(false);
-        let _ = OVERLAY_TX.set(toggle.sender());
-        cx.effect(move || {
-            if toggle.get() && CLEAR_REGION.load(Ordering::Acquire) {
-                win.set_click_through(ClickThrough::Normal);
-            }
-        });
-        column().full().bg(Color::hex(0x334455))
-    }
-
-    fn desktop_view(cx: Scope) -> Element {
-        let win = use_window();
-        let clear = cx.signal(false);
-        cx.effect(move || {
-            if clear.get() {
-                win.set_click_through(ClickThrough::Normal);
-            }
-        });
-        column().full().bg(Color::hex(0x112233))
     }
 
     fn appbar_view(cx: Scope) -> Element {
@@ -200,8 +351,18 @@ mod win {
         column().full().bg(Color::hex(0x0f172a))
     }
 
-    fn drive(baseline_fg: isize, run_appbar: bool) -> i32 {
+    fn drive(baseline_fg: isize, baseline_work: Option<RECT>, run_appbar: bool) -> i32 {
         let mut failures = 0usize;
+        // Looked up first, so that every early return below still releases the reservation.
+        let bar = if run_appbar {
+            let Some(bar) = wait_hwnd(APPBAR_TITLE, APPBAR_NAME) else {
+                return 1;
+            };
+            APPBAR_HWND.store(bar.0 as isize, Ordering::Release);
+            Some(bar)
+        } else {
+            None
+        };
         let Some(normal) = wait_hwnd(NORMAL_TITLE, NORMAL_NAME) else {
             return 1;
         };
@@ -250,14 +411,30 @@ mod win {
             &mut failures,
         );
 
-        // 2. Focus policy: WM_MOUSEACTIVATE returns MA_NOACTIVATE and foreground window is unchanged.
-        // SAFETY: `overlay` is live.
-        let ma = unsafe { SendMessageW(overlay, WM_MOUSEACTIVATE, None, Some(LPARAM(0))).0 };
+        // 2. Focus policy: WM_MOUSEACTIVATE returns MA_NOACTIVATE (with timeout) and foreground window is unchanged.
+        let mut ma_result: usize = 0;
+        // SAFETY: `overlay` is live and `ma_result` is writable.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                overlay,
+                WM_MOUSEACTIVATE,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                2000,
+                Some(&mut ma_result),
+            )
+            .0
+        };
+        // SAFETY: read-only foreground handle query.
         let fg_now = unsafe { GetForegroundWindow() }.0 as isize;
         check(
             "no_focus_mouseactivate",
-            ma == MA_NOACTIVATE as isize && fg_now == baseline_fg,
-            &format!("WM_MOUSEACTIVATE={ma}, fg_same={}", fg_now == baseline_fg),
+            sent != 0 && ma_result == MA_NOACTIVATE as usize && fg_now == baseline_fg,
+            &format!(
+                "sent={sent}, WM_MOUSEACTIVATE={ma_result}, fg_same={}",
+                fg_now == baseline_fg
+            ),
             &mut failures,
         );
 
@@ -296,36 +473,64 @@ mod win {
         );
 
         // Optional AppBar check (off by default because it alters the real work area).
-        if run_appbar {
-            if let Some(bar) = wait_hwnd(APPBAR_TITLE, APPBAR_NAME) {
-                let before = work_area_of(bar);
-                APPBAR_RELEASE.store(true, Ordering::Release);
-                if let Some(tx) = APPBAR_TX.get() {
-                    tx.set(true);
-                }
-                std::thread::sleep(Duration::from_millis(300));
-                let after = work_area_of(bar);
-                let ok = before.is_some()
-                    && after.is_some()
-                    && before.map(|r| r.top) >= after.map(|r| r.top);
-                check(
-                    "appbar_work_area_restored",
-                    ok,
-                    &format!(
-                        "before_top={:?}, after_top={:?}",
-                        before.map(|r| r.top),
-                        after.map(|r| r.top)
-                    ),
-                    &mut failures,
-                );
-            } else {
-                failures += 1;
+        if let Some(bar) = bar {
+            std::thread::sleep(Duration::from_millis(250));
+            let reserved = work_area_of(bar);
+            let reserved_ok = matches!(
+                (baseline_work, reserved),
+                (Some(b), Some(r)) if r.top > b.top
+            );
+            check(
+                "appbar_work_area_reserved",
+                reserved_ok,
+                &format!(
+                    "baseline_top={:?}, reserved_top={:?}",
+                    baseline_work.map(|r| r.top),
+                    reserved.map(|r| r.top)
+                ),
+                &mut failures,
+            );
+            APPBAR_RELEASE.store(true, Ordering::Release);
+            if let Some(tx) = APPBAR_TX.get() {
+                tx.set(true);
             }
+            std::thread::sleep(Duration::from_millis(300));
+            cleanup_appbar();
+            let after = work_area_of(bar);
+            let restored_ok = matches!(
+                (baseline_work, after),
+                (Some(b), Some(a)) if a.top == b.top
+            );
+            check(
+                "appbar_work_area_restored",
+                restored_ok,
+                &format!(
+                    "baseline_top={:?}, after_top={:?}",
+                    baseline_work.map(|r| r.top),
+                    after.map(|r| r.top)
+                ),
+                &mut failures,
+            );
         } else {
             println!("SKIP: appbar (pass --appbar to test real work area changes)");
         }
 
-        let _ = CLEAR_REGION;
         if failures == 0 { 0 } else { 1 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_hidden_desktop;
+
+    #[test]
+    fn only_a_separate_named_desktop_is_hidden() {
+        assert!(is_hidden_desktop("MaraTest", Some("Default")));
+        assert!(is_hidden_desktop("MaraTest", None));
+        assert!(!is_hidden_desktop("Default", Some("default")));
+        assert!(!is_hidden_desktop("Default", Some("Winlogon")));
+        assert!(!is_hidden_desktop("default", None));
+        assert!(!is_hidden_desktop("Other", Some("other")));
+        assert!(!is_hidden_desktop("", None));
     }
 }
