@@ -1,0 +1,29 @@
+# Outside the workspace (see `exclude` in the root manifest): as a member, every workspace build and
+# test run would link this library whether or not anything uses it.
+[package]
+name = "mara-dylib"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+bench = false
+
+[features]
+media = ["dep:mara-picture"]
+
+[dependencies]
+mara-types = { path = "../mara-types" }
+mara-reactive = { path = "../mara-reactive" }
+mara-scene = { path = "../mara-scene" }
+mara-text = { path = "../mara-text" }
+mara-cpu = { path = "../mara-cpu" }
+mara-ui = { path = "../mara-ui" }
+mara-widgets = { path = "../mara-widgets" }
+mara-platform = { path = "../mara-platform" }
+mara-picture = { path = "../mara-picture", optional = true }

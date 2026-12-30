@@ -1,5 +1,14 @@
 //! Mara facade: `App`, `Window`, `prelude`, and re-exports of the sub-crates.
 
+// Naming the library makes rustc take Mara's crates from it instead of linking them again.
+#[cfg(feature = "dynamic")]
+#[allow(unused_imports)]
+use mara_dylib as _;
+
+// The shared library and the shared standard library it brings are not something to ship.
+#[cfg(all(feature = "dynamic", not(debug_assertions)))]
+compile_error!("the `dynamic` feature of `mara` is for debug builds, leave it out of release builds");
+
 mod app;
 mod context;
 #[cfg(feature = "dev")]

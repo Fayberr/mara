@@ -274,6 +274,12 @@ CASES = {
         "deps": lambda rev: mara_dependency(False, rev),
         "main": MARA_MAIN,
     },
+    "mara-dynamic": {
+        "label": "Mara (debug builds with the `dynamic` feature)",
+        "deps": lambda rev: mara_dependency(True, rev),
+        "main": MARA_MAIN,
+        "features": ["--features", "mara/dynamic"],
+    },
     "iced": {
         "label": "Iced 0.14.0 (CPU: tiny-skia)",
         "deps": lambda _: (
@@ -409,6 +415,9 @@ class Case:
     def timed_build(self, *extra, linker=None):
         """Builds the app and returns wall seconds and user-space instructions."""
         manifest = ["--manifest-path", str(self.app / "Cargo.toml")]
+        # A case's extra features are for development, so its release build goes without them.
+        if "--release" not in extra:
+            extra = [*extra, *self.spec.get("features", [])]
         env = self.env()
         log = None
         if linker:

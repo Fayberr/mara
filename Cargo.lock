@@ -1676,6 +1676,7 @@ dependencies = [
  "mara-cpu",
  "mara-desktop",
  "mara-dev",
+ "mara-dylib",
  "mara-gpu",
  "mara-headless",
  "mara-lottie",
@@ -1723,6 +1724,21 @@ dependencies = [
  "libc",
  "windows 0.101.0",
  "x11rb",
+]
+
+[[package]]
+name = "mara-dylib"
+version = "0.1.0"
+dependencies = [
+ "mara-cpu",
+ "mara-picture",
+ "mara-platform",
+ "mara-reactive",
+ "mara-scene",
+ "mara-text",
+ "mara-types",
+ "mara-ui",
+ "mara-widgets",
 ]
 
 [[package]]

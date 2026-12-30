@@ -17,12 +17,14 @@ gpu = ["mara-platform/gpu", "mara-headless?/gpu"]
 headless = ["dep:mara-headless"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
 default = ["media"]
-media = ["dep:mara-picture"]
+media = ["dep:mara-picture", "mara-dylib?/media"]
 # Images on the clipboard (copy and paste pictures).
 clipboard-image = ["mara-platform/clipboard-image"]
 lottie = ["dep:mara-lottie"]
 # Live reload under `mara-dev`: kept state, `tweak!`, the build error overlay.
 dev = ["dep:mara-dev", "mara-platform/dev"]
+# Debug builds only: Mara as one shared library, so that a rebuild of the app links only the app.
+dynamic = ["dep:mara-dylib"]
 # OS screen reader support via AccessKit.
 access = ["mara-platform/access"]
 
@@ -39,6 +41,7 @@ mara-dev = { workspace = true, optional = true }
 mara-headless = { workspace = true, optional = true }
 mara-picture = { path = "../mara-picture", optional = true }
 mara-lottie = { path = "../mara-lottie", optional = true }
+mara-dylib = { path = "../mara-dylib", optional = true }
 
 [dev-dependencies]
 mara-cpu.workspace = true
