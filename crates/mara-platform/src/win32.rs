@@ -2,9 +2,13 @@
 //! resize borders, Snap Layouts (`HTMAXBUTTON`) forwarding, dark title bar,
 //! maximized insets including auto-hide taskbars, and no white flash.
 
+use crate::desk::{
+    AppBarAction, Win32ZOrder, patch_win32_ex_style, resolve_win32_layer, update_desk_and_apply,
+};
 use crate::desk_win32::{
-    WM_MARA_APPBAR, Win32DeskState, apply_click_through, apply_edge_reserve, apply_focus_policy,
-    apply_layer, apply_show_in_taskbar, position_appbar, remove_appbar, show_no_activate,
+    WM_MARA_APPBAR, Win32DeskState, apply_appbar_action, apply_click_through, apply_ex_style,
+    apply_layer, ensure_taskbar_created_msg, position_appbar, register_appbar, remove_appbar,
+    show_no_activate, taskbar_created_msg,
 };
 use crate::titlebar::{TitlebarHit, hit_test_titlebar};
 use mara_scene::host::TitlebarRegions;
@@ -27,19 +31,20 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABN_POSCHANGED, APPBARDATA,
-    DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABN_FULLSCREENAPP,
+    ABN_POSCHANGED, APPBARDATA, DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage,
+    SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT,
     HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     HWND_BOTTOM, IsWindow, IsZoomed, MA_NOACTIVATE, NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME,
-    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
-    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_WINDOWPOSCHANGING, WS_CAPTION,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    SM_CXPADDEDBORDER, SM_CYFRAME, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_STYLECHANGING,
+    WM_WINDOWPOSCHANGING, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::BOOL;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -68,14 +73,12 @@ pub struct Win32WindowState {
 }
 
 impl Win32WindowState {
-    fn ensure_desk<'a>(shared: &'a mut SharedState, hwnd: HWND) -> &'a mut Win32DeskState {
-        if shared.desk.is_none() {
-            // SAFETY: `hwnd` is a live window owned by this thread.
-            let base = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 };
-            shared.desk = Some(Box::new(Win32DeskState::new(base)));
-        }
-        // `ensure_desk` just populated `shared.desk`.
-        shared.desk.as_mut().expect("desk initialized")
+    fn ensure_desk(shared: &mut SharedState) -> &mut Win32DeskState {
+        shared.desk.get_or_insert_with(|| {
+            // Ensure `"TaskbarCreated"` is registered once a desk window exists.
+            let _ = ensure_taskbar_created_msg();
+            Box::new(Win32DeskState::default())
+        })
     }
 
     pub fn set_titlebar(&self, regions: TitlebarRegions) {
@@ -83,18 +86,26 @@ impl Win32WindowState {
     }
 
     pub fn set_maximized(&self, maximized: bool) {
-        let mut s = self.shared.borrow_mut();
-        s.maximized = maximized;
-        let round = s.custom_frame && !s.maximized && !s.fullscreen;
-        drop(s);
+        let round = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                s.maximized = maximized;
+                s.custom_frame && !s.maximized && !s.fullscreen
+            },
+            |r| r,
+        );
         apply_corner_preference(HWND(self.hwnd as *mut _), round);
     }
 
     pub fn set_fullscreen(&self, fullscreen: bool) {
-        let mut s = self.shared.borrow_mut();
-        s.fullscreen = fullscreen;
-        let round = s.custom_frame && !s.maximized && !s.fullscreen;
-        drop(s);
+        let round = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                s.fullscreen = fullscreen;
+                s.custom_frame && !s.maximized && !s.fullscreen
+            },
+            |r| r,
+        );
         apply_corner_preference(HWND(self.hwnd as *mut _), round);
     }
 
@@ -105,44 +116,114 @@ impl Win32WindowState {
 
     pub fn set_click_through(&self, mode: &ClickThrough, scale: f32) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let mut s = self.shared.borrow_mut();
-        let desk = Self::ensure_desk(&mut s, hwnd);
-        apply_click_through(hwnd, desk, mode, scale);
+        let next_ownership = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                let d = Self::ensure_desk(s);
+                d.flags.click_through_all = matches!(mode, ClickThrough::All);
+                (d.flags, d.ownership)
+            },
+            |(flags, ownership)| apply_click_through(hwnd, flags, ownership, mode, scale),
+        );
+        if let Some(d) = self.shared.borrow_mut().desk.as_mut() {
+            d.ownership = next_ownership;
+        }
     }
 
     pub fn set_focus_policy(&self, policy: FocusPolicy) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let mut s = self.shared.borrow_mut();
-        let desk = Self::ensure_desk(&mut s, hwnd);
-        apply_focus_policy(hwnd, desk, policy);
+        let next_ownership = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                let d = Self::ensure_desk(s);
+                d.flags.no_focus = policy == FocusPolicy::Never;
+                (d.flags, d.ownership)
+            },
+            |(flags, ownership)| apply_ex_style(hwnd, flags, ownership),
+        );
+        if let Some(d) = self.shared.borrow_mut().desk.as_mut() {
+            d.ownership = next_ownership;
+        }
     }
 
     pub fn set_show_in_taskbar(&self, show: bool) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let mut s = self.shared.borrow_mut();
-        let desk = Self::ensure_desk(&mut s, hwnd);
-        apply_show_in_taskbar(hwnd, desk, show);
+        let next_ownership = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                let d = Self::ensure_desk(s);
+                d.flags.show_in_taskbar = show;
+                (d.flags, d.ownership)
+            },
+            |(flags, ownership)| apply_ex_style(hwnd, flags, ownership),
+        );
+        if let Some(d) = self.shared.borrow_mut().desk.as_mut() {
+            d.ownership = next_ownership;
+        }
     }
 
     pub fn set_layer(&self, layer: WindowLayer) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let mut s = self.shared.borrow_mut();
-        let desk = Self::ensure_desk(&mut s, hwnd);
-        apply_layer(hwnd, desk, layer);
+        update_desk_and_apply(
+            &self.shared,
+            |s| {
+                let d = Self::ensure_desk(s);
+                d.layer = layer;
+                (d.layer, d.fullscreen_app)
+            },
+            |(layer, fullscreen_app)| apply_layer(hwnd, layer, fullscreen_app),
+        );
     }
 
     pub fn set_edge_reserve(&self, reserve: Option<EdgeReserve>, scale: f32) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let mut s = self.shared.borrow_mut();
-        let desk = Self::ensure_desk(&mut s, hwnd);
-        apply_edge_reserve(hwnd, desk, reserve, scale);
+        let next_rect = update_desk_and_apply(
+            &self.shared,
+            |s| {
+                let d = Self::ensure_desk(s);
+                match reserve {
+                    Some(res) => {
+                        let was_registered = d.appbar.is_some();
+                        d.appbar = Some(res);
+                        let action = if was_registered {
+                            AppBarAction::Position(res)
+                        } else {
+                            d.last_appbar_rect = None;
+                            AppBarAction::RegisterAndPosition(res)
+                        };
+                        (action, d.last_appbar_rect)
+                    }
+                    None => {
+                        let action = if d.appbar.take().is_some() {
+                            d.last_appbar_rect = None;
+                            AppBarAction::Remove
+                        } else {
+                            AppBarAction::None
+                        };
+                        (action, d.last_appbar_rect)
+                    }
+                }
+            },
+            |(action, last_rect)| apply_appbar_action(hwnd, action, last_rect, scale),
+        );
+        if let Some(d) = self.shared.borrow_mut().desk.as_mut() {
+            d.last_appbar_rect = next_rect;
+        }
     }
 
     pub fn refresh_appbar(&self, scale: f32) {
         let hwnd = HWND(self.hwnd as *mut _);
-        let reserve = self.shared.borrow().desk.as_ref().and_then(|d| d.appbar);
-        if let Some(res) = reserve {
-            position_appbar(hwnd, res, scale);
+        let planned = self
+            .shared
+            .borrow()
+            .desk
+            .as_ref()
+            .and_then(|d| d.appbar.map(|res| (res, d.last_appbar_rect)));
+        if let Some((res, last_rect)) = planned {
+            let next_rect = position_appbar(hwnd, res, last_rect, scale);
+            if let Some(d) = self.shared.borrow_mut().desk.as_mut() {
+                d.last_appbar_rect = next_rect;
+            }
         }
     }
 
@@ -151,7 +232,7 @@ impl Win32WindowState {
             .borrow()
             .desk
             .as_ref()
-            .is_some_and(|d| d.no_focus)
+            .is_some_and(|d| d.flags.no_focus)
     }
 
     pub fn show_no_activate(&self) {
@@ -423,9 +504,61 @@ unsafe extern "system" fn subclass_proc(
     // SAFETY: `state_ptr` stays alive until `WM_NCDESTROY` removes the subclass.
     let shared = unsafe { Rc::clone(&*state_ptr) };
 
+    // Handle Explorer restart broadcast ("TaskbarCreated"): re-register any
+    // AppBar and restore z-order layer.
+    let tc_msg = taskbar_created_msg();
+    if tc_msg != 0 && msg == tc_msg {
+        let planned = {
+            let mut s = shared.borrow_mut();
+            s.desk.as_mut().map(|d| {
+                d.last_appbar_rect = None;
+                (d.appbar, d.layer, d.fullscreen_app)
+            })
+        };
+        if let Some((appbar, layer, fullscreen_app)) = planned {
+            if let Some(res) = appbar {
+                let scale = get_dpi(hwnd) as f32 / 96.0;
+                register_appbar(hwnd);
+                let next_rect = position_appbar(hwnd, res, None, scale);
+                if let Some(d) = shared.borrow_mut().desk.as_mut() {
+                    d.last_appbar_rect = next_rect;
+                }
+            }
+            apply_layer(hwnd, layer, fullscreen_app);
+        }
+        // SAFETY: Forward broadcast message unchanged.
+        return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    }
+
     match msg {
+        WM_STYLECHANGING if wparam.0 == GWL_EXSTYLE.0 as usize && lparam.0 != 0 => {
+            let desk_bits = shared
+                .borrow()
+                .desk
+                .as_ref()
+                .map(|d| (d.flags, d.ownership));
+            if let Some((flags, ownership)) = desk_bits {
+                // SAFETY: `lParam` points to a mutable `STYLESTRUCT` for `WM_STYLECHANGING`.
+                let next_ownership = unsafe {
+                    let ss = &mut *(lparam.0 as *mut STYLESTRUCT);
+                    let patched = patch_win32_ex_style(ss.styleNew, flags, ownership);
+                    ss.styleNew = patched.style;
+                    patched.ownership
+                };
+                if let Some(d) = shared.borrow_mut().desk.as_mut() {
+                    d.ownership = next_ownership;
+                }
+            }
+            // SAFETY: Forwarding after keeping Mara-owned extended style bits intact.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
         WM_MOUSEACTIVATE => {
-            let no_focus = shared.borrow().desk.as_ref().is_some_and(|d| d.no_focus);
+            let no_focus = shared
+                .borrow()
+                .desk
+                .as_ref()
+                .is_some_and(|d| d.flags.no_focus);
             if no_focus {
                 return LRESULT(MA_NOACTIVATE as isize);
             }
@@ -434,37 +567,65 @@ unsafe extern "system" fn subclass_proc(
         }
 
         WM_WINDOWPOSCHANGING => {
-            let is_desktop = shared
-                .borrow()
-                .desk
-                .as_ref()
-                .is_some_and(|d| d.layer == WindowLayer::Desktop);
-            if is_desktop && lparam.0 != 0 {
+            let pin_bottom = shared.borrow().desk.as_ref().is_some_and(|d| {
+                resolve_win32_layer(d.layer, d.fullscreen_app) == Win32ZOrder::Bottom
+                    && (d.layer == WindowLayer::Desktop || d.fullscreen_app)
+            });
+            if pin_bottom && lparam.0 != 0 {
                 // SAFETY: `lParam` points to a mutable `WINDOWPOS` for `WM_WINDOWPOSCHANGING`.
                 unsafe {
                     let wp = &mut *(lparam.0 as *mut WINDOWPOS);
                     wp.hwndInsertAfter = HWND_BOTTOM;
                 }
             }
-            // SAFETY: Forwarding after optionally pinning desktop z-order.
+            // SAFETY: Forwarding after optionally pinning desktop/fullscreen z-order.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
 
         WM_MARA_APPBAR if wparam.0 as u32 == ABN_POSCHANGED => {
-            let reserve = shared.borrow().desk.as_ref().and_then(|d| d.appbar);
-            if let Some(res) = reserve {
+            let planned = shared
+                .borrow()
+                .desk
+                .as_ref()
+                .and_then(|d| d.appbar.map(|res| (res, d.last_appbar_rect)));
+            if let Some((res, last_rect)) = planned {
                 let scale = get_dpi(hwnd) as f32 / 96.0;
-                position_appbar(hwnd, res, scale);
+                let next_rect = position_appbar(hwnd, res, last_rect, scale);
+                if let Some(d) = shared.borrow_mut().desk.as_mut() {
+                    d.last_appbar_rect = next_rect;
+                }
+            }
+            LRESULT(0)
+        }
+
+        WM_MARA_APPBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => {
+            let entering = lparam.0 != 0;
+            let planned = {
+                let mut s = shared.borrow_mut();
+                s.desk.as_mut().map(|d| {
+                    d.fullscreen_app = entering;
+                    d.layer
+                })
+            };
+            if let Some(layer) = planned {
+                apply_layer(hwnd, layer, entering);
             }
             LRESULT(0)
         }
 
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
             MONITORS_CHANGED.store(true, Ordering::Release);
-            let reserve = shared.borrow().desk.as_ref().and_then(|d| d.appbar);
-            if let Some(res) = reserve {
+            let planned = shared
+                .borrow()
+                .desk
+                .as_ref()
+                .and_then(|d| d.appbar.map(|res| (res, d.last_appbar_rect)));
+            if let Some((res, last_rect)) = planned {
                 let scale = get_dpi(hwnd) as f32 / 96.0;
-                position_appbar(hwnd, res, scale);
+                let next_rect = position_appbar(hwnd, res, last_rect, scale);
+                if let Some(d) = shared.borrow_mut().desk.as_mut() {
+                    d.last_appbar_rect = next_rect;
+                }
             }
             // SAFETY: Forwarding display/DPI change message to winit.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }

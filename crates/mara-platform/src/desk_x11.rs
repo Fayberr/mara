@@ -168,11 +168,13 @@ impl X11Desk {
     pub(crate) fn list_monitors(&self, window: &Window) -> Vec<MonitorInfo> {
         let free = self.desktop_workarea();
         let primary = window.primary_monitor();
-        basic_monitors(
+        let mut monitors = basic_monitors(
             window.available_monitors(),
             primary.as_ref(),
             |_, bounds| free.and_then(|f| bounds.intersect(f)).unwrap_or(bounds),
-        )
+        );
+        crate::desk::deduplicate_monitor_ids(&mut monitors);
+        monitors
     }
 
     /// Applies the X SHAPE input region for click-through.

@@ -4,12 +4,15 @@
 //! All coordinates suffixed with `_px` are physical desktop pixels. Logical
 //! values are converted using the target monitor's own scale factor.
 
+#[cfg(windows)]
+use mara_types::EdgeReserve;
 #[cfg(any(not(windows), test))]
 use mara_types::SharedStr;
 use mara_types::{
     Anchor, ClickThrough, FocusPolicy, IntRect, MonitorId, MonitorInfo, MonitorPlacement, Rect,
     ScreenEdge, Size, Support, WindowCapabilities, WindowLayer, WindowSetting,
 };
+use std::cell::RefCell;
 #[cfg(not(windows))]
 use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -308,14 +311,75 @@ pub(crate) fn compute_x11_strut_partial(
     out
 }
 
-/// Computes the target Win32 `GWL_EXSTYLE` bits from base style and desk flags.
+/// Copied extended-style flags passed to OS calls after releasing any state borrow.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-pub(crate) fn compute_win32_ex_style(
-    base: u32,
-    click_through_all: bool,
-    no_focus: bool,
-    show_in_taskbar: bool,
-) -> u32 {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DeskExStyleFlags {
+    pub(crate) click_through_all: bool,
+    pub(crate) no_focus: bool,
+    pub(crate) show_in_taskbar: bool,
+}
+
+/// Ownership tracking for extended style bits mutated by Mara.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ExStyleOwnership {
+    /// True when Mara turned `WS_EX_LAYERED` on for `ClickThrough::All`.
+    pub(crate) owns_layered: bool,
+    /// True when Mara cleared `WS_EX_APPWINDOW` while hiding from the taskbar.
+    pub(crate) restore_appwindow: bool,
+}
+
+/// Result of patching a live `GWL_EXSTYLE` value.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ExStylePatch {
+    pub(crate) style: u32,
+    pub(crate) ownership: ExStyleOwnership,
+}
+
+/// Planned Win32 AppBar action executed after dropping any state borrow.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AppBarAction {
+    None,
+    RegisterAndPosition(EdgeReserve),
+    Position(EdgeReserve),
+    Remove,
+}
+
+/// Resolved Win32 z-order target for `SetWindowPos`.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Win32ZOrder {
+    Bottom,
+    NotTopmost,
+    Topmost,
+}
+
+/// Mutates state in a short borrow, returns a copied plan, and executes the OS
+/// call only after the borrow is released so synchronous callbacks never panic.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn update_desk_and_apply<S, Plan, R>(
+    cell: &RefCell<S>,
+    plan: impl FnOnce(&mut S) -> Plan,
+    apply: impl FnOnce(Plan) -> R,
+) -> R {
+    let planned = {
+        let mut guard = cell.borrow_mut();
+        plan(&mut guard)
+    };
+    apply(planned)
+}
+
+/// Patches only Mara-owned bits in a live Win32 `GWL_EXSTYLE` value, preserving
+/// unrelated flags set by winit or the OS.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn patch_win32_ex_style(
+    current: u32,
+    flags: DeskExStyleFlags,
+    mut ownership: ExStyleOwnership,
+) -> ExStylePatch {
     // Win32 constants kept local so unit tests run on every platform.
     const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
     const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
@@ -323,22 +387,105 @@ pub(crate) fn compute_win32_ex_style(
     const WS_EX_LAYERED: u32 = 0x0008_0000;
     const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 
-    let mut ex =
-        base & !(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_APPWINDOW);
-    if click_through_all {
-        ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+    let mut ex = current & !(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+
+    if flags.click_through_all {
+        ex |= WS_EX_TRANSPARENT;
+        if (current & WS_EX_LAYERED) == 0 {
+            ex |= WS_EX_LAYERED;
+            ownership.owns_layered = true;
+        }
+    } else if ownership.owns_layered {
+        ex &= !WS_EX_LAYERED;
+        ownership.owns_layered = false;
     }
-    if no_focus {
+
+    if flags.no_focus {
         ex |= WS_EX_NOACTIVATE;
     }
-    if show_in_taskbar {
-        if (base & WS_EX_APPWINDOW) != 0 {
+
+    if flags.show_in_taskbar {
+        ex &= !WS_EX_TOOLWINDOW;
+        if ownership.restore_appwindow {
             ex |= WS_EX_APPWINDOW;
+            ownership.restore_appwindow = false;
         }
     } else {
+        if (current & WS_EX_APPWINDOW) != 0 {
+            ownership.restore_appwindow = true;
+        }
+        ex &= !WS_EX_APPWINDOW;
         ex |= WS_EX_TOOLWINDOW;
     }
-    ex
+
+    ExStylePatch {
+        style: ex,
+        ownership,
+    }
+}
+
+/// Resolves the Win32 z-order target, demoting an `AlwaysOnTop` bar behind a
+/// fullscreen app when `ABN_FULLSCREENAPP` is active.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) const fn resolve_win32_layer(layer: WindowLayer, fullscreen_app: bool) -> Win32ZOrder {
+    match layer {
+        WindowLayer::Desktop => Win32ZOrder::Bottom,
+        WindowLayer::Normal => Win32ZOrder::NotTopmost,
+        WindowLayer::AlwaysOnTop if fullscreen_app => Win32ZOrder::Bottom,
+        WindowLayer::AlwaysOnTop => Win32ZOrder::Topmost,
+    }
+}
+
+/// Returns `true` when an AppBar rectangle actually changed and should be
+/// re-submitted via `ABM_SETPOS` / `SetWindowPos`.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) const fn should_update_appbar_rect(last: Option<IntRect>, next: IntRect) -> bool {
+    match last {
+        Some(prev) => {
+            prev.x != next.x
+                || prev.y != next.y
+                || prev.width != next.width
+                || prev.height != next.height
+        }
+        None => true,
+    }
+}
+
+/// Ensures every monitor in `monitors` has a distinct `MonitorId`.
+///
+/// Unique ids stay untouched; duplicate ids receive `#2`, `#3`, ... suffixes.
+pub(crate) fn deduplicate_monitor_ids(monitors: &mut [MonitorInfo]) {
+    let mut seen: Vec<(MonitorId, usize)> = Vec::new();
+    for mon in monitors.iter_mut() {
+        if let Some((_, count)) = seen.iter_mut().find(|(id, _)| id == &mon.id) {
+            *count += 1;
+            let suffix = *count;
+            let base = mon.id.as_str().to_owned();
+            mon.id = MonitorId::new(format!("{base}#{suffix}"));
+        } else {
+            seen.push((mon.id.clone(), 1));
+        }
+    }
+}
+
+/// Computes the target Win32 `GWL_EXSTYLE` bits from base style and desk flags.
+#[cfg(test)]
+pub(crate) fn compute_win32_ex_style(
+    base: u32,
+    click_through_all: bool,
+    no_focus: bool,
+    show_in_taskbar: bool,
+) -> u32 {
+    patch_win32_ex_style(
+        base,
+        DeskExStyleFlags {
+            click_through_all,
+            no_focus,
+            show_in_taskbar,
+        },
+        ExStyleOwnership::default(),
+    )
+    .style
 }
 
 /// Computes the initial Win32 AppBar rectangle along `edge` inside `monitor_bounds_px`.
@@ -669,5 +816,173 @@ mod tests {
             ))
         );
         let _ = Point::ZERO;
+    }
+
+    #[test]
+    fn reentrant_os_callback_sees_updated_state_without_borrow_panic() {
+        #[derive(Default)]
+        struct FakeState {
+            flags: DeskExStyleFlags,
+            observed_in_callback: bool,
+        }
+
+        let cell = RefCell::new(FakeState::default());
+        update_desk_and_apply(
+            &cell,
+            |s| {
+                s.flags.no_focus = true;
+                s.flags
+            },
+            |flags| {
+                // Simulate synchronous subclass_proc re-entering with borrow() and borrow_mut().
+                assert!(cell.borrow().flags.no_focus);
+                cell.borrow_mut().observed_in_callback = flags.no_focus;
+            },
+        );
+        assert!(cell.borrow().observed_in_callback);
+    }
+
+    #[test]
+    fn ex_style_patch_preserves_unrelated_and_winit_bits() {
+        const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+        const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+        const WS_EX_TOPMOST: u32 = 0x0000_0008;
+        const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+        const WS_EX_LAYERED: u32 = 0x0008_0000;
+        const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+        const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+
+        // Apply overlay flags onto a window with TOPMOST + APPWINDOW + RTL.
+        let initial = WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_LAYOUTRTL;
+        let overlay = DeskExStyleFlags {
+            click_through_all: true,
+            no_focus: true,
+            show_in_taskbar: false,
+        };
+        let p1 = patch_win32_ex_style(initial, overlay, ExStyleOwnership::default());
+        assert_ne!(p1.style & WS_EX_TRANSPARENT, 0);
+        assert_ne!(p1.style & WS_EX_LAYERED, 0);
+        assert_ne!(p1.style & WS_EX_NOACTIVATE, 0);
+        assert_ne!(p1.style & WS_EX_TOOLWINDOW, 0);
+        assert_eq!(p1.style & WS_EX_APPWINDOW, 0);
+        assert_ne!(p1.style & WS_EX_TOPMOST, 0, "unrelated TOPMOST preserved");
+        assert_ne!(p1.style & WS_EX_LAYOUTRTL, 0, "unrelated RTL preserved");
+        assert!(p1.ownership.owns_layered);
+        assert!(p1.ownership.restore_appwindow);
+
+        // Simulate winit adding an unrelated bit (e.g. WS_EX_CLIENTEDGE = 0x200)
+        // and dropping WS_EX_NOACTIVATE; re-patching restores our bits and keeps winit's.
+        const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+        let after_winit = (p1.style & !WS_EX_NOACTIVATE) | WS_EX_CLIENTEDGE;
+        let p2 = patch_win32_ex_style(after_winit, overlay, p1.ownership);
+        assert_ne!(p2.style & WS_EX_NOACTIVATE, 0);
+        assert_ne!(p2.style & WS_EX_CLIENTEDGE, 0);
+
+        // Turn everything back to normal: owned LAYERED removed, APPWINDOW restored.
+        let normal = DeskExStyleFlags {
+            click_through_all: false,
+            no_focus: false,
+            show_in_taskbar: true,
+        };
+        let p3 = patch_win32_ex_style(p2.style, normal, p2.ownership);
+        assert_eq!(p3.style & WS_EX_TRANSPARENT, 0);
+        assert_eq!(p3.style & WS_EX_LAYERED, 0);
+        assert_eq!(p3.style & WS_EX_NOACTIVATE, 0);
+        assert_eq!(p3.style & WS_EX_TOOLWINDOW, 0);
+        assert_ne!(p3.style & WS_EX_APPWINDOW, 0);
+        assert_ne!(p3.style & WS_EX_CLIENTEDGE, 0);
+        assert!(!p3.ownership.owns_layered);
+        assert!(!p3.ownership.restore_appwindow);
+
+        // Pre-existing WS_EX_LAYERED must NOT be cleared when disabling click-through.
+        let pre_layered = patch_win32_ex_style(WS_EX_LAYERED, overlay, ExStyleOwnership::default());
+        assert!(!pre_layered.ownership.owns_layered);
+        let cleared = patch_win32_ex_style(pre_layered.style, normal, pre_layered.ownership);
+        assert_ne!(cleared.style & WS_EX_LAYERED, 0);
+    }
+
+    #[test]
+    fn fullscreen_app_demotes_and_restores_top_bar() {
+        assert_eq!(
+            resolve_win32_layer(WindowLayer::AlwaysOnTop, false),
+            Win32ZOrder::Topmost
+        );
+        assert_eq!(
+            resolve_win32_layer(WindowLayer::AlwaysOnTop, true),
+            Win32ZOrder::Bottom
+        );
+        assert_eq!(
+            resolve_win32_layer(WindowLayer::Desktop, false),
+            Win32ZOrder::Bottom
+        );
+        assert_eq!(
+            resolve_win32_layer(WindowLayer::Normal, true),
+            Win32ZOrder::NotTopmost
+        );
+    }
+
+    #[test]
+    fn two_appbars_converge_without_poschanged_loop() {
+        let mon = IntRect::new(0, 0, 1920, 1080);
+        let mut bar_a_last = None;
+        let mut bar_b_last = None;
+        let mut updates = 0;
+
+        // First bar sits at y=0..40; second bar sits at y=40..80 after querypos shifts it.
+        let rect_a = compute_win32_appbar_rect(mon, ScreenEdge::Top, 40);
+        let rect_b = win32_clamp_appbar_rect(IntRect::new(0, 40, 1920, 40), ScreenEdge::Top, 40);
+
+        for _ in 0..8 {
+            let mut changed = false;
+            if should_update_appbar_rect(bar_a_last, rect_a) {
+                bar_a_last = Some(rect_a);
+                updates += 1;
+                changed = true;
+            }
+            if should_update_appbar_rect(bar_b_last, rect_b) {
+                bar_b_last = Some(rect_b);
+                updates += 1;
+                changed = true;
+            }
+            if !changed {
+                break;
+            }
+        }
+        assert_eq!(updates, 2, "bars must settle after one update each");
+        assert!(!should_update_appbar_rect(bar_a_last, rect_a));
+    }
+
+    #[test]
+    fn identical_monitors_get_distinct_ids() {
+        let mut monitors = vec![
+            MonitorInfo {
+                id: MonitorId::new("DELL-U2720Q"),
+                name: Some(SharedStr::from("DELL-U2720Q")),
+                bounds_px: IntRect::new(0, 0, 3840, 2160),
+                work_area_px: IntRect::new(0, 0, 3840, 2160),
+                scale: 1.5,
+                primary: true,
+            },
+            MonitorInfo {
+                id: MonitorId::new("DELL-U2720Q"),
+                name: Some(SharedStr::from("DELL-U2720Q")),
+                bounds_px: IntRect::new(3840, 0, 3840, 2160),
+                work_area_px: IntRect::new(3840, 0, 3840, 2160),
+                scale: 1.5,
+                primary: false,
+            },
+            MonitorInfo {
+                id: MonitorId::new("LG-27GN950"),
+                name: Some(SharedStr::from("LG-27GN950")),
+                bounds_px: IntRect::new(-1920, 0, 1920, 1080),
+                work_area_px: IntRect::new(-1920, 0, 1920, 1080),
+                scale: 1.0,
+                primary: false,
+            },
+        ];
+        deduplicate_monitor_ids(&mut monitors);
+        assert_eq!(monitors[0].id.as_str(), "DELL-U2720Q");
+        assert_eq!(monitors[1].id.as_str(), "DELL-U2720Q#2");
+        assert_eq!(monitors[2].id.as_str(), "LG-27GN950");
     }
 }
