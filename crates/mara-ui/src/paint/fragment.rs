@@ -260,7 +260,7 @@ pub(crate) fn build(
                 Some(Background::Color(color)) if color.a <= 0.0 => {}
                 Some(bg) => ops.push(Op::Rect(RectOp::new(
                     background_shape,
-                    brush_for(&bg, rect),
+                    brush_for(&bg, rect, s),
                 ))),
                 None => {}
             }

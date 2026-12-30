@@ -10,7 +10,9 @@ pub(crate) use computed::{Computed, Inherited, PaintStyle};
 pub use parts::StyleParts;
 pub(crate) use table::Setting;
 pub use table::Styled;
-pub(crate) use types::GradientKind;
+pub(crate) use types::{
+    GradientGeom, GradientKind, GradientSpace, Midpoint, RadialShape, RadialSize, StopsData,
+};
 pub use types::*;
 
 /// Which interaction state a set of properties belongs to, in the order they apply.

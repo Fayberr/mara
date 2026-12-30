@@ -10,6 +10,7 @@ mod geom;
 mod layers;
 mod ops;
 mod popup;
+mod ramp;
 mod text;
 mod video;
 

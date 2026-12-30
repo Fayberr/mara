@@ -1,51 +1,142 @@
 //! Values for visual style properties: backgrounds, shadows, filters, borders.
 
-use mara_scene::{ColorSpace, Filter, GradientStop};
+use crate::units::{Length, pct};
+use mara_scene::{ExtendMode, Filter, GradientStop};
 use mara_types::{Color, Point};
 use std::sync::Arc;
 
+/// How a radial gradient chooses its size relative to the box edges or corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RadialExtent {
+    ClosestSide,
+    FarthestSide,
+    ClosestCorner,
+    #[default]
+    FarthestCorner,
+}
+
+/// Which direction around the hue wheel cylindrical gradients travel between stops.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HueArc {
+    #[default]
+    Shorter,
+    Longer,
+    Increasing,
+    Decreasing,
+}
+
+/// Interpolation color space for a [`Gradient`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum GradientSpace {
+    #[default]
+    Srgb,
+    LinearSrgb,
+    Oklab,
+    Oklch,
+    Hsl,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RadialShape {
+    Circle,
+    Ellipse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RadialSize {
+    Extent(RadialExtent),
+    Explicit(Length, Length),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Midpoint {
+    pub after_stop: usize,
+    pub at: Length,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum GradientGeom {
+    Linear {
+        angle: f32,
+    },
+    Radial {
+        center: (Length, Length),
+        shape: RadialShape,
+        size: RadialSize,
+    },
+    Conic {
+        center: (Length, Length),
+        angle: f32,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GradientDetail {
+    pub geom: GradientGeom,
+    pub midpoints: Vec<Midpoint>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum StopsData {
+    Normalized(Vec<GradientStop>),
+    Lengths(Vec<(Length, Color)>),
+}
+
 /// Evenly spaced or explicitly placed gradient colors.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Stops(pub(crate) Arc<[GradientStop]>);
+pub struct Stops(pub(crate) Arc<StopsData>);
 
 impl<const N: usize> From<[Color; N]> for Stops {
     fn from(colors: [Color; N]) -> Self {
         let last = N.saturating_sub(1).max(1) as f32;
-        Self(
+        Self(Arc::new(StopsData::Normalized(
             colors
                 .iter()
                 .enumerate()
                 .map(|(i, &color)| GradientStop::new(i as f32 / last, color))
                 .collect(),
-        )
+        )))
     }
 }
 
 impl<const N: usize> From<[(f32, Color); N]> for Stops {
     /// Offsets run from 0 to 1.
     fn from(stops: [(f32, Color); N]) -> Self {
-        Self(
+        Self(Arc::new(StopsData::Normalized(
             stops
                 .iter()
                 .map(|&(offset, color)| GradientStop::new(offset, color))
                 .collect(),
-        )
+        )))
     }
 }
 
 impl From<Vec<(f32, Color)>> for Stops {
     fn from(stops: Vec<(f32, Color)>) -> Self {
-        Self(
+        Self(Arc::new(StopsData::Normalized(
             stops
                 .into_iter()
                 .map(|(offset, color)| GradientStop::new(offset, color))
                 .collect(),
-        )
+        )))
+    }
+}
+
+impl<const N: usize> From<[(Length, Color); N]> for Stops {
+    /// Positions in logical pixels (`px(...)`) or percentages (`pct(...)`).
+    fn from(stops: [(Length, Color); N]) -> Self {
+        Self(Arc::new(StopsData::Lengths(stops.into())))
+    }
+}
+
+impl From<Vec<(Length, Color)>> for Stops {
+    fn from(stops: Vec<(Length, Color)>) -> Self {
+        Self(Arc::new(StopsData::Lengths(stops)))
     }
 }
 
 /// The geometry of a gradient, relative to the box it paints.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum GradientKind {
     /// CSS angle in degrees: 0 points up, 90 points right.
     Linear { angle: f32 },
@@ -53,6 +144,8 @@ pub(crate) enum GradientKind {
     Radial { center: (f32, f32), radius: f32 },
     /// Center as fractions of the box, start angle in CSS degrees.
     Conic { center: (f32, f32), angle: f32 },
+    /// Extended geometry (pixel positions, ellipses, sizing keywords, midpoints).
+    Custom(Arc<GradientDetail>),
 }
 
 /// A gradient that fits itself to whatever box it paints.
@@ -60,21 +153,161 @@ pub(crate) enum GradientKind {
 pub struct Gradient {
     pub(crate) kind: GradientKind,
     pub(crate) stops: Stops,
-    pub(crate) space: ColorSpace,
+    pub(crate) space: GradientSpace,
+    pub(crate) extend: ExtendMode,
+    pub(crate) hue: HueArc,
 }
 
 impl Gradient {
     /// Interpolate in OKLCH, which avoids muddy middle tones.
     pub fn oklch(mut self) -> Self {
-        self.space = ColorSpace::Oklch;
+        self.space = GradientSpace::Oklch;
         self
+    }
+
+    /// Interpolate in linear-light sRGB.
+    pub fn linear_srgb(mut self) -> Self {
+        self.space = GradientSpace::LinearSrgb;
+        self
+    }
+
+    /// Interpolate in OKLab.
+    pub fn oklab(mut self) -> Self {
+        self.space = GradientSpace::Oklab;
+        self
+    }
+
+    /// Interpolate in HSL.
+    pub fn hsl(mut self) -> Self {
+        self.space = GradientSpace::Hsl;
+        self
+    }
+
+    /// Set the hue arc direction for cylindrical color spaces (OKLCH, HSL).
+    pub fn hue(mut self, arc: HueArc) -> Self {
+        self.hue = arc;
+        self
+    }
+
+    /// Repeat the stop ramp endlessly beyond its end positions.
+    pub fn repeat(mut self) -> Self {
+        self.extend = ExtendMode::Repeat;
+        self
+    }
+
+    /// Mirror the stop ramp back and forth beyond its end positions.
+    pub fn reflect(mut self) -> Self {
+        self.extend = ExtendMode::Reflect;
+        self
+    }
+
+    /// Set the center of a radial or conic gradient (logical pixels or `pct(...)`).
+    pub fn at(mut self, x: impl Into<Length>, y: impl Into<Length>) -> Self {
+        let (x, y) = (x.into(), y.into());
+        match &mut self.ensure_detail().geom {
+            GradientGeom::Radial { center, .. } | GradientGeom::Conic { center, .. } => {
+                *center = (x, y);
+            }
+            GradientGeom::Linear { .. } => {}
+        }
+        self
+    }
+
+    /// Make a radial gradient circular.
+    pub fn circle(mut self) -> Self {
+        if let GradientGeom::Radial { shape, .. } = &mut self.ensure_detail().geom {
+            *shape = RadialShape::Circle;
+        }
+        self
+    }
+
+    /// Make a radial gradient elliptical.
+    pub fn ellipse(mut self) -> Self {
+        if let GradientGeom::Radial { shape, .. } = &mut self.ensure_detail().geom {
+            *shape = RadialShape::Ellipse;
+        }
+        self
+    }
+
+    /// Size a radial gradient relative to the box edges or corners.
+    pub fn extent(mut self, extent: RadialExtent) -> Self {
+        if let GradientGeom::Radial { size, .. } = &mut self.ensure_detail().geom {
+            *size = RadialSize::Extent(extent);
+        }
+        self
+    }
+
+    /// Set explicit horizontal and vertical radii for an elliptical radial gradient.
+    pub fn radii(mut self, rx: impl Into<Length>, ry: impl Into<Length>) -> Self {
+        if let GradientGeom::Radial { shape, size, .. } = &mut self.ensure_detail().geom {
+            *shape = RadialShape::Ellipse;
+            *size = RadialSize::Explicit(rx.into(), ry.into());
+        }
+        self
+    }
+
+    /// Set an explicit radius for a circular radial gradient.
+    pub fn circle_radius(mut self, r: impl Into<Length>) -> Self {
+        let r = r.into();
+        if let GradientGeom::Radial { shape, size, .. } = &mut self.ensure_detail().geom {
+            *shape = RadialShape::Circle;
+            *size = RadialSize::Explicit(r, r);
+        }
+        self
+    }
+
+    /// Place a color transition midpoint between stop `after_stop` and the next stop.
+    pub fn midpoint(mut self, after_stop: usize, at: Length) -> Self {
+        let detail = self.ensure_detail();
+        if let Some(existing) = detail
+            .midpoints
+            .iter_mut()
+            .find(|m| m.after_stop == after_stop)
+        {
+            existing.at = at;
+        } else {
+            detail.midpoints.push(Midpoint { after_stop, at });
+        }
+        self
+    }
+
+    fn ensure_detail(&mut self) -> &mut GradientDetail {
+        if !matches!(self.kind, GradientKind::Custom(_)) {
+            let geom = match &self.kind {
+                GradientKind::Linear { angle } => GradientGeom::Linear { angle: *angle },
+                GradientKind::Radial { center, radius } => GradientGeom::Radial {
+                    center: (pct(center.0 * 100.0), pct(center.1 * 100.0)),
+                    shape: RadialShape::Circle,
+                    size: if *radius == 1.0 {
+                        RadialSize::Extent(RadialExtent::FarthestCorner)
+                    } else {
+                        RadialSize::Explicit(pct(*radius * 100.0), pct(*radius * 100.0))
+                    },
+                },
+                GradientKind::Conic { center, angle } => GradientGeom::Conic {
+                    center: (pct(center.0 * 100.0), pct(center.1 * 100.0)),
+                    angle: *angle,
+                },
+                GradientKind::Custom(_) => unreachable!(),
+            };
+            self.kind = GradientKind::Custom(Arc::new(GradientDetail {
+                geom,
+                midpoints: Vec::new(),
+            }));
+        }
+        match &mut self.kind {
+            GradientKind::Custom(detail) => Arc::make_mut(detail),
+            _ => unreachable!(),
+        }
     }
 
     fn new(kind: GradientKind, stops: impl Into<Stops>) -> Self {
         Self {
             kind,
             stops: stops.into(),
-            space: ColorSpace::Srgb,
+            space: GradientSpace::Srgb,
+            extend: ExtendMode::Pad,
+            hue: HueArc::Shorter,
         }
     }
 }

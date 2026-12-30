@@ -1,8 +1,11 @@
 //! Style values as lists of numbers, so that one kind of animation fits all.
 
-use crate::style::{Background, Gradient, GradientKind, Shadow, Shadows, Stops};
-use mara_scene::{ColorSpace, Filter, GradientStop};
+use crate::style::{
+    Background, Gradient, GradientKind, GradientSpace, HueArc, Shadow, Shadows, Stops, StopsData,
+};
+use mara_scene::{ExtendMode, Filter, GradientStop};
 use mara_types::{Color, Point};
+use std::sync::Arc;
 
 /// The unit of one length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +40,9 @@ pub(crate) enum Shape {
     Lengths(Vec<Unit>),
     Gradient {
         kind: u8,
-        space: ColorSpace,
+        space: GradientSpace,
+        extend: ExtendMode,
+        hue: HueArc,
         stops: usize,
     },
     /// Whether each shadow is inset.
@@ -109,16 +114,20 @@ impl Value {
         match bg {
             Background::Color(c) => Self::colors([*c]),
             Background::Gradient(g) => {
-                let (kind, mut n) = match g.kind {
-                    GradientKind::Linear { angle } => (0, vec![angle, 0.0, 0.0, 0.0]),
+                let StopsData::Normalized(stops) = &*g.stops.0 else {
+                    return Self::fixed();
+                };
+                let (kind, mut n) = match &g.kind {
+                    GradientKind::Linear { angle } => (0, vec![*angle, 0.0, 0.0, 0.0]),
                     GradientKind::Radial { center, radius } => {
-                        (1, vec![center.0, center.1, radius, 0.0])
+                        (1, vec![center.0, center.1, *radius, 0.0])
                     }
                     GradientKind::Conic { center, angle } => {
-                        (2, vec![center.0, center.1, angle, 0.0])
+                        (2, vec![center.0, center.1, *angle, 0.0])
                     }
+                    GradientKind::Custom(_) => return Self::fixed(),
                 };
-                for stop in g.stops.0.iter() {
+                for stop in stops {
                     n.push(stop.offset);
                     n.extend(premultiplied(stop.color));
                 }
@@ -126,7 +135,9 @@ impl Value {
                     shape: Shape::Gradient {
                         kind,
                         space: g.space,
-                        stops: g.stops.0.len(),
+                        extend: g.extend,
+                        hue: g.hue,
+                        stops: stops.len(),
                     },
                     n,
                 }
@@ -139,7 +150,13 @@ impl Value {
     pub fn to_background(&self) -> Option<Background> {
         match self.shape {
             Shape::Colors => Some(Background::Color(color_from(&self.n))),
-            Shape::Gradient { kind, space, .. } => {
+            Shape::Gradient {
+                kind,
+                space,
+                extend,
+                hue,
+                ..
+            } => {
                 let n = &self.n;
                 let kind = match kind {
                     0 => GradientKind::Linear { angle: n[0] },
@@ -160,8 +177,10 @@ impl Value {
                     .collect();
                 Some(Background::Gradient(Gradient {
                     kind,
-                    stops: Stops(stops),
+                    stops: Stops(Arc::new(StopsData::Normalized(stops))),
                     space,
+                    extend,
+                    hue,
                 }))
             }
             _ => None,

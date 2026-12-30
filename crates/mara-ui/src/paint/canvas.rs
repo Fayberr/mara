@@ -43,7 +43,7 @@ impl Painter {
                 self.ops.push(Op::Image(ImageOp::new(image, shape)));
             }
             fill => {
-                let brush = brush_for(&fill, rect);
+                let brush = brush_for(&fill, rect, 1.0);
                 self.ops.push(Op::Rect(RectOp::new(shape, brush)));
             }
         }
@@ -79,7 +79,7 @@ impl Painter {
         let Some(bounds) = path.bounds() else {
             return;
         };
-        let brush = brush_for(&fill.into(), bounds);
+        let brush = brush_for(&fill.into(), bounds, 1.0);
         self.ops.push(Op::Path(PathOp::new(
             path,
             PathPaint::Fill(FillRule::NonZero),

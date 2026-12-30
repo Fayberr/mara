@@ -29,6 +29,11 @@ impl From<f32> for Length {
     }
 }
 
+/// Logical pixels: `px(20.0)`.
+pub const fn px(pixels: f32) -> Length {
+    Length::Px(pixels)
+}
+
 /// A percentage of the containing block: `width(pct(50.0))`.
 pub const fn pct(percent: f32) -> Length {
     Length::Pct(percent)

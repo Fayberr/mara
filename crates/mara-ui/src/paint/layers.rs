@@ -78,7 +78,7 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
     layer.mask = style
         .mask
         .as_ref()
-        .map(|mask| Mask::new(brush_for(mask, area), MaskMode::Alpha));
+        .map(|mask| Mask::new(brush_for(mask, area, s), MaskMode::Alpha));
     layer
 }
 

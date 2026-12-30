@@ -99,12 +99,12 @@ impl TextPaint<'_> {
         let element = self.geometry.rect.inset(self.geometry.border);
         let content = self.geometry.content.origin();
         let mut fills: Vec<(NonZeroU8, Brush)> = Vec::new();
-        let base = look.fill.as_ref().map(|f| brush_for(f, element));
+        let base = look.fill.as_ref().map(|f| brush_for(f, element, s));
         let stroke = look
             .stroke
             .as_ref()
             .filter(|stroke| stroke.width > 0.0 && stroke.width.is_finite());
-        let outline = stroke.map(|stroke| (stroke, brush_for(&stroke.paint, element)));
+        let outline = stroke.map(|stroke| (stroke, brush_for(&stroke.paint, element, s)));
         let mut items = Vec::with_capacity(ops.len());
         for (mut op, mark) in ops.into_iter().zip(marks) {
             let fill = match mark {
@@ -120,7 +120,7 @@ impl TextPaint<'_> {
                         let span = self.span_fills.get(usize::from(group.get() - 1));
                         let brush = span.zip(self.layout.group_rect(group)).map(|(fill, r)| {
                             let r = snap_rect(r.translate(content), s);
-                            brush_for(fill, r)
+                            brush_for(fill, r, s)
                         });
                         let brush = brush.or_else(|| base.clone());
                         if let Some(brush) = &brush {
