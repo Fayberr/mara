@@ -43,6 +43,15 @@ for file in out/lib.d fingerprint/hash; do
     fail "$file lost its time, which cargo compares"
 done
 
+# While the fullest folder is busy, the next one serves.
+small="$tmp/folders/small/debug"
+mkdir -p "$small/build/slotmap/1/out"
+echo lib > "$small/build/slotmap/1/out/lib.rlib"
+: > "$small/.cargo-build-lock"
+new="$tmp/folders/next"
+flock -x "$donor/.cargo-build-lock" "$scripts/seed-target" "$new" "$tmp/folders"
+[ -f "$new/debug/build/slotmap/1/out/lib.rlib" ] || fail "gave up although another folder was free"
+
 # A folder that was built in before is left alone.
 mkdir -p "$tmp/folders/used/debug"
 "$scripts/seed-target" "$tmp/folders/used" "$tmp/folders"

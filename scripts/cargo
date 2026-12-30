@@ -19,6 +19,17 @@ export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 # Incremental data is 2 to 4 GB per worktree here and helps little with test builds of many targets.
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 export PATH="$HOME/.cargo/bin:$PATH"
+# The linker of .cargo/config.toml, from one place for all worktrees: cargo counts the linker's path
+# as part of what it built, so each worktree's own copy would rebuild every seeded crate.
+if [ -z "${CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER:-}" ]; then
+  script="$(dirname "${BASH_SOURCE[0]}")/linker" shared="$HOME/.cache/mara-targets/linker"
+  if ! cmp -s "$script" "$shared"; then
+    mkdir -p "${shared%/*}"
+    cp -- "$script" "$shared.$$"
+    mv -- "$shared.$$" "$shared"
+  fi
+  export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$shared"
+fi
 avail=$(df --output=avail -BM "$CARGO_TARGET_DIR" | tail -1 | tr -dc 0-9)
 export CARGO_TARGET_DIR
 if [ "$avail" -lt 6000 ]; then echo "refusing to build: only ${avail} MB free" >&2; exit 75; fi

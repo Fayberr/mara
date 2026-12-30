@@ -529,7 +529,8 @@ pub(crate) struct WindowHost {
 }
 
 impl WindowHost {
-    pub(crate) fn new<E, F>(id: WindowId, config: UiConfig, opening: Opening, view: F) -> Self
+    #[cfg(test)]
+    fn new<E, F>(id: WindowId, config: UiConfig, opening: Opening, view: F) -> Self
     where
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
