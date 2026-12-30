@@ -135,10 +135,10 @@ impl Heights {
         })
     }
 
-    /// The offset that puts the anchored row back where it was. A row that is
-    /// now shorter than what had been scrolled past of it keeps its last pixel
-    /// in view, as after the list got wider.
-    pub fn restore(&self, anchor: &Anchor, hint: usize) -> Option<f32> {
+    /// The offset that puts the anchored row back where it was. With
+    /// `resized`, the width of the list has changed: a row that got shorter than
+    /// what had been scrolled past of it then keeps its last pixel in view.
+    pub fn restore(&self, anchor: &Anchor, hint: usize, resized: bool) -> Option<f32> {
         // Usually it has hardly moved, so look near the hint first.
         let near = |id: u64| {
             let from = hint.saturating_sub(SPARES);
@@ -148,8 +148,11 @@ impl Heights {
                 .or_else(|| self.ids.iter().position(|&x| x == id))
         };
         let index = anchor.ids.iter().find_map(|&id| near(id))?;
-        let lowest = (1.0 - f64::from(self.height[index])).min(0.0);
-        Some((self.top(index) - anchor.at.max(lowest)) as f32)
+        let mut at = anchor.at;
+        if resized {
+            at = at.max((1.0 - f64::from(self.height[index])).min(0.0));
+        }
+        Some((self.top(index) - at) as f32)
     }
 }
 
@@ -182,12 +185,12 @@ mod tests {
         // Row 6 starts at 80, so it is 15 above the top of the view.
         let anchor = h.anchor(95.0).expect("rows");
         h.set_rows((100..110).chain(0..20).collect());
-        assert_eq!(h.restore(&anchor, 0), Some(195.0));
+        assert_eq!(h.restore(&anchor, 0, false), Some(195.0));
         // Without row 7, the next one takes its place on screen.
         let anchor = h.anchor(195.0).expect("rows");
         let ids = (100..110).chain(0..20).filter(|&id| id != 7).collect();
         h.set_rows(ids);
-        let back = h.restore(&anchor, 17).expect("a spare row");
+        let back = h.restore(&anchor, 17, false).expect("a spare row");
         assert_eq!(f64::from(back), h.top(17) + 5.0);
     }
 }

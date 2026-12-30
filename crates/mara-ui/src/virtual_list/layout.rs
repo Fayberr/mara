@@ -80,7 +80,8 @@ impl LayoutTree<'_> {
             state.heights.set(index, row.size.height);
         }
         let hint = state.mounted.start;
-        let restored = anchor.and_then(|a| state.heights.restore(&a, hint));
+        let resized = std::mem::replace(&mut state.width, width) != width;
+        let restored = anchor.and_then(|a| state.heights.restore(&a, hint, resized));
         let top = border.top + padding.top;
         let places: Vec<f32> = measured
             .iter()

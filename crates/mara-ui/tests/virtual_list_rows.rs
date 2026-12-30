@@ -195,6 +195,18 @@ fn a_row_that_gets_shorter_than_the_offset_into_it_stays_in_view() {
 }
 
 #[test]
+fn a_top_row_that_shrinks_for_a_moment_does_not_move_the_offset() {
+    let mut l = list((0..200).map(|id| fixed(id, 400.0)).collect());
+    l.show_row(100);
+    l.wheel(150.0);
+    let offset = l.offset();
+    // As when its content is swapped for something that still loads.
+    l.items.update(|all| all[100].body = Body::Fixed(10.0));
+    l.app.advance(50);
+    assert_eq!(l.offset(), offset);
+}
+
+#[test]
 fn a_row_changed_while_away_takes_its_new_height_when_it_comes_back() {
     let mut l = list((0..500).map(|id| fixed(id, 30.0)).collect());
     l.show_row(200);

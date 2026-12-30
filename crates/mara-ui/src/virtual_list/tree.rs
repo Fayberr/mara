@@ -24,6 +24,8 @@ pub(crate) struct VirtualState {
     pub heights: Heights,
     source: Option<Rc<RefCell<dyn Rows>>>,
     pub mounted: Range<usize>,
+    /// How wide the rows were when they were last laid out.
+    pub width: f32,
     /// The data changed, so the mounted rows must be listed again.
     stale: bool,
     /// Taken before the data changed, for the next layout.
@@ -45,6 +47,7 @@ impl VirtualState {
             heights: Heights::new(spec.estimate),
             source: None,
             mounted: 0..0,
+            width: 0.0,
             stale: false,
             anchor: None,
             seek_end: false,
