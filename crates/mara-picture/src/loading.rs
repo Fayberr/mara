@@ -178,7 +178,9 @@ impl PictureInner {
         } else {
             self.phase.set(LoadPhase::Loading);
         }
-        self.revision.update(|r| *r = r.wrapping_add(1));
+        // Out of view nothing paints it again, and what it drew holds the old
+        // pixels.
+        self.draw_anew();
     }
 
     /// Returns whether a decode came in, so what is resident may have grown.
@@ -231,6 +233,11 @@ impl PictureInner {
                         self.revision.update(|r| *r = r.wrapping_add(1));
                         return true;
                     }
+                }
+                // What was drawn holds the pixels this replaces, and stays
+                // as long as nothing paints it again.
+                if self.image.is_some() && self.bounds.get().is_none() {
+                    self.draw_anew();
                 }
                 self.delivered_target = Some(target);
                 let first_ready = !self.shown;

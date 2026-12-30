@@ -3,8 +3,8 @@
 //! and place never change.
 
 use mara_media::{ImageCache, ImageLoader};
-use mara_picture::{MediaContext, PictureSource, picture};
-use mara_reactive::Scope;
+use mara_picture::{MediaContext, PictureSource, picture, picture_rx};
+use mara_reactive::{Scope, Signal};
 use mara_scene::host::Wakeup;
 use mara_scene::{Image, ImageId, Op};
 use mara_testing::TestApp;
@@ -409,4 +409,113 @@ fn a_dropped_picture_that_cannot_come_back_keeps_its_box() {
     assert_eq!(page.scroll.info().max.y, end);
     page.app.advance(3000);
     page.app.assert_idle();
+}
+
+/// A source that changes while the picture is out of view: nothing paints it,
+/// so what it drew before must not keep the old pixels.
+#[test]
+fn a_new_source_out_of_view_lets_go_of_the_old_pixels() {
+    let media = MediaContext::new();
+    let source: Rc<Cell<Option<Signal<usize>>>> = Rc::default();
+    let out = Rc::new(Cell::new(None));
+    let (handle, chosen, context) = (out.clone(), source.clone(), media.clone());
+    let app = TestApp::builder()
+        .size(200.0, VIEW)
+        .verify_damage(false)
+        .build(move |cx: Scope| {
+            let scroll = cx.scroll_handle();
+            handle.set(Some(scroll));
+            let which = cx.signal(0usize);
+            chosen.set(Some(which));
+            column()
+                .height(VIEW)
+                .overflow(Overflow::Scroll)
+                .scrollbar(false)
+                .scroll_handle(scroll)
+                .child(
+                    picture_rx(move || PictureSource::from(png_bytes(which.get())))
+                        .context(context.clone())
+                        .shrink(0.0),
+                )
+                .child(column().height(2000.0).shrink(0.0))
+        });
+    let mut page = Page {
+        app,
+        scroll: out.get().expect("mounted"),
+    };
+    let mut decodes = Decodes::default();
+    wait_for(&mut page, &mut decodes, 1);
+    jump(&mut page, 1000.0);
+    media.clear_cache();
+    assert_eq!(decodes.resident(), EACH, "the picture still holds them");
+
+    source.get().expect("source").set(1);
+    page.app.advance(16);
+    assert_eq!(decodes.resident(), 0);
+    jump(&mut page, 0.0);
+    wait_for(&mut page, &mut decodes, 1);
+}
+
+/// The box grows, and the larger decode arrives after the picture has been
+/// scrolled away: nothing paints it, so the smaller pixels must not stay.
+#[cfg(unix)]
+#[test]
+fn a_larger_decode_that_arrives_out_of_view_replaces_the_smaller_one() {
+    let file = std::env::temp_dir().join(format!("mara-swap-{}.png", std::process::id()));
+    std::fs::write(&file, png_bytes(0)).expect("write");
+    let media = MediaContext::new();
+    let out = Rc::new(Cell::new(None));
+    let width: Rc<Cell<Option<Signal<f32>>>> = Rc::default();
+    let (handle, chosen, context, path) = (out.clone(), width.clone(), media.clone(), file.clone());
+    let app = TestApp::builder()
+        .size(200.0, VIEW)
+        .verify_damage(false)
+        .build(move |cx: Scope| {
+            let scroll = cx.scroll_handle();
+            handle.set(Some(scroll));
+            let wide = cx.signal(50.0f32);
+            chosen.set(Some(wide));
+            column()
+                .height(VIEW)
+                .overflow(Overflow::Scroll)
+                .scrollbar(false)
+                .scroll_handle(scroll)
+                .child(
+                    picture(path.clone())
+                        .context(context.clone())
+                        .width_rx(wide)
+                        .height_rx(move || wide.get() * 0.6)
+                        .shrink(0.0),
+                )
+                .child(column().height(2000.0).shrink(0.0))
+        });
+    let mut page = Page {
+        app,
+        scroll: out.get().expect("mounted"),
+    };
+    let mut decodes = Decodes::default();
+    wait_for(&mut page, &mut decodes, 1);
+    assert_eq!(decodes.resident(), EACH / 4);
+
+    // A pipe in the file's place holds the second decode back.
+    std::fs::remove_file(&file).expect("remove");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&file)
+        .status()
+        .expect("mkfifo");
+    assert!(made.success());
+    width.get().expect("width").set(100.0);
+    page.app.advance(16);
+    jump(&mut page, 1000.0);
+    std::fs::write(&file, png_bytes(0)).expect("feed the pipe");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while media.cache_len() < 2 {
+        assert!(Instant::now() < deadline, "the larger one never came");
+        page.app.advance(50);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    page.app.advance(50);
+    media.clear_cache();
+    assert_eq!(decodes.resident(), 0, "only the larger one is left");
+    std::fs::remove_file(&file).expect("remove");
 }
