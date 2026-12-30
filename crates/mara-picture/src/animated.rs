@@ -13,14 +13,12 @@ use mara_ui::{
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 type ViewFactory = Rc<dyn Fn(Scope) -> Element>;
-
-static NEXT_ANIM_IMAGE_ID: AtomicU64 = AtomicU64::new(1_000_000);
 
 /// Single lazy worker thread for opening GIF/WebP animations off the UI thread.
 /// Exits automatically after 5 s idle so idle apps keep zero extra threads.
@@ -288,7 +286,7 @@ impl AnimInner {
         let generation = self.generation;
         let sender = self.delivery.sender();
         let limits = self.limits;
-        let image_id = ImageId(NEXT_ANIM_IMAGE_ID.fetch_add(1, Ordering::Relaxed));
+        let image_id = ImageId::unique();
 
         AnimWorker::spawn(move || {
             if cancel.load(Ordering::Acquire) {

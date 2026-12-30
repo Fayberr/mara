@@ -14,10 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
-static NEXT_EMOJI_IMAGE_ID: AtomicU64 = AtomicU64::new(10_000_000);
 
 /// Counters reported by [`EmojiStore::stats`] for testing and profiling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,7 +52,7 @@ impl EmojiEntry {
             source,
             target,
             limits,
-            image_id: ImageId(NEXT_EMOJI_IMAGE_ID.fetch_add(1, Ordering::Relaxed)),
+            image_id: ImageId::unique(),
             anim: None,
             failed: false,
             current_image: None,

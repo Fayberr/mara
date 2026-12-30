@@ -8,6 +8,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ImageId(pub u64);
 
+impl ImageId {
+    /// Allocates a process-wide unique [`ImageId`] from the high-bit namespace
+    /// so generated IDs do not collide with small app-chosen values.
+    pub fn unique() -> Self {
+        // High bit keeps generated IDs out of the small ranges callers and examples use.
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 63);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// Why raw image dimensions or pixel data were refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageDataError {
@@ -39,12 +49,6 @@ impl fmt::Display for ImageDataError {
 }
 
 impl std::error::Error for ImageDataError {}
-
-fn next_image_id() -> ImageId {
-    // High bit keeps generated IDs out of the small ranges callers and examples use.
-    static NEXT: AtomicU64 = AtomicU64::new(1 << 63);
-    ImageId(NEXT.fetch_add(1, Ordering::Relaxed))
-}
 
 fn checked_pixel_count(width: u32, height: u32) -> Result<usize, ImageDataError> {
     if width == 0 || height == 0 {
@@ -162,7 +166,7 @@ impl Image {
             })
             .collect();
         Ok(Self {
-            id: next_image_id(),
+            id: ImageId::unique(),
             size: (width, height),
             revision: 0,
             opaque,
@@ -190,7 +194,7 @@ impl Image {
         }
         let opaque = pixels.iter().all(|&p| p >> 24 == 255);
         Ok(Self {
-            id: next_image_id(),
+            id: ImageId::unique(),
             size: (width, height),
             revision: 0,
             opaque,
@@ -395,6 +399,15 @@ mod tests {
 
         assert_ne!(opaque_rgba.id, one_translucent_rgba.id);
         assert_ne!(opaque_bgra.id, translucent_bgra.id);
+    }
+
+    #[test]
+    fn image_id_unique_uses_high_bit_and_advances() {
+        let a = ImageId::unique();
+        let b = ImageId::unique();
+        assert_ne!(a, b);
+        assert!(a.0 >= (1 << 63));
+        assert!(b.0 >= (1 << 63));
     }
 
     #[test]

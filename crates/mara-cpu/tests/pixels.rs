@@ -726,3 +726,31 @@ fn half_red_pixel_blends_correctly_over_white_and_black() {
         assert_eq!(px(&render(&on_black), 4, 2, 2), 0xff80_0000);
     }
 }
+
+#[test]
+fn cpu_mip_cache_serves_stale_pixels_when_image_ids_collide() {
+    let red = Image::new(ImageId(1), (16, 16), 1, vec![0xffff_0000; 256]).with_opaque(true);
+    let colliding_green =
+        Image::new(ImageId(1), (16, 16), 1, vec![0xff00_ff00; 256]).with_opaque(true);
+
+    let draw = |renderer: &mut CpuRenderer, img: Image| {
+        let mut scene = Scene::new((4, 4), Color::BLACK);
+        scene.push(Op::Image(ImageOp::new(img, rect(0.0, 0.0, 4.0, 4.0))));
+        let mut buf = vec![0; 16];
+        renderer.render(
+            &scene,
+            &Damage::Full,
+            &mut Font::default(),
+            &mut Target::new(&mut buf, 4, 4),
+        );
+        px(&buf, 4, 1, 1)
+    };
+
+    let mut renderer = CpuRenderer::new();
+    assert_eq!(draw(&mut renderer, red), 0xffff_0000);
+    // Same (ImageId, revision, size) hits the cached red mip chain instead of green.
+    assert_eq!(draw(&mut renderer, colliding_green), 0xffff_0000);
+    let unique_green =
+        Image::new(ImageId::unique(), (16, 16), 1, vec![0xff00_ff00; 256]).with_opaque(true);
+    assert_eq!(draw(&mut renderer, unique_green), 0xff00_ff00);
+}

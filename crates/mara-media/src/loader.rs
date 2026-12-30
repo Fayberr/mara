@@ -2,7 +2,7 @@ use crate::{DecodeLimits, DecodeOptions, DecodedImage, ImageKey, MediaError};
 use mara_scene::ImageId;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -64,7 +64,6 @@ struct Shared {
     notify: Condvar,
     max_workers: usize,
     idle_timeout: Duration,
-    next_image_id: AtomicU64,
 }
 
 /// Handle returned by [`ImageLoader`] to cancel a pending or in-flight request.
@@ -137,7 +136,6 @@ impl ImageLoader {
                 notify: Condvar::new(),
                 max_workers: max_workers.clamp(1, MAX_LOADER_THREADS),
                 idle_timeout,
-                next_image_id: AtomicU64::new(1),
             }),
         }
     }
@@ -201,11 +199,10 @@ impl ImageLoader {
     }
 
     fn make_options(&self, target: Option<(u32, u32)>, limits: DecodeLimits) -> DecodeOptions {
-        let id = ImageId(self.shared.next_image_id.fetch_add(1, Ordering::Relaxed));
         DecodeOptions {
             target,
             limits,
-            id,
+            id: ImageId::unique(),
             revision: 1,
         }
     }
