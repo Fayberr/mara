@@ -34,7 +34,8 @@ enum Run {
         style: SpanStyle,
         color: Option<ColorSource>,
         background: Option<ColorSource>,
-        fill: Option<Background>,
+        // Filled spans are uncommon. Keep their paint off the ordinary run.
+        fill: Option<Box<Background>>,
     },
     Element(Box<Element>),
 }
@@ -91,7 +92,7 @@ impl TextRun {
     /// ```
     pub fn fill(mut self, fill: impl Into<Background>) -> Self {
         if let Run::Text { fill: slot, .. } = &mut self.0 {
-            *slot = Some(fill.into());
+            *slot = Some(Box::new(fill.into()));
         }
         self
     }
@@ -318,7 +319,7 @@ fn paragraph(runs: impl IntoIterator<Item = TextRun>) -> Paragraph {
                         .and_then(NonZeroU8::new)
                 {
                     style.paint_group = Some(group);
-                    fills.push(fill);
+                    fills.push(*fill);
                 }
                 let start = content.len();
                 content.push_str(&text);
