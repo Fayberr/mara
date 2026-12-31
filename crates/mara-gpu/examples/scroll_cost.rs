@@ -2,12 +2,13 @@
 //!
 //! ```text
 //! scripts/cargo run --release -p mara-gpu --example scroll_cost
-//! perf stat -e instructions:u <binary> <width> <height> <text rows> move|paint|idle [frames]
+//! perf stat -e instructions:u <binary> <width> <height> <text rows> move|paint|idle|1..8 [frames]
 //! ```
 //!
 //! Without arguments it prints the counters of one frame for some list sizes.
 //! With them it scrolls one list, for `perf stat`; `idle` renders frames
-//! without a change, to subtract. It draws on the software adapter, whose
+//! without a change, to subtract. A number redraws that many tiny spots per
+//! frame: the difference is what one more region costs. It draws on the software adapter, whose
 //! instructions are the drawing itself.
 
 #[path = "../../mara-cpu/examples/showcase/art.rs"]
@@ -77,8 +78,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut canvas = Canvas::default();
         let mut tracker = DamageTracker::new();
         for frame in 0..frames {
-            let at = if mode == "idle" { 0 } else { frame * 7 };
-            let scene = list(size, text != "0", at);
+            let scrolls = mode == "move" || mode == "paint";
+            let at = if scrolls { frame * 7 } else { 0 };
+            let mut scene = list(size, text != "0", at);
+            for i in 0..mode.parse().unwrap_or(0) {
+                scene.push(Op::Rect(RectOp::new(
+                    Rect::new(
+                        60.0 + 150.0 * i as f32,
+                        60.0 + 150.0 * (i % 4) as f32,
+                        2.0,
+                        2.0,
+                    ),
+                    Color::hex(0x808080 + frame as u32 % 2),
+                )));
+            }
             let update = step(&mut tracker, &scene, mode == "move");
             gpu.render(&mut canvas, &scene, update, &mut DemoFont)?;
         }

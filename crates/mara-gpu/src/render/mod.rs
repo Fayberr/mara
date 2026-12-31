@@ -16,6 +16,7 @@ mod path;
 mod pool;
 mod project;
 mod records;
+mod regions;
 mod rim;
 mod rim_atlas;
 mod scroll;
@@ -370,16 +371,7 @@ impl<D: Device> Renderer<D> {
         let viewport = self.viewport;
         let clear = records::premul(scene.clear);
         let opaque = scene.clear.to_premul_bgra8() >> 24 == 255;
-        // Small changes are drawn one by one; many are merged.
-        let mut regions: Vec<IntRect> = damage
-            .iter()
-            .map(|&r| geom::intersect(r, viewport))
-            .filter(|r| !r.is_empty())
-            .collect();
-        if regions.len() > 4 {
-            let all = regions.iter().copied().fold(geom::EMPTY, geom::union);
-            regions = vec![all];
-        }
+        let regions = regions::plan(damage, viewport);
         // All regions' rim tiles are drawn first, so that the passes into the
         // canvas follow each other without a switch in between.
         let works: Vec<(IntRect, IntRect)> = regions
