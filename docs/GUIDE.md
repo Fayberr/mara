@@ -2180,7 +2180,7 @@ Only the paragraph you type in is laid out again, so a long message stays quick.
 
 ## Animation
 
-Mara supports style transitions (`Transition::new`, `Transition::spring`), mount and unmount animations (`enter`, `exit`), reactive smoothing (`animated(source, timing)`), and looping scripts (`Keyframes`). Interrupted animations keep their current value and velocity.
+Mara supports style transitions (`Transition::new`, `Transition::spring`), mount and unmount animations (`enter`, `exit`), reactive smoothing (`animated(source, timing)`), and scripts (`Keyframes`). Interrupted animations keep their current value and velocity.
 
 ```rust
 //! Transitions, springs, enter/exit styles, `animated`, and `Keyframes`.
@@ -2255,9 +2255,113 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Sizes that follow the content
+
+A transition of `Prop::Width` or `Prop::Height` also glides when one end is `auto()`: the element moves to the size layout gives it and ends exactly there. If the content changes on the way, it turns to the new size from where it is, at the speed it has. This works for enter and exit styles too, such as `.enter(|s| s.height(0.0))`. Give the element `overflow(Overflow::Hidden)`, and its content `shrink(0.0)` if it must not be squeezed meanwhile.
+
+An element that already is `auto` follows its content at once. For a text field that should grow smoothly, or a list that gains rows, add `Prop::Content`: then every change of its size glides. It is not part of `Prop::All`, a resized window does not start it, and it is meant for elements sized by their content, not for stretched ones.
+
+Layout runs one extra time when such a glide starts and whenever its goal may have changed, and not otherwise.
+
+### Scripts under control
+
+`Keyframes::play_on(handle)` plays a script that a `Playback` handle controls. Create the handle with `cx.playback()`; it is `Copy`. `pause`, `resume`, `seek(time)`, `reverse`, `set_speed(factor)` and `restart` do what they say, `is_paused()` and `ended()` are reactive. The handle is the clock of its scripts: several scripts on one handle stay in step, and it ends when the longest one does. A paused script draws one last frame, on whole pixels, and then costs nothing. `seek` also works while paused, so a slider can drive a script by hand.
+
+`ease` sets the curve of every part between two stops. `ease_at(offset, curve)` gives the part around that offset its own. `Ease::steps(n)` and `Ease::steps_start(n)` jump in equal steps, as `steps()` does in CSS.
+
+### Movements that add up
+
+`translate`, `scale` and `rotate` say where an element is, and the last call wins. `add_translate`, `add_scale` and `add_rotate` all count, on top of that and of each other: shifts and turns are added, scales multiplied. Transitions move the first three and leave what is added alone. So put the place on `translate_rx` with a transition, and the shake on `add_translate_rx`.
+
+`Route::new(&path)` measures a path, and `.along_rx(&route, fraction)` moves an element along it, at an even speed however the path bends. The path counts from the element's own place, and it is added in the same way. With `Route::new(&path).turning()` the element turns into the direction it moves. `route.at(fraction)` and `route.direction(fraction)` give the numbers, for a canvas for example.
+
+```rust
+//! Heights that follow the content, scripts under control, movements that add
+//! up, and movement along a path.
+
+use mara::prelude::*;
+
+pub fn view(cx: Scope) -> Element {
+    let open = cx.signal(false);
+    let away = cx.signal(false);
+
+    // One handle drives both scripts, so they stay in step.
+    let play = cx.playback();
+    let lap = Keyframes::new(ms(2400), [(0.0, 0.0), (1.0, 1.0)])
+        .ease(Ease::IN_OUT)
+        .play_on(play);
+    let count = Keyframes::new(ms(2400), [(0.0, 0.0), (1.0, 12.0)])
+        .ease(Ease::steps(12))
+        .play_on(play);
+    let way = Route::new(&Path::circle(Point::new(-30.0, 0.0), 30.0)).turning();
+
+    // Up slowly, down fast, for as long as the view stands.
+    let hop = Keyframes::new(ms(700), [(0.0, 0.0), (0.6, -8.0), (1.0, 0.0)])
+        .ease_at(0.0, Ease::OUT)
+        .ease_at(0.6, Ease::IN)
+        .forever()
+        .play();
+
+    let details = column()
+        .shrink(0.0)
+        .overflow(Overflow::Hidden)
+        .bg(Color::hex(0xf1f5f9))
+        .height_rx(move || if open.get() { auto() } else { px(0.0) })
+        .transition(Transition::new([Prop::Height], ms(220), Ease::OUT))
+        .child(text("As high as it needs to be, however long this text gets.").padding(12.0));
+
+    column()
+        .padding(24.0)
+        .gap(14.0)
+        .child(button("Details").on_click(move || open.update(|v| *v = !*v)))
+        .child(details)
+        .child(
+            row()
+                .size(24.0)
+                .bg(Color::hex(0x16a34a))
+                .translate_rx(move || (if away.get() { 180.0 } else { 0.0 }, 0.0))
+                .transition(Transition::new([Prop::Transform], ms(600), Ease::OUT))
+                // Hops while it glides: what is added counts on top.
+                .add_translate_rx(move || (0.0, hop.get())),
+        )
+        .child(button("Over there and back").on_click(move || away.update(|v| *v = !*v)))
+        .child(
+            row()
+                .height(80.0)
+                .align(Align::Center)
+                .padding_x(70.0)
+                .child(
+                    row()
+                        .width(20.0)
+                        .height(12.0)
+                        .bg(Color::hex(0x6366f1))
+                        .along_rx(&way, lap),
+                ),
+        )
+        .child(text_rx(move || format!("Step {:.0} of 12", count.get())))
+        .child(
+            row()
+                .gap(8.0)
+                .child(button("Pause").on_click(move || play.pause()))
+                .child(button("Go on").on_click(move || play.resume()))
+                .child(button("Turn around").on_click(move || play.reverse()))
+                .child(button("Again").on_click(move || play.restart())),
+        )
+        .child(show(move || play.ended(), |_| text("Arrived")))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Movement").size(420.0, 460.0), view)
+        .run()
+}
+```
+
+What a script, a transition or `animated` moves stands between pixels while it moves and on whole pixels once it rests. Text moves as one piece in the steps text can be drawn in, a quarter pixel across and a whole one down, so its letters never shift against each other.
+
 ### Reduced motion and high contrast
 
-Both follow the system while the window is open. With reduced motion, transitions and springs arrive at once, a finite script shows its end and a repeating one its first value; nothing to do for an app. To offer your own switch, call `mara::ui::set_reduced_motion(Some(true))` or `Some(false)`; `None` follows the system again. Each window is told for itself, so set it from an `effect` where the window is built.
+Both follow the system while the window is open. With reduced motion, transitions and springs arrive at once, a finite script shows its end and a repeating one its first value; nothing to do for an app. A script paused through its handle still shows the place `seek` puts it. To offer your own switch, call `mara::ui::set_reduced_motion(Some(true))` or `Some(false)`; `None` follows the system again. Each window is told for itself, so set it from an `effect` where the window is built.
 
 `mara::ui::reduced_motion()` and `high_contrast()` are reactive. Read the second one where you pick colors: in high contrast mode, use the strongest text and line colors your surfaces allow. The built-in widget themes do not switch by themselves.
 

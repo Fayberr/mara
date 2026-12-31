@@ -95,6 +95,7 @@ Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(S
   TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
 Compositing: opacity blend(BlendMode) filter(Filters) backdrop_filter backdrop_blur(f32) glass(Glass) mask(Background)
 Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate rotate_x rotate_y perspective transform(Transform3d) transform_origin(x,y)
+  add_translate(x,y) add_scale(f32) add_rotate(f32) (every call counts, on top of the above; transitions leave them alone) along(&Route, 0..1) along_rx(&Route, source)
 Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value aria_detail(AccessDetail: row/column count and index, sort, min/max/now)
 Shortcuts: .full() .center() .absolute() .bold() .rounded_full()
 Color: Color::{TRANSPARENT,BLACK,WHITE,new,rgb8,rgba8,hex(0xRRGGBB),parse("#.."),oklch(l,c,h)} .with_alpha .mix .mix_oklch
@@ -120,11 +121,13 @@ Selection: .selectable() .unselectable() .selection_color(Color) .copy_text(impl
 
 ### Animation, Overlays, Widgets, Canvas
 ```text
-Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier} | Spring::new(stiffness, damping)
+Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier,steps(n),steps_start(n)} | Spring::new(stiffness, damping)
   Transition::new(props, dur, ease) | Transition::spring(props, spring) | Transition::timed(props, timing) | .delay(dur)
-  Prop::{Bg,Color,Border,Radius,Shadow,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All}
+  Prop::{Bg,Color,Border,Radius,Shadow,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All,Content}  // Width/Height also to and from auto(); Content: an auto size glides whenever the content changes it (not in All)
   animated<T: Animatable>(impl Reactive<T>, impl Into<Timing>) -> Animated<T>
-  Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .play() -> Animated<T>
+  Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .ease_at(offset, Ease) .play() | .play_on(Playback) -> Animated<T>
+  cx.playback() -> Playback (Copy; one clock for all its scripts): .pause() .resume() .seek(Duration) .reverse() .set_speed(f32) .restart() .speed() .time() | reactive: .is_paused() .ended()
+  Route::new(&Path) .turning() | .at(0..1) -> (x, y) .direction(0..1) -> degrees .length()
   mara::ui::{reduced_motion() -> bool, high_contrast() -> bool} (reactive, follow the system) | set_reduced_motion(Option<bool>) (None: system)
 Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle (follows opener visibility; closes if anchor unmounts)
   Overlay::{popover(), dialog(), at(Point), tooltip()} .anchor(NodeRef) .placement(Placement) .gap(f32)

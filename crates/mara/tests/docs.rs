@@ -33,6 +33,9 @@ mod guide_layout;
 #[path = "../examples/guide_lists.rs"]
 mod guide_lists;
 #[allow(dead_code)]
+#[path = "../examples/guide_movement.rs"]
+mod guide_movement;
+#[allow(dead_code)]
 #[path = "../examples/guide_number.rs"]
 mod guide_number;
 #[allow(dead_code)]
@@ -318,6 +321,21 @@ fn chapter_examples_run_headless() {
     assert!(anim.find("Animated panel content").is_some());
     anim.advance(300);
     assert_ne!(*anim.last_damage(), Damage::None);
+
+    let mut movement = TestApp::builder()
+        .size(420.0, 460.0)
+        .build(guide_movement::view);
+    assert!(movement.diagnostics().is_empty());
+    movement.click("Details");
+    movement.advance(1300);
+    assert!(movement.find("Step 6 of 12").is_some());
+    movement.click("Pause");
+    movement.advance(2000);
+    assert!(movement.find("Step 6 of 12").is_some());
+    movement.click("Go on");
+    movement.advance(1300);
+    assert!(movement.find("Step 12 of 12").is_some());
+    assert!(movement.find("Arrived").is_some());
 
     let mut overlays = TestApp::builder()
         .size(480.0, 320.0)

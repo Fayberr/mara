@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 200, missing 91, not tested 8, together 299.**
+**Works 206, missing 85, not tested 8, together 299.**
 
 ## Text
 
@@ -244,7 +244,7 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 | Tilt in 3D with perspective | works | `transforms-tilt-3d`; always turns around x first |
 | Shared 3D space for several children (cube, card stack) | missing | each layer is flat on its own |
 | Hide the back side | missing | no call |
-| Move along a path | missing | no call |
+| Move along a path | works | `animation-path`; also turning with it |
 | Sharp text while scaled | works | `transforms-scaled-text` |
 | Mirrored | works | `transforms-mirrored`; gray smoothing |
 | Move the vanishing point | missing | no call |
@@ -357,10 +357,10 @@ Cases: `crates/mara-visuals/src/cases/animation.rs`
 | Smooth change of color, size, place | works | `animation-transition`, `animation-halfway` |
 | Springs | works | `animation-springs`, `crates/mara-visuals/tests/animation.rs::a_loose_spring_passes_its_target_and_comes_back_to_it` |
 | Own speed curves | works | `animation-curves`, `crates/mara-visuals/tests/animation.rs::curve_positions_match_css_within_a_pixel` |
-| Speed in steps | missing | no call |
-| Many step animations (keyframes) | missing | flawed: motion from a keyframe script jumps in whole pixels where the browser moves smoothly (`animation-keyframes`, `animation-subpixel-motion`) |
-| Repeat, back and forth, delay | works | `animation-repeat`; positions right, snapped to whole pixels |
-| Pause, jump, reverse, change the speed of a running animation | missing | no control once started |
+| Speed in steps | works | `animation-steps` |
+| Many step animations (keyframes) | works | `animation-keyframes`, `animation-subpixel-motion`, `animation-part-curves`, `crates/mara-visuals/tests/animation.rs::repainting_only_what_moved_gives_the_same_picture`; text moves in steps of a quarter pixel across and a whole one down |
+| Repeat, back and forth, delay | works | `animation-repeat` |
+| Pause, jump, reverse, change the speed of a running animation | works | `animation-playback`, `crates/mara-ui/tests/motion_control.rs::it_can_turn_around_jump_and_change_its_speed`; scripts, not transitions |
 | Appear and disappear | works | `animation-appear` |
 | Lists that glide when sorted | works | `animation-list-glide` |
 | One element turning into another (view transition) | missing | no call |
@@ -370,8 +370,8 @@ Cases: `crates/mara-visuals/src/cases/animation.rs`
 | Less motion when the system asks | works | `animation-reduced-motion` |
 | Lottie animations | not tested | a part of the format |
 | Thousands of particles | works | `animation-particles` |
-| Several movements added up | missing | the last one wins |
-| From fixed size to the size of the content | missing | flawed: a change to `auto` height jumps; it glides only if the program measures the content itself (`animation-to-auto-height`, `animation-to-content-size`) |
+| Several movements added up | works | `animation-added`; through the `add_` calls, elsewhere the last one wins |
+| From fixed size to the size of the content | works | `animation-to-auto-height`, `animation-to-auto-width`, `animation-to-content-size`, `crates/mara-ui/tests/motion_fit.rs::content_that_changes_on_the_way_moves_the_goal` |
 
 ## Controls
 
