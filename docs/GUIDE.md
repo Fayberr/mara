@@ -1164,6 +1164,37 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Color picker
+
+`color_picker(signal)` edits a `Color`: an area for saturation and brightness, sliders for hue and alpha, a hex field, red, green, blue and alpha fields and the app's `swatches`. The value is written only when the user changes something, so what the app sets is what it reads, and gray or black does not lose the hue while the picker is open. In the area and on the sliders the arrows step by one percent or degree, ten with Shift or Page Up and Down, and Home and End go to the ends; the swatches are one Tab stop. `.alpha(false)` leaves alpha alone. The parts are `track_view` (the area and both sliders), `thumb_view`, `swatch_view` and `preview_view`; `names` gives a screen reader its words.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::color_picker;
+
+pub fn view(cx: Scope) -> Element {
+    let theme = use_theme();
+    let accent = cx.signal(Color::hex(0x3465d9));
+    column()
+        .padding(16.0)
+        .gap(12.0)
+        .align(Align::Start)
+        .color_rx(move || theme.with(|t| t.colors.text))
+        .child(color_picker(accent).swatches([
+            Color::hex(0x3465d9),
+            Color::hex(0xc93737),
+            Color::hex(0x1a7c44),
+        ]))
+        .child(row().width(254.0).height(8.0).bg_rx(accent))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Color picker").size(290.0, 440.0), view)
+        .run()
+}
+```
+
 ### Tables
 
 `table(rows, key)` shows a `ListSignal` of any length: only the rows in view exist. Each `table_column(title, view)` returns any element for a row's item. A column takes a share of the room, a fixed `width`, or with `content` what the header and the cells seen so far need. Columns are resized at the right edge of their header and moved by dragging it, sorting asks your `on_sort`, `frozen` keeps the first columns in place while the others scroll sideways, and `order`, `widths`, `sorting` and `selection` are signals you can read and set.

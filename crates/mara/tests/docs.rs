@@ -15,6 +15,9 @@ mod guide_async;
 #[path = "../examples/guide_canvas.rs"]
 mod guide_canvas;
 #[allow(dead_code)]
+#[path = "../examples/guide_color.rs"]
+mod guide_color;
+#[allow(dead_code)]
 #[path = "../examples/guide_date.rs"]
 mod guide_date;
 #[allow(dead_code)]
@@ -234,6 +237,12 @@ fn chapter_examples_run_headless() {
     guide_signals::run_headless();
     guide_testing::run_headless();
     guide_perf::run_headless();
+
+    let mut color = TestApp::builder()
+        .size(290.0, 440.0)
+        .build(guide_color::view);
+    assert!(color.diagnostics().is_empty());
+    color.assert_idle();
 
     let mut date = TestApp::builder()
         .size(320.0, 380.0)

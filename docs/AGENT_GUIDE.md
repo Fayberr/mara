@@ -142,6 +142,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   section(title, |cx| E)                  // .open(Signal<bool>) | .grouped(Signal<Option<usize>>, n) .on_toggle .header_view; animated height
   calendar(Signal<Option<Date>>) calendar_range(Signal<Option<DateRange>>)  // .today .first_weekday .min .max .blocked(|Date|) .names .shown(Signal<Date>) .on_change .on_range .day_view .weekday_view .title_view .nav_view
   date_field(Signal<Option<Date>>)        // .order(DateOrder) .separator .min .max .blocked .today; commits on Enter or blur; Alt+Down opens the calendar
+  color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
