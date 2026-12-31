@@ -277,7 +277,8 @@ impl Calendar {
         self
     }
 
-    /// The longest range, counting both ends. At least the minimum length.
+    /// The longest range, counting both ends. At least the minimum length. A click on a day
+    /// further away begins a new range there.
     pub fn max_days(mut self, days: u32) -> Self {
         self.length.max = days.max(1);
         self

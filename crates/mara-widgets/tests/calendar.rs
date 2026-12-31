@@ -381,6 +381,35 @@ fn range_length_and_blocked_ends_hold_for_pointer_and_keyboard() {
 }
 
 #[test]
+fn a_day_too_far_away_begins_a_new_range() {
+    let mut m = mount_with(TestApp::builder().size(300.0, 320.0), |cx| {
+        let value = cx.signal(None);
+        let widget = mara_widgets::date_range(value)
+            .today(d(12, 15))
+            .min_days(2)
+            .max_days(4);
+        (value, widget.into_element())
+    });
+    settle(&mut m.app);
+    // Taken before, since days out of reach are called unavailable while choosing.
+    let [third, far, end] = [3, 14, 16].map(|day| {
+        let r = m.app.ui().bounds(cell(&m.app, d(12, day)));
+        r.expect("laid out").center()
+    });
+    let click = |app: &mut TestApp, at: mara_types::Point| {
+        app.click_at(at.x, at.y);
+        settle(app);
+    };
+    click(&mut m.app, third);
+    click(&mut m.app, third);
+    assert_eq!(m.state.get(), None, "too short: the first day stays");
+    click(&mut m.app, far);
+    assert_eq!(m.state.get(), None);
+    click(&mut m.app, end);
+    assert_eq!(m.state.get(), Some(DateRange::new(d(12, 14), d(12, 16))));
+}
+
+#[test]
 fn range_preview_follows_the_pointer_then_keyboard_across_weeks() {
     let mut m = app(true);
     click_day(&mut m.app, d(12, 11));

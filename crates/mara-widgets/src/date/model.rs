@@ -203,6 +203,12 @@ impl Model {
                 };
                 let range = DateRange::new(first, day);
                 if !self.length.allows(range) {
+                    // Too far away for this range, so a new one begins there. Without
+                    // it a wrong first day could only be given up with Escape.
+                    if range.days() > self.length.max {
+                        self.hovered.set(Some(day));
+                        self.pending.set(Some(day));
+                    }
                     return;
                 }
                 self.pending.set(None);

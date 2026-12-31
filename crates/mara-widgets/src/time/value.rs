@@ -196,7 +196,7 @@ impl Rules {
     }
 
     pub fn read(self, text: &str) -> Option<Time> {
-        let (digits, period) = split(text);
+        let (digits, period) = split(text.trim_start());
         let mut hour;
         let mut minute = 0;
         let mut second = 0;

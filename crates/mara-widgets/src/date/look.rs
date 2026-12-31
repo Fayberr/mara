@@ -134,7 +134,7 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         .justify(mara_ui::Justify::Center)
         .cursor_rx({
             move || {
-                if state.available() {
+                if state.day_allowed() {
                     CursorIcon::Pointer
                 } else {
                     CursorIcon::Default
