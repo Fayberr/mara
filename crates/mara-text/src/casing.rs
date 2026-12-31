@@ -64,7 +64,7 @@ pub(crate) fn apply(source: &mut Source, map: &mut BoxMap, style: &TextStyle) {
         {
             lower.nth(count - 1);
         }
-        (!shown.is_empty() && (shown.chars().next() != Some(ch) || shown.len() != ch.len_utf8()))
+        (!shown.is_empty() && (!shown.starts_with(ch) || shown.len() != ch.len_utf8()))
             .then_some((shown, None))
     });
     map.push_display(changes);

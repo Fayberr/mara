@@ -77,10 +77,12 @@ impl TextSystem {
             _ => return self.layout(text, style, c),
         };
         if data.style == *style
-            && data.input.as_ref().map_or_else(
-                || text.spans.is_empty() && text.boxes.is_empty(),
-                |input| input == text,
-            )
+            && data
+                .input
+                .as_ref()
+                .map_or(text.spans.is_empty() && text.boxes.is_empty(), |input| {
+                    input == text
+                })
             && data.holds_at(style, max_width)
         {
             return TextLayout(Repr::One(data));
