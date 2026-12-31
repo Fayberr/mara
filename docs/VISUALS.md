@@ -37,7 +37,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Text shadow, one and several | works | `text-shadow`, `text-shadow-neon`; spread and inset have no meaning for text and are ignored |
 | Glowing text | works | `text-glow` |
 | Letter spacing | works | `text-letter-spacing` |
-| Word spacing | works | `text-paragraph-spacing` |
+| Word spacing | works | `text-paragraph-spacing`, `text-paragraph-spacing-125` |
 | Line height | works | `text-line-height` |
 | Tabs with a set width | works | `text-paragraph-spacing` and `tab_stops_align_carets_and_selections_after_different_prefixes` |
 | Left, center, right aligned | works | `text-align`; at scale 1.25 some lines sit 1 px off |
@@ -50,8 +50,8 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Keep spaces and line breaks as typed | works | `text-keep-spaces` |
 | One line cut with an ellipsis | works | `text-ellipsis-line` |
 | Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
-| Superscript and subscript | works | `text-baseline-positions`. Same shift as the browser |
-| Capitals, small capitals, case change | works | `text-display-case`, `fonts-typography-controls`, and `native_small_capitals_keep_the_font_size_when_available`. Source bytes are preserved |
+| Superscript and subscript | works | `text-baseline-positions`, `text-baseline-positions-125`. Same shift as the browser |
+| Capitals, small capitals, case change | works | `text-display-case`, `text-display-case-125`, `fonts-typography-controls`, `fonts-typography-controls-125`, and `native_small_capitals_keep_the_font_size_when_available`. Source bytes are preserved |
 | Big first letter over several lines | missing | needs text around a shape |
 | Text flowing around a picture or shape | missing | no call |
 | Text in columns | missing | no call |
