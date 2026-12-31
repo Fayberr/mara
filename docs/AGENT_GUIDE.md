@@ -73,6 +73,7 @@ virtual_list<T, K, E>(impl Reactive<Vec<T>>, est_h: f32, impl Fn(&T)->K, impl Fn
 ### Styling (`Styled` trait, static / `_rx` twin)
 ```text
 Units: f32 (logical px), pct(f32), auto(), fr(f32), grid_span(u16)
+Sizing (width height size min_* max_*): any length | sums pct(100.0) - 48.0 | .clamp(min, max) .at_least(min) .at_most(max) | min_content() max_content() fit_content()
 Edges: From<f32> | From<Length> | From<(f32, f32)> (v,h) | From<(f32, f32, f32, f32)> (t,r,b,l)
 Tracks: From<u16> | From<[Length; N]> | From<[f32; N]> | From<Vec<Length>> | Tracks::auto_fill(min) | auto_fit(min)
 Size: width height size min_width min_height max_width max_height aspect_ratio

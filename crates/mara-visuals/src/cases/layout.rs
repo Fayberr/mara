@@ -82,21 +82,60 @@ pub const CASES: &[Case] = &[case(
 <div style="anchor-name:--lower;position:absolute;right:20px;bottom:16px;width:80px;height:24px;background:#b74546"></div>
 <div style="position:absolute;position-anchor:--lower;right:anchor(right);top:calc(anchor(bottom) + 4px);position-try-fallbacks:flip-block;width:64px;height:36px;background:#55834d"></div>
 "#),
-];
-
-// Used by the flaw-sheet registry when the case groups are combined.
-#[allow(dead_code)]
-pub const FLAWS: &[Case] = &[case(
-    "layout-sizing-limits",
-    sizing_limits,
-    r#"
+    case("layout-sizing-limits", sizing_limits, r#"
 <div style="width:176px;margin:12px;display:flex;flex-direction:column;align-items:start;gap:8px;background:#ebeff2">
   <div style="width:25%;min-width:60px;aspect-ratio:3;background:#b74546"></div>
   <div style="width:75%;max-width:100px;aspect-ratio:2;background:#2f6091"></div>
   <div style="width:50%;aspect-ratio:4;background:#55834d"></div>
 </div>
-"#,
-)];
+"#),
+    case("layout-calculated-sizes", calculated_sizes, r#"
+<div style="margin:10px;width:220px;height:140px;box-sizing:border-box;border:1px solid #202632;background:#ebeff2;display:flex;flex-direction:column;align-items:start;gap:6px">
+  <div style="width:calc(100% - 48px);height:18px;background:#b74546"></div>
+  <div style="width:clamp(60px, 25%, 100px);height:18px;background:#2f6091"></div>
+  <div style="width:100%;max-width:calc(50% + 20px);height:18px;background:#55834d"></div>
+  <div style="min-width:clamp(20px, 10%, 40%);height:18px;background:#bc9f57"></div>
+  <div style="height:calc(100% - 100px);width:40px;flex-shrink:0;border:2px solid #202632;box-sizing:border-box;background:#78629c"></div>
+</div>
+"#),
+    case("layout-calculated-sizes-125", calculated_sizes, r#"
+<div style="margin:10px;width:220px;height:140px;box-sizing:border-box;border:1px solid #202632;background:#ebeff2;display:flex;flex-direction:column;align-items:start;gap:6px">
+  <div style="width:calc(100% - 48px);height:18px;background:#b74546"></div>
+  <div style="width:clamp(60px, 25%, 100px);height:18px;background:#2f6091"></div>
+  <div style="width:100%;max-width:calc(50% + 20px);height:18px;background:#55834d"></div>
+  <div style="min-width:clamp(20px, 10%, 40%);height:18px;background:#bc9f57"></div>
+  <div style="height:calc(100% - 100px);width:40px;flex-shrink:0;border:2px solid #202632;box-sizing:border-box;background:#78629c"></div>
+</div>
+"#).scale(1.25),
+    case("layout-content-sizes", content_sizes, r#"
+<style>
+  .sizes { margin:10px; width:120px; display:flex; flex-direction:column; gap:5px; background:#ebeff2 }
+  .sizes > div { display:flex; flex-wrap:wrap; background:#dbe7f1; border:1px solid #2f6091; box-sizing:border-box }
+  .sizes i { width:44px; height:12px; background:#b74546 } .sizes i + i { width:60px; background:#55834d }
+</style>
+<div class="sizes">
+  <div style="width:min-content"><i></i><i></i></div>
+  <div style="width:max-content"><i></i><i></i><i></i></div>
+  <div style="width:fit-content"><i></i></div>
+  <div style="width:10px;min-width:max-content"><i></i><i></i></div>
+  <div style="width:200px;max-width:min-content"><i></i><i></i></div>
+</div>
+"#),
+    case("layout-content-sizes-125", content_sizes, r#"
+<style>
+  .sizes { margin:10px; width:120px; display:flex; flex-direction:column; gap:5px; background:#ebeff2 }
+  .sizes > div { display:flex; flex-wrap:wrap; background:#dbe7f1; border:1px solid #2f6091; box-sizing:border-box }
+  .sizes i { width:44px; height:12px; background:#b74546 } .sizes i + i { width:60px; background:#55834d }
+</style>
+<div class="sizes">
+  <div style="width:min-content"><i></i><i></i></div>
+  <div style="width:max-content"><i></i><i></i><i></i></div>
+  <div style="width:fit-content"><i></i></div>
+  <div style="width:10px;min-width:max-content"><i></i><i></i></div>
+  <div style="width:200px;max-width:min-content"><i></i><i></i></div>
+</div>
+"#).scale(1.25),
+];
 
 fn tile(width: f32, height: f32, color: u32) -> Element {
     row().width(width).height(height).bg(Color::hex(color))
@@ -264,6 +303,54 @@ fn anchors(cx: Scope) -> Element {
                 .gap(4.0),
             |_| tile(64.0, 36.0, 0x55834d),
         ))
+}
+
+fn calculated_sizes(_: Scope) -> Element {
+    column().padding(10.0).child(
+        column()
+            .width(220.0)
+            .height(140.0)
+            .border(1.0, Color::hex(0x202632))
+            .bg(Color::hex(0xebeff2))
+            .align(Align::Start)
+            .gap(6.0)
+            .child(tile(0.0, 18.0, 0xb74546).width(pct(100.0) - 48.0))
+            .child(tile(0.0, 18.0, 0x2f6091).width(pct(25.0).clamp(60.0, 100.0)))
+            .child(
+                tile(0.0, 18.0, 0x55834d)
+                    .width(pct(100.0))
+                    .max_width(pct(50.0) + 20.0),
+            )
+            .child(tile(0.0, 18.0, 0xbc9f57).min_width(pct(10.0).clamp(20.0, pct(40.0))))
+            .child(
+                tile(40.0, 0.0, 0x78629c)
+                    .height(pct(100.0) - 100.0)
+                    .shrink(0.0)
+                    .border(2.0, Color::hex(0x202632)),
+            ),
+    )
+}
+
+fn content_sizes(_: Scope) -> Element {
+    let boxes = |count: usize| {
+        row()
+            .wrap(true)
+            .bg(Color::hex(0xdbe7f1))
+            .border(1.0, Color::hex(0x2f6091))
+            .child(tile(44.0, 12.0, 0xb74546))
+            .children((1..count).map(|_| tile(60.0, 12.0, 0x55834d)))
+    };
+    column().padding(10.0).align(Align::Start).child(
+        column()
+            .width(120.0)
+            .gap(5.0)
+            .bg(Color::hex(0xebeff2))
+            .child(boxes(2).width(min_content()))
+            .child(boxes(3).width(max_content()))
+            .child(boxes(1).width(fit_content()))
+            .child(boxes(2).width(10.0).min_width(max_content()))
+            .child(boxes(2).width(200.0).max_width(min_content())),
+    )
 }
 
 fn sizing_limits(_: Scope) -> Element {

@@ -23,8 +23,11 @@ mod tests;
 
 mod cache;
 mod fit;
-pub(crate) use cache::uses_parent_size;
+mod sized;
+use cache::uses_parent_size;
 pub(crate) use fit::Fits;
+pub(crate) use sized::{Ranges, SizedStyles, key as sized_key};
+use sized::{answer, style_of};
 
 pub(crate) struct LayoutTree<'a> {
     pub(crate) tree: &'a mut Tree,
@@ -35,6 +38,11 @@ pub(crate) struct LayoutTree<'a> {
 impl LayoutTree<'_> {
     fn node(&self, id: taffy::NodeId) -> &Node {
         &self.tree.nodes[NodeId::from_taffy(id)]
+    }
+
+    pub(crate) fn style(&self, id: taffy::NodeId) -> &taffy::Style {
+        let id = NodeId::from_taffy(id);
+        style_of(&self.tree.sized, id, &self.tree.nodes[id])
     }
 
     fn node_mut(&mut self, id: taffy::NodeId) -> &mut Node {
@@ -53,16 +61,22 @@ impl LayoutTree<'_> {
             computed,
             kind,
             inherited,
+            sized,
             ..
         } = node;
+        let styles = &self.tree.sized;
+        let style = match *sized {
+            true => styles.get(&sized_key(key)).map(|sized| &sized.style),
+            false => None,
+        };
         let system = &mut *self.text;
         let scale = self.scale;
         let leaf_state = &self.tree.leaf;
         let mut baseline = None;
         let mut output = compute_leaf_layout(
             inputs,
-            &*computed.layout,
-            |_, _| 0.0,
+            style.unwrap_or(&computed.layout),
+            |handle, parent| answer(styles, handle, parent),
             |known, available| match kind {
                 NodeKind::Text(text) => {
                     let style = &inherited.text;
@@ -480,8 +494,12 @@ impl LayoutPartialTree for LayoutTree<'_> {
         Self: 'a;
     type CustomIdent = String;
 
+    fn resolve_calc_value(&self, handle: taffy::style::CalcHandle, parent: f32) -> f32 {
+        answer(&self.tree.sized, handle, parent)
+    }
+
     fn get_core_container_style(&self, id: taffy::NodeId) -> Self::CoreContainerStyle<'_> {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 
     fn set_unrounded_layout(&mut self, id: taffy::NodeId, layout: &taffy::Layout) {
@@ -528,7 +546,7 @@ impl LayoutContainingBlock for LayoutTree<'_> {
         Self: 'a;
 
     fn get_oof_item_style(&self, id: taffy::NodeId) -> Self::OofItemStyle<'_> {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 
     fn clear_hoisted_children(&mut self, id: taffy::NodeId) {
@@ -568,11 +586,11 @@ impl LayoutFlexboxContainer for LayoutTree<'_> {
         Self: 'a;
 
     fn get_flexbox_container_style(&self, id: taffy::NodeId) -> &taffy::Style {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 
     fn get_flexbox_child_style(&self, id: taffy::NodeId) -> &taffy::Style {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 }
 
@@ -587,11 +605,11 @@ impl LayoutGridContainer for LayoutTree<'_> {
         Self: 'a;
 
     fn get_grid_container_style(&self, id: taffy::NodeId) -> &taffy::Style {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 
     fn get_grid_child_style(&self, id: taffy::NodeId) -> &taffy::Style {
-        &self.node(id).computed.layout
+        self.style(id)
     }
 }
 
@@ -621,6 +639,20 @@ impl Tree {
     }
 
     fn layout_once(&mut self, text: &mut TextSystem, viewport: Size, scale: f32) {
+        self.prepare_sized();
+        self.layout_window(text, viewport, scale);
+        // A bound by content is known once the element has been laid out. It can
+        // change the room of another one, but does not go back and forth forever.
+        for _ in 0..3 {
+            if !self.measure_bounds(text, scale) {
+                break;
+            }
+            self.layout_window(text, viewport, scale);
+        }
+        self.layout_dirty = false;
+    }
+
+    fn layout_window(&mut self, text: &mut TextSystem, viewport: Size, scale: f32) {
         let root = self.root.taffy();
         let available = TSize {
             width: AvailableSpace::Definite(viewport.width),
@@ -632,7 +664,6 @@ impl Tree {
             scale,
         };
         compute_root_layout(&mut layout, root, available);
-        self.layout_dirty = false;
         self.layout_overlays(text, viewport, scale);
     }
 

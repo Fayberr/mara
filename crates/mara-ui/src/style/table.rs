@@ -9,6 +9,7 @@ use super::computed::Computed;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
+use crate::sizing::Sizing;
 use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
 use mara_reactive::Reactive;
@@ -268,6 +269,50 @@ fn margin(style: &mut Computed, e: Edges) {
     };
 }
 
+/// Width, height, their lower and their upper bounds, in the order of `Ranges`.
+#[inline(always)]
+fn sizing(style: &mut Computed, property: usize, value: Sizing) {
+    let Some(length) = value.plain() else {
+        return calculated(style, property, value);
+    };
+    let layout = &mut *style.layout;
+    match property {
+        0 => layout.size.width = length.dimension(),
+        1 => layout.size.height = length.dimension(),
+        2 => layout.min_size.width = length.lpa(),
+        3 => layout.min_size.height = length.lpa(),
+        4 => layout.max_size.width = length.lpa(),
+        _ => layout.max_size.height = length.lpa(),
+    }
+}
+
+#[inline(never)]
+fn calculated(style: &mut Computed, property: usize, value: Sizing) {
+    let range = if property < 2 {
+        let (size, range) = value.dimension();
+        let layout = &mut style.layout.size;
+        *(if property == 0 {
+            &mut layout.width
+        } else {
+            &mut layout.height
+        }) = size;
+        range
+    } else {
+        let (bound, range) = value.bound();
+        let layout = &mut *style.layout;
+        *(match property {
+            2 => &mut layout.min_size.width,
+            3 => &mut layout.min_size.height,
+            4 => &mut layout.max_size.width,
+            _ => &mut layout.max_size.height,
+        }) = bound;
+        range
+    };
+    if let Some(range) = range {
+        style.paint.set_range(property, range);
+    }
+}
+
 /// Helper aliases so `style_table!` can match `$ty:tt`.
 type OptSelection = Option<(usize, usize)>;
 type OptNodeId = Option<crate::tree::NodeId>;
@@ -277,20 +322,22 @@ type SharedDetail = Arc<AccessDetail>;
 style_table! {
     // Size
 
-    /// Width. A number is logical pixels, also `pct(..)` and `auto()`.
-    Width: into width / width_rx Length => |s, v| s.layout.size.width = v.dimension();
-    /// Height. A number is logical pixels, also `pct(..)` and `auto()`.
-    Height: into height / height_rx Length => |s, v| s.layout.size.height = v.dimension();
+    /// Width. A number is logical pixels, also `pct(..)`, `auto()`, a sum such as
+    /// `pct(100.0) - 48.0`, or the size of the content with `min_content()`,
+    /// `max_content()` and `fit_content()`. See [`Sizing`].
+    Width: into width / width_rx Sizing => |s, v| sizing(s, 0, v);
+    /// Height, given like the [`width`](Self::width).
+    Height: into height / height_rx Sizing => |s, v| sizing(s, 1, v);
     /// Width and height to the same value.
-    Size: into size / size_rx Length => |s, v| s.layout.size = taffy::geometry::Size { width: v.dimension(), height: v.dimension() };
+    Size: into size / size_rx Sizing => |s, v| { sizing(s, 0, v); sizing(s, 1, v) };
     /// Lower bound of the width.
-    MinWidth: into min_width / min_width_rx Length => |s, v| s.layout.min_size.width = v.lpa();
+    MinWidth: into min_width / min_width_rx Sizing => |s, v| sizing(s, 2, v);
     /// Lower bound of the height.
-    MinHeight: into min_height / min_height_rx Length => |s, v| s.layout.min_size.height = v.lpa();
+    MinHeight: into min_height / min_height_rx Sizing => |s, v| sizing(s, 3, v);
     /// Upper bound of the width.
-    MaxWidth: into max_width / max_width_rx Length => |s, v| s.layout.max_size.width = v.lpa();
+    MaxWidth: into max_width / max_width_rx Sizing => |s, v| sizing(s, 4, v);
     /// Upper bound of the height.
-    MaxHeight: into max_height / max_height_rx Length => |s, v| s.layout.max_size.height = v.lpa();
+    MaxHeight: into max_height / max_height_rx Sizing => |s, v| sizing(s, 5, v);
     /// Width divided by height, used when one of them is `auto`.
     AspectRatio: val aspect_ratio / aspect_ratio_rx f32 => |s, v| s.layout.aspect_ratio = (v > 0.0).then_some(v);
 

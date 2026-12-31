@@ -35,7 +35,6 @@ pub fn flaws() -> Result<Vec<&'static Case>, String> {
         fonts::FLAWS,
         gradients::FLAWS,
         images::FLAWS,
-        layout::FLAWS,
         shadows::FLAWS,
         text::FLAWS,
         transforms::FLAWS,

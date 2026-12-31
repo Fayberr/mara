@@ -3,7 +3,7 @@
 /// A node's own dimensions and edges are the only inputs that resolve
 /// against its parent. Descendants still use this node's computed dimensions
 /// and the available space is kept as given.
-pub(crate) fn uses_parent_size(style: &taffy::Style) -> bool {
+pub(super) fn uses_parent_size(style: &taffy::Style) -> bool {
     use taffy::style::CompactLength;
 
     let relative = |value: CompactLength| {

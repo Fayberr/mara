@@ -399,6 +399,8 @@ pub(crate) struct Node {
     pub child_style_dirty: bool,
     /// Whether this node resolves any layout lengths against its parent.
     pub uses_parent_size: bool,
+    /// Layout reads another style than the computed one, see [`Tree::sized`].
+    pub sized: bool,
     pub paint_dirty: bool,
     /// The selected offsets, while a selection covers some of this node.
     pub selected: Option<(u32, u32)>,
@@ -429,6 +431,8 @@ pub(crate) struct Tree {
     pub animating: FxHashSet<NodeId>,
     /// Gliding to sizes of the content.
     pub fits: crate::layout::Fits,
+    /// The styles layout reads for nodes with [`Node::sized`] set.
+    pub sized: crate::layout::SizedStyles,
     /// Nodes with [`Node::driven`] set.
     driven: FxHashSet<NodeId>,
     /// Fragments with children on their way out.
@@ -478,9 +482,7 @@ impl Tree {
 
     /// The node can have new layout properties.
     pub fn mark_layout(&mut self, id: NodeId) {
-        if let Some(node) = self.nodes.get_mut(id) {
-            node.uses_parent_size = crate::layout::uses_parent_size(&node.computed.layout);
-        }
+        self.note_sizing(id);
         self.invalidate_layout(id);
     }
 

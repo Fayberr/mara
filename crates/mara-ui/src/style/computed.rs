@@ -4,6 +4,8 @@ use super::clip::ClipShape;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
+use crate::layout::Ranges;
+use crate::sizing::Held;
 use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
@@ -66,6 +68,8 @@ pub(crate) struct RarePaint {
     pub clip: Option<ClipShape>,
     pub sticky: Option<Sticky>,
     pub added: Option<Added>,
+    /// Sizes held between two others, which the layout style has no room for.
+    pub ranges: Option<Box<Ranges>>,
 }
 
 /// What the `add_*` setters have put on top of the element's own transform.
@@ -193,6 +197,21 @@ impl PaintStyle {
 
     pub fn sticky(&self) -> Option<Sticky> {
         self.rare.as_ref().and_then(|r| r.sticky)
+    }
+
+    /// The ranges of the width, the height and their bounds.
+    pub fn ranges(&self) -> Option<&Ranges> {
+        self.rare.as_ref()?.ranges.as_deref()
+    }
+
+    /// The range of one of them.
+    pub fn range(&self, property: usize) -> Option<Held> {
+        self.ranges()?[property]
+    }
+
+    pub fn set_range(&mut self, property: usize, range: Held) {
+        let rare = self.rare.get_or_insert_with(Box::default);
+        rare.ranges.get_or_insert_default()[property] = Some(range);
     }
 
     pub fn set_mask(&mut self, mask: Option<Background>) {

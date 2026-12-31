@@ -98,6 +98,10 @@ images-standard-density c58f1326ab8b7ef3
 images-svg-icon 806b5eb8a24781c7
 layout-anchors fa51b79b59825ad5
 layout-baseline-axes 7150f13f8ccd8858
+layout-calculated-sizes 9750f186341839e5
+layout-calculated-sizes-125 f3d1573527f9c712
+layout-content-sizes 102b4076ec19a018
+layout-content-sizes-125 81b8bd862472aa89
 layout-fixed-edge 5d6ac5fbc2299c6d
 layout-flex-flow ca8d6de287e56f21
 layout-grid-resize 7af1e01a5a6f55cb

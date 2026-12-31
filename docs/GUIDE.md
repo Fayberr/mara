@@ -732,6 +732,50 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** forgetting `.min_height(0.0)` (or `.min_width(0.0)` in a row) on a growing scroll container. Without it, flex minimum sizing prevents the box from shrinking to trigger scrolling.
 
+### Calculated sizes and sizes by content
+
+`width`, `height` and their `min_` and `max_` bounds take more than a plain length:
+
+```rust
+//! Calculated sizes, sizes by content, and views that depend on their room.
+
+use mara::prelude::*;
+
+pub fn view(_cx: Scope) -> Element {
+    let bar = |label: &'static str| {
+        row()
+            .padding((6.0, 10.0))
+            .radius(6.0)
+            .bg(Color::hex(0xdbeafe))
+            .child(text(label).text_wrap(false))
+    };
+    column()
+        .full()
+        .padding(16.0)
+        .gap(8.0)
+        // All of the parent but 48 px.
+        .child(bar("100 percent minus 48").width(pct(100.0) - 48.0))
+        // Half of the parent, but never under 220 px or over 320 px.
+        .child(bar("Between 220 and 320").width(pct(50.0).clamp(220.0, 320.0)))
+        // As wide as the text, though a column stretches its children.
+        .child(bar("Fits its text").width(fit_content()))
+        // 40 px, unless the text needs more.
+        .child(bar("Never cut off").width(40.0).min_width(max_content()))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Sizes").size(520.0, 200.0), view)
+        .run()
+}
+```
+
+- **Sums:** `pct(100.0) - 48.0`, `pct(50.0) + 20.0`. Only pixels and percent add up. Percent means the parent, so a height with percent in it needs a parent whose height is not decided by its content.
+- **Ranges:** `.clamp(min, max)`, `.at_least(min)` and `.at_most(max)`, on lengths and sums. The bounds can be sums too. Where they cross, the lower one wins.
+- **Content:** `min_content()` is as narrow as the longest word or widest box, `max_content()` as wide as the content without wrapping, and `fit_content()` like `max_content()` as far as there is room. For heights all three are the height of the content.
+- With a `transition` on `Prop::Width` or `Prop::Height`, all of these glide, as `auto()` does.
+- Plain pixels and percent cost what they always did. An element with a range or a size by content keeps a second style, and a size by content is measured, which takes one more pass of layout when the content changes.
+
 ### Sticky elements
 
 `sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.

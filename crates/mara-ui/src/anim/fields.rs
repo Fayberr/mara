@@ -217,10 +217,15 @@ impl Field {
         )
     }
 
-    /// Whether this is a side whose length is left to layout.
+    /// Whether this is a side whose length only layout can tell: `auto`, a sum, a
+    /// range or a size by content.
     pub fn is_auto(self, c: &Computed) -> bool {
-        self.side(c)
-            .is_some_and(|side| side.tag() == CompactLength::AUTO_TAG)
+        self.side(c).is_some_and(|side| {
+            !matches!(
+                side.tag(),
+                CompactLength::LENGTH_TAG | CompactLength::PERCENT_TAG
+            )
+        })
     }
 
     /// The length of a side that is given in pixels.
@@ -276,8 +281,12 @@ impl Field {
             Self::Glass => p.glass != q.glass,
             Self::Mask => p.mask() != q.mask(),
             Self::Clip => p.clip() != q.clip(),
-            Self::Width => l.size.width != m.size.width,
-            Self::Height => l.size.height != m.size.height,
+            Self::Width => {
+                l.size.width != m.size.width || (self.is_auto(b) && p.range(0) != q.range(0))
+            }
+            Self::Height => {
+                l.size.height != m.size.height || (self.is_auto(b) && p.range(1) != q.range(1))
+            }
             Self::MinWidth => l.min_size.width != m.min_size.width,
             Self::MinHeight => l.min_size.height != m.min_size.height,
             Self::MaxWidth => l.max_size.width != m.max_size.width,

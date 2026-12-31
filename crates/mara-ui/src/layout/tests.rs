@@ -59,7 +59,9 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
     struct Item {
         id: u32,
         words: usize,
-        width: Length,
+        width: Sizing,
+        least: Sizing,
+        most: Sizing,
         pad: Length,
         size: f32,
         inline: bool,
@@ -70,6 +72,8 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
             id,
             words: 3,
             width: 140.0.into(),
+            least: auto().into(),
+            most: auto().into(),
             pad: 3.0.into(),
             size: 13.0,
             inline: false,
@@ -86,6 +90,8 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
                 |_, item| {
                     row()
                         .width_rx(move || item.with(|i| i.width))
+                        .min_width_rx(move || item.with(|i| i.least))
+                        .max_width_rx(move || item.with(|i| i.most))
                         .padding_rx(move || item.with(|i| Edges::from(i.pad)))
                         .font_size_rx(move || item.with(|i| i.size))
                         .align(Align::Center)
@@ -145,14 +151,14 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
     };
     for step in 0..2200 {
         let at = next() % items.len();
-        match next() % 9 {
+        match next() % 11 {
             0 => items[at].words = next() % 7 + 1,
             1 => {
                 let w = next() % 160 + 30;
                 items[at].width = if w % 2 == 0 {
                     (w as f32).into()
                 } else {
-                    pct((w % 100) as f32)
+                    pct((w % 100) as f32).into()
                 };
             }
             2 => items[at].size = (next() % 7 + 10) as f32,
@@ -167,6 +173,20 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
             6 => {
                 scale = [1.0, 1.25, 1.5, 2.0][next() % 4];
                 retained.handle(WindowEvent::ScaleFactorChanged(scale));
+            }
+            8 => {
+                items[at].width = [
+                    pct(100.0) - 48.0,
+                    pct(40.0).clamp(50.0, pct(100.0) - 90.0),
+                    min_content(),
+                    max_content(),
+                    fit_content(),
+                ][next() % 5];
+            }
+            9 => {
+                let bounds = [auto().into(), min_content(), max_content(), pct(30.0) + 9.0];
+                items[at].least = bounds[next() % 4];
+                items[at].most = bounds[next() % 4];
             }
             7 => items[at].inline = !items[at].inline,
             _ => {

@@ -53,6 +53,7 @@ mod port;
 mod query;
 mod scroll;
 mod selection;
+mod sizing;
 mod sticky;
 mod style;
 mod text;
@@ -81,6 +82,7 @@ pub use port::{
     copy_to_clipboard, focus, high_contrast, reduced_motion, set_reduced_motion, set_zoom,
 };
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo};
+pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
     Background, BorderColors, ClipShape, Filters, Gradient, HueArc, ImageFit, RadialExtent, Role,
     Shadow, Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
@@ -143,6 +145,7 @@ pub mod prelude {
     pub use crate::{ListExt, ListSignal};
     pub use crate::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
     pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};
+    pub use crate::{Sizing, fit_content, max_content, min_content};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
     pub use mara_reactive::{
         Memo, Reactive, Scope, Signal, SignalSender, TimerHandle, batch, channel, effect, memo,

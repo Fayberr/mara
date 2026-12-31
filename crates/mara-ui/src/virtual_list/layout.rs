@@ -23,8 +23,8 @@ impl LayoutTree<'_> {
         // As a box: the size it is given, or as tall as all its rows.
         let mut output = compute_leaf_layout(
             inputs,
-            &*node.computed.layout,
-            |_, _| 0.0,
+            self.style(id),
+            |handle, parent| self.resolve_calc_value(handle, parent),
             |known, available| Size {
                 width: known.width.unwrap_or(match available.width {
                     AvailableSpace::Definite(width) => width,

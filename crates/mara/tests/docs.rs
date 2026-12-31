@@ -57,6 +57,9 @@ mod guide_select;
 #[path = "../examples/guide_signals.rs"]
 mod guide_signals;
 #[allow(dead_code)]
+#[path = "../examples/guide_sizes.rs"]
+mod guide_sizes;
+#[allow(dead_code)]
 #[path = "../examples/guide_split.rs"]
 mod guide_split;
 #[allow(dead_code)]
@@ -266,6 +269,13 @@ fn chapter_examples_run_headless() {
     assert!(layout.diagnostics().is_empty());
     assert!(layout.find("Main area spanning two columns").is_some());
     layout.assert_idle();
+
+    let mut sizes = TestApp::builder()
+        .size(520.0, 200.0)
+        .build(guide_sizes::view);
+    assert!(sizes.diagnostics().is_empty());
+    assert!(sizes.find("Fits its text").is_some());
+    sizes.assert_idle();
 
     let mut styling = TestApp::builder()
         .size(480.0, 320.0)

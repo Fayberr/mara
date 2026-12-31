@@ -36,6 +36,7 @@ impl Tree {
             reduced_motion: false,
             animating: Default::default(),
             fits: Default::default(),
+            sized: Default::default(),
             driven: Default::default(),
             leaving: Default::default(),
             sticky: false,
@@ -104,6 +105,7 @@ impl Tree {
             style_dirty: true,
             child_style_dirty: false,
             uses_parent_size: false,
+            sized: false,
             paint_dirty: true,
             selected: None,
         })
@@ -524,6 +526,7 @@ impl Tree {
             self.videos.remove(&id);
             self.span_fills.remove(&id);
             self.clip_cache.remove(&id);
+            self.sized.remove(&crate::layout::sized_key(id));
             self.bounded.remove(&id);
             node.bounds.iter().for_each(|b| b.set(None));
             stack.extend(node.children);

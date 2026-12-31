@@ -266,8 +266,8 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`
 | Sticks to the edge of a scrolled area (`sticky`) | works | `scroll-sticky-sections`, `scroll-sticky-table`, `crates/mara-ui/tests/sticky.rs::a_header_is_held_until_the_end_of_its_section_pushes_it_out`; the padding of the scrolled area is not taken off the view as in Chromium; a row of a virtual list cannot itself be held |
 | Placed next to another element (anchor) | works | `layout-anchors` |
 | Layers with order | works | `layout-overlap-order` |
-| Min, max, percent, aspect ratio | missing | flawed: a column of boxes sized by aspect ratio comes out about 11 px too tall (`layout-sizing-limits`) |
-| Size by content, clamp and calculated sizes | missing | no calc |
+| Min, max, percent, aspect ratio | works | `layout-sizing-limits`, `crates/mara-ui/tests/sizing.rs::a_column_is_as_tall_as_its_boxes_with_bounded_ratios` |
+| Size by content, clamp and calculated sizes | works | `layout-calculated-sizes`, `layout-calculated-sizes-125`, `layout-content-sizes`, `layout-content-sizes-125`, `crates/mara-ui/tests/sizing.rs::bounds_by_content_follow_the_content`; widths, heights and their bounds; sums of pixels and percent only |
 | Change by window size | works | `layout-grid-resize`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program reads the window size |
 | Change by the size of a parent (container query) | missing | the size cannot drive a style |
 | Right to left layout | missing | no call |
