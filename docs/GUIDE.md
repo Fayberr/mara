@@ -1123,6 +1123,47 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+### Dates
+
+`calendar(signal)` shows a month and chooses one day into an `Option<Date>`; `calendar_range` chooses an `Option<DateRange>`, one end at a time. The keys are those of the ARIA date grid: arrows by day and week, Home and End to the ends of the week, Page Up and Down by month and with Shift by year, Enter or Space to choose. `min`, `max` and `blocked` say which days can be taken, `first_weekday` and `names` (`CalendarNames`, English by default) what it looks like to whom, and `shown` keeps the day the keyboard is on. `Date` is a year, month and day of the proleptic Gregorian calendar from year 1 to 9999, with checked arithmetic and no time zone. Without `today` the calendar marks the day in UTC by the system clock, which near midnight is not the user's day.
+
+`date_field(signal)` is a field for typing a date, in the `order` day month year, year month day or month day year, with a calendar behind its button or Alt+Down. The value changes only when an entry is finished, by Enter or by leaving the field: unfinished and impossible text stays, marked, and changes nothing. The parts of a calendar are `day_view`, `weekday_view`, `title_view` and `nav_view`; the field has no parts of its own yet.
+
+```rust
+use mara::prelude::*;
+use mara::widgets::{Date, DateOrder, Weekday, calendar_range, date_field};
+
+pub fn view(cx: Scope) -> Element {
+    let today = Date::new(2026, 12, 15).unwrap_or_else(Date::today_utc);
+    let due = cx.signal(today.checked_add_days(9));
+    let stay = cx.signal(None);
+    column()
+        .gap(12.0)
+        .padding(16.0)
+        .align(Align::Start)
+        .child(
+            date_field(due)
+                .order(DateOrder::YearMonthDay)
+                .today(today)
+                .min(today)
+                .blocked(|day| day.weekday() == Weekday::Sunday)
+                .width(200.0)
+                .aria_label("Due"),
+        )
+        .child(
+            calendar_range(stay)
+                .today(today)
+                .first_weekday(Weekday::Sunday),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Dates").size(320.0, 380.0), view)
+        .run()
+}
+```
+
 ### Tables
 
 `table(rows, key)` shows a `ListSignal` of any length: only the rows in view exist. Each `table_column(title, view)` returns any element for a row's item. A column takes a share of the room, a fixed `width`, or with `content` what the header and the cells seen so far need. Columns are resized at the right edge of their header and moved by dragging it, sorting asks your `on_sort`, `frozen` keeps the first columns in place while the others scroll sideways, and `order`, `widths`, `sorting` and `selection` are signals you can read and set.

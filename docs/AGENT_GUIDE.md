@@ -140,6 +140,8 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   table(ListSignal<T>, key)               // .column(table_column(title, |cx, Signal<T>| el).width|.share|.content().sortable()) .frozen(n) .select_mode .selection .sorting .order .widths .on_sort .on_activate .row_view .header_view .header_bar_view .grip_view .empty_view
   tree(TreeData<T,K>, |&T| name)          // data = tree_data(cx, key): .add .extend .add_later .load .remove .update .move_to .open .reveal; .item_view .guides .select_mode .selection .on_load .on_move(|k, target, DropPlace|) .can_drop .on_activate .row_view .toggle_view .guide_view .waiting_view
   section(title, |cx| E)                  // .open(Signal<bool>) | .grouped(Signal<Option<usize>>, n) .on_toggle .header_view; animated height
+  calendar(Signal<Option<Date>>) calendar_range(Signal<Option<DateRange>>)  // .today .first_weekday .min .max .blocked(|Date|) .names .shown(Signal<Date>) .on_change .on_range .day_view .weekday_view .title_view .nav_view
+  date_field(Signal<Option<Date>>)        // .order(DateOrder) .separator .min .max .blocked .today; commits on Enter or blur; Alt+Down opens the calendar
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)

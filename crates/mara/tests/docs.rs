@@ -15,6 +15,9 @@ mod guide_async;
 #[path = "../examples/guide_canvas.rs"]
 mod guide_canvas;
 #[allow(dead_code)]
+#[path = "../examples/guide_date.rs"]
+mod guide_date;
+#[allow(dead_code)]
 #[path = "../examples/guide_input.rs"]
 mod guide_input;
 #[allow(dead_code)]
@@ -231,6 +234,13 @@ fn chapter_examples_run_headless() {
     guide_signals::run_headless();
     guide_testing::run_headless();
     guide_perf::run_headless();
+
+    let mut date = TestApp::builder()
+        .size(320.0, 380.0)
+        .build(guide_date::view);
+    assert!(date.diagnostics().is_empty());
+    assert!(date.find("December 2026").is_some());
+    date.assert_idle();
 
     let mut layout = TestApp::builder()
         .size(520.0, 420.0)

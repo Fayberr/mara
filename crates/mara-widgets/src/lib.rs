@@ -6,6 +6,7 @@
 
 mod button;
 mod cursor;
+mod date;
 mod dialog;
 mod display;
 mod field;
@@ -31,6 +32,10 @@ mod tooltip;
 mod tree;
 
 pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
+pub use date::{
+    Calendar, CalendarNames, CalendarTitle, Date, DateField, DateOrder, DateRange, DayState,
+    NavState, Weekday, calendar, calendar_range, date_field,
+};
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use display::{
     Avatar, Badge, Card, Link, Spinner, Tone, avatar, badge, card, divider, label, link, progress,
