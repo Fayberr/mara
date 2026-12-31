@@ -123,13 +123,26 @@ impl crate::CpuRenderer {
             )
         };
         let sample_color = |p| straight(sample(p));
+        let whole = read.intersect(visible) == Some(visible);
         for y in visible.y..visible.bottom() {
+            let mut inside = (0, 0);
+            if shader.is_none() && whole {
+                let (from, to) = round.solid_span(y);
+                let from = from.clamp(visible.x, visible.right());
+                inside = (from, to.clamp(from, visible.right()));
+                let count = inside.1 - from;
+                dst.row_mut(from, y, count)
+                    .copy_from_slice(filtered.row(from, y, count));
+            }
             for (i, dst) in dst
                 .row_mut(visible.x, y, visible.width)
                 .iter_mut()
                 .enumerate()
             {
                 let x = visible.x + i as i32;
+                if x >= inside.0 && x < inside.1 {
+                    continue;
+                }
                 let p = point(x, y);
                 let coverage = byte(round.coverage(p, Affine::IDENTITY));
                 if coverage == 0 {

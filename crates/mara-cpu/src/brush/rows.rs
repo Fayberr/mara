@@ -2,7 +2,7 @@
 //! depend on the row, so it is worked out once per column instead of once per
 //! pixel: the same arithmetic as [`ImageSampler::sample`], and the same pixels.
 
-use super::{ImageSampler, Lanes, Plane, between_levels, blend, lanes, rounded, weight};
+use super::{ImageSampler, Plane, WEIGHT_BITS, weight};
 use crate::pixel::Pixel;
 use mara_scene::Sampling;
 use mara_types::{IntRect, Point};
@@ -21,11 +21,18 @@ pub(crate) struct Column {
 pub(crate) struct RowBuffer {
     columns: Vec<Column>,
     pixels: Vec<Pixel>,
+    /// The texels of each mip level read, already blended down the column.
+    texels: [Vec<Channels>; 2],
 }
+
+/// The four channels of a pixel, scaled by filter weights.
+type Channels = [u32; 4];
 
 impl RowBuffer {
     pub fn bytes(&self) -> usize {
-        self.columns.capacity() * size_of::<Column>() + self.pixels.capacity() * size_of::<Pixel>()
+        self.columns.capacity() * size_of::<Column>()
+            + self.pixels.capacity() * size_of::<Pixel>()
+            + (self.texels[0].capacity() + self.texels[1].capacity()) * size_of::<Channels>()
     }
 }
 
@@ -34,6 +41,8 @@ pub(crate) struct Rows<'s, 'a> {
     sampler: &'s ImageSampler<'a>,
     buffer: &'s mut RowBuffer,
     area: IntRect,
+    /// The first texel column read on each level and how many there are.
+    texels: [(u32, u32); 2],
     /// The row in the buffer.
     y: Option<i32>,
 }
@@ -63,12 +72,31 @@ impl<'s, 'a> Rows<'s, 'a> {
                 }
             }));
         }
+        // Texels are blended down the column once for all pixels that read them.
+        // Where a pattern folds back to far apart columns that would be waste.
+        let width = area.width as usize;
+        let mut texels = [(0, 0); 2];
+        for (texels, columns) in texels.iter_mut().zip(buffer.columns.chunks(width)) {
+            let ends = columns.iter().flat_map(|c| [c.left, c.right]);
+            let (first, last) = ends.fold((u32::MAX, 0), |(a, b), x| (a.min(x), b.max(x)));
+            *texels = (first, last - first + 1);
+        }
+        for (columns, (first, count)) in buffer.columns.chunks_mut(width).zip(texels) {
+            if count as usize > 4 * width + 64 {
+                return None;
+            }
+            for column in columns {
+                column.left -= first;
+                column.right -= first;
+            }
+        }
         buffer.pixels.clear();
         buffer.pixels.resize(area.width as usize, 0);
         Some(Self {
             sampler,
             buffer,
             area,
+            texels,
             y: None,
         })
     }
@@ -86,55 +114,75 @@ impl<'s, 'a> Rows<'s, 'a> {
     fn fill(&mut self, y: i32) {
         let sampler = self.sampler;
         let p = sampler.position(self.area.x, y);
-        let RowBuffer { columns, pixels } = &mut *self.buffer;
+        let RowBuffer {
+            columns,
+            pixels,
+            texels: [first, second],
+        } = &mut *self.buffer;
         let (near, far) = columns.split_at(pixels.len());
-        let first = Lines::at(sampler, &sampler.planes[0], p);
+        blend_rows(sampler, &sampler.planes[0], p, self.texels[0], first);
         if sampler.fraction == 0.0 {
             for (out, &column) in pixels.iter_mut().zip(near) {
-                *out = rounded(first.sample(column));
+                *out = rounded(across(first, column));
             }
         } else {
-            let second = Lines::at(sampler, &sampler.planes[1], p);
-            let fraction = weight(sampler.fraction);
+            blend_rows(sampler, &sampler.planes[1], p, self.texels[1], second);
+            let w = weight(sampler.fraction);
+            let rest = (1 << WEIGHT_BITS) - w;
             for ((out, &a), &b) in pixels.iter_mut().zip(near).zip(far) {
-                *out = rounded(between_levels(first.sample(a), second.sample(b), fraction));
+                let (a, b) = (across(first, a), across(second, b));
+                // The levels first give up the bits this third blend needs.
+                *out = rounded(std::array::from_fn(|c| {
+                    (a[c] >> WEIGHT_BITS) * rest + (b[c] >> WEIGHT_BITS) * w
+                }));
             }
         }
     }
 }
 
-/// The two texel rows of one mip level that a device row reads between.
-struct Lines<'d> {
-    top: &'d [Pixel],
-    bottom: &'d [Pixel],
-    weight: u32,
+/// Blends the two texel rows of one mip level that a device row reads between.
+fn blend_rows(
+    sampler: &ImageSampler<'_>,
+    plane: &Plane,
+    p: Point,
+    (first, count): (u32, u32),
+    out: &mut Vec<Channels>,
+) {
+    let data = sampler.level(plane);
+    let y = (p.y - plane.origin.1) * plane.unit - 0.5;
+    let j = y.floor() as i32;
+    let line = |j: i32| {
+        let start = plane.y.texel(j, sampler.extend[1]) * plane.width + first as usize;
+        &data[start..start + count as usize]
+    };
+    let w = weight(y - j as f32);
+    let rest = (1 << WEIGHT_BITS) - w;
+    out.clear();
+    out.extend(
+        line(j)
+            .iter()
+            .zip(line(j.saturating_add(1)))
+            .map(|(top, bottom)| {
+                let (top, bottom) = (top.to_le_bytes(), bottom.to_le_bytes());
+                std::array::from_fn(|c| u32::from(top[c]) * rest + u32::from(bottom[c]) * w)
+            }),
+    );
 }
 
-impl<'d> Lines<'d> {
-    fn at(sampler: &'d ImageSampler<'_>, plane: &Plane, p: Point) -> Self {
-        let data = sampler.level(plane);
-        let y = (p.y - plane.origin.1) * plane.unit - 0.5;
-        let j = y.floor() as i32;
-        let line = |j: i32| {
-            let start = plane.y.texel(j, sampler.extend[1]) * plane.width;
-            &data[start..start + plane.width]
-        };
-        Self {
-            top: line(j),
-            bottom: line(j.saturating_add(1)),
-            weight: weight(y - j as f32),
-        }
-    }
+/// A device column's blend of its two texels, in `1 << 24`ths of a level.
+#[inline(always)]
+fn across(texels: &[Channels], column: Column) -> Channels {
+    let (l, r) = (
+        &texels[column.left as usize],
+        &texels[column.right as usize],
+    );
+    let (w, rest) = (column.weight, (1 << WEIGHT_BITS) - column.weight);
+    std::array::from_fn(|c| l[c] * rest + r[c] * w)
+}
 
-    #[inline]
-    fn sample(&self, c: Column) -> Lanes {
-        let (l, r) = (c.left as usize, c.right as usize);
-        blend(
-            blend(lanes(self.top[l]), lanes(self.top[r]), c.weight),
-            blend(lanes(self.bottom[l]), lanes(self.bottom[r]), c.weight),
-            self.weight,
-        )
-    }
+#[inline(always)]
+fn rounded(sum: Channels) -> Pixel {
+    u32::from_le_bytes(sum.map(|v| ((v + (1 << 23)) >> 24) as u8))
 }
 
 #[cfg(test)]
