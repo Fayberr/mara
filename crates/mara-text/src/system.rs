@@ -207,6 +207,7 @@ impl TextSystem {
             return layout;
         }
         if style.ellipsis
+            && decorated(text, style)
             && let Some(TextLayout(Repr::One(old))) = self
                 .cache
                 .layout_for_repaint(text, style, max_width, scale, part)
@@ -453,16 +454,7 @@ impl TextSystem {
             )
         } else {
             let base = a.style.options.as_deref();
-            let decorated = base.is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
-                || a.input.spans.iter().any(|s| {
-                    let s = &s.style;
-                    s.underline.is_some()
-                        || s.strikethrough.is_some()
-                        || s.options
-                            .as_ref()
-                            .is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
-                });
-            let source = decorated.then(|| source::prepare(a.input).0);
+            let source = decorated(a.input, a.style).then(|| source::prepare(a.input).0);
             let decoration = source
                 .as_ref()
                 .map(|source| crate::decoration::DecorationSource {
@@ -471,6 +463,8 @@ impl TextSystem {
                     cuts: &a.cuts,
                     map: &a.boxes,
                     scale,
+                    size: a.style.size * scale,
+                    ascent: a.layout.root_span_metrics().map_or(0.0, |m| m.ascent),
                 });
             let raised = base.is_some_and(|o| o.baseline.is_some())
                 || a.input.spans.iter().any(|s| {
@@ -589,6 +583,18 @@ fn empty_context() -> FontContext {
         }),
         source_cache: SourceCache::default(),
     }
+}
+
+/// Whether any part of the text asks for a line or turns one off.
+fn decorated(text: &RichText, style: &TextStyle) -> bool {
+    let set = |options: Option<&crate::TextOptions>| {
+        options.is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
+    };
+    set(style.options.as_deref())
+        || text.spans.iter().any(|s| {
+            let s = &s.style;
+            s.underline.is_some() || s.strikethrough.is_some() || set(s.options.as_deref())
+        })
 }
 
 struct Assembly<'a> {

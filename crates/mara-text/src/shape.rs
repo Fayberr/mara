@@ -140,7 +140,9 @@ impl Shaper<'_> {
                 .and_then(|o| o.baseline)
                 .or_else(|| style.options.as_ref().and_then(|o| o.baseline))
                 .unwrap_or_default();
-            if let Some((align, factor)) = baseline_style(baseline) {
+            if let Some((align, factor)) =
+                baseline_style(baseline, size(s.size.unwrap_or(style.size)), scale)
+            {
                 builder.push(StyleProperty::VerticalAlign(align), range.clone());
                 builder.push(
                     StyleProperty::FontSize(size(s.size.unwrap_or(style.size) * factor)),
@@ -541,13 +543,19 @@ fn line_height(height: LineHeight) -> parley::LineHeight {
     }
 }
 
-fn baseline_style(baseline: TextBaseline) -> Option<(VerticalAlign, f32)> {
+/// The shift and the size factor. Raised and lowered text moves by a part of the text size
+/// plus one physical pixel, as in browsers.
+fn baseline_style(baseline: TextBaseline, size: f32, scale: f32) -> Option<(VerticalAlign, f32)> {
     match baseline {
         TextBaseline::Shift(px) if px.is_finite() && px != 0.0 => {
             Some((VerticalAlign::length(px.clamp(-MAX_SIZE, MAX_SIZE)), 1.0))
         }
-        TextBaseline::Superscript => Some((VerticalAlign::SUPER, 5.0 / 6.0)),
-        TextBaseline::Subscript => Some((VerticalAlign::SUB, 5.0 / 6.0)),
+        TextBaseline::Superscript => {
+            Some((VerticalAlign::length(size / 3.0 + 1.0 / scale), 5.0 / 6.0))
+        }
+        TextBaseline::Subscript => {
+            Some((VerticalAlign::length(-size / 5.0 - 1.0 / scale), 5.0 / 6.0))
+        }
         _ => None,
     }
 }
@@ -616,7 +624,7 @@ fn apply_font_options(
                 .and_then(|o| o.baseline)
                 .or_else(|| inherited.and_then(|o| o.baseline));
             let factor = baseline
-                .and_then(baseline_style)
+                .and_then(|b| baseline_style(b, 0.0, 1.0))
                 .map_or(1.0, |(_, factor)| factor);
             axes.push(FontVariation::new(
                 Tag::new(b"opsz"),

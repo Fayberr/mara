@@ -12,7 +12,7 @@ pub enum DecorationStyle {
     Solid,
     /// Two parallel lines.
     Double,
-    /// Round dots.
+    /// Dots, square up to three physical pixels and round above.
     Dotted,
     /// Repeating dashes.
     Dashed,
@@ -26,11 +26,11 @@ pub struct TextDecoration {
     pub style: DecorationStyle,
     /// Defaults to the text fill.
     pub color: Option<Color>,
-    /// Defaults to the font's recommended thickness.
+    /// Defaults to a tenth of the text size, and at least one physical pixel.
     pub thickness: Option<f32>,
-    /// Overrides the font's position, measured down from the baseline to the top of the line.
+    /// Overrides the usual position, measured down from the baseline to the top of the line.
     pub offset: Option<f32>,
-    /// Breaks an underline where it passes through glyph ink.
+    /// Breaks an underline or overline where it passes through glyph ink.
     pub skip_ink: bool,
 }
 
@@ -41,7 +41,7 @@ impl Default for TextDecoration {
 }
 
 impl TextDecoration {
-    /// A decoration with the given pattern and the font's metrics.
+    /// A decoration with the given pattern in the usual place.
     pub const fn new(style: DecorationStyle) -> Self {
         Self {
             style,
@@ -58,7 +58,7 @@ impl TextDecoration {
         self
     }
 
-    /// Overrides the font's recommended thickness.
+    /// Overrides the usual thickness.
     pub fn thickness(mut self, px: f32) -> Self {
         self.thickness = Some(px);
         self
@@ -70,7 +70,7 @@ impl TextDecoration {
         self
     }
 
-    /// Controls whether an underline avoids glyph ink.
+    /// Controls whether an underline or overline avoids glyph ink.
     pub fn skip_ink(mut self, enabled: bool) -> Self {
         self.skip_ink = enabled;
         self

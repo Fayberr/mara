@@ -27,9 +27,9 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Several styles in one paragraph | works | `text-mixed-styles` |
 | Color per word | works | `text-word-colors` |
 | Tint behind words | works | `text-tint`; corners always round by 3 px |
-| Underline and strikethrough | works | `text-decorations`; 1 to 2 px from the browser's placement |
+| Underline and strikethrough | works | `text-decorations`, `text-links`; same place and thickness as the browser |
 | Underline with own color, thickness, distance | works | `text-decoration-patterns`. Each line has its own metrics and color |
-| Wavy, dotted, dashed, double underline | works | `text-decoration-patterns`, `text-decoration-patterns-125`. Includes wavy strike, with different pattern periods from Chromium |
+| Wavy, dotted, dashed, double underline | works | `text-decoration-patterns`, `text-decoration-patterns-125`. Same rhythm and gaps as the browser |
 | Line above text | works | `text-decoration-patterns`. Dashed overline on a span |
 | Text filled with a gradient | works | `text-fill-gradient`, `text-fill-word`, `text-fill-inherited`, `text-fill-emoji-underline`; letters keep colored subpixel edges, the browser turns them gray; a filled part that wraps gets one gradient over both lines, the browser cuts one gradient across them; emoji keep their colors, the browser fills them too |
 | Text filled with a picture or moving content | works | `text-fill-picture`, `crates/mara-ui/tests/text_paint.rs::a_new_fill_or_a_live_picture_repaints_without_layout`; a live picture through `text_fill_rx`, not a playing video |
@@ -50,7 +50,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Keep spaces and line breaks as typed | works | `text-keep-spaces` |
 | One line cut with an ellipsis | works | `text-ellipsis-line` |
 | Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
-| Superscript and subscript | works | `text-baseline-positions`. Positions differ by up to two physical pixels in the cases |
+| Superscript and subscript | works | `text-baseline-positions`. Same shift as the browser |
 | Capitals, small capitals, case change | works | `text-display-case`, `fonts-typography-controls`, and `native_small_capitals_keep_the_font_size_when_available`. Source bytes are preserved |
 | Big first letter over several lines | missing | needs text around a shape |
 | Text flowing around a picture or shape | missing | no call |

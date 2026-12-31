@@ -85,7 +85,7 @@ Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,righ
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle) shadow(Shadows)
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
   letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)
-  underline_with strikethrough_with overline_with (TextDecoration); .underline() .strikethrough() .overline() use font metrics
+  underline_with strikethrough_with overline_with (TextDecoration); .underline() .strikethrough() .overline() use browser placement, thickness = size / 10
   TextDecoration::new(DecorationStyle::{None,Solid,Double,Dotted,Dashed,Wavy}) .color .thickness .offset .skip_ink
   text_baseline(TextBaseline::{Normal,Shift(f32),Superscript,Subscript})
   font_width(ratio) font_variations([([u8;4], f32)]) font_features([([u8;4], u16)]) optical_sizing(bool) small_caps(bool)

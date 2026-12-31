@@ -126,9 +126,9 @@ text-balance-pretty d3865b59c94298d3
 text-baseline-positions 5a1ace877faad188
 text-baseline-positions-125 2f75588740d71069
 text-bidi 31fe6ee7c52d3866
-text-decoration-patterns e3bd2805ad2784a5
-text-decoration-patterns-125 246d876a1db8c2cc
-text-decorations 73d59d9a881cbce4
+text-decoration-patterns a3385e4357ad2926
+text-decoration-patterns-125 713ebeb6b0af4d21
+text-decorations 0612a82625567d22
 text-display-case 1b19e8664c47e3c2
 text-display-case-125 325ffd3c7a016287
 text-ellipsis-line 10b3b53ed2e80a01
@@ -147,7 +147,7 @@ text-justify 968df29a62478c70
 text-keep-spaces 85759bc796915ac8
 text-letter-spacing ad55a2a2a9027253
 text-line-height 0b657b05ddf1595b
-text-links 6d2f71f1de0f92a3
+text-links 6120c9622d0c549d
 text-lists db2d9f9dc3adc3bc
 text-long-word 4f4fd5b98ef89ea3
 text-mixed-styles 06e8ddaaf571bfd2

@@ -6,7 +6,7 @@ use mara_ui::prelude::*;
 use mara_ui::{Gradient, TextRun};
 
 const GRAY: &str = "Chromium draws clipped text with gray smoothing, Mara keeps subpixel edges; shapes, line breaks and colors match at 8x";
-const LINE: &str = "gray against subpixel smoothing as in the other fills, and CSS leaves underline and strike position to the renderer, 1 to 2 px apart";
+const LINE: &str = "gray against subpixel smoothing as in the other fills";
 const STROKE: &str = "Chromium miters the joins of an outline and Mara rounds them, and some baselines differ by one device pixel; edges match at 8x";
 const SHADE: &str = "the blur differs by a few levels and Chromium rounds glyph origins differently; positions and colors match at 4x";
 const TURNED: &str =
@@ -70,7 +70,7 @@ pub const CASES: &[Case] = &[
     .loosen(
         Limits {
             off_pixels: 0.075,
-            mean: 4.8,
+            mean: 1.55,
         },
         LINE,
     ),

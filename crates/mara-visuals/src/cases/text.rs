@@ -4,7 +4,7 @@ use mara_ui::prelude::*;
 
 const RASTER: &str = "FreeType and Skia cover stroke edges differently and round glyph origins differently; glyphs, line breaks and positions match at 8x";
 const SNAP: &str = "at 1.25 the 21.25 px line box becomes 21 device px in Mara and 21 or 22 in Chromium, so some baselines differ by one device pixel";
-const LINE: &str = "CSS leaves auto underline and strike position and thickness to the renderer; Mara takes the font's values, 1 to 2 px apart from Chromium";
+const LINE: &str = "FreeType and Skia cover stroke edges differently and lines start on whole pixels in Mara; their height, thickness and gaps match at 8x";
 const SLANT: &str = "the angle of a made-up italic is up to the renderer, and Chromium slants more steeply than FreeType";
 const TURNED: &str =
     "Mara antialiases turned glyphs in gray while Chromium keeps colored subpixel edges";
@@ -171,7 +171,7 @@ pub const CASES: &[Case] = &[
         "text-decorations",
         decorations,
         r#"
-        <div style="margin: 10px; line-height: 34px; font-size: 22px; text-decoration-skip-ink: none">
+        <div style="margin: 10px; line-height: 34px; font-size: 22px">
           <div><u>Underlined gypsy</u></div>
           <div><s>Struck through</s> <u><s>both</s></u></div>
           <div style="font-size: 12px"><u>small underline</u> <s>small strike</s></div>
@@ -182,8 +182,8 @@ pub const CASES: &[Case] = &[
     .text()
     .loosen(
         Limits {
-            off_pixels: 0.0632,
-            mean: 10.05,
+            off_pixels: 0.0051,
+            mean: 0.78,
         },
         LINE,
     ),
@@ -461,7 +461,7 @@ an empty line above,   then a line long enough that it has to wrap   somewhere.<
         "text-links",
         links,
         r#"
-        <div style="margin: 10px; width: 190px; font-size: 16px; line-height: 26px; text-decoration-skip-ink: none">
+        <div style="margin: 10px; width: 190px; font-size: 16px; line-height: 26px">
           Read the <a style="color: #1d4ed8; text-decoration: underline">release notes of this very long version</a>
           or the <a style="color: #7e22ce; text-decoration: underline">changelog</a>.
         </div>
@@ -470,8 +470,8 @@ an empty line above,   then a line long enough that it has to wrap   somewhere.<
     .text()
     .loosen(
         Limits {
-            off_pixels: 0.0231,
-            mean: 2.75,
+            off_pixels: 0.0011,
+            mean: 0.4,
         },
         LINE,
     ),
@@ -1217,6 +1217,7 @@ const DECORATION_PATTERNS: &str = r#"
   <div style="text-decoration: underline dotted #285e91 2px">Jump gaps</div>
   <div>Before <span style="text-decoration: overline dashed #285e91 2px">and after</span></div>
   <div style="text-decoration: line-through wavy #8a1b47 2px">Jump gaps</div>
+  <div style="text-decoration: underline wavy #285e91 1px">Jump gaps</div>
 </div>
 "#;
 
@@ -1237,13 +1238,16 @@ fn decoration_patterns(_: Scope) -> Element {
             span("and after").overline_with(line(DecorationStyle::Dashed, 0x285e91)),
         ]))
         .child(text("Jump gaps").strikethrough_with(line(DecorationStyle::Wavy, 0x8a1b47)))
+        .child(
+            text("Jump gaps").underline_with(line(DecorationStyle::Wavy, 0x285e91).thickness(1.0)),
+        )
 }
 
 const DECORATION_LIMITS: Limits = Limits {
-    off_pixels: 0.038,
-    mean: 4.15,
+    off_pixels: 0.0193,
+    mean: 1.67,
 };
-const DECORATION_DIFFERENCE: &str = "Font-derived offsets and Mara's dash and wave periods differ from Chromium's; dot edges are rounded and outline clipping leaves different descender gaps";
+const DECORATION_DIFFERENCE: &str = "Patterns start on a whole pixel in Mara and up to half a pixel beside it in Chromium, and wave edges are covered differently; rhythm, gaps and height match at 6x";
 
 const BASELINE_POSITIONS: &str = r#"
 <div style="padding: 10px; font-size: 24px; line-height: 28px">
@@ -1277,10 +1281,10 @@ fn baseline_positions(_: Scope) -> Element {
 }
 
 const BASELINE_LIMITS: Limits = Limits {
-    off_pixels: 0.088,
-    mean: 9.5,
+    off_pixels: 0.0237,
+    mean: 2.02,
 };
-const BASELINE_DIFFERENCE: &str = "The super and sub shifts use Parley's em fractions, with baseline rounding and line extents placing later lines one to two physical pixels higher";
+const BASELINE_DIFFERENCE: &str = "at 1.25 the third line is one device pixel lower, since Mara rounds the height of every line; the raised and lowered runs match at 6x";
 
 const PARAGRAPH_SPACING: &str = r#"
 <div style="padding: 8px; font-size: 16px; line-height: 24px">

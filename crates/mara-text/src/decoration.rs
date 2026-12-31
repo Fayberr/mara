@@ -12,6 +12,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 const MAX_REPEATS: f32 = 4096.0;
+/// The most room left beside glyph ink, in pixels.
+const MAX_CLEARANCE: f32 = 13.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
@@ -38,72 +40,94 @@ impl Decoration {
     pub fn bounds(&self) -> Rect {
         let thick = self.thickness;
         let y = self.baseline + self.top;
-        let (top, height) = match self.spec.style {
-            DecorationStyle::Double => (y, 3.0 * thick),
-            DecorationStyle::Wavy => (y - thick, 3.0 * thick),
-            _ => (y, thick),
+        let (top, bottom) = match self.spec.style {
+            DecorationStyle::Double => {
+                let second = y + self.second_line();
+                (y.min(second), y.max(second) + thick)
+            }
+            DecorationStyle::Wavy => {
+                let middle = y + self.wave_middle();
+                let reach = Wave::new(thick).height + thick;
+                (middle - reach, middle + reach)
+            }
+            _ => (y, y + thick),
         };
-        Rect::new(self.x0, top, self.x1 - self.x0, height).outset(1.0)
+        Rect::from_ltrb(self.x0, top, self.x1, bottom).outset(1.0)
+    }
+
+    /// Where the second line of a double decoration starts, away from the glyphs.
+    fn second_line(&self) -> f32 {
+        match self.kind {
+            Kind::Overline => -(self.thickness + 1.0),
+            _ => self.thickness + 1.0,
+        }
+    }
+
+    /// The middle of the wave below the top of a straight line. The wave under or over
+    /// the text moves away from it, the one through it stays centered. The half pixel is
+    /// what browsers add.
+    fn wave_middle(&self) -> f32 {
+        match self.kind {
+            Kind::Strikethrough => self.thickness * 0.5,
+            _ => self.second_line(),
+        }
     }
 
     pub fn draw(&self, origin: Point, snap: bool, mut emit: impl FnMut(Op)) {
         let round = |v: f32| if snap { (v + 0.5_f32).floor() } else { v };
-        let baseline = round(origin.y + self.baseline);
-        let y = baseline + round(self.top);
+        let y = round(origin.y + self.baseline) + round(self.top);
         let t = self.thickness;
         let start = round(origin.x + self.x0);
         let end = round(origin.x + self.x1);
+        let pattern = match self.spec.style {
+            // Small dots keep whole pixel steps, so that all of them are equally sharp.
+            DecorationStyle::Dotted if t <= 3.0 => {
+                Some((t, (t * 2.0).max((end - start) / MAX_REPEATS)))
+            }
+            DecorationStyle::Dotted => Some(repeat(end - start, t, t)),
+            DecorationStyle::Dashed if t >= 3.0 => Some(repeat(end - start, t * 2.0, t)),
+            DecorationStyle::Dashed => Some(repeat(end - start, t * 3.0, t * 2.0)),
+            _ => None,
+        };
         let mut x = start;
-        let mut pattern = Path::new();
+        let mut waves = Path::new();
         let mut shape = |shape| emit(Op::Rect(RectOp::new(shape, self.color)));
         for gap in self.gaps.iter().chain(std::iter::once(&(self.x1..self.x1))) {
             let stop = round(origin.x + gap.start).min(end);
             if stop > x {
-                match self.spec.style {
-                    DecorationStyle::Solid | DecorationStyle::Double => {
-                        shape(Shape::rect(Rect::new(x, y, stop - x, t)));
-                        if self.spec.style == DecorationStyle::Double {
-                            shape(Shape::rect(Rect::new(x, y + t * 2.0, stop - x, t)));
-                        }
+                match (self.spec.style, pattern) {
+                    (DecorationStyle::Wavy, _) => {
+                        let wave = Wave::new(t);
+                        wave.add(&mut waves, start, x..stop, y + self.wave_middle());
                     }
-                    DecorationStyle::Dotted => {
-                        let step = (t * 2.5).max((end - start) / MAX_REPEATS);
-                        let mut dot = start + ((x - start) / step).ceil() * step;
-                        for _ in 0..=MAX_REPEATS as u32 {
-                            if dot + t > stop {
-                                break;
-                            }
-                            shape(Shape::rounded(Rect::new(dot, y, t, t), t * 0.5));
-                            dot += step;
-                        }
-                    }
-                    DecorationStyle::Dashed => {
-                        let step = (t * 5.0).max((end - start) / MAX_REPEATS);
-                        let mut dash = start + ((x - start) / step).floor() * step;
-                        for _ in 0..=MAX_REPEATS as u32 {
-                            if dash >= stop {
-                                break;
-                            }
-                            let a = dash.max(x);
-                            let b = (dash + step * 0.6).min(stop);
-                            if b > a {
+                    (style, Some((mark, step))) => {
+                        // Larger dots are round, smaller ones would blur.
+                        let round = style == DecorationStyle::Dotted && t > 3.0;
+                        let mut at = start + ((x - start) / step).floor() * step;
+                        while at < stop {
+                            let (a, b) = (at.max(x), (at + mark).min(stop));
+                            if round && b - a > mark - 0.01 {
+                                shape(Shape::rounded(Rect::new(at, y, mark, t), t * 0.5));
+                            } else if !round && b > a {
                                 shape(Shape::rect(Rect::new(a, y, b - a, t)));
                             }
-                            dash += step;
+                            at += step;
                         }
                     }
-                    DecorationStyle::Wavy => {
-                        let period = (t * 5.0).max((end - start) / MAX_REPEATS);
-                        wave(&mut pattern, start, x..stop, y, t, period);
+                    (style, None) => {
+                        shape(Shape::rect(Rect::new(x, y, stop - x, t)));
+                        if style == DecorationStyle::Double {
+                            let y = y + self.second_line();
+                            shape(Shape::rect(Rect::new(x, y, stop - x, t)));
+                        }
                     }
-                    DecorationStyle::None => {}
                 }
             }
             x = x.max(round(origin.x + gap.end));
         }
-        if !pattern.is_empty() {
+        if !waves.is_empty() {
             emit(Op::Path(PathOp::new(
-                Arc::new(pattern),
+                Arc::new(waves),
                 PathPaint::Fill(Default::default()),
                 self.color,
             )));
@@ -111,7 +135,7 @@ impl Decoration {
     }
 
     pub fn skips_ink(&self) -> bool {
-        self.kind == Kind::Underline && self.spec.skip_ink
+        self.kind != Kind::Strikethrough && self.spec.skip_ink
     }
 
     pub fn avoid_ink(
@@ -120,13 +144,7 @@ impl Decoration {
         cache: &mut OutlineCache,
         fonts: &crate::fonts::FontRegistry,
     ) {
-        let bounds = self.bounds();
-        let band = Rect::from_ltrb(
-            bounds.x,
-            bounds.y + 0.75,
-            bounds.right(),
-            bounds.bottom() - 0.75,
-        );
+        let band = self.bounds().outset(-1.0);
         for run in runs {
             let Some(font) = fonts.get(run.font) else {
                 continue;
@@ -149,7 +167,7 @@ impl Decoration {
                 if bounds.translate(at).intersect(band).is_some()
                     && let Some(ink) = outline_strip(&path, band.y - at.y..band.bottom() - at.y)
                 {
-                    let pad = self.thickness.clamp(1.0, 3.0) * 0.65;
+                    let pad = self.thickness.min(MAX_CLEARANCE);
                     let a = (at.x + ink.start - pad).max(self.x0);
                     let b = (at.x + ink.end + pad).min(self.x1);
                     if b > a {
@@ -235,21 +253,65 @@ fn outline_strip(path: &Path, band: Range<f32>) -> Option<Range<f32>> {
     (right >= left).then_some(left..right)
 }
 
-fn wave(path: &mut Path, start: f32, range: Range<f32>, y: f32, t: f32, period: f32) {
-    let count = ((range.end - range.start) / (period / 12.0)).ceil() as u32;
-    let point = |i, bottom| {
-        let x = range.start + (range.end - range.start) * i as f32 / count as f32;
-        let phase = (x - start) * std::f32::consts::TAU / period;
-        Point::new(x, y + t * (phase.sin() + bottom))
+/// Fits a pattern of marks and gaps to a line so that it starts and ends with a mark.
+/// Returns the length of a mark and the distance between two of them.
+fn repeat(length: f32, mark: f32, gap: f32) -> (f32, f32) {
+    let least = ((length + gap) / (mark + gap)).floor();
+    let gap_of = |marks: f32| (length - marks * mark) / (marks - 1.0);
+    let (wide, tight) = (gap_of(least), gap_of(least + 1.0));
+    let best = if least < 2.0 {
+        gap
+    } else if tight <= 0.0 || (wide - gap).abs() < (tight - gap).abs() {
+        wide
+    } else {
+        tight
     };
-    path.move_to(point(0, 0.0));
-    for i in 1..=count {
-        path.line_to(point(i, 0.0));
+    (mark, (mark + best).max(length / MAX_REPEATS))
+}
+
+struct Wave {
+    thickness: f32,
+    period: f32,
+    height: f32,
+}
+
+impl Wave {
+    /// The proportions browsers use: whole pixel periods that grow with the thickness.
+    fn new(thickness: f32) -> Self {
+        let control = 0.5 + (3.0 * thickness + 0.5).round();
+        Self {
+            thickness,
+            period: 1.0 + 2.0 * (2.0 * thickness + 0.5).round(),
+            // The highest point of a cubic with both control points at this distance.
+            height: control * 0.288_675,
+        }
     }
-    for i in (0..=count).rev() {
-        path.line_to(point(i, 1.0));
+
+    /// Adds the band between two parallel curves, both on the normals of the wave,
+    /// with straight ends.
+    fn add(&self, path: &mut Path, start: f32, range: Range<f32>, y: f32) {
+        let period = self.period.max((range.end - range.start) / MAX_REPEATS);
+        let count = ((range.end - range.start) / (period / 12.0))
+            .ceil()
+            .max(1.0) as u32;
+        let turn = std::f32::consts::TAU / period;
+        let point = |i, side: f32| {
+            let x = range.start + (range.end - range.start) * i as f32 / count as f32;
+            let (sin, cos) = ((x - start) * turn).sin_cos();
+            let slope = self.height * turn * cos;
+            let out = side * self.thickness * 0.5 / (1.0 + slope * slope).sqrt();
+            let x = (x - slope * out).clamp(range.start, range.end);
+            Point::new(x, y + self.height * sin + out)
+        };
+        path.move_to(point(0, -1.0));
+        for i in 1..=count {
+            path.line_to(point(i, -1.0));
+        }
+        for i in (0..=count).rev() {
+            path.line_to(point(i, 1.0));
+        }
+        path.close();
     }
-    path.close();
 }
 
 pub(crate) struct DecorationSource<'a> {
@@ -258,6 +320,10 @@ pub(crate) struct DecorationSource<'a> {
     pub cuts: &'a Cuts,
     pub map: &'a BoxMap,
     pub scale: f32,
+    /// Font size of the paragraph in physical pixels.
+    pub size: f32,
+    /// Ascent of the paragraph's font in physical pixels.
+    pub ascent: f32,
 }
 
 impl DecorationSource<'_> {
@@ -272,13 +338,11 @@ impl DecorationSource<'_> {
         let m = line.metrics();
         let mut x = m.offset + m.inline_min_coord;
         for run in line.runs() {
-            let metrics = run.font_metrics();
-            let size = run.font_size();
             let baselines: Vec<_> = line
                 .items()
                 .filter_map(|item| match item {
                     parley::PositionedLayoutItem::GlyphRun(g) if g.run().index() == run.index() => {
-                        Some((g.style_index(), g.baseline()))
+                        Some((g.style_index(), (g.baseline(), g.span_metrics().ascent)))
                     }
                     _ => None,
                 })
@@ -303,9 +367,11 @@ impl DecorationSource<'_> {
                 }
                 let span = self.source.style_at_ref(full_index);
                 let mut specs = self.base.map_or([None; 3], TextOptions::decorations);
+                let mut own = [false; 3];
                 if let Some(span) = span {
                     for (n, flag) in [(0, span.underline), (2, span.strikethrough)] {
                         if let Some(on) = flag {
+                            own[n] = true;
                             specs[n] = Some(if on {
                                 TextDecoration::default()
                             } else {
@@ -314,16 +380,18 @@ impl DecorationSource<'_> {
                         }
                     }
                     if let Some(options) = &span.options {
-                        for (base, local) in specs.iter_mut().zip(options.decorations()) {
-                            *base = local.or(*base);
+                        for (n, local) in options.decorations().into_iter().enumerate() {
+                            own[n] |= local.is_some();
+                            specs[n] = local.or(specs[n]);
                         }
                     }
                 }
                 let ink = cluster.style().brush;
-                let baseline = baselines
+                let (baseline, ascent) = baselines
                     .iter()
                     .find(|(i, _)| *i == cluster.style_index())
-                    .map_or(m.baseline, |(_, baseline)| *baseline);
+                    .map_or((m.baseline, self.ascent), |(_, place)| *place);
+                let raised = self.base.is_some_and(|o| o.baseline.is_some());
                 for (n, (spec, kind)) in specs
                     .into_iter()
                     .zip([Kind::Underline, Kind::Overline, Kind::Strikethrough])
@@ -332,10 +400,23 @@ impl DecorationSource<'_> {
                     let Some(spec) = spec.filter(|s| s.style != DecorationStyle::None) else {
                         continue;
                     };
-                    let (offset, thickness) = match n {
-                        0 => (-metrics.underline_offset, metrics.underline_size),
-                        1 => (-metrics.ascent, metrics.underline_size),
-                        _ => (-metrics.strikethrough_offset, metrics.strikethrough_size),
+                    // A line that belongs to the paragraph runs straight on past larger, smaller
+                    // and raised spans. Its place comes from the text size as in browsers, since
+                    // the values in font files vary and some fonts have none.
+                    let (baseline, ascent, size) = if own[n] || raised {
+                        (baseline, ascent, run.font_size())
+                    } else {
+                        (m.baseline, self.ascent, self.size)
+                    };
+                    let thickness = spec
+                        .thickness
+                        .filter(|v| v.is_finite() && *v > 0.0)
+                        .map_or((size * 0.1).max(1.0), |v| (v * self.scale).round())
+                        .clamp(1.0, 4096.0);
+                    let top = match kind {
+                        Kind::Underline => (thickness * 0.5).ceil(),
+                        Kind::Overline => -ascent - thickness.floor(),
+                        Kind::Strikethrough => -ascent / 3.0 - thickness * 0.5,
                     };
                     let d = Decoration {
                         kind,
@@ -345,20 +426,8 @@ impl DecorationSource<'_> {
                         top: spec
                             .offset
                             .filter(|v| v.is_finite())
-                            .map_or(offset, |v| (v * self.scale).clamp(-1.0e6, 1.0e6)),
-                        thickness: spec
-                            .thickness
-                            .filter(|v| v.is_finite() && *v > 0.0)
-                            .map_or(
-                                if thickness > 0.0 {
-                                    thickness
-                                } else {
-                                    size / 14.0
-                                },
-                                |v| v * self.scale,
-                            )
-                            .round()
-                            .clamp(1.0, 4096.0),
+                            .map_or(top, |v| (v * self.scale).clamp(-1.0e6, 1.0e6)),
+                        thickness: thickness.floor(),
                         group: if spec.color.is_some() {
                             crate::shape::OWN_COLOR
                         } else {
@@ -374,6 +443,8 @@ impl DecorationSource<'_> {
                             && last.group == d.group
                             && last.color == d.color
                             && last.baseline == d.baseline
+                            && last.top == d.top
+                            && last.thickness == d.thickness
                             && (last.x1 - d.x0).abs() < 0.01
                     }) {
                         last.x1 = d.x1;
@@ -475,6 +546,60 @@ mod tests {
         };
         let a = bounds_at(0.0, 0.0);
         let b = bounds_at(11.0, 8.0);
-        assert_eq!(a.translate(Point::new(11.0, 8.0)), b);
+        let a = a.translate(Point::new(11.0, 8.0));
+        for (a, b) in [
+            (a.x, b.x),
+            (a.y, b.y),
+            (a.right(), b.right()),
+            (a.bottom(), b.bottom()),
+        ] {
+            assert!((a - b).abs() < 0.001, "{a} and {b}");
+        }
+    }
+
+    #[test]
+    fn a_line_under_the_paragraph_runs_straight_past_other_sizes() {
+        let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let line = || {
+            Some(Arc::new(TextOptions {
+                underline: Some(TextDecoration::new(DecorationStyle::Solid)),
+                ..Default::default()
+            }))
+        };
+        let large = SpanStyle {
+            size: Some(40.0),
+            ..Default::default()
+        };
+        let raised = SpanStyle {
+            options: Some(Arc::new(TextOptions {
+                baseline: Some(crate::TextBaseline::Superscript),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let rich = RichText::from("one two three")
+            .with_span(4..7, large.clone())
+            .with_span(8..13, raised);
+        let whole = TextStyle {
+            options: line(),
+            ..Default::default()
+        };
+        let mut lines = |rich: &RichText, style: &TextStyle| {
+            let layout = system.layout(rich, style, Constraints::default());
+            let crate::layout::Repr::One(data) = layout.0 else {
+                unreachable!()
+            };
+            let lines = &data.paint.decorations;
+            lines.iter().map(|d| d.thickness).collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&rich, &whole), [1.0]);
+        // A span with a line of its own gets one that fits its size.
+        let own = SpanStyle {
+            options: line(),
+            ..large
+        };
+        let rich = RichText::from("one two").with_span(4..7, own);
+        assert_eq!(lines(&rich, &TextStyle::default()), [4.0]);
     }
 }

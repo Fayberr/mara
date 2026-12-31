@@ -1901,8 +1901,9 @@ let line = rich_text([
 
 Patterns are `Solid`, `Double`, `Dotted`, `Dashed` and `Wavy`. Use `DecorationStyle::None` to turn
 an inherited line off. Offsets are measured downward from the baseline in logical pixels.
-By default the font supplies the line metrics, the decoration takes the text fill, and underlines
-leave gaps around descenders. Use `.skip_ink(false)` for a continuous underline.
+By default a line is a tenth of the text size thick, sits where browsers put it and takes the text
+fill. Underlines leave gaps around descenders; use `.skip_ink(false)` for a continuous one. A line set
+on the whole text runs straight on past larger, smaller or raised spans.
 
 - `.text_baseline(TextBaseline::Shift(px))` raises text for positive values and lowers it for negative
   values. `Superscript` and `Subscript` also reduce the font size. `Normal` restores the baseline.

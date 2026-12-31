@@ -346,7 +346,7 @@ impl Cache {
     }
 
     /// Finds an already broken ellipsis candidate while ignoring decoration paint.
-    /// This scan is only needed after an exact miss on a paragraph using ellipses.
+    /// Goes through all layouts, so it is only for decorated text with an ellipsis.
     pub fn layout_for_repaint(
         &self,
         text: &RichText,
