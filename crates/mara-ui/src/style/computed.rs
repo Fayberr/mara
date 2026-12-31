@@ -78,6 +78,8 @@ pub(crate) struct RarePaint {
     pub ranges: Option<Box<Ranges>>,
     pub scroll: Option<Box<ScrollPaint>>,
     pub decor: Option<Box<Decor>>,
+    hide_backface: bool,
+    isolate: bool,
 }
 
 /// What only some scroll containers and their items say about themselves.
@@ -173,8 +175,6 @@ pub(crate) struct PaintStyle {
     pub z_index: Option<i32>,
     pub scrollbar: bool,
     pub stick_to_end: bool,
-    pub hide_backface: bool,
-    pub isolate: bool,
 }
 
 impl Default for PaintStyle {
@@ -204,8 +204,6 @@ impl Default for PaintStyle {
             z_index: None,
             scrollbar: true,
             stick_to_end: false,
-            hide_backface: false,
-            isolate: false,
         }
     }
 }
@@ -306,6 +304,28 @@ impl PaintStyle {
         extra.added.scale *= scale;
         extra.added.rotate += rotate;
         self.set_extra_transform(extra);
+    }
+
+    pub fn backface_hidden(&self) -> bool {
+        self.rare.as_ref().is_some_and(|r| r.hide_backface)
+    }
+
+    pub fn set_backface_hidden(&mut self, hidden: bool) {
+        if hidden || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).hide_backface = hidden;
+            self.drop_unused_rare();
+        }
+    }
+
+    pub fn isolated(&self) -> bool {
+        self.rare.as_ref().is_some_and(|r| r.isolate)
+    }
+
+    pub fn set_isolated(&mut self, isolated: bool) {
+        if isolated || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).isolate = isolated;
+            self.drop_unused_rare();
+        }
     }
 
     pub fn has_backdrop(&self) -> bool {

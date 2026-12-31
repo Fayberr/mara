@@ -80,12 +80,12 @@ pub(crate) fn node_transform(style: &PaintStyle, rect: Rect) -> (Homography, boo
             .rotate_x(style.rotate_x.to_radians())
             .rotate_y(style.rotate_y.to_radians());
         matrix = matrix * tilt.project_at(camera_offset);
-        back_facing = style.hide_backface && tilt.is_back_facing(camera_offset);
+        back_facing = style.backface_hidden() && tilt.is_back_facing(camera_offset);
     }
     if let Some(transform) = style.transform {
         matrix = matrix * transform.project_at(camera_offset);
         // As with their projections, the two 3D stages are flattened separately.
-        back_facing ^= style.hide_backface && transform.is_back_facing(camera_offset);
+        back_facing ^= style.backface_hidden() && transform.is_back_facing(camera_offset);
     }
     (
         matrix * Homography::from(Affine::translate(-origin.x, -origin.y)),

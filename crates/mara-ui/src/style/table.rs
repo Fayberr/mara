@@ -769,7 +769,7 @@ style_table! {
     Blend: val blend / blend_rx BlendMode => |s, v| s.paint.blend = v;
     /// Gives descendants a transparent group to blend into before the group
     /// itself is composited over what is behind it.
-    Isolate: val isolate / isolate_rx bool => |s, v| s.paint.isolate = v;
+    Isolate: val isolate / isolate_rx bool => |s, v| s.paint.set_isolated(v);
     /// Filters on the element and its children.
     Filter: into filter / filter_rx Filters => |s, v| s.paint.filters = v;
     /// Filters on what is behind the element.
@@ -812,7 +812,7 @@ style_table! {
     PerspectiveOrigin: pair perspective_origin / perspective_origin_rx (f32, f32) => |s, v| s.paint.set_perspective_origin(v);
     /// Hides the element and its contents from drawing and pointer hits when
     /// its 3D transform turns their front away from the viewer.
-    BackfaceHidden: val backface_hidden / backface_hidden_rx bool => |s, v| s.paint.hide_backface = v;
+    BackfaceHidden: val backface_hidden / backface_hidden_rx bool => |s, v| s.paint.set_backface_hidden(v);
     /// A 3D transform applied to points before the other transform setters. A new matrix
     /// takes effect at once; use `rotate_x`, `rotate_y` and `perspective` for
     /// tilts that transitions can animate.

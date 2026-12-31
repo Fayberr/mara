@@ -50,7 +50,7 @@ pub(crate) fn filters_reach(filters: &[Filter]) -> f32 {
 /// A hidden element has no backdrop effect, but still groups its children.
 pub(crate) fn needs_layer(style: &PaintStyle, backdrop: bool) -> bool {
     style.opacity < 1.0
-        || style.isolate
+        || style.isolated()
         || style.blend != mara_scene::BlendMode::Normal
         || !style.filters.0.is_empty()
         || backdrop
@@ -63,7 +63,7 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
     let mut layer = Layer::new(Rect::ZERO);
     layer.opacity = style.opacity;
     layer.blend = style.blend;
-    layer.isolated = style.isolate;
+    layer.isolated = style.isolated();
     layer.filters = style.filters.0.iter().map(|&f| scaled(f, s)).collect();
     if has_backdrop {
         let mut backdrop = Backdrop::new(Shape::new(
