@@ -6,7 +6,7 @@
 //! is painted.
 
 use crate::element::{BoxLayout, Element, IntoElement, Kind};
-use crate::layout::LayoutTree;
+use crate::layout::{LayoutTree, content_size};
 use crate::tree::{MountCx, NodeId, NodeKind, NodeUpdate, Slot, Tree};
 use crate::views::fragment;
 use mara_reactive::{Memo, Scope, Signal, with_owner};
@@ -185,9 +185,9 @@ impl Tree {
             };
             let (_, height) = kind.held();
             let size = Size::new(
-                node.layout.content_box_width().max(0.0),
+                content_size(&node.layout).width,
                 match height {
-                    true => node.layout.content_box_height().max(0.0),
+                    true => content_size(&node.layout).height,
                     false => 0.0,
                 },
             );

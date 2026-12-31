@@ -91,11 +91,12 @@ pub(crate) fn margins(node: &Node) -> Insets {
 /// its content, not only the part in view.
 pub(crate) fn content_box(node: &Node, origin: Point) -> Rect {
     let l = &node.layout;
+    let frame = crate::layout::frame(l);
     Rect::from_ltrb(
-        origin.x + l.border.left + l.padding.left,
-        origin.y + l.border.top + l.padding.top,
-        origin.x + l.size.width - l.border.right - l.padding.right + node.scroll_max.x,
-        origin.y + l.size.height - l.border.bottom - l.padding.bottom + node.scroll_max.y,
+        origin.x + frame.left + l.padding.left,
+        origin.y + frame.top + l.padding.top,
+        origin.x + l.size.width - frame.right - l.padding.right + node.scroll_max.x,
+        origin.y + l.size.height - frame.bottom - l.padding.bottom + node.scroll_max.y,
     )
 }
 

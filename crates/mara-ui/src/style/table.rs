@@ -9,7 +9,7 @@ use super::computed::Computed;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
-use crate::scroll::{Snap, SnapAlign};
+use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Sizing;
 use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
@@ -315,6 +315,7 @@ fn calculated(style: &mut Computed, property: usize, value: Sizing) {
 }
 
 /// Helper aliases so `style_table!` can match `$ty:tt`.
+type SharedBar = Rc<ScrollbarStyle>;
 type OptSnap = Option<Snap>;
 type OptSnapAlign = Option<SnapAlign>;
 type OptSelection = Option<(usize, usize)>;
@@ -441,8 +442,23 @@ style_table! {
     OverflowX: val overflow_x / overflow_x_rx Overflow => |s, v| s.layout.overflow.x = v.taffy();
     /// Vertical overflow.
     OverflowY: val overflow_y / overflow_y_rx Overflow => |s, v| s.layout.overflow.y = v.taffy();
-    /// Whether a scroll container draws scrollbars. They appear over the content.
-    Scrollbar: val scrollbar / scrollbar_rx bool => |s, v| s.paint.scrollbar = v;
+    /// Whether a scroll container draws scrollbars. They appear over the content,
+    /// unless [`scrollbar_gutter`](Self::scrollbar_gutter) keeps room for them.
+    Scrollbar: val scrollbar / scrollbar_rx bool => |s, v| { s.paint.scrollbar = v; s.keep_scrollbar_room() };
+    /// How the scrollbars look and when they show, see [`ScrollbarStyle`].
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let log = column()
+    ///     .height(200.0)
+    ///     .overflow_y(Overflow::Scroll)
+    ///     .scrollbar_style(ScrollbarStyle::new().thickness(4.0).always(true));
+    /// ```
+    ScrollbarStyle: into scrollbar_style / scrollbar_style_rx SharedBar => |s, v| s.set_scrollbar_style(v);
+    /// Keeps room beside the content for the scrollbars, so that they never lie
+    /// over it. The room is there whether or not there is anything to scroll, so
+    /// nothing moves when content grows. It belongs to the axes that scroll.
+    ScrollbarGutter: val scrollbar_gutter / scrollbar_gutter_rx bool => |s, v| { s.paint.scrollbar_gutter = v; s.keep_scrollbar_room() };
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;

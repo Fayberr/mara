@@ -164,10 +164,10 @@ impl Tree {
         let node = self.nodes.get(id)?;
         let l = &node.layout;
         let overflow = node.computed.layout.overflow;
-        let max = node.scroll_max;
+        let (max, size) = (node.scroll_max, crate::layout::content_size(l));
         Some(View {
             lead: Point::new(l.border.left + l.padding.left, l.border.top + l.padding.top),
-            size: Point::new(l.content_box_width(), l.content_box_height()),
+            size: Point::new(size.width, size.height),
             max,
             axes: (
                 overflow.x == Overflow::Scroll && max.x > SAME,

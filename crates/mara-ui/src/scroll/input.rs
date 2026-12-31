@@ -5,7 +5,7 @@ use super::bar::{self, BarPart};
 use super::state::Drag;
 use crate::tree::NodeId;
 use crate::ui::Ui;
-use mara_types::{Insets, Key, KeyEvent, Point, PointerId, Rect, Size};
+use mara_types::{Key, KeyEvent, Point, PointerId, Rect};
 use taffy::style::Overflow;
 
 /// How far an arrow key moves.
@@ -76,16 +76,7 @@ impl Ui {
 
     /// Where the pointer is along a container, in its own coordinates.
     fn bar_of(&self, id: NodeId, vertical: bool) -> Option<bar::Bar> {
-        let node = self.tree.nodes.get(id)?;
-        let l = &node.layout;
-        bar::bar(
-            vertical,
-            Size::new(l.size.width, l.size.height),
-            Insets::new(l.border.top, l.border.right, l.border.bottom, l.border.left),
-            node.scroll,
-            node.scroll_max,
-            true,
-        )
+        bar::bar(self.tree.nodes.get(id)?, vertical, true)
     }
 
     /// A press on a scrollbar. Returns whether it was one.
@@ -314,8 +305,7 @@ impl Ui {
             let Some(node) = self.tree.nodes.get(container) else {
                 continue;
             };
-            let b = node.layout.border;
-            let view = around.inset(Insets::new(b.top, b.right, b.bottom, b.left));
+            let view = around.inset(crate::layout::frame(&node.layout));
             let rect = rect.translate(Point::new(-shift.x, -shift.y));
             let need = |start: f32, end: f32, from: f32, to: f32| {
                 let by = if start < from {

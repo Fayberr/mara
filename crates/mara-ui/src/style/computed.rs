@@ -5,7 +5,7 @@ use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
 use crate::layout::Ranges;
-use crate::scroll::{Snap, SnapAlign};
+use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Held;
 use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
@@ -71,6 +71,7 @@ pub(crate) struct RarePaint {
     pub added: Option<Added>,
     /// Sizes held between two others, which the layout style has no room for.
     pub ranges: Option<Box<Ranges>>,
+    pub scrollbar: Option<Rc<ScrollbarStyle>>,
 }
 
 /// What the `add_*` setters have put on top of the element's own transform.
@@ -120,6 +121,8 @@ pub(crate) struct PaintStyle {
     pub origin: (f32, f32),
     pub z_index: Option<i32>,
     pub scrollbar: bool,
+    /// Room is kept free for the scrollbars.
+    pub scrollbar_gutter: bool,
     pub stick_to_end: bool,
     pub snap: Option<Snap>,
     pub snap_to: Option<SnapAlign>,
@@ -151,9 +154,29 @@ impl Default for PaintStyle {
             origin: (0.5, 0.5),
             z_index: None,
             scrollbar: true,
+            scrollbar_gutter: false,
             stick_to_end: false,
             snap: None,
             snap_to: None,
+        }
+    }
+}
+
+impl Computed {
+    pub fn set_scrollbar_style(&mut self, style: Rc<ScrollbarStyle>) {
+        self.paint.rare.get_or_insert_with(Box::default).scrollbar = Some(style);
+        self.keep_scrollbar_room();
+    }
+
+    /// Tells layout how much room to leave beside the content.
+    pub fn keep_scrollbar_room(&mut self) {
+        let paint = &self.paint;
+        let room = match paint.scrollbar && paint.scrollbar_gutter {
+            true => paint.scrollbar_style().room(),
+            false => 0.0,
+        };
+        if self.layout.scrollbar_width != room {
+            self.layout.scrollbar_width = room;
         }
     }
 }
@@ -202,6 +225,11 @@ impl PaintStyle {
 
     pub fn sticky(&self) -> Option<Sticky> {
         self.rare.as_ref().and_then(|r| r.sticky)
+    }
+
+    pub fn scrollbar_style(&self) -> &ScrollbarStyle {
+        let own = self.rare.as_ref().and_then(|r| r.scrollbar.as_deref());
+        own.unwrap_or(&ScrollbarStyle::DEFAULT)
     }
 
     /// The ranges of the width, the height and their bounds.

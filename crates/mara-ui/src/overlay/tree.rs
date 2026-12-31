@@ -9,7 +9,7 @@ use crate::sticky;
 use crate::style::{StateKind, StateStyle, Styled};
 use crate::tree::{Node, NodeId, NodeKind, Slot, Tree};
 use mara_reactive::{Scope, Signal};
-use mara_types::{Affine, Homography, Insets, Point, Rect, Size};
+use mara_types::{Affine, Homography, Point, Rect, Size};
 
 pub(crate) struct OpenOverlay {
     /// The same for every opening of one overlay, so reopening turns its exit around.
@@ -251,7 +251,7 @@ impl Tree {
             if overflow.x != taffy::style::Overflow::Visible
                 || overflow.y != taffy::style::Overflow::Visible
             {
-                let border = node.layout.border;
+                let border = crate::layout::frame(&node.layout);
                 let inner = Rect::new(
                     here.x + border.left,
                     here.y + border.top,
@@ -570,8 +570,7 @@ impl Placing {
         }
         self.origin = Point::new(here.x - node.scroll.x, here.y - node.scroll.y);
         if sticky::scrolls(node) {
-            let b = node.layout.border;
-            self.view = Some(here.inset(Insets::new(b.top, b.right, b.bottom, b.left)));
+            self.view = Some(here.inset(crate::layout::frame(&node.layout)));
         }
         self.content = (self.view.is_some() && !matches!(node.kind, NodeKind::VirtualList(_)))
             .then(|| sticky::content_box(node, self.origin));

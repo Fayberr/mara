@@ -12,6 +12,7 @@ mod moved_brush;
 mod ops;
 mod popup;
 mod ramp;
+mod scrollbars;
 mod sticky;
 mod text;
 mod video;
@@ -24,7 +25,7 @@ pub(crate) use layers::transform_path;
 
 use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
-use crate::scroll::{self, bar::BarPart};
+use crate::scroll::bar::BarPart;
 use crate::style::Background;
 use crate::text::TextSystem;
 use crate::tree::{NodeId, Tree};
@@ -286,84 +287,6 @@ impl Walker<'_> {
         popups
     }
 
-    /// The overlay scrollbars of a scroll container, above its content.
-    fn scrollbars(&mut self, id: NodeId, (rect, unscrolled): (Rect, Rect), place: Place) {
-        let Some(node) = self.tree.nodes.get(id) else {
-            return;
-        };
-        let Some(scroller) = &node.scroller else {
-            return;
-        };
-        if scroller.alpha <= 0.0 || !node.computed.paint.scrollbar {
-            return;
-        }
-        let l = &node.layout;
-        let border = Insets::new(l.border.top, l.border.right, l.border.bottom, l.border.left);
-        let overflow = node.computed.layout.overflow;
-        let (alpha, color) = (scroller.alpha, node.inherited.text.color);
-        let hittable = node.inherited.pointer_events;
-        let axes = [
-            (
-                true,
-                overflow.y == Overflow::Scroll,
-                scroller.hover_vertical,
-            ),
-            (
-                false,
-                overflow.x == Overflow::Scroll,
-                scroller.hover_horizontal,
-            ),
-        ];
-        let bars: Vec<(scroll::bar::Bar, bool)> = axes
-            .into_iter()
-            .filter(|&(_, scrolls, _)| scrolls)
-            .filter_map(|(vertical, _, hovered)| {
-                let held = hovered || scroller.drag.is_some_and(|d| d.vertical == vertical);
-                scroll::bar::bar(
-                    vertical,
-                    rect.size(),
-                    border,
-                    node.scroll,
-                    node.scroll_max,
-                    held,
-                )
-                .map(|bar| (bar, held))
-            })
-            .collect();
-        for (bar, held) in bars {
-            let thumb = self.snap(bar.thumb.translate(unscrolled.origin()), place.shift);
-            let strength = if held { 0.55 } else { 0.35 };
-            let mut op = RectOp::new(
-                Shape::rounded(thumb, thumb.width.min(thumb.height) * 0.5),
-                color.with_alpha(color.a * strength * alpha),
-            );
-            op.transform = physical_affine(place.affine, self.scale, !place.moving);
-            self.ops.push(Op::Rect(op));
-            self.add(
-                place
-                    .affine
-                    .transform_rect(bar.thumb.translate(rect.origin())),
-            );
-            let Some(inverse) = place.hit.inverse().filter(|_| hittable) else {
-                continue;
-            };
-            let vertical = bar.vertical;
-            for (area, part) in [
-                (bar.track, BarPart::Track { vertical }),
-                (bar.thumb, BarPart::Thumb { vertical }),
-            ] {
-                self.display.items.push(HitItem {
-                    node: id,
-                    shape: Shape::rect(area.translate(rect.origin())),
-                    forward: place.hit,
-                    inverse,
-                    clip: place.clip,
-                    part: Some(part),
-                });
-            }
-        }
-    }
-
     /// Snaps a box given before scrolling to device pixels.
     fn snap(&self, unscrolled: Rect, shift: Point) -> Rect {
         geom::snap_rect(unscrolled, self.scale).translate(Point::new(-shift.x, -shift.y))
@@ -473,6 +396,37 @@ impl Walker<'_> {
                 None => self.node(id, place, raised, clips),
             },
         }
+    }
+
+    /// Opens a clip around the content of a box, for painting and for hits.
+    fn cut(
+        &mut self,
+        shape: PaddingClip,
+        border: Insets,
+        outer: (Rect, Point),
+        place: Place,
+        inside: &mut Place,
+        clips: &mut Vec<PendingClip>,
+    ) -> (usize, Rect) {
+        if let Some(inverse) = place.hit.inverse() {
+            self.display.clips.push(HitClip {
+                geom: HitClipGeom::Shape(Shape::new(shape.rect, shape.radii, shape.smoothing)),
+                inverse,
+                parent: inside.clip,
+            });
+            inside.clip = Some(self.display.clips.len() as u32 - 1);
+        }
+        let area = place.affine.transform_rect(shape.rect);
+        inside.cull = inside.cull.intersect(area).unwrap_or(Rect::ZERO);
+        let layer = shape.layer(place.affine, border, outer, self.scale, !place.moving);
+        clips.push(PendingClip {
+            shape,
+            affine: place.affine,
+            border,
+            outer,
+            moving: place.moving,
+        });
+        (self.open(layer), area)
     }
 
     fn close_clip(&mut self, at: usize, area: Rect) {
@@ -734,8 +688,20 @@ impl Walker<'_> {
             layout.border.bottom,
             layout.border.left,
         );
-        let clip_shape =
-            clip_children.then(|| PaddingClip::padding_box(rect, border, &node.computed.paint));
+        // The view: inside the room kept for scrollbars too.
+        let frame = crate::layout::frame(&layout);
+        let kept = frame != border;
+        let clip_shape = clip_children.then(|| {
+            let mut clip = PaddingClip::padding_box(rect, frame, &node.computed.paint);
+            if kept {
+                clip.radii = Corners::ZERO;
+            }
+            clip
+        });
+        // The corners are those of the whole box, so they are cut on their own.
+        let corners = (clip_children && kept)
+            .then(|| PaddingClip::padding_box(rect, border, &node.computed.paint))
+            .filter(|clip| clip.radii != Corners::ZERO);
         let layer_start = layer.map(|layer| self.open(layer));
         let videos_start = self.videos.len();
         let saved_clip = place.clip;
@@ -774,7 +740,7 @@ impl Walker<'_> {
             && !layered
             && !has_own_clip
             && clip_shape.is_some()
-            && border == Insets::ZERO
+            && frame == Insets::ZERO
             && radius != Corners::ZERO
             && !self
                 .tree
@@ -940,21 +906,15 @@ impl Walker<'_> {
             // Cutting off and scrolling is what makes a scroll container.
             let (above, held) = (self.view, self.held.len());
             if clipping && self.tree.sticky {
-                self.view = Some(sticky::view(unscrolled, border, place.shift, s));
+                self.view = Some(sticky::view(unscrolled, frame, place.shift, s));
             }
-            let across = (
-                unscrolled.x + border.left,
-                unscrolled.right() - border.right,
-            );
-            let down = (
-                unscrolled.y + border.top,
-                unscrolled.bottom() - border.bottom,
-            );
+            let across = (unscrolled.x + frame.left, unscrolled.right() - frame.right);
+            let down = (unscrolled.y + frame.top, unscrolled.bottom() - frame.bottom);
             inside.shift = Point::new(
                 place.shift.x + scrolled(across, scroll.x, scroll_max.x, s),
                 place.shift.y + scrolled(down, scroll.y, scroll_max.y, s),
             );
-            let mut clip_start = None;
+            let (mut clip_start, mut corner_start) = (None, None);
             if let Some((at, area, shape, outer)) = early_clip {
                 if let Some(inverse) = place.hit.inverse() {
                     self.display.clips.push(HitClip {
@@ -978,30 +938,12 @@ impl Walker<'_> {
                     moving: place.moving,
                 });
             } else if let Some(shape) = clip_shape {
-                if let Some(inverse) = place.hit.inverse() {
-                    self.display.clips.push(HitClip {
-                        geom: HitClipGeom::Shape(Shape::new(
-                            shape.rect,
-                            shape.radii,
-                            shape.smoothing,
-                        )),
-                        inverse,
-                        parent: place.clip,
-                    });
-                    inside.clip = Some(self.display.clips.len() as u32 - 1);
-                }
-                let area = place.affine.transform_rect(shape.rect);
-                inside.cull = place.cull.intersect(area).unwrap_or(Rect::ZERO);
                 let outer = (unscrolled, place.shift);
-                let layer = shape.layer(place.affine, border, outer, s, !place.moving);
-                clip_start = Some((self.open(layer), area));
-                clips.push(PendingClip {
-                    shape,
-                    affine: place.affine,
-                    border,
-                    outer,
-                    moving: place.moving,
-                });
+                if let Some(corners) = corners {
+                    corner_start =
+                        Some(self.cut(corners, border, outer, place, &mut inside, clips));
+                }
+                clip_start = Some(self.cut(shape, frame, outer, place, &mut inside, clips));
             }
             // The window is a context too, so nothing can sink below it.
             let below = if let Some((surface, from, to, len, ref indices)) = inline_selection {
@@ -1044,7 +986,7 @@ impl Walker<'_> {
             if !clip_children && !has_own_clip {
                 covered = covered.zip(below).map(|(a, b)| a.union(b));
             }
-            if let Some((at, area)) = clip_start {
+            for (at, area) in [clip_start, corner_start].into_iter().flatten() {
                 self.close_clip(at, area);
                 clips.pop();
             }
@@ -1058,7 +1000,7 @@ impl Walker<'_> {
         }
 
         if visible && clipping {
-            self.scrollbars(id, (rect, unscrolled), place);
+            self.scrollbars(id, unscrolled, rect, place);
         }
 
         place.clip = saved_clip;

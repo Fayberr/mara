@@ -15,6 +15,48 @@ pub const CASES: &[Case] = &[
   <div style="left:140px;top:100px;width:100px;height:68px;background:#55834d"></div>
 </div></div>
 "#).scale(1.25).prepare(scroll_diagonal),
+    case("scroll-bar-look", bar_look, r#"
+<style>
+  .view { position:relative; flex:none; overflow:hidden } .view > * { position:absolute }
+</style>
+<div style="margin:12px;display:flex;gap:12px">
+  <div class="view" style="width:102px;height:102px;border:1px solid #202632">
+    <div style="left:0;top:-90px;width:60px;height:120px;background:#b74546"></div>
+    <div style="left:60px;top:30px;width:130px;height:70px;background:#2f6091"></div>
+    <div style="right:0;top:0;width:10px;height:100px;background:#d7deea"></div>
+    <div style="left:0;bottom:0;width:90px;height:10px;background:#d7deea"></div>
+    <div style="right:2px;top:45px;width:6px;height:43px;background:#78629c"></div>
+    <div style="left:2px;bottom:2px;width:43px;height:6px;background:#78629c"></div>
+  </div>
+  <div class="view" style="width:72px;height:120px;border-radius:12px;background:#ebeff2">
+    <div style="left:0;top:0;width:62px;height:40px;background:#e6ecdb"></div>
+    <div style="left:0;top:40px;width:62px;height:60px;background:#dbe7f1"></div>
+    <div style="left:0;top:100px;width:62px;height:140px;background:#f2e5df"></div>
+    <div style="right:3px;top:3px;width:4px;height:57px;border-radius:2px;background:#55834d"></div>
+  </div>
+</div>
+"#).prepare(scroll_bar_down),
+    case("scroll-bar-look-125", bar_look, r#"
+<style>
+  .view { position:relative; flex:none; overflow:hidden } .view > * { position:absolute }
+</style>
+<div style="margin:12px;display:flex;gap:12px">
+  <div class="view" style="width:102px;height:102px;border:1px solid #202632">
+    <div style="left:0;top:-90px;width:60px;height:120px;background:#b74546"></div>
+    <div style="left:60px;top:30px;width:130px;height:70px;background:#2f6091"></div>
+    <div style="right:0;top:0;width:10px;height:100px;background:#d7deea"></div>
+    <div style="left:0;bottom:0;width:90px;height:10px;background:#d7deea"></div>
+    <div style="right:2px;top:45px;width:6px;height:43px;background:#78629c"></div>
+    <div style="left:2px;bottom:2px;width:43px;height:6px;background:#78629c"></div>
+  </div>
+  <div class="view" style="width:72px;height:120px;border-radius:12px;background:#ebeff2">
+    <div style="left:0;top:0;width:62px;height:40px;background:#e6ecdb"></div>
+    <div style="left:0;top:40px;width:62px;height:60px;background:#dbe7f1"></div>
+    <div style="left:0;top:100px;width:62px;height:140px;background:#f2e5df"></div>
+    <div style="right:3px;top:3px;width:4px;height:57px;border-radius:2px;background:#55834d"></div>
+  </div>
+</div>
+"#).scale(1.25).prepare(scroll_bar_down),
     case("scroll-linked-effects", effects, r#"
 <style>
   .scene { position:relative; margin:12px; width:192px; height:120px; background:#e9e9ef }
@@ -416,6 +458,59 @@ fn update_long_list(app: &mut TestApp) {
     app.scroll(test_id("virtual-entries"), -8.0);
     app.click(test_id("grow-above"));
     app.click(test_id("append"));
+    app.settle();
+}
+
+/// Square bars over the content of one box, a round one beside that of the other.
+fn bar_look(_: Scope) -> Element {
+    row()
+        .padding(12.0)
+        .gap(12.0)
+        .align(Align::Start)
+        .child(
+            column()
+                .width(102.0)
+                .height(102.0)
+                .border(1.0, Color::hex(0x202632))
+                .overflow(Overflow::Scroll)
+                .scrollbar_style(
+                    ScrollbarStyle::new()
+                        .thickness(6.0)
+                        .radius(0.0)
+                        .color(Color::hex(0x78629c))
+                        .track(Color::hex(0xd7deea))
+                        .always(true),
+                )
+                .test_id("square")
+                .child(tile(60.0, 120.0, 0xb74546).shrink(0.0))
+                .child(tile(130.0, 70.0, 0x2f6091).margin_left(60.0).shrink(0.0)),
+        )
+        .child(
+            column()
+                .width(72.0)
+                .height(120.0)
+                .radius(12.0)
+                .bg(Color::hex(0xebeff2))
+                .overflow_y(Overflow::Scroll)
+                .scrollbar_style(
+                    ScrollbarStyle::new()
+                        .thickness(4.0)
+                        .inset(3.0)
+                        .color(Color::hex(0x55834d))
+                        .always(true),
+                )
+                .scrollbar_gutter(true)
+                .children(
+                    [(40.0, 0xe6ecdb), (60.0, 0xdbe7f1), (140.0, 0xf2e5df)].map(
+                        |(height, fill)| row().height(height).shrink(0.0).bg(Color::hex(fill)),
+                    ),
+                ),
+        )
+}
+
+fn scroll_bar_down(app: &mut TestApp) {
+    app.scroll(test_id("square"), -1000.0);
+    app.move_to(220.0, 150.0);
     app.settle();
 }
 

@@ -401,6 +401,27 @@ pub(crate) fn edges(style: &taffy::Style, parent_width: Option<f32>) -> (Sides, 
     )
 }
 
+/// What lies around the view of a box: its border, and the room kept free for
+/// scrollbars.
+pub(crate) fn frame(layout: &taffy::Layout) -> mara_types::Insets {
+    let (border, bars) = (layout.border, layout.scrollbar_size);
+    mara_types::Insets::new(
+        border.top,
+        border.right + bars.width,
+        border.bottom + bars.height,
+        border.left,
+    )
+}
+
+/// The size of the content box, without the room kept free for scrollbars.
+pub(crate) fn content_size(layout: &taffy::Layout) -> Size {
+    let bars = layout.scrollbar_size;
+    Size::new(
+        (layout.content_box_width() - bars.width).max(0.0),
+        (layout.content_box_height() - bars.height).max(0.0),
+    )
+}
+
 /// The size of a video nothing sizes, in logical pixels.
 const VIDEO_SIZE: Size = Size::new(320.0, 180.0);
 

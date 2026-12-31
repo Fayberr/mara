@@ -890,6 +890,57 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** `Snap::Always` with content that no item covers, such as a long text under the last item. Nothing rests there, so nobody can read it. Make it an item too, or use `Snap::Near`.
 
+### Scrollbars with their own look
+
+Scrollbars lie over the content and show while it scrolls or the pointer is at the edge. `scrollbar_style` changes how they look and when they show, and `scrollbar_gutter(true)` gives them room of their own beside the content:
+
+```rust
+//! A list whose scrollbar has its own look and its own room.
+
+use mara::prelude::*;
+
+pub fn view(_cx: Scope) -> Element {
+    let bar = ScrollbarStyle::new()
+        .thickness(6.0)
+        .hover_thickness(8.0)
+        .inset(3.0)
+        .color(Color::hex(0x94a3b8))
+        .hover_color(Color::hex(0x475569))
+        .track(Color::hex(0xf1f5f9))
+        .always(true);
+    column().full().padding(16.0).child(
+        column()
+            .grow(1.0)
+            .min_height(0.0)
+            .border(1.0, Color::hex(0xcbd5e1))
+            .radius(10.0)
+            .overflow_y(Overflow::Scroll)
+            .scrollbar_style(bar)
+            // Rows end where the scrollbar begins.
+            .scrollbar_gutter(true)
+            .children((1..=40).map(|n| {
+                row()
+                    .shrink(0.0)
+                    .padding((6.0, 12.0))
+                    .justify(Justify::SpaceBetween)
+                    .child(format!("Measurement {n}"))
+                    .child(format!("{} ms", 10 + n * 7 % 23))
+            })),
+    )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Scrollbar").size(320.0, 260.0), view)
+        .run()
+}
+```
+
+- Everything in a `ScrollbarStyle` is optional: `thickness`, `hover_thickness`, `inset` (the distance from the edge), `radius`, `min_length`, `color`, `hover_color`, `track` and `always`. Without a color the thumb takes the text color, mostly clear.
+- The room is as wide as the thicker thumb with its `inset` on both sides. It is there even when nothing has to scroll, so the content does not move once it does.
+- Where a container scrolls both ways, both bars get room, and they do not meet in the corner.
+- `scrollbar(false)` draws none and keeps no room. For a thumb with a picture or text in it, use that and draw your own from `ScrollHandle::info`.
+
 ### Sticky elements
 
 `sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.

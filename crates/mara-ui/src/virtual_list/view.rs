@@ -95,8 +95,9 @@ pub(crate) struct Window {
 
 impl Window {
     pub fn of(layout: &taffy::Layout) -> Self {
+        let frame = crate::layout::frame(layout);
         Self {
-            height: layout.size.height - layout.border.top - layout.border.bottom,
+            height: layout.size.height - frame.top - frame.bottom,
             border_top: layout.border.top,
             padding_top: layout.padding.top,
             padding_bottom: layout.padding.bottom,

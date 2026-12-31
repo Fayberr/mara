@@ -111,6 +111,12 @@ fn snap_borders(kind: &NodeKind, computed: &mut Computed, scale: f32) {
     if border != given {
         computed.layout.border = border;
     }
+    // So that the content ends where the room for a scrollbar starts.
+    let given = computed.layout.scrollbar_width;
+    let kept = (given * scale).round() / scale;
+    if kept != given {
+        computed.layout.scrollbar_width = kept;
+    }
     // A divider's own thickness is a line like any border.
     if matches!(kind, NodeKind::Divider) {
         let given = computed.layout.min_size;

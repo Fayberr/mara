@@ -3,7 +3,7 @@
 use super::{Command, ScrollHandle, ScrollInfo};
 use crate::anim::{Motion, Running, Spring, Timing};
 use crate::tree::{NodeId, Tree};
-use mara_types::{Point, Size};
+use mara_types::{Point, Rect};
 use std::time::{Duration, Instant};
 
 /// A scrollbar stays this long after the last movement, then fades.
@@ -231,6 +231,12 @@ impl Tree {
             if matches!(scroller.activity, Activity::Pending) {
                 scroller.activity = Activity::At(now);
             }
+            if node.computed.paint.scrollbar_style().always {
+                // Nothing to fade, so nothing to wake up for.
+                scroller.activity = Activity::Never;
+                scroller.alpha = 1.0;
+                continue;
+            }
             let alpha = scroller.alpha_at(now);
             if alpha != scroller.alpha {
                 scroller.alpha = alpha;
@@ -275,10 +281,9 @@ impl Tree {
             let info = ScrollInfo {
                 offset,
                 max,
-                viewport: Size::new(
-                    layout.size.width - layout.border.left - layout.border.right,
-                    layout.size.height - layout.border.top - layout.border.bottom,
-                ),
+                viewport: Rect::new(0.0, 0.0, layout.size.width, layout.size.height)
+                    .inset(crate::layout::frame(&layout))
+                    .size(),
             };
             if scroller.reported != Some(info) {
                 scroller.reported = Some(info);

@@ -36,7 +36,15 @@ impl LayoutTree<'_> {
         if inputs.run_mode != RunMode::PerformLayout {
             return output;
         }
-        let (_, border, padding) = edges(&node.computed.layout, inputs.parent_size.width);
+        let style = &node.computed.layout;
+        let (_, mut border, padding) = edges(style, inputs.parent_size.width);
+        // Room kept free for scrollbars lies around the rows as the border does.
+        let kept = |scrolls| match scrolls {
+            taffy::style::Overflow::Scroll => style.scrollbar_width,
+            _ => 0.0,
+        };
+        border.right += kept(style.overflow.y);
+        border.bottom += kept(style.overflow.x);
         let left = border.left + padding.left;
         let width = (output.size.width - left - border.right - padding.right).max(0.0);
         let scroll = node.scroll.y;
@@ -145,12 +153,13 @@ impl LayoutTree<'_> {
             layout.scrollable_overflow_rect = child.scrollable_overflow_rect;
             self.tree.set_layout(row, layout);
         }
+        // Counted from inside the border.
         output.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
             Rect {
                 left: 0.0,
-                right: left + widest + if sideways { padding.right } else { 0.0 },
+                right: padding.left + widest + if sideways { padding.right } else { 0.0 },
                 top: 0.0,
-                bottom: top + total + padding.bottom,
+                bottom: padding.top + total + padding.bottom,
             },
             taffy::geometry::Point { x: false, y: false },
         );

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 214, missing 77, not tested 8, together 299.**
+**Works 216, missing 75, not tested 8, together 299.**
 
 ## Text
 
@@ -287,7 +287,7 @@ Cases: `crates/mara-visuals/src/cases/scrolling.rs`
 | Scroll both ways | works | `scroll-both-axes` |
 | Smooth scrolling to a place | works | `scroll-pager-in-flight` |
 | Snap to items | works | `scroll-snap-items`, `scroll-snap-items-125`, `crates/mara-ui/tests/scroll_snap.rs::a_wheel_notch_goes_to_the_next_item_and_back`, `crates/mara-ui/tests/scroll_snap.rs::a_virtual_list_snaps_to_rows_it_has_not_measured`; wheel, touchpad, finger, keys, scrollbar and program; tried with synthetic input only |
-| Own look for scrollbars | missing | on or off only |
+| Own look for scrollbars | works | `scroll-bar-look`, `scroll-bar-look-125`, `crates/mara-ui/tests/scrollbars.rs::a_bar_that_always_shows_has_its_own_look_and_wakes_nothing`; plain colors, corners and sizes; a thumb with a picture has to be built from parts |
 | Fading edges while scrolling | works | `scroll-linked-effects`; built from parts |
 | Endless and very long lists | works | `scroll-virtual-append` |
 | Effects tied to the scroll position | works | `scroll-linked-effects` |
@@ -295,7 +295,7 @@ Cases: `crates/mara-visuals/src/cases/scrolling.rs`
 | Scroll inside scroll | works | `scroll-nested-handoff` |
 | Pull past the end (bounce) | missing | stops hard at the end |
 | Keep the place when content above grows | works | `scroll-virtual-append`; tried in the virtual list only |
-| Space kept free for the scrollbar | missing | it lies over the content |
+| Space kept free for the scrollbar | works | `scroll-bar-look`, `crates/mara-ui/tests/scrollbars.rs::kept_room_is_there_before_and_after_content_needs_a_bar`, `crates/mara-ui/tests/scrollbars.rs::content_ends_where_the_kept_room_starts` |
 | Inner area does not move the outer one | missing | no switch |
 | Page dots and arrows | works | `scroll-pager-in-flight`; built from parts |
 | Appear when scrolled into view | works | `scroll-linked-effects`; the program compares the scroll position |

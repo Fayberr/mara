@@ -122,6 +122,8 @@ pointer-states f85b9750fa9f4e4c
 pointer-zoom 30e3697a3f4ea38d
 rotated-box-quarter-turn c08992d925210128
 rounded-border 8d9f6b0b0bb583fc
+scroll-bar-look c0a162ccfdb9548b
+scroll-bar-look-125 5967604778cf008c
 scroll-both-axes b0f030921db21952
 scroll-linked-effects f2dbffa25485e514
 scroll-nested-handoff c0f9997e34234b4e

@@ -2,10 +2,12 @@
 //! handle that reads and controls a scroll container.
 
 pub(crate) mod bar;
+mod bar_style;
 mod input;
 mod snap;
 mod state;
 
+pub use bar_style::ScrollbarStyle;
 pub(crate) use snap::Snapped;
 pub use snap::{Snap, SnapAlign};
 pub(crate) use state::Scroller;

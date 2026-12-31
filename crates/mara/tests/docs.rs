@@ -54,6 +54,9 @@ mod guide_perf;
 #[path = "../examples/guide_reading_list.rs"]
 mod guide_reading_list;
 #[allow(dead_code)]
+#[path = "../examples/guide_scrollbar.rs"]
+mod guide_scrollbar;
+#[allow(dead_code)]
 #[path = "../examples/guide_select.rs"]
 mod guide_select;
 #[allow(dead_code)]
@@ -303,6 +306,13 @@ fn chapter_examples_run_headless() {
     snap.settle();
     assert_eq!(before - left(&snap), 328.0, "one page");
     snap.assert_idle();
+
+    let mut scrollbar = TestApp::builder()
+        .size(320.0, 260.0)
+        .build(guide_scrollbar::view);
+    assert!(scrollbar.diagnostics().is_empty());
+    assert!(scrollbar.find("Measurement 1").is_some());
+    scrollbar.assert_idle();
 
     let mut styling = TestApp::builder()
         .size(480.0, 320.0)
