@@ -1,7 +1,7 @@
 //! Taking brushes from one coordinate system to another, for what has no transform of its
 //! own: masks, and lines whose path was transformed.
 
-use mara_scene::{Brush, ExtendMode, GradientStop, Image, ImageId, ImagePattern};
+use mara_scene::{Brush, ColorSpace, ExtendMode, GradientStop, Image, ImageId, ImagePattern};
 use mara_types::{Affine, Color, Point, Rect};
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -116,23 +116,35 @@ fn baked(brush: &Brush, m: Affine, within: Rect) -> Brush {
 
 /// Opacity is mixed the same way in every color space.
 fn alpha_at(brush: &Brush, at: Point) -> f32 {
-    let (stops, extend, t) = match brush {
+    place_in(brush, at).map_or(1.0, |(stops, _, t)| alpha_of(stops, t))
+}
+
+/// The stops of a gradient and where between them a point is.
+pub(super) fn place_in(brush: &Brush, at: Point) -> Option<(&[GradientStop], ColorSpace, f32)> {
+    let (stops, space, extend, t) = match brush {
+        Brush::Linear(g) => {
+            let (x, y) = (g.end.x - g.start.x, g.end.y - g.start.y);
+            let along = (at.x - g.start.x) * x + (at.y - g.start.y) * y;
+            let length2 = x * x + y * y;
+            let t = if length2 > 0.0 { along / length2 } else { 1.0 };
+            (&g.stops, g.space, g.extend, t)
+        }
         Brush::Radial(g) => {
             let (x, y) = (at.x - g.center.x, (at.y - g.center.y) / g.aspect);
-            (&g.stops, g.extend, x.hypot(y) / g.radius)
+            (&g.stops, g.space, g.extend, x.hypot(y) / g.radius)
         }
         Brush::Conic(g) => {
             let angle = (at.y - g.center.y).atan2(at.x - g.center.x) - g.start_angle;
-            (&g.stops, g.extend, angle.rem_euclid(TAU) / TAU)
+            (&g.stops, g.space, g.extend, angle.rem_euclid(TAU) / TAU)
         }
-        _ => return 1.0,
+        Brush::Solid(_) | Brush::Image(_) => return None,
     };
     let t = match extend {
         ExtendMode::Pad => t.clamp(0.0, 1.0),
         ExtendMode::Repeat => t.rem_euclid(1.0),
         ExtendMode::Reflect => 1.0 - (t.rem_euclid(2.0) - 1.0).abs(),
     };
-    alpha_of(stops, t)
+    Some((stops, space, t))
 }
 
 fn alpha_of(stops: &[GradientStop], t: f32) -> f32 {

@@ -18,6 +18,7 @@ mod rim;
 mod scrollbars;
 mod sticky;
 mod text;
+mod tiles;
 mod video;
 
 pub(crate) use canvas::Drawing;

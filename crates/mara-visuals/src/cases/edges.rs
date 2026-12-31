@@ -3,9 +3,9 @@
 use crate::{Case, Limits, case};
 use mara_ui::prelude::*;
 
-const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
+pub(super) const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
 /// For pictures that are mostly thin curves.
-const CURVES: Limits = Limits {
+pub(super) const CURVES: Limits = Limits {
     off_pixels: 0.0028,
     mean: 0.3,
 };
@@ -32,7 +32,7 @@ pub const CASES: &[Case] = &[
         .loosen(CURVES, EDGE),
 ];
 
-fn at(left: f32, top: f32, width: f32, height: f32) -> Element {
+pub(super) fn at(left: f32, top: f32, width: f32, height: f32) -> Element {
     row()
         .absolute()
         .left(left)

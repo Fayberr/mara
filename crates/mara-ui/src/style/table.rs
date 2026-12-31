@@ -5,6 +5,7 @@
 //! `pair` takes two arguments (its twin takes a tuple).
 
 use super::ClipShape;
+use super::backgrounds::Backgrounds;
 use super::computed::Computed;
 use super::edges::{BorderStyle, Outline};
 use super::parts::StyleParts;
@@ -556,8 +557,9 @@ style_table! {
 
     // Fill, border, shadow
 
-    /// Background: a color, gradient or image.
-    Bg: into bg / bg_rx Background => |s, v| s.paint.bg = Some(v);
+    /// Background: a color, gradient or image, or a list of [`BgLayer`]s with their own
+    /// sizes and places, the first one on top.
+    Bg: into bg / bg_rx Backgrounds => |s, v| s.paint.set_background(v);
     /// Corner radius: one value or `Corners`.
     Radius: into radius / radius_rx Corners => |s, v| s.paint.radius = v;
     /// Corner smoothing: 0 is a circular arc, 1 a squircle.

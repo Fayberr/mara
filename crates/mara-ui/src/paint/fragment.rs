@@ -5,6 +5,7 @@ use super::contour::Contour;
 use super::geom::{snap_rect, snap_width, snap_widths};
 use super::rim::Rim;
 use super::text::TextPaint;
+use super::tiles::Areas;
 use crate::layout::fit_image;
 use crate::leaf::{LeafCx, LeafState};
 use crate::style::{Background, BorderStyle};
@@ -256,6 +257,24 @@ pub(crate) fn build(
         } else {
             outer
         };
+        let layers = style.layers().filter(|_| !rect.is_empty());
+        if let Some(layers) = layers {
+            let round = |shape: Shape| Contour::round(shape.rect, shape.radii, shape.smoothing);
+            let border = round(outer);
+            let c = snap_rect(geometry.content, s);
+            let areas = Areas {
+                border,
+                under: round(background_shape),
+                padding: border.inset(geometry.border),
+                content: border.inset(Insets::new(
+                    c.y - rect.y,
+                    rect.right() - c.right(),
+                    rect.bottom() - c.bottom(),
+                    c.x - rect.x,
+                )),
+            };
+            super::tiles::draw(layers, &areas, s, &mut ops);
+        }
         let background = match &style.bg {
             Some(bg) => Some(bg.clone()),
             None if matches!(kind, NodeKind::Divider) => {

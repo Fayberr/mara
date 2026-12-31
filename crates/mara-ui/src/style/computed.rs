@@ -1,5 +1,6 @@
 //! The result of applying an element's properties: what layout and paint read.
 
+use super::backgrounds::{Backgrounds, BgLayer, Paints};
 use super::clip::ClipShape;
 use super::edges::{BorderStyle, Decor, Outline};
 use super::shared::Shared;
@@ -288,6 +289,26 @@ impl PaintStyle {
 
     pub fn outline(&self) -> Option<&Outline> {
         self.decor()?.outline.as_ref()
+    }
+
+    pub fn layers(&self) -> Option<&[BgLayer]> {
+        self.decor()?.layers.as_deref()
+    }
+
+    pub fn set_background(&mut self, paint: Backgrounds) {
+        let layers = match paint.0 {
+            Paints::One(paint) => {
+                self.bg = Some(paint);
+                None
+            }
+            Paints::Many(layers) => {
+                self.bg = None;
+                (!layers.is_empty()).then_some(layers)
+            }
+        };
+        if layers.is_some() || self.layers().is_some() {
+            self.set_decor(|decor| decor.layers = layers);
+        }
     }
 
     pub fn set_decor(&mut self, set: impl FnOnce(&mut Decor)) {

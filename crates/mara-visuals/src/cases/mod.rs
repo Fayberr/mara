@@ -3,6 +3,7 @@
 use crate::Case;
 
 mod animation;
+mod backgrounds;
 mod borders;
 mod boxes;
 mod clipping;
@@ -56,6 +57,7 @@ pub fn flaws() -> Result<Vec<&'static Case>, String> {
 pub fn all() -> Result<Vec<&'static Case>, String> {
     let groups = [
         animation::CASES,
+        backgrounds::CASES,
         borders::CASES,
         boxes::CASES,
         clipping::CASES,

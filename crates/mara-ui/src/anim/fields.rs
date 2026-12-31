@@ -275,7 +275,7 @@ impl Field {
         let (p, q) = (&a.paint, &b.paint);
         let (l, m) = (&a.layout, &b.layout);
         match self {
-            Self::Bg => p.bg != q.bg,
+            Self::Bg => p.bg != q.bg || p.layers() != q.layers(),
             Self::TextColor => a.text.color != b.text.color,
             Self::BorderColor => p.border_colors != q.border_colors,
             Self::BorderWidth => l.border != m.border,
@@ -331,6 +331,7 @@ impl Field {
         let p = &c.paint;
         let l = &c.layout;
         match self {
+            Self::Bg if p.layers().is_some() => Value::fixed(),
             Self::Bg => {
                 p.bg.as_ref()
                     .map_or_else(|| Value::colors([Color::TRANSPARENT]), Value::background)

@@ -321,6 +321,11 @@ pub(crate) fn asks(raw: CompactLength) -> Option<Asked> {
 }
 
 impl Sizing {
+    /// Its length in a parent of this size, unless it depends on something else.
+    pub(crate) fn resolved(self, parent: f32) -> Option<f32> {
+        Some(self.held()?.resolve(parent))
+    }
+
     /// The length, if it is nothing more.
     #[inline(always)]
     pub(crate) fn plain(&self) -> Option<Length> {

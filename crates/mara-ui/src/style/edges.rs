@@ -1,7 +1,9 @@
 //! Values for the lines around a box.
 
+use super::backgrounds::BgLayer;
 use super::types::Background;
 use mara_types::Color;
+use std::sync::Arc;
 
 /// How a border or an outline is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -108,4 +110,6 @@ impl From<(f32, Color)> for Outline {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Decor {
     pub outline: Option<Outline>,
+    /// Several backgrounds, or one that does not simply fill the box.
+    pub layers: Option<Arc<[BgLayer]>>,
 }

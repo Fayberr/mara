@@ -86,9 +86,10 @@ pub use port::{
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
-    Background, BorderColors, BorderStyle, ClipShape, Filters, Gradient, HueArc, ImageFit, Outline,
-    RadialExtent, Role, Shadow, Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke,
-    TouchAction, conic_gradient, linear_gradient, radial_gradient, weight,
+    Background, Backgrounds, BgLayer, BorderColors, BorderStyle, BoxArea, ClipShape, Filters,
+    Gradient, HueArc, ImageFit, Outline, RadialExtent, Repeat, Role, Shadow, Shadows, StateStyle,
+    Stops, StyleParts, Styled, TextStroke, TouchAction, conic_gradient, linear_gradient,
+    radial_gradient, weight,
 };
 pub use text::{
     BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineHeight, RichText, Span, SpanStyle,
@@ -118,7 +119,6 @@ pub use mara_types::{
 /// Everything a view function usually needs.
 pub mod prelude {
     pub use crate::BoundsRef;
-    pub use crate::Outline;
     pub use crate::TextStroke;
     pub use crate::font_families;
     pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};
@@ -138,6 +138,7 @@ pub mod prelude {
         Animated, Ease, FocusExt, FocusHandle, Keyframes, Playback, PlaybackExt, Prop, Route,
         Spring, Timing, Transition, animated, ms,
     };
+    pub use crate::{Backgrounds, BgLayer, BoxArea, Outline, Repeat};
     pub use crate::{
         DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,
         TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle,

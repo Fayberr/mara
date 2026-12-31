@@ -138,7 +138,7 @@ impl Ui {
         let (has_background, bg_color) = match &paint.bg {
             Some(Background::Color(c)) => (c.a > 0.01, Some(*c)),
             Some(Background::Gradient(_) | Background::Image(_)) => (true, None),
-            None => (false, None),
+            None => (paint.layers().is_some(), None),
         };
         let spaced_justify = matches!(
             layout.justify_content,

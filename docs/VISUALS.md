@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 220, missing 72, not tested 8, together 300.**
+**Works 225, missing 67, not tested 8, together 300.**
 
 ## Text
 
@@ -115,7 +115,7 @@ Cases: `crates/mara-visuals/src/cases/color.rs`
 
 ## Boxes and backgrounds
 
-Cases: `crates/mara-visuals/src/cases/boxes.rs`
+Cases: `crates/mara-visuals/src/cases/boxes.rs` and `backgrounds.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -126,18 +126,18 @@ Cases: `crates/mara-visuals/src/cases/boxes.rs`
 | Squircle corners | works | `boxes-squircle` |
 | Cut, scooped and notched corners (`corner-shape`) | missing | no call |
 | Picture as background, filling the box | works | `boxes-picture-background` |
-| Background picture with own size and place | missing | always fills the box |
-| Repeating background pattern | missing | by hand with `leaf`, no simple call |
-| Several backgrounds on one box | missing | one per element; stacked elements help |
-| Background only behind the padding or the content | missing | no call |
+| Background picture with own size and place | works | `backgrounds-layers`, `backgrounds-layers-125`; pixels, percent, sums, cover, contain or its own size |
+| Repeating background pattern | works | `backgrounds-layers`, `backgrounds-repeats`, `backgrounds-repeats-125`; pictures and gradients, across and down on their own; at 1.25 thin lines all get the same weight, the browser draws them one and two pixels wide in turn |
+| Several backgrounds on one box | works | `backgrounds-layers`, `crates/mara-ui/tests/backgrounds.rs::a_plain_background_and_layers_replace_each_other`; a transition between lists switches at once |
+| Background only behind the padding or the content | works | `backgrounds-layers`, `crates/mara-ui/tests/backgrounds.rs::layers_fill_their_part_of_the_box_without_gaps` |
 | Half pixel positions stay sharp | works | `boxes-half-pixels` |
 | Background that stays while content scrolls | works | `boxes-fixed-background`; as a layer behind |
-| Pattern with gaps or whole tiles | missing | no pattern call |
+| Pattern with gaps or whole tiles | works | `backgrounds-repeats`, `backgrounds-repeats-125`; tiles with gaps lie on whole pixels, the browser blurs their edges at 1.25 |
 | Two pictures fading into each other | works | `boxes-crossfade`; by stacking |
 
 ## Borders and outlines
 
-Cases: `crates/mara-visuals/src/cases/borders.rs`
+Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
