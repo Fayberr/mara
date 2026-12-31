@@ -92,6 +92,8 @@ pub enum Filter {
     HueRotate(f32),
     /// Grayscale mixing amount in 0..=1.
     Grayscale(f32),
+    /// Sepia mixing amount in 0..=1.
+    Sepia(f32),
     /// Inversion mixing amount in 0..=1.
     Invert(f32),
     /// Shadow of the filtered alpha, with Gaussian sigma in physical pixels.
@@ -100,6 +102,80 @@ pub enum Filter {
         blur: f32,
         color: Color,
     },
+}
+
+impl Filter {
+    /// The RGB rows applied to premultiplied RGBA bytes, with alpha passed through.
+    /// The fourth column encodes a bias multiplied by alpha. Spatial effects
+    /// return the identity matrix and are evaluated by separate passes.
+    pub fn rgb_rows(self) -> [[f32; 4]; 3] {
+        fn diagonal(scale: f32, bias: f32) -> [[f32; 4]; 3] {
+            [
+                [scale, 0.0, 0.0, bias],
+                [0.0, scale, 0.0, bias],
+                [0.0, 0.0, scale, bias],
+            ]
+        }
+        fn saturation(t: f32, weights: [f32; 3]) -> [[f32; 4]; 3] {
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| {
+                    if j == 3 {
+                        0.0
+                    } else {
+                        (1.0 - t) * weights[j] + if i == j { t } else { 0.0 }
+                    }
+                })
+            })
+        }
+        match self {
+            Filter::Brightness(t) => diagonal(t.max(0.0), 0.0),
+            Filter::Contrast(t) => diagonal(t.max(0.0), (1.0 - t.max(0.0)) * 0.5),
+            Filter::Saturate(t) => saturation(t.max(0.0), [0.213, 0.715, 0.072]),
+            Filter::Grayscale(t) => saturation(1.0 - t.clamp(0.0, 1.0), [0.2126, 0.7152, 0.0722]),
+            Filter::Sepia(t) => {
+                let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
+                let full = [
+                    [0.393, 0.769, 0.189, 0.0],
+                    [0.349, 0.686, 0.168, 0.0],
+                    [0.272, 0.534, 0.131, 0.0],
+                ];
+                std::array::from_fn(|i| {
+                    std::array::from_fn(|j| {
+                        let identity = if i == j { 1.0 } else { 0.0 };
+                        identity * (1.0 - t) + full[i][j] * t
+                    })
+                })
+            }
+            Filter::Invert(t) => {
+                let t = t.clamp(0.0, 1.0);
+                diagonal(1.0 - 2.0 * t, t)
+            }
+            Filter::HueRotate(theta) => {
+                let (s, c) = theta.sin_cos();
+                [
+                    [
+                        0.213 + c * 0.787 - s * 0.213,
+                        0.715 - c * 0.715 - s * 0.715,
+                        0.072 - c * 0.072 + s * 0.928,
+                        0.0,
+                    ],
+                    [
+                        0.213 - c * 0.213 + s * 0.143,
+                        0.715 + c * 0.285 + s * 0.140,
+                        0.072 - c * 0.072 - s * 0.283,
+                        0.0,
+                    ],
+                    [
+                        0.213 - c * 0.213 - s * 0.787,
+                        0.715 - c * 0.715 + s * 0.715,
+                        0.072 + c * 0.928 + s * 0.072,
+                        0.0,
+                    ],
+                ]
+            }
+            Filter::Blur(_) | Filter::DropShadow { .. } => diagonal(1.0, 0.0),
+        }
+    }
 }
 
 /// Samples coverage from a device-space brush. Use an image brush for image masks.

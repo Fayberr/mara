@@ -80,3 +80,56 @@ fn switching_isolation_repaints_the_pixels_that_change_blending() {
         assert_eq!(app.render().rgb_at(at, at), [64, 48, 28]);
     }
 }
+
+#[test]
+fn sepia_transitions_on_content_and_backdrop_match_full_repaints() {
+    use mara_testing::TestApp;
+    use mara_ui::prelude::*;
+
+    for scale in [1.0, 1.25] {
+        let size = (96.0, 80.0);
+        let mut app = TestApp::builder()
+            .size(size.0, size.1)
+            .scale(scale)
+            .verify_damage(true)
+            .build(|cx| {
+                let on = cx.signal(false);
+                let sepia = move || Filter::Sepia(if on.get() { 1.0 } else { 0.0 });
+                stack()
+                    .bg(Color::hex(0x5084bc))
+                    .child(
+                        row()
+                            .size(32.0)
+                            .bg(Color::hex(0x5084bc))
+                            .filter_rx(sepia)
+                            .transition(Transition::new([Prop::Filter], ms(100), Ease::LINEAR)),
+                    )
+                    .child(
+                        row()
+                            .absolute()
+                            .left(48.0)
+                            .size(32.0)
+                            .backdrop_filter_rx(sepia)
+                            .transition(Transition::new(
+                                [Prop::BackdropFilter],
+                                ms(100),
+                                Ease::LINEAR,
+                            )),
+                    )
+                    .on_click(move || on.set(true))
+            });
+        let at = |x: f32, image: &mara_testing::Pixels| {
+            image.rgb_at((x * scale) as u32, (12.0 * scale) as u32)
+        };
+        let matched = |expected, image: &mara_testing::Pixels| {
+            assert_eq!(at(12.0, image), expected);
+            assert_eq!(at(60.0, image), expected);
+        };
+        matched([80, 132, 188], app.render());
+        app.click_at(90.0, 60.0);
+        app.advance(50);
+        matched([124, 141, 152], app.render());
+        app.advance(50);
+        matched([168, 150, 117], app.render());
+    }
+}

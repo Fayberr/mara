@@ -17,7 +17,23 @@ const ISOLATION: &str = r#"
 </div>
 "#;
 
+const SEPIA: &str = r#"
+<style>
+  .plate { position:absolute; top:12px; height:56px; width:80px;
+           background:linear-gradient(90deg, #5084bc 50%, #62a365 50%) }
+  .overlay { position:absolute; left:116px; top:36px; width:80px; height:40px;
+             backdrop-filter:sepia(.7) }
+</style>
+<div class="plate" style="left:24px;filter:sepia(1)"></div>
+<div class="plate" style="left:116px"></div>
+<div class="overlay"></div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("compositing-sepia", sepia, SEPIA).size(240, 100),
+    case("compositing-sepia-125", sepia, SEPIA)
+        .size(240, 100)
+        .scale(1.25),
     case("compositing-isolation", isolation, ISOLATION).size(240, 100),
     case("compositing-isolation-125", isolation, ISOLATION)
         .size(240, 100)
@@ -451,4 +467,37 @@ fn isolation(_: Scope) -> Element {
         .bg(Color::hex(0x829dba))
         .child(group(12.0, false))
         .child(group(128.0, true))
+}
+
+fn sepia(_: Scope) -> Element {
+    let patch = |left, rgb| {
+        row()
+            .absolute()
+            .left(left)
+            .width(40.0)
+            .height(56.0)
+            .bg(Color::hex(rgb))
+    };
+    let plate = |left| {
+        row()
+            .absolute()
+            .left(left)
+            .top(12.0)
+            .width(80.0)
+            .height(56.0)
+            .child(patch(0.0, 0x5084bc))
+            .child(patch(40.0, 0x62a365))
+    };
+    stack()
+        .child(plate(24.0).filter(Filter::Sepia(1.0)))
+        .child(plate(116.0))
+        .child(
+            row()
+                .absolute()
+                .left(116.0)
+                .top(36.0)
+                .width(80.0)
+                .height(40.0)
+                .backdrop_filter(Filter::Sepia(0.7)),
+        )
 }

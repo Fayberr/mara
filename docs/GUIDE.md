@@ -2744,6 +2744,8 @@ Layout runs one extra time when such a glide starts and whenever its goal may ha
 
 `isolate(true)` makes descendant blend modes use a transparent group. The group's own background is part of the group, and its own blend mode still controls how the finished group goes over the scene. The reactive form is `isolate_rx`.
 
+Use `filter(Filter::Sepia(amount))` to recolor the element and its contents, or `backdrop_filter(Filter::Sepia(amount))` to recolor pixels behind it. The amount ranges from 0 to 1. The filter preserves alpha and can transition through `Prop::Filter` or `Prop::BackdropFilter`.
+
 ### A card with two faces
 
 Give the faces the same box and vanishing point. `perspective_origin(x, y)` uses fractions of the box and defaults to `transform_origin`. `backface_hidden(true)` removes a face and its children from drawing and pointer hits when it turns away. The value also has a reactive setter. The example offsets the rear face by 180 degrees so it appears as the front turns away.

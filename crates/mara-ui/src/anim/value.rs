@@ -25,6 +25,7 @@ pub(crate) enum FilterKind {
     Saturate,
     HueRotate,
     Grayscale,
+    Sepia,
     Invert,
     DropShadow,
 }
@@ -400,6 +401,7 @@ impl Value {
                 Filter::Contrast(v) => (FilterKind::Contrast, v),
                 Filter::Saturate(v) => (FilterKind::Saturate, v),
                 Filter::HueRotate(v) => (FilterKind::HueRotate, v),
+                Filter::Sepia(v) => (FilterKind::Sepia, v),
                 Filter::Grayscale(v) => (FilterKind::Grayscale, v),
                 Filter::Invert(v) => (FilterKind::Invert, v),
                 Filter::DropShadow {
@@ -437,6 +439,7 @@ impl Value {
                     FilterKind::Contrast => Filter::Contrast(next().max(0.0)),
                     FilterKind::Saturate => Filter::Saturate(next().max(0.0)),
                     FilterKind::HueRotate => Filter::HueRotate(next()),
+                    FilterKind::Sepia => Filter::Sepia(next().clamp(0.0, 1.0)),
                     FilterKind::Grayscale => Filter::Grayscale(next().clamp(0.0, 1.0)),
                     FilterKind::Invert => Filter::Invert(next().clamp(0.0, 1.0)),
                     FilterKind::DropShadow => {

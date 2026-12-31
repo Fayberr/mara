@@ -393,6 +393,7 @@ impl Content<'_> {
                 | Filter::Saturate(v)
                 | Filter::HueRotate(v)
                 | Filter::Grayscale(v)
+                | Filter::Sepia(v)
                 | Filter::Invert(v) => self.floats([v]),
                 Filter::DropShadow {
                     offset,

@@ -94,3 +94,90 @@ fn software_gpu_matches_cpu() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn software_gpu_partial_repaints_match_full_for_transform_and_effect_changes() -> Result<()> {
+    use mara_gpu::Canvas;
+    use mara_scene::{Damage, DamageTracker, host::WindowContent};
+    use mara_testing::TestApp;
+    use mara_ui::prelude::*;
+
+    let mut gpu = Gpu::headless(Adapter::Software)?;
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(240.0, 160.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(|cx| {
+                let on = cx.signal(false);
+                let sepia = move || Filter::Sepia(if on.get() { 1.0 } else { 0.0 });
+                stack()
+                    .bg(Color::hex(0x5084bc))
+                    .child(
+                        stack()
+                            .absolute()
+                            .left(24.0)
+                            .top(24.0)
+                            .size(76.0)
+                            .isolate_rx(on)
+                            .child(
+                                row()
+                                    .size(60.0)
+                                    .bg(Color::hex(0x62a365))
+                                    .skew_rx(
+                                        move || if on.get() { (20.0, 14.0) } else { (0.0, 0.0) },
+                                    )
+                                    .filter_rx(sepia)
+                                    .blend(BlendMode::Multiply),
+                            )
+                            .child(
+                                row()
+                                    .absolute()
+                                    .left(20.0)
+                                    .top(16.0)
+                                    .size(48.0)
+                                    .bg(Color::hex(0xbe123c))
+                                    .perspective(220.0)
+                                    .perspective_origin(0.3, 0.2)
+                                    .backface_hidden(true)
+                                    .rotate_y_rx(move || if on.get() { 145.0 } else { 35.0 }),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .absolute()
+                            .left(80.0)
+                            .top(32.0)
+                            .size(48.0)
+                            .backdrop_filter_rx(sepia),
+                    )
+                    .on_click(move || on.update(|v| *v = !*v))
+            });
+        let mut tracker = DamageTracker::new();
+        let mut partial = Canvas::default();
+        let mut full = Canvas::default();
+        for change in 0..3 {
+            if change != 0 {
+                app.click_at(210.0, 120.0);
+            }
+            app.render();
+            let now = app.now();
+            let frame = app.ui_mut().frame(now);
+            let damage = tracker.update(frame.scene);
+            if change != 0 {
+                assert!(matches!(damage, Damage::Rects(_)), "{damage:?}");
+            }
+            gpu.render(&mut partial, frame.scene, damage, frame.glyphs)?;
+            gpu.render(&mut full, frame.scene, Damage::Full, frame.glyphs)?;
+            let incremental = gpu.read(&partial)?;
+            let complete = gpu.read(&full)?;
+            assert!(
+                incremental == complete,
+                "partial frame differs at {scale}x after change {change}"
+            );
+        }
+        gpu.release(partial);
+        gpu.release(full);
+    }
+    Ok(())
+}
