@@ -7,11 +7,11 @@ use super::geom::snap_rect;
 use crate::style::{Background, Inherited, Shadow, TextStroke};
 use crate::text::{TextLayout, TextSystem};
 use mara_scene::{
-    Brush, Clip, Filter, Glyph, GlyphRun, Layer, LineCap, LineJoin, Op, Path, PathOp, PathPaint,
-    PathVerb, RectOp, Scene, Shape, Stroke,
+    Brush, Clip, Filter, Glyph, GlyphRun, GradientStop, Layer, LineCap, LineJoin, LinearGradient,
+    Mask, MaskMode, Op, Path, PathOp, PathPaint, PathVerb, RectOp, Scene, Shape, Stroke,
 };
-use mara_text::{GlyphShape, SpanPaint};
-use mara_types::{Color, Point, Rect};
+use mara_text::{GlyphShape, SpanPaint, TextEnding};
+use mara_types::{Color, Point, Rect, Size};
 use std::num::NonZeroU8;
 use std::sync::Arc;
 
@@ -59,11 +59,12 @@ impl TextPaint<'_> {
             on: blend_over(selection, surface),
             instead: inherited.look.selection_text(),
         });
+        let bands = self.fades(origin);
         if self.geometry.covered_by_text {
-            drawn.emit(readable.as_ref(), ops);
+            faded(&bands, ops, |ops| drawn.emit(readable.as_ref(), ops));
             return;
         }
-        drawn.emit(None, ops);
+        faded(&bands, ops, |ops| drawn.emit(None, ops));
         // When any selected glyph run falls below 4.5:1 on the composited selection
         // highlight, repaint that slice with `selection_text` inside an exact clip.
         if !snapped_selection.is_empty()
@@ -75,10 +76,70 @@ impl TextPaint<'_> {
                 layer.clip = Some(Clip::Shape(Shape::rect(area)));
                 ops.push(Op::PushLayer(layer));
                 ops.push(Op::Rect(RectOp::new(Shape::rect(area), readable.on)));
-                drawn.emit(Some(&readable), ops);
+                faded(&bands, ops, |ops| drawn.emit(Some(&readable), ops));
                 ops.push(Op::PopLayer);
             }
         }
+    }
+
+    /// The rows the text is drawn in when cut lines fade out, from top to bottom.
+    fn fades(&self, origin: Point) -> Vec<Row> {
+        let ending = self.inherited.text.options.as_ref();
+        let Some(TextEnding::Fade(width)) = ending.and_then(|o| o.ending.as_ref()) else {
+            return Vec::new();
+        };
+        let cut = self.layout.cut_lines();
+        if cut.is_empty() || width.is_nan() || *width <= 0.0 {
+            return Vec::new();
+        }
+        let s = self.geometry.scale;
+        let content = self.geometry.content;
+        let size = self.inherited.text.size;
+        // Letters and shadows may reach past the lines.
+        let shadows = self.inherited.look.shadows.iter().flat_map(|l| l.0.iter());
+        let reach = shadows.fold(size, |reach, sh| {
+            let far = sh.offset.x.abs().max(sh.offset.y.abs());
+            reach.max(size + far + 1.5 * sh.blur.max(0.0))
+        });
+        let block = Size::new(
+            content.width.max(self.layout.size().width),
+            self.layout.size().height,
+        );
+        let area = whole(
+            Rect::new(origin.x, origin.y, block.width * s, block.height * s).outset(reach * s),
+        );
+        let rtl = self.layout.is_rtl();
+        let mut rows: Vec<Row> = Vec::new();
+        for (n, line) in self.layout.lines().iter().enumerate() {
+            let fade = cut.contains(&n).then(|| {
+                // A full line fades to the edge of its box, whatever letter came last.
+                let (left, right) = (line.x, line.x + line.width);
+                let (edge, by) = if rtl {
+                    (if left < size { 0.0 } else { left }, *width)
+                } else {
+                    let full = content.width - right < size;
+                    (if full { content.width } else { right }, -*width)
+                };
+                let at = |x: f32| origin.x + x * s;
+                (at(edge + by), at(edge))
+            });
+            let top = (origin.y + line.top * s).round();
+            match rows.last_mut() {
+                Some(row) if row.fade == fade => {}
+                last => {
+                    let top = if last.is_none() { area.y } else { top };
+                    if let Some(row) = last {
+                        row.area.height = top - row.area.y;
+                    }
+                    let height = area.bottom() - top;
+                    rows.push(Row {
+                        area: Rect::new(area.x, top, area.width, height),
+                        fade,
+                    });
+                }
+            }
+        }
+        rows
     }
 
     /// Gives every operation of the layout its fill, and makes the outlines and shadows.
@@ -206,6 +267,34 @@ impl TextPaint<'_> {
             PathPaint::Stroke(line),
             brush.clone(),
         ))
+    }
+}
+
+/// A stretch of lines, in physical pixels, and where across they fade from full to nothing.
+struct Row {
+    area: Rect,
+    fade: Option<(f32, f32)>,
+}
+
+/// Draws all of it, or row by row if any of it fades.
+fn faded(rows: &[Row], ops: &mut Vec<Op>, draw: impl Fn(&mut Vec<Op>)) {
+    if rows.is_empty() {
+        return draw(ops);
+    }
+    for row in rows {
+        let mut layer = Layer::new(row.area);
+        layer.clip = Some(Clip::Shape(Shape::rect(row.area)));
+        if let Some((from, to)) = row.fade {
+            let stops = [
+                GradientStop::new(0.0, Color::BLACK),
+                GradientStop::new(1.0, Color::BLACK.with_alpha(0.0)),
+            ];
+            let across = LinearGradient::new(Point::new(from, 0.0), Point::new(to, 0.0), stops);
+            layer.mask = Some(Mask::new(Brush::Linear(Arc::new(across)), MaskMode::Alpha));
+        }
+        ops.push(Op::PushLayer(layer));
+        draw(ops);
+        ops.push(Op::PopLayer);
     }
 }
 

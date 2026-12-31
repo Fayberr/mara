@@ -3,6 +3,7 @@
 //! Three index spaces exist: the caller's text ("user"), the text with one object replacement
 //! character per inline box ("full"), and that text after ellipsis truncation ("shown").
 
+use crate::TextEnding;
 use crate::lines::Extras;
 use crate::types::{Affinity, BoxAlign, RichText, SpanStyle, TextPosition};
 use std::ops::Range;
@@ -11,6 +12,42 @@ use std::ops::Range;
 pub(crate) const BOX_CHAR: char = '\u{FFFC}';
 const BOX_LEN: usize = BOX_CHAR.len_utf8();
 pub(crate) const ELLIPSIS: &str = "\u{2026}";
+
+/// What stands where text was cut off.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mark<'a> {
+    pub text: &'a str,
+    /// Laid over the style of the character before it.
+    pub style: Option<&'a SpanStyle>,
+}
+
+impl<'a> Mark<'a> {
+    pub fn of(options: Option<&'a crate::TextOptions>) -> Self {
+        match options.and_then(|o| o.ending.as_ref()) {
+            Some(TextEnding::Text(text, style)) => Mark {
+                // It ends one line and has only that.
+                text: text.split('\n').next().unwrap_or_default(),
+                style: Some(style),
+            },
+            Some(TextEnding::Fade(_)) => Mark {
+                text: "",
+                style: None,
+            },
+            None => Mark {
+                text: ELLIPSIS,
+                style: None,
+            },
+        }
+    }
+
+    /// The style of the mark behind text in `before`.
+    pub fn over(&self, mut before: SpanStyle) -> SpanStyle {
+        if let Some(style) = self.style {
+            merge(&mut before, style);
+        }
+        before
+    }
+}
 
 /// A run of bytes with one effective style.
 #[derive(Clone, Debug)]
@@ -351,13 +388,14 @@ impl Source {
         tabs
     }
 
-    /// The part of the source in `range`, optionally followed by an ellipsis that takes the
-    /// style of the character before it.
-    pub fn slice(&self, range: Range<usize>, ellipsis: bool) -> Source {
+    /// The part of the source in `range`, optionally followed by a mark, which takes
+    /// the style of the character before it and its own over that.
+    pub fn slice(&self, range: Range<usize>, mark: Option<Mark<'_>>) -> Source {
         let mut text = self.text[range.clone()].to_owned();
         let kept = text.len();
-        if ellipsis {
-            text.push_str(ELLIPSIS);
+        let mark = mark.filter(|m| !m.text.is_empty());
+        if let Some(mark) = mark {
+            text.push_str(mark.text);
         }
         let mut segments: Vec<Segment> = self
             .segments
@@ -371,13 +409,17 @@ impl Source {
                 })
             })
             .collect();
-        if ellipsis {
+        if let Some(mark) = mark {
             match segments.last_mut() {
-                Some(last) => last.range.end = text.len(),
-                None => segments.push(Segment {
-                    range: kept..text.len(),
-                    style: self.style_at(range.start),
-                }),
+                Some(last) if mark.style.is_none() => last.range.end = text.len(),
+                last => {
+                    let before =
+                        last.map_or_else(|| self.style_at(range.start), |s| s.style.clone());
+                    segments.push(Segment {
+                        range: kept..text.len(),
+                        style: mark.over(before),
+                    });
+                }
             }
         }
         let boxes = self
@@ -424,18 +466,15 @@ impl Source {
     }
 }
 
-/// Byte ranges of the full text that were removed, sorted, and whether an ellipsis stands in.
+/// Byte ranges of the full text that were removed, sorted, and the length of the mark that
+/// stands in.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Cuts(pub Vec<(Range<usize>, bool)>);
-
-fn marker(ellipsis: bool) -> usize {
-    if ellipsis { ELLIPSIS.len() } else { 0 }
-}
+pub(crate) struct Cuts(pub Vec<(Range<usize>, usize)>);
 
 impl Cuts {
     pub fn to_shown(&self, index: usize) -> usize {
         let (mut removed, mut added) = (0, 0);
-        for (cut, ellipsis) in &self.0 {
+        for &(ref cut, mark) in &self.0 {
             if index <= cut.start {
                 break;
             }
@@ -443,16 +482,24 @@ impl Cuts {
                 return cut.start + added - removed;
             }
             removed += cut.len();
-            added += marker(*ellipsis);
+            added += mark;
         }
         index + added - removed
     }
 
+    /// Whether the shown byte `index` belongs to a mark.
+    pub fn in_mark(&self, index: usize) -> bool {
+        self.0.iter().any(|(cut, mark)| {
+            let start = self.to_shown(cut.start);
+            (start..start + mark).contains(&index)
+        })
+    }
+
     pub fn paint_index(&self, index: usize) -> usize {
         let (mut removed, mut added) = (0, 0);
-        for (cut, ellipsis) in &self.0 {
+        for &(ref cut, mark) in &self.0 {
             let start = cut.start + added - removed;
-            let len = marker(*ellipsis);
+            let len = mark;
             if index < start {
                 break;
             }
@@ -468,9 +515,9 @@ impl Cuts {
     pub fn to_full(&self, position: TextPosition) -> TextPosition {
         let index = position.index;
         let (mut removed, mut added) = (0, 0);
-        for (cut, ellipsis) in &self.0 {
+        for &(ref cut, mark) in &self.0 {
             let start = cut.start + added - removed;
-            let length = marker(*ellipsis);
+            let length = mark;
             if index <= start {
                 break;
             }
@@ -507,7 +554,7 @@ mod tests {
 
     #[test]
     fn cuts_map_both_ways() {
-        let cuts = Cuts(vec![(2..6, true), (8..20, true)]);
+        let cuts = Cuts(vec![(2..6, 3), (8..20, 3)]);
         assert_eq!(cuts.to_shown(1), 1);
         assert_eq!(cuts.to_shown(4), 2);
         assert_eq!(cuts.to_shown(6), 5);
@@ -534,7 +581,7 @@ mod tests {
         let (source, _) = prepare(&rich);
         let weights: Vec<_> = source.segments.iter().map(|s| s.style.weight).collect();
         assert_eq!(weights, [Some(700), Some(300), Some(300)]);
-        let cut = source.slice(0..2, true);
+        let cut = source.slice(0..2, Some(Mark::of(None)));
         assert_eq!(cut.text, "ab\u{2026}");
         assert_eq!(cut.segments.len(), 1);
         assert_eq!(cut.segments[0].range, 0..5);

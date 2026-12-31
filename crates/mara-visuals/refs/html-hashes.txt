@@ -159,6 +159,8 @@ text-balance-pretty d3865b59c94298d3
 text-baseline-positions 5a1ace877faad188
 text-baseline-positions-125 2f75588740d71069
 text-bidi 31fe6ee7c52d3866
+text-cut-to-height 86bf642d2e9cfcc8
+text-cut-to-height-125 6d1d393d18eff811
 text-decoration-patterns a3385e4357ad2926
 text-decoration-patterns-125 713ebeb6b0af4d21
 text-decorations 0612a82625567d22
@@ -167,6 +169,8 @@ text-display-case-125 325ffd3c7a016287
 text-ellipsis-line 10b3b53ed2e80a01
 text-ellipsis-lines e4c5045a6465c76d
 text-emoji 50f3ecae60204f0c
+text-endings 10df46521bffc820
+text-endings-125 e0778f46215c5a65
 text-fill-emoji-underline 24e06c704feaefa3
 text-fill-gradient 7e0eafc4af155949
 text-fill-inherited dde88952684d911f

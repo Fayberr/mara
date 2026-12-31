@@ -91,7 +91,12 @@ impl LayoutTree<'_> {
                     };
                     let shaped = text.measure(system, style, max, scale);
                     baseline = Some(shaped.first_baseline());
-                    let size = shaped.size();
+                    let mut size = shaped.size();
+                    if available.height == AvailableSpace::MinContent
+                        && crate::text::cuts_to_height(style)
+                    {
+                        size.height = text.first_line(system, style, max, scale);
+                    }
                     TSize {
                         width: known.width.unwrap_or(size.width),
                         height: known.height.unwrap_or(size.height),

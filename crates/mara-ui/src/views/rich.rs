@@ -4,7 +4,7 @@ use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
 use crate::text::{
     BoxAlign, InlineBox, LineBreaks, RichText, Span, SpanStyle, TextBaseline, TextCase,
-    TextDecoration,
+    TextDecoration, TextEnding,
 };
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
@@ -361,6 +361,40 @@ impl TextRun {
     pub fn link(self, id: u64) -> Self {
         self.styled(|s| s.link = Some(id))
     }
+}
+
+/// The style and text of the run. A color that follows a signal is read once, and a fill or
+/// an element does not count.
+impl From<TextRun> for TextEnding {
+    fn from(run: TextRun) -> Self {
+        match run.0 {
+            Run::Text {
+                text,
+                mut style,
+                color,
+                background,
+                ..
+            } => {
+                style.color = color.map(|c| untrack(&*c)).or(style.color);
+                style.background = background.map(|c| untrack(&*c)).or(style.background);
+                TextEnding::Text(text, style.into())
+            }
+            Run::Element(..) => TextEnding::from(""),
+        }
+    }
+}
+
+/// An ending for cut text: the letters fade out over the last `width` logical pixels of
+/// the line.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let title = text("A headline too long for its card")
+///     .text_wrap(false)
+///     .text_ending(fade_out(32.0));
+/// ```
+pub fn fade_out(width: f32) -> TextEnding {
+    TextEnding::Fade(width)
 }
 
 /// What a list of runs is made of.

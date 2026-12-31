@@ -20,7 +20,7 @@ use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
-    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextDecoration, TextIndent,
+    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextDecoration, TextEnding, TextIndent,
     VariationSettings,
 };
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
@@ -745,6 +745,15 @@ style_table! {
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.
     Ellipsis: val ellipsis / ellipsis_rx bool => |s, v| s.text.ellipsis = Some(v);
+    /// End cut text with this instead of an ellipsis: a few words, a styled
+    /// [`span`](crate::span) that may be a link, or a soft [`fade`](crate::fade_out).
+    TextEnding: into text_ending / text_ending_rx TextEnding => |s, v| {
+        s.text.ellipsis = Some(true);
+        Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).ending = Some(v);
+    };
+    /// Cut the text after the last line that fits the height of the element, instead of
+    /// after a number of lines. The first line always stays.
+    CutToHeight: val cut_to_height / cut_to_height_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).cut_to_height = Some(v);
 
     // Compositing
 

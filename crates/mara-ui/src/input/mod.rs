@@ -148,7 +148,12 @@ impl Ui {
         let NodeKind::Text(text) = &data.kind else {
             return None;
         };
-        if data.inherited.disabled || !text.content.spans.iter().any(|s| s.style.link.is_some()) {
+        let ending = data.inherited.text.options.as_ref();
+        let ends_in_link = ending.is_some_and(
+            |o| matches!(&o.ending, Some(mara_text::TextEnding::Text(_, s)) if s.link.is_some()),
+        );
+        let linked = ends_in_link || text.content.spans.iter().any(|s| s.style.link.is_some());
+        if data.inherited.disabled || !linked {
             return None;
         }
         let local = self.display.local(node, point)?;

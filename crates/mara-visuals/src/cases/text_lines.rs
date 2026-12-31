@@ -20,6 +20,14 @@ pub const CASES: &[Case] = &[
     case("text-line-breaks-125", line_breaks, LINE_BREAKS)
         .scale(1.25)
         .text(),
+    case("text-endings", endings, ENDINGS).text(),
+    case("text-endings-125", endings, ENDINGS)
+        .scale(1.25)
+        .text(),
+    case("text-cut-to-height", cut_to_height, CUT_TO_HEIGHT).text(),
+    case("text-cut-to-height-125", cut_to_height, CUT_TO_HEIGHT)
+        .scale(1.25)
+        .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -172,4 +180,56 @@ fn line_breaks(_: Scope) -> Element {
             ]),
             0xdcfce7,
         ))
+}
+
+/// The browser has no such endings. These are the lines as they have to come out.
+const ENDINGS: &str = r#"
+    <style>p { margin: 0 0 6px; width: 180px; line-height: 20px; white-space: nowrap; overflow: hidden }
+      .fade { -webkit-mask-image: linear-gradient(to right, black calc(100% - 60px), transparent) }</style>
+    <div style="margin: 8px">
+      <p style="background: #e2e8f0">The lamp keeper walked<br>down to the harbor<b style="color: #1d4ed8; text-decoration: underline">&hellip; more</b></p>
+      <p style="background: #fef3c7"><span class="fade" style="display: block">One line that is far too long</span></p>
+    </div>
+"#;
+
+fn endings(_: Scope) -> Element {
+    let part = |content: Element, color| content.width(180.0).bg(Color::hex(color));
+    let more = span("\u{2026} more")
+        .bold()
+        .color(Color::hex(0x1d4ed8))
+        .underline();
+    column()
+        .padding(8.0)
+        .gap(6.0)
+        .line_height(LineHeight::Px(20.0))
+        .align(Align::Start)
+        .child(part(
+            text("The lamp keeper walked down to the harbor before the first ferry")
+                .max_lines(2)
+                .text_ending(more),
+            0xe2e8f0,
+        ))
+        .child(part(
+            text("One line that is far too long for its box")
+                .text_wrap(false)
+                .text_ending(fade_out(60.0)),
+            0xfef3c7,
+        ))
+}
+
+const CUT_TO_HEIGHT: &str = r#"
+    <div style="margin: 8px; width: 180px; line-height: 20px; white-space: nowrap; background: #dcfce7; height: 50px">As
+      many lines as there is<br>room for, the rest is cut a&hellip;</div>
+"#;
+
+fn cut_to_height(_: Scope) -> Element {
+    column().padding(8.0).align(Align::Start).child(
+        text("As many lines as there is room for, the rest is cut away without a number")
+            .line_height(LineHeight::Px(20.0))
+            .width(180.0)
+            .height(50.0)
+            .bg(Color::hex(0xdcfce7))
+            .cut_to_height(true)
+            .ellipsis(true),
+    )
 }

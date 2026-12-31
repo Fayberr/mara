@@ -2,8 +2,9 @@
 
 pub use mara_text::{
     BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineBreaks, LineHeight, RichText, Span,
-    SpanStyle, TextAlign, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions,
-    TextStyle, TextWrap, VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
+    SpanStyle, TextAlign, TextBaseline, TextCase, TextDecoration, TextEnding, TextIndent,
+    TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle, find_in_text,
+    without_soft_hyphens,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
@@ -34,6 +35,8 @@ struct Memo {
     len: u8,
     /// The same at every width.
     min_content: f32,
+    /// How many lines the layout of the node was cut to for lack of height.
+    cut_to: Option<u32>,
 }
 
 impl Memo {
@@ -106,6 +109,12 @@ pub(crate) struct TextNode {
     memo: Option<Box<Memo>>,
 }
 
+/// Whether text in this style is cut to the height of its box.
+pub(crate) fn cuts_to_height(style: &TextStyle) -> bool {
+    let options = style.options.as_ref();
+    options.is_some_and(|o| o.cut_to_height == Some(true))
+}
+
 fn same_width(a: f32, b: f32) -> bool {
     // Layout and paint derive the same width along different float paths.
     a == b || (a - b).abs() < 0.01
@@ -168,16 +177,22 @@ impl TextNode {
         style: &TextStyle,
         max_width: Option<f32>,
         scale: f32,
+        cut_to: Option<u32>,
     ) -> &TextLayout {
         let constraints = Constraints { max_width, scale };
         let limit = limit_of(max_width);
+        let cut_before = self.memo.as_ref().and_then(|memo| memo.cut_to);
+        if cut_before != cut_to {
+            self.memo.get_or_insert_default().cut_to = cut_to;
+        }
         let next = match self.layout.take() {
             Some(layout)
-                if if EXACT {
-                    self.limit == limit
-                } else {
-                    same_width(self.limit, limit)
-                } =>
+                if cut_before == cut_to
+                    && if EXACT {
+                        self.limit == limit
+                    } else {
+                        same_width(self.limit, limit)
+                    } =>
             {
                 layout
             }
@@ -225,7 +240,7 @@ impl TextNode {
                 boxed: None,
             };
         }
-        let layout = self.lines_at::<true>(system, style, max_width, scale);
+        let layout = self.lines_at::<true>(system, style, max_width, scale, None);
         let measured = Measured {
             size: layout.size(),
             baseline: layout.first_baseline(),
@@ -285,12 +300,72 @@ impl TextNode {
         width: f32,
         scale: f32,
     ) -> TextLayout {
+        self.fit_cut(system, style, width, scale, None)
+    }
+
+    /// Like [`fit`](Self::fit) in a content box of `size`, which cuts the text to its height
+    /// if the style says so.
+    pub fn fit_in(
+        &mut self,
+        system: &mut TextSystem,
+        style: &TextStyle,
+        size: Size,
+        scale: f32,
+    ) -> TextLayout {
+        if !cuts_to_height(style) {
+            return self.fit(system, style, size.width, scale);
+        }
+        // Lines are counted without an ending, which would only be made to be thrown away.
+        let mut plain = style.clone();
+        plain.ellipsis = false;
+        let whole = system.layout(
+            &self.content,
+            &plain,
+            Constraints {
+                max_width: Some(size.width.max(0.0)),
+                scale,
+            },
+        );
+        // Layout hands out whole pixels, lines may be a fraction taller.
+        let room = size.height + 0.5 / scale;
+        let lines = whole.lines();
+        let fitting = lines.partition_point(|l| l.top + l.height <= room).max(1);
+        if fitting >= lines.len() {
+            return self.fit(system, style, size.width, scale);
+        }
+        let mut cut = style.clone();
+        cut.max_lines = Some(u32::try_from(fitting).unwrap_or(u32::MAX));
+        self.fit_cut(system, &cut, size.width, scale, cut.max_lines)
+    }
+
+    fn fit_cut(
+        &mut self,
+        system: &mut TextSystem,
+        style: &TextStyle,
+        width: f32,
+        scale: f32,
+        cut_to: Option<u32>,
+    ) -> TextLayout {
         self.drop_stale(system, scale);
         let layout = self
-            .lines_at::<false>(system, style, Some(width.max(0.0)), scale)
+            .lines_at::<false>(system, style, Some(width.max(0.0)), scale, cut_to)
             .clone();
         self.fitted = true;
         layout
+    }
+
+    /// The height of the first line, the least that text cut to its height needs.
+    pub fn first_line(
+        &self,
+        system: &mut TextSystem,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> f32 {
+        let mut one = style.clone();
+        (one.max_lines, one.ellipsis) = (Some(1), false);
+        let layout = system.layout(&self.content, &one, Constraints { max_width, scale });
+        layout.size().height
     }
 
     /// The layout last painted.

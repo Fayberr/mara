@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 238, missing 57, not tested 8, together 303.**
+**Works 239, missing 56, not tested 8, together 303.**
 
 ## Text
 
@@ -73,7 +73,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
 | Letters grown to fill the line | missing | no call |
 | Punctuation hanging past the edge, spacing between scripts | missing | no call |
-| Own ending for cut text, fade, cut by height | missing | only the ellipsis |
+| Own ending for cut text, fade, cut by height | works | `text-endings`, `text-endings-125`, `text-cut-to-height`, `text-cut-to-height-125`, `crates/mara-ui/tests/text_endings.rs::a_link_as_the_ending_is_clicked`, `crates/mara-ui/tests/text_endings.rs::text_is_cut_to_the_height_there_is`; the ending is one styled piece of text, which can be a link |
 | Error marks under words | works | `text-error-marks`, `crates/mara-visuals/tests/text.rs::misspelled_words_get_red_marks_and_others_do_not`; in text fields only, plain text has no call |
 | Own text cursor: shape, color, blinking | missing | no call |
 | Nested quotation marks and counters | works | `text-quotes-counters`; the program writes them |

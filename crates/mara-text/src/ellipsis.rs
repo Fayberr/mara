@@ -1,10 +1,11 @@
-//! Cuts text that does not fit and ends it with an ellipsis.
+//! Cuts text that does not fit and ends it with an ellipsis or what the style asks for
+//! instead, the mark.
 //!
 //! Candidates are shaped and broken for real, so what is accepted is known to fit: an ellipsis
 //! changes kerning, joining and line breaks, which no estimate from the uncut layout covers.
 
 use crate::shape::{ParleyLayout, Shaper};
-use crate::source::{Cuts, Segment, Source};
+use crate::source::{Cuts, Mark, Segment, Source};
 use crate::types::{SpanStyle, TextWrap};
 use icu_segmenter::GraphemeClusterSegmenter;
 use parley::{BaseDirection, Cursor};
@@ -64,6 +65,7 @@ fn clamp_lines(
     limit: usize,
     direction: BaseDirection,
 ) -> Truncated {
+    let mark = Mark::of(shaper.style.options.as_deref());
     let last = full.get(limit - 1);
     // Part of the first word that moved on may still fit with the ellipsis.
     let end = full
@@ -79,7 +81,7 @@ fn clamp_lines(
     let boundaries = graphemes(&source.text[..end]);
     let mut candidate = |cut: usize| {
         let cut = source.text[..cut].trim_end().len();
-        let slice = source.slice(0..cut, true);
+        let slice = source.slice(0..cut, Some(mark));
         let mut layout = shaper.shape(&slice, direction);
         shaper.break_source(&mut layout, &slice, max_width);
         let fits = layout.len() <= limit
@@ -91,16 +93,16 @@ fn clamp_lines(
     match longest_fit(&boundaries, estimate, &mut candidate) {
         Some((cut, layout)) => Truncated {
             layout,
-            cuts: Cuts(vec![(cut..source.text.len(), true)]),
+            cuts: Cuts(vec![(cut..source.text.len(), mark.text.len())]),
             hidden: false,
         },
         None => {
-            let part = source.slice(0..0, true);
+            let part = source.slice(0..0, Some(mark));
             let mut layout = shaper.shape(&part, direction);
             shaper.break_source(&mut layout, &part, max_width);
             Truncated {
                 layout,
-                cuts: Cuts(vec![(0..source.text.len(), true)]),
+                cuts: Cuts(vec![(0..source.text.len(), mark.text.len())]),
                 hidden: true,
             }
         }
@@ -116,6 +118,7 @@ fn per_line(
     limit: usize,
     direction: BaseDirection,
 ) -> Truncated {
+    let mark = Mark::of(shaper.style.options.as_deref());
     let mut out = Source::default();
     let mut cuts = Vec::new();
     let mut start = 0;
@@ -125,7 +128,7 @@ fn per_line(
         let newline = source.text[start..].find('\n').map(|i| start + i);
         let end = newline.unwrap_or(source.text.len());
         let last = number + 1 >= limit && newline.is_some_and(|n| n + 1 < source.text.len());
-        let whole = source.slice(start..end, false);
+        let whole = source.slice(start..end, None);
         let mut uncut = shaper.shape(&whole, direction);
         shaper.break_source(&mut uncut, &whole, max_width);
         let too_wide = max_width.is_some_and(|max| line_width(&uncut, 0) > max + FIT_EPSILON);
@@ -146,7 +149,7 @@ fn per_line(
             };
             let mut candidate = |cut: usize| {
                 let cut = start + source.text[start..cut].trim_end().len();
-                let part = source.slice(start..cut, true);
+                let part = source.slice(start..cut, Some(mark));
                 let mut layout = shaper.shape(&part, direction);
                 shaper.break_source(&mut layout, &part, max_width);
                 max_width
@@ -157,10 +160,10 @@ fn per_line(
             match longest_fit(&boundaries, estimate, &mut candidate) {
                 Some((cut, part)) => {
                     out.append(part);
-                    cuts.push((cut..removed_to, true));
+                    cuts.push((cut..removed_to, mark.text.len()));
                     any_shown = true;
                 }
-                None => cuts.push((start..removed_to, false)),
+                None => cuts.push((start..removed_to, 0)),
             }
         } else {
             out.append(whole);

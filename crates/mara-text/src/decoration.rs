@@ -5,7 +5,7 @@ use crate::options::{DecorationStyle, TextDecoration};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintRun;
 use crate::shape::Ink;
-use crate::source::{BOX_CHAR, BoxMap, Cuts, Source};
+use crate::source::{BOX_CHAR, BoxMap, Cuts, Mark, Source};
 use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, PathVerb, RectOp, Shape};
 use mara_types::{Color, Point, Rect};
 use std::ops::Range;
@@ -332,6 +332,7 @@ pub(crate) struct DecorationSource<'a> {
     pub source: &'a Source,
     pub base: Option<&'a TextOptions>,
     pub cuts: &'a Cuts,
+    pub mark: Mark<'a>,
     pub map: &'a BoxMap,
     pub scale: f32,
     /// Font size of the paragraph in physical pixels.
@@ -379,7 +380,12 @@ impl DecorationSource<'_> {
                 {
                     continue;
                 }
-                let span = self.source.style_at_ref(full_index);
+                let marked;
+                let mut span = self.source.style_at_ref(full_index);
+                if self.mark.style.is_some() && self.cuts.in_mark(cluster.text_range().start) {
+                    marked = self.mark.over(span.cloned().unwrap_or_default());
+                    span = Some(&marked);
+                }
                 let mut specs = self.base.map_or([None; 3], TextOptions::decorations);
                 let mut own = [false; 3];
                 if let Some(span) = span {

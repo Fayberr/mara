@@ -132,7 +132,7 @@ pub(crate) fn visual_bounds(
     }
     match kind {
         NodeKind::Text(text) => {
-            let layout = text.fit(system, &inherited.text, content.width, scale);
+            let layout = text.fit_in(system, &inherited.text, content.size(), scale);
             let size = layout.size();
             // Glyphs can overhang their advance boxes a little, and an outline more.
             let slack = inherited.text.size * 0.25
@@ -394,7 +394,7 @@ pub(crate) fn build(
     let content = geometry.content;
     match kind {
         NodeKind::Text(text) => {
-            let layout = text.fit(system, &inherited.text, content.width, s);
+            let layout = text.fit_in(system, &inherited.text, content.size(), s);
             let selected = selected
                 .filter(|_| computed.meta.copy_text.is_none())
                 .map(|(from, to)| (from as usize, to as usize));

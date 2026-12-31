@@ -1,5 +1,6 @@
 //! Owns the fonts, scratch space, caches and rasterizer.
 
+use crate::TextEnding;
 use crate::boxes::LineBoxes;
 use crate::cache::{Cache, Part, ShapedText};
 use crate::ellipsis::{self, FIT_EPSILON, line_width};
@@ -12,7 +13,7 @@ use crate::paint::PaintList;
 use crate::raster::Rasterizer;
 use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
-use crate::source::{self, BoxMap, Cuts, Source};
+use crate::source::{self, BoxMap, Cuts, Mark, Source};
 use crate::types::{Constraints, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle, WrapStyle};
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
 use mara_types::{Rect, SharedStr, Size};
@@ -307,13 +308,26 @@ impl TextSystem {
                 spans,
                 &source.text,
             );
+            if let Some(TextEnding::Text(text, over)) = ending(style) {
+                on_demand.prepare(
+                    &mut self.fcx.collection,
+                    &mut self.fcx.source_cache,
+                    style,
+                    over.family.as_deref().into_iter(),
+                    text,
+                );
+            }
         }
         // After the lookup above, so that installed fonts are known.
         let spans = source
             .segments
             .iter()
             .filter_map(|s| s.style.family.as_ref());
-        for family in std::iter::once(&style.family).chain(spans) {
+        let last = match ending(style) {
+            Some(TextEnding::Text(_, over)) => over.family.as_ref(),
+            _ => None,
+        };
+        for family in std::iter::once(&style.family).chain(spans).chain(last) {
             self.families.check(&mut self.fcx.collection, family);
         }
         if (style
@@ -542,6 +556,7 @@ impl TextSystem {
                     source,
                     base,
                     cuts: &a.cuts,
+                    mark: Mark::of(base),
                     map: &a.boxes,
                     scale,
                     size: a.style.size * scale,
@@ -708,16 +723,21 @@ fn empty_context() -> FontContext {
     }
 }
 
+fn ending(style: &TextStyle) -> Option<&TextEnding> {
+    style.options.as_ref()?.ending.as_ref()
+}
+
 /// Whether any part of the text asks for a line or turns one off.
 fn decorated(text: &RichText, style: &TextStyle) -> bool {
     let set = |options: Option<&crate::TextOptions>| {
         options.is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
     };
+    let span = |s: &SpanStyle| {
+        s.underline.is_some() || s.strikethrough.is_some() || set(s.options.as_deref())
+    };
     set(style.options.as_deref())
-        || text.spans.iter().any(|s| {
-            let s = &s.style;
-            s.underline.is_some() || s.strikethrough.is_some() || set(s.options.as_deref())
-        })
+        || text.spans.iter().any(|s| span(&s.style))
+        || matches!(ending(style), Some(TextEnding::Text(_, over)) if span(over))
 }
 
 struct Assembly<'a> {

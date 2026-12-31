@@ -129,6 +129,15 @@ impl TextLayout {
         }
     }
 
+    /// The shown lines that end where text was cut off, by index, for drawing a
+    /// [`TextEnding::Fade`](crate::TextEnding::Fade).
+    pub fn cut_lines(&self) -> Vec<usize> {
+        match &self.0 {
+            Repr::One(data) => data.cut_lines(),
+            Repr::Stack(_) => Vec::new(),
+        }
+    }
+
     /// The text this layout was made from.
     pub fn text(&self) -> &str {
         match &self.0 {
@@ -311,6 +320,27 @@ impl LayoutData {
         }
         let (x, y) = self.to_physical(p);
         self.to_user(Cursor::from_point(&self.layout, x, y))
+    }
+
+    fn cut_lines(&self) -> Vec<usize> {
+        if self.hidden {
+            return Vec::new();
+        }
+        let mut lines: Vec<usize> = self
+            .cuts
+            .0
+            .iter()
+            .filter_map(|(cut, _)| {
+                let at = self.cuts.to_shown(cut.start);
+                let shown = self.layout.lines().take(self.visible);
+                shown
+                    .enumerate()
+                    .find(|(_, l)| at <= l.text_range().end)
+                    .map(|(n, _)| n)
+            })
+            .collect();
+        lines.dedup();
+        lines
     }
 
     fn group_rect(&self, group: u8) -> Option<Rect> {

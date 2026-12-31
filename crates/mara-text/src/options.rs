@@ -1,4 +1,5 @@
-use mara_types::Color;
+use crate::types::SpanStyle;
+use mara_types::{Color, SharedStr};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -154,6 +155,36 @@ pub enum LineBreaks {
     Never,
 }
 
+/// How text ends where it was cut off, instead of with an ellipsis.
+///
+/// ```
+/// use mara_text::{SpanStyle, TextEnding};
+/// let more = SpanStyle { link: Some(1), ..Default::default() };
+/// let ending = TextEnding::Text(" more".into(), more.into());
+/// assert_ne!(ending, TextEnding::from(" more"));
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum TextEnding {
+    /// This text, with a style laid over that of the letter before it.
+    Text(SharedStr, Arc<SpanStyle>),
+    /// The letters fade out over this many logical pixels at the end of the line. The fade
+    /// itself is up to whoever draws the layout, see
+    /// [`TextLayout::cut_lines`](crate::TextLayout::cut_lines).
+    Fade(f32),
+}
+
+impl From<&'static str> for TextEnding {
+    fn from(text: &'static str) -> Self {
+        Self::Text(text.into(), Arc::default())
+    }
+}
+
+impl From<String> for TextEnding {
+    fn from(text: String) -> Self {
+        Self::Text(text.into(), Arc::default())
+    }
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,6 +209,12 @@ pub struct TextOptions {
     pub case: Option<TextCase>,
     /// Where lines may break. Without it they do so at [`LineBreaks::Words`].
     pub breaks: Option<LineBreaks>,
+    /// What stands in for the ellipsis of [`TextStyle::ellipsis`](crate::TextStyle::ellipsis).
+    /// This property applies to the element.
+    pub ending: Option<TextEnding>,
+    /// Asks whoever places the text to cut it to the height there is. A layout knows no
+    /// height and ignores this.
+    pub cut_to_height: Option<bool>,
 }
 
 impl TextOptions {
@@ -204,6 +241,8 @@ impl TextOptions {
                 indent: l.indent.or(p.indent),
                 case: l.case.or(p.case),
                 breaks: l.breaks.or(p.breaks),
+                ending: l.ending.clone().or_else(|| p.ending.clone()),
+                cut_to_height: l.cut_to_height.or(p.cut_to_height),
             })),
         }
     }
@@ -220,6 +259,7 @@ impl TextOptions {
             || self.indent.is_some()
             || self.case.is_some()
             || self.breaks.is_some()
+            || self.ending.is_some()
     }
 
     pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
@@ -242,6 +282,10 @@ impl TextOptions {
             }
         }
         (self.optical_sizing, self.small_caps, self.case, self.breaks).hash(h);
+        if let Some(TextEnding::Text(text, style)) = &self.ending {
+            // Comparing sees the rest of the style.
+            (text, style.link).hash(h);
+        }
         if let Some(baseline) = self.baseline {
             baseline.hash(h);
         }
@@ -264,6 +308,7 @@ impl TextOptions {
                     && a.indent == b.indent
                     && a.case == b.case
                     && a.breaks == b.breaks
+                    && a.ending == b.ending
             }
             _ => false,
         }
