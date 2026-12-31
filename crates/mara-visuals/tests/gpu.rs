@@ -22,9 +22,6 @@ fn tolerance(case: &Case) -> (u8, f32) {
         "shadows-glow" => (5, 1.75),
         "shadows-inset" => (5, 1.6),
         "shadows-round-corners" | "shadows-several" => (3, 0.1),
-        // Four pixels on the arcs of a box turned by 45 degrees: the shader
-        // estimates the arc from its tangent, the CPU clips the exact curve.
-        "transforms-shift-scale-rotate" => (3, 0.011),
         // One pixel where the inner curve crosses the joint of two side
         // colors: the CPU divides the painted ring between them, the shader
         // the whole pixel.
@@ -35,13 +32,6 @@ fn tolerance(case: &Case) -> (u8, f32) {
         // Six corner pixels of a focus ring: the shader multiplies the ring's
         // coverage by the box's, the CPU subtracts the areas.
         "controls-tabs" => (10, 0.012),
-        // 5 and 11 single pixels, most at the corners of turned and slanted
-        // boxes. Over all of them the CPU is about twice as close to Chromium.
-        "vector-nested" => (24, 0.009),
-        "vector-nested-in-turned" => (20, 0.019),
-        // The same at turned round corners: 5 and 6 single pixels.
-        "animation-added" => (4, 0.009),
-        "animation-path" => (34, 0.011),
         _ => (2, 0.0),
     }
 }

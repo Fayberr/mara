@@ -16,10 +16,10 @@ use mara_gpu::Gpu;
 fn tolerance(name: &str) -> (u8, f32) {
     match name {
         // The CPU tier integrates the exact area under every corner outline.
-        // The shader does so for circle corners on unrotated boxes and uses
-        // the tangent elsewhere: on rotated shapes, on squircles and on the
-        // elliptical inner corners of borders with unequal sides.
-        "transforms" | "borders" => (4, 0.02),
+        // The shader does so for circle corners and on turned boxes, and uses
+        // the tangent on unrotated squircles and on the elliptical inner
+        // corners of unrotated borders with unequal sides.
+        "borders" => (4, 0.01),
         "shadows" => (3, 0.001),
         // The same edges under color dodge and burn, which magnify a level of
         // difference below into several.

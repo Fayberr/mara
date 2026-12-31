@@ -199,6 +199,8 @@ Otherwise grayscale. The choice is made per run by the renderer, never per glyph
   glyph contrast step. Every scene in the shared test set is compared with the CPU tier: at most a small difference per
   channel, listed per scene, never a visible one.
 - Nothing is drawn when nothing changed. Damage limits the work through scissor rectangles.
+  Scrolled pixels are copied inside the canvas, in bands through a pooled texture of at most 256 rows. A
+  picture has to round the same way wherever it stands, so shaders measure from the corner of its box.
 - A lost device is rebuilt without the app noticing. If no usable GPU exists the window falls back to the CPU tier.
 - Off-screen textures come from a pool that shrinks when idle. Budgets are visible through `MemoryStats`.
 - Video keeps one texture per plane and source, refilled when the revision changes. A frame larger
@@ -359,7 +361,8 @@ connects them to the OS behind the `access` feature.
 
 ## mara-platform
 - winit for windows and input, softbuffer for the CPU tier. The CPU tier honors buffer age, copies
-  scrolled pixels within the buffer and presents only what changed. The GPU tier paints damage only.
+  scrolled pixels within the buffer and presents only what changed. The GPU tier does the same inside its
+  canvas texture, with the same decisions of the damage tracker.
 - Windows hook: frameless window with real shadow, resize borders, Snap Layouts on the maximize button,
   dark title bar, no white flash before the first frame.
 - The window is shown only after its first frame is ready.

@@ -30,7 +30,10 @@ pub(crate) const BUILTINS: [Builtin; 6] = [
 // Direct3D loads the checked-in translations, so only the wgpu backend and the
 // test that keeps them current need the WGSL text.
 #[cfg(any(not(windows), test))]
-const COMMON: &str = include_str!("../wgsl/common.wgsl");
+const COMMON: &str = concat!(
+    include_str!("../wgsl/common.wgsl"),
+    include_str!("../wgsl/coverage.wgsl")
+);
 
 #[cfg(any(not(windows), test))]
 impl Builtin {

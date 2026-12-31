@@ -380,15 +380,6 @@ fn glyph_pixel(v: Varyings, texel: vec4<u32>, color: vec4<u32>, coverage: u32) -
     return solid_pixel(scale_px(color, mask.x));
 }
 
-// The texel an image shows at `device`. `corner` is the one at the corner of its
-// box and `local` the way there, which stays the same when the box moves.
-fn image_point(q: vec4<f32>, t: vec2<f32>, corner: vec2<f32>, device: vec2<f32>, local: vec2<f32>, use_corner: bool) -> vec2<f32> {
-    if (use_corner) {
-        return corner + q.xw * local;
-    }
-    return vec2<f32>(q.x * device.x + q.z * device.y + t.x, q.y * device.x + q.w * device.y + t.y);
-}
-
 // Every expensive function is called from one place here: FXC inlines all calls
 // and would otherwise repeat the sampler, gradient and corner code per kind.
 fn shade(v: Varyings) -> Pixel {
@@ -490,36 +481,45 @@ fn shade(v: Varyings) -> Pixel {
         }
     }
 
-    let upright = all(v.m == vec4<f32>(1.0, 0.0, 0.0, 1.0));
     var direct = Sample();
-    if (kind == KIND_IMAGE) {
-        let q = v.q;
-        var corner = v.p.xy;
-        if (v.ids.y != NONE) {
-            corner = data(v.ids.y).xy;
-        }
-        direct.p = image_point(q, v.color.xy, corner, device, local, upright && (flags & CORNER) != 0u);
-        direct.size = vec2<i32>(i32(v.ids.w & 0xffffu), i32(v.ids.w >> 16u));
-        direct.source = v.p;
-        direct.nearest = (flags & NEAREST) != 0u;
-        direct.lod = v.t.w;
-        direct.levels = u32(v.color.z);
-    }
     var opacity = 255u;
-    if ((flags & IMAGE_FILL) != 0u) {
-        // [map], [translation, levels, opacity], [source], [size, lod, nearest],
-        // [texel at the shape's corner]
-        let at = u32(extra.w);
-        let q = data(at);
-        let t = data(at + 1u);
-        let shape = data(at + 3u);
-        direct.p = image_point(q, t.xy, data(at + 4u).xy, device, local, upright);
-        direct.size = vec2<i32>(shape.xy);
-        direct.source = data(at + 2u);
-        direct.nearest = shape.w != 0.0;
-        direct.lod = shape.z;
-        direct.levels = u32(t.z);
-        opacity = u32(t.w);
+    if (kind == KIND_IMAGE || (flags & IMAGE_FILL) != 0u) {
+        // Device to source texels, and the record of what the corner shows.
+        var q = v.q;
+        var t = v.color.xy;
+        var at = v.ids.y;
+        direct.source = v.p;
+        if (kind == KIND_IMAGE) {
+            direct.size = vec2<i32>(i32(v.ids.w & 0xffffu), i32(v.ids.w >> 16u));
+            direct.nearest = (flags & NEAREST) != 0u;
+            direct.lod = v.t.w;
+            direct.levels = u32(v.color.z);
+        } else {
+            // [map], [translation, levels, opacity], [source],
+            // [size, lod, nearest], [corner]
+            at = u32(extra.w);
+            q = data(at);
+            let rest = data(at + 1u);
+            t = rest.xy;
+            direct.levels = u32(rest.z);
+            opacity = u32(rest.w);
+            direct.source = data(at + 2u);
+            let shape = data(at + 3u);
+            direct.size = vec2<i32>(shape.xy);
+            direct.lod = shape.z;
+            direct.nearest = shape.w != 0.0;
+            at = at + 4u;
+        }
+        direct.p = vec2<f32>(q.x * device.x + q.z * device.y + t.x, q.y * device.x + q.w * device.y + t.y);
+        // An upright image is measured from the corner of its box, which stays
+        // the same when the box moves.
+        if ((flags & (CORNER | IMAGE_FILL)) != 0u && all(v.m == vec4<f32>(1.0, 0.0, 0.0, 1.0))) {
+            var corner = direct.source.xy;
+            if (at != NONE) {
+                corner = data(at).xy;
+            }
+            direct.p = corner + q.xw * local;
+        }
     }
     var color = vec4<u32>(0u);
     var other = vec4<u32>(0u);
