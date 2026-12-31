@@ -399,8 +399,9 @@ impl PaintList {
     }
 }
 
+/// Halves go up also below zero, so text does not change when it moves by whole pixels.
 fn snapped(value: f32, snap: bool) -> f32 {
-    if snap { value.round() } else { value }
+    if snap { (value + 0.5).floor() } else { value }
 }
 
 #[cfg(debug_assertions)]

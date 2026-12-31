@@ -133,6 +133,11 @@ impl TextSystem {
         names
     }
 
+    /// Counts up whenever fonts are added, after which text may have to be laid out again.
+    pub fn font_revision(&self) -> u32 {
+        self.fonts
+    }
+
     /// The family names of every font given to [`register_font`](Self::register_font) or
     /// [`with_fonts_only`](Self::with_fonts_only), sorted.
     ///
