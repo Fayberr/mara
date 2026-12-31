@@ -1,5 +1,6 @@
 //! Reading how large an image is from its header, without decoding it.
 
+use crate::decode::{bmp, ico};
 use crate::exif::Orientation;
 use crate::{DecodeLimits, ImageFormat};
 use std::io::Cursor;
@@ -8,7 +9,8 @@ use zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
 /// The size an encoded image will decode to before any downscaling, with its
-/// EXIF orientation applied, read from the header alone.
+/// EXIF orientation applied, read from the header alone. For ICO files, this
+/// reports the entry selected when no target is specified.
 ///
 /// `None` if the header cannot be read or asks for more than `limits` allow.
 /// A header may still lie about what follows it: what a decode says counts.
@@ -20,6 +22,14 @@ use zune_jpeg::JpegDecoder;
 /// assert_eq!(probe_size(gif, &DecodeLimits::default()), Some((32, 16)));
 /// ```
 pub fn probe_size(bytes: &[u8], limits: &DecodeLimits) -> Option<(u32, u32)> {
+    probe_size_for_target(bytes, limits, None)
+}
+
+pub(crate) fn probe_size_for_target(
+    bytes: &[u8],
+    limits: &DecodeLimits,
+    target: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
     if bytes.len() as u64 > limits.max_file_bytes {
         return None;
     }
@@ -28,6 +38,11 @@ pub fn probe_size(bytes: &[u8], limits: &DecodeLimits) -> Option<(u32, u32)> {
         ImageFormat::Jpeg => jpeg_header(bytes, limits)?,
         ImageFormat::Webp => webp_header(bytes, limits)?,
         ImageFormat::Gif => gif_header(bytes)?,
+        ImageFormat::Bmp => {
+            let (w, h) = bmp::size(bytes)?;
+            (w, h, Orientation::Normal)
+        }
+        ImageFormat::Ico => ico::size(bytes, target, limits)?,
     };
     limits.check_dimensions(width, height).ok()?;
     Some(if orientation.swaps_dimensions() {
@@ -37,7 +52,7 @@ pub fn probe_size(bytes: &[u8], limits: &DecodeLimits) -> Option<(u32, u32)> {
     })
 }
 
-fn png_header(bytes: &[u8], limits: &DecodeLimits) -> Option<(u32, u32, Orientation)> {
+pub(crate) fn png_header(bytes: &[u8], limits: &DecodeLimits) -> Option<(u32, u32, Orientation)> {
     let png_limits = png::Limits {
         bytes: limits.memory_limit_usize(),
     };

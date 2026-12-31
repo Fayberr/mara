@@ -505,7 +505,9 @@ fn deliver_size(shared: &Shared, job: &Job, bytes: &[u8]) {
     if waiting.is_empty() {
         return;
     }
-    if let Some(size) = crate::probe_size(bytes, &job.options.limits) {
+    if let Some(size) =
+        crate::probe::probe_size_for_target(bytes, &job.options.limits, job.options.target)
+    {
         for on_size in waiting {
             on_size(size);
         }

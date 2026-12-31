@@ -1,5 +1,7 @@
 pub(crate) mod apng;
+pub(crate) mod bmp;
 pub(crate) mod gif;
+pub(crate) mod ico;
 pub(crate) mod jpeg;
 pub(crate) mod png;
 pub(crate) mod webp;
@@ -98,6 +100,8 @@ pub fn decode_bytes(bytes: &[u8], options: &DecodeOptions) -> Result<DecodedImag
         ImageFormat::Jpeg => jpeg::decode_jpeg(bytes, options),
         ImageFormat::Webp => webp::decode_webp(bytes, options),
         ImageFormat::Gif => gif::decode_gif(bytes, options),
+        ImageFormat::Bmp => bmp::decode(bytes, options),
+        ImageFormat::Ico => ico::decode(bytes, options),
     }
 }
 

@@ -91,7 +91,7 @@ Other things sit behind features too, so you only compile what you use:
 
 | Feature | Adds |
 | --- | --- |
-| `media` (on by default) | PNG, JPEG, WebP and GIF pictures |
+| `media` (on by default) | PNG, JPEG, WebP, GIF, BMP and ICO pictures |
 | `gpu` | drawing on the graphics card |
 | `desktop` | tray icon, notifications, global shortcuts, file dialogs, single instance, installer |
 | `update`, `update-http` | updating an installed app |

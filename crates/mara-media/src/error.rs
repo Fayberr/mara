@@ -6,7 +6,7 @@ use std::io;
 pub enum MediaError {
     /// File or byte stream could not be read.
     Io(io::Error),
-    /// Content did not match PNG, JPEG, WebP, or GIF magic bytes.
+    /// Content did not match the signature of a supported image format.
     UnsupportedFormat,
     /// Image data was malformed, truncated, or rejected by its decoder.
     Decode {

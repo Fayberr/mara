@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 232, missing 60, not tested 8, together 300.**
+**Works 233, missing 60, not tested 8, together 301.**
 
 ## Text
 
@@ -308,7 +308,8 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | PNG, JPEG, WebP, GIF | works | `images-four-formats` |
-| AVIF, JPEG XL, HEIC, BMP, ICO | missing | no decoder |
+| BMP, ICO | works | `crates/mara-media/tests/bmp_ico.rs::bmp_ico_bitfields_support_external_and_v3_through_v5_masks`, `crates/mara-media/tests/bmp_ico.rs::bmp_ico_icons_apply_legacy_and_masks_or_use_real_alpha`, `crates/mara-media/tests/bmp_ico.rs::bmp_ico_target_picks_smallest_adequate_entry_and_prefers_depth_on_ties` |
+| AVIF, JPEG XL, HEIC | missing | no decoder |
 | SVG files | works | `images-svg-icon`; icons and simple drawings, no text, symbols or CSS |
 | Animated pictures | works | `images-animated-gif`, `crates/mara-visuals/tests/images.rs::gif_advances_to_distinct_frames_and_pauses` |
 | Fill, fit, stretch, own position | works | `images-fit-position` |

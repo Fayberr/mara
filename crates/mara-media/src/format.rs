@@ -7,6 +7,8 @@ pub enum ImageFormat {
     Jpeg,
     Webp,
     Gif,
+    Bmp,
+    Ico,
 }
 
 impl ImageFormat {
@@ -24,6 +26,12 @@ impl ImageFormat {
         if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
             return Some(Self::Gif);
         }
+        if bytes.starts_with(b"BM") {
+            return Some(Self::Bmp);
+        }
+        if bytes.starts_with(&[0, 0, 1, 0]) {
+            return Some(Self::Ico);
+        }
         None
     }
 }
@@ -35,6 +43,8 @@ impl fmt::Display for ImageFormat {
             Self::Jpeg => "JPEG",
             Self::Webp => "WebP",
             Self::Gif => "GIF",
+            Self::Bmp => "BMP",
+            Self::Ico => "ICO",
         };
         f.write_str(name)
     }
@@ -62,6 +72,8 @@ mod tests {
         assert_eq!(ImageFormat::detect(b"GIF89a..."), Some(ImageFormat::Gif));
         assert_eq!(ImageFormat::detect(b""), None);
         assert_eq!(ImageFormat::detect(b"RIFF\x00\x00\x00\x00AVI "), None);
-        assert_eq!(ImageFormat::detect(b"BM\x00\x00"), None);
+        assert_eq!(ImageFormat::detect(b"BM\x00\x00"), Some(ImageFormat::Bmp));
+        assert_eq!(ImageFormat::detect(&[0, 0, 1, 0]), Some(ImageFormat::Ico));
+        assert_eq!(ImageFormat::detect(&[0, 0, 2, 0]), None);
     }
 }

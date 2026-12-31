@@ -259,8 +259,8 @@ impl TextLayout {   // cheap Clone (Arc inside)
   Hinting is on for unrotated text. Color emoji works.
 
 ## mara-media
-- Decodes PNG, JPEG, WebP and GIF (static and animated) from bytes or files to `Image`. Format is
-  detected from content, never from the file name.
+- Decodes PNG, JPEG, WebP, GIF, BMP and ICO from bytes or files to `Image`. It detects the format
+  from content and uses the target size to choose an ICO entry.
 - `ImageLoader` decodes on a small lazily started thread pool that ends when idle, can decode straight to a
   target size, deduplicates equal requests, supports cancellation, and calls back with a `Send` closure.
 - `ImageCache` holds decoded pixels up to a byte limit (default 32 MB), least recently used first out.
