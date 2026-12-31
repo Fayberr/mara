@@ -150,7 +150,7 @@ impl Panel {
         };
         let options = Overlay::popover()
             .anchor(anchor)
-            .placement(Placement::RightStart)
+            .placement(Placement::AfterStart)
             .gap(5.0)
             .take_focus(by_key);
         let close_all = self.close_all.clone();
@@ -249,7 +249,7 @@ impl Panel {
         }
         let active = self.active.get_untracked();
         let typing = self.typed.borrow().typing(e.time());
-        match event.key {
+        match crate::style::reading_key(&event.key, e.is_rtl()) {
             Key::ArrowDown => self.move_by(true),
             Key::ArrowUp => self.move_by(false),
             Key::Home | Key::PageUp => self.jump(false),

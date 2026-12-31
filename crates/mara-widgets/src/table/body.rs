@@ -81,7 +81,7 @@ impl<T: Clone + 'static, K: Clone + Hash + Eq + 'static> Rows<T, K> {
         let Some(event) = e.key() else {
             return;
         };
-        let by = match event.key {
+        let by = match crate::style::reading_key(&event.key, e.is_rtl()) {
             Key::ArrowLeft => -40.0,
             Key::ArrowRight => 40.0,
             _ => return self.pick.keys(e),
@@ -189,6 +189,7 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
             .z_index(1)
             .bg_rx(token(rows.theme, |t| t.colors.surface))
             .translate_rx(move || (across.get(), 0.0))
+            .in_rtl(|s| s.translate_rx(move || (-across.get(), 0.0)))
             .child(segment(true))
     });
     let place = cx.node_ref();

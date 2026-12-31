@@ -446,7 +446,7 @@ fn title(
             let Some(key) = e.key().map(|k| k.key.clone()) else {
                 return;
             };
-            let to = match key {
+            let to = match crate::style::reading_key(&key, e.is_rtl()) {
                 // With a menu open, Escape closes that first.
                 Key::Escape if keys.entered.get() && keys.showing().is_none() => {
                     keys.leave(e);
@@ -572,7 +572,7 @@ impl IntoElement for MenuBar {
                 move |_| {
                     column()
                         .absolute()
-                        .left(0.0)
+                        .start(0.0)
                         .top(0.0)
                         .children(button.take())
                 }

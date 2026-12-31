@@ -70,7 +70,7 @@ impl<T> Cells<T> {
             return;
         };
         let m = event.modifiers;
-        let step: isize = match event.key {
+        let step: isize = match crate::style::reading_key(&event.key, e.is_rtl()) {
             Key::ArrowLeft => -1,
             Key::ArrowRight => 1,
             _ => return,
@@ -112,8 +112,12 @@ impl<T> Cells<T> {
 /// first column wherever the table is scrolled.
 fn across<T>(cells: &Cells<T>, e: &Event) -> f32 {
     let grid = &cells.head.grid;
-    let left = grid.bounds.get().map_or(0.0, |r| r.x);
-    let x = e.position().x - left;
+    let bounds = grid.bounds.get().unwrap_or(mara_types::Rect::ZERO);
+    let x = if e.is_rtl() {
+        bounds.right() - e.position().x
+    } else {
+        e.position().x - bounds.x
+    };
     if x < untrack(|| grid.held_width()) {
         x
     } else {
@@ -140,7 +144,7 @@ fn handle<T: 'static>(cells: &Rc<Cells<T>>, column: usize) -> Element {
         .absolute()
         .top(0.0)
         .bottom(0.0)
-        .right(0.0)
+        .end(0.0)
         .width(GRIP)
         .cursor(CursorIcon::ColResize)
         .focusable(false)
@@ -159,7 +163,11 @@ fn handle<T: 'static>(cells: &Rc<Cells<T>>, column: usize) -> Element {
         })
         .on_pointer_move(move |e| {
             if let Some((x, width)) = drag.get() {
-                moving.head.grid.resize(column, width + e.position().x - x);
+                let delta = e.position().x - x;
+                moving
+                    .head
+                    .grid
+                    .resize(column, width + if e.is_rtl() { -delta } else { delta });
             }
         })
         .on_pointer_up(move |_| {
@@ -359,6 +367,7 @@ pub(super) fn header<T: 'static>(
             .z_index(1)
             .bg_rx(token(theme, |t| t.colors.surface))
             .translate_rx(move || (across.get(), 0.0))
+            .in_rtl(|s| s.translate_rx(move || (-across.get(), 0.0)))
             .child(group(true))
     });
     let wide = grid.clone();
@@ -370,6 +379,7 @@ pub(super) fn header<T: 'static>(
         .shrink(0.0)
         .width_rx(move || wide.columns.with(|c| c.row))
         .translate_rx(move || (-across.get(), 0.0))
+        .in_rtl(|s| s.translate_rx(move || (across.get(), 0.0)))
         .child(held)
         .child(group(false).grow(1.0));
     let scroll = grid.scroll;
@@ -388,7 +398,7 @@ pub(super) fn header<T: 'static>(
                 delta.x
             };
             if x != 0.0 {
-                scroll.scroll_by(mara_types::Point::new(-x, 0.0));
+                scroll.scroll_by(mara_types::Point::new(if e.is_rtl() { x } else { -x }, 0.0));
                 e.prevent_default();
             }
         })

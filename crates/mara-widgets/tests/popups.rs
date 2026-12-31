@@ -859,3 +859,45 @@ fn a_zoomed_menu_judges_the_room_on_the_screen_in_window_pixels() {
     m.app.settle();
     assert_eq!(m.state.picked.get_untracked(), ["delete"]);
 }
+
+#[test]
+fn rtl_submenu_opens_and_closes_in_reading_order() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(600.0, 440.0), move |cx| {
+            let (state, view) = view(cx);
+            let direction = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (state, view.direction(direction))
+        });
+        m.app.click("File");
+        for _ in 0..5 {
+            m.app.key("Down");
+        }
+        let (open, close) = if rtl {
+            ("Left", "Right")
+        } else {
+            ("Right", "Left")
+        };
+        m.app.key(open);
+        m.app.settle();
+        let parent = item(&m.app, "Share");
+        let child = item(&m.app, "Email");
+        assert!(if rtl {
+            child.right() < parent.x
+        } else {
+            child.x > parent.right()
+        });
+        m.app.key(close);
+        m.app.settle();
+        assert_eq!(menus(&m.app), 1);
+        m.app.hover(role_name(Role::MenuItem, "New"));
+        m.app.hover(role_name(Role::MenuItem, "Share"));
+        m.app.settle();
+        assert_eq!(menus(&m.app), 2);
+    }
+}

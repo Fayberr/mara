@@ -573,3 +573,42 @@ fn a_column_moved_into_the_frozen_part_keeps_the_focus() {
     assert_eq!(m.state.order.get(), [0, 1, 2]);
     assert_eq!(focused(&m.app).as_deref(), Some("Size"));
 }
+
+#[test]
+fn rtl_columns_resize_and_reorder_from_the_reading_start() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(440.0, 340.0), move |cx| {
+            let s = state(cx, 10);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, files(s).height(301.0).direction(dir).into_element())
+        });
+        let size = header(&m.app, "Size");
+        let kind = header(&m.app, "Kind");
+        assert_eq!(size.x > kind.x, rtl);
+        let x = if rtl {
+            size.x + 3.0
+        } else {
+            size.right() - 3.0
+        };
+        let y = size.center().y;
+        let forward = if rtl { -1.0 } else { 1.0 };
+        m.app.drag((x, y), (x + 20.0 * forward, y));
+        assert_eq!(header(&m.app, "Size").width, size.width + 20.0);
+        let size = header(&m.app, "Size").center();
+        let kind = header(&m.app, "Kind");
+        m.app.drag(size, (kind.center().x + 8.0 * forward, y));
+        assert_eq!(m.state.order.get(), vec![0, 2, 1]);
+        m.app.key("Tab");
+        let forward = if rtl { "Left" } else { "Right" };
+        m.app.key(forward);
+        m.app.key(forward);
+        let focus = m.app.ui().focused().expect("focused header");
+        assert_eq!(m.app.ui().aria_label(focus).as_deref(), Some("Size"));
+    }
+}

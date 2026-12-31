@@ -491,3 +491,49 @@ fn a_whole_tree_of_parts_can_be_the_apps_own() {
     assert!(!m.app.find_all("d1").is_empty());
     assert!(!m.app.find_all(test_id("guide")).is_empty());
 }
+
+#[test]
+fn rtl_tree_arrows_move_toward_children_and_back_to_parents() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(340.0, 340.0), move |cx| {
+            let s = state(cx);
+            fruit(s.data);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, view(s).height(282.0).direction(dir).into_element())
+        });
+        click(&mut m.app, "apples");
+        let (open, close) = if rtl {
+            ("Left", "Right")
+        } else {
+            ("Right", "Left")
+        };
+        m.app.key(open);
+        m.app.key(open);
+        assert_eq!(cursor(&m.app), "gala");
+        let parent = m
+            .app
+            .ui()
+            .bounds(m.app.find("apples").expect("parent label"))
+            .expect("parent");
+        let child = m
+            .app
+            .ui()
+            .bounds(m.app.find("gala").expect("child label"))
+            .expect("child");
+        if rtl {
+            assert!(child.right() < parent.right(), "{child:?} {parent:?}");
+        } else {
+            assert!(child.x > parent.x, "{child:?} {parent:?}");
+        }
+        m.app.key(close);
+        assert_eq!(cursor(&m.app), "apples");
+        m.app.key(close);
+        assert!(m.app.find("gala").is_none());
+    }
+}

@@ -180,7 +180,7 @@ impl<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static> Body<T, K> 
         let typing = self.typed.borrow().typing(e.time());
         match event.key {
             Key::ArrowLeft | Key::ArrowRight if !m.control && !m.shift => match self.pick.at() {
-                Some(at) if event.key == Key::ArrowLeft => self.left(at),
+                Some(at) if (event.key == Key::ArrowLeft) != e.is_rtl() => self.left(at),
                 Some(at) => self.right(at),
                 None => self.pick.go(0, false, false),
             },
@@ -342,7 +342,7 @@ pub(super) fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
             column()
                 .min_width(0.0)
                 .grow(1.0)
-                .margin_left(4.0)
+                .margin_start(4.0)
                 .child((body.item)(cx, item)),
         );
     let element = match &body.looks.row {

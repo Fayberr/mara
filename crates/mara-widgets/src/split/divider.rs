@@ -359,7 +359,13 @@ pub(super) fn slot(
     };
 
     let along = move |e: &Event| {
-        if row { e.position().x } else { e.position().y }
+        if !row {
+            e.position().y
+        } else if e.is_rtl() {
+            -e.position().x
+        } else {
+            e.position().x
+        }
     };
     let (down, drag, up) = (start.clone(), start.clone(), start.clone());
     let (cancel, keys) = (start.clone(), start);
@@ -445,7 +451,7 @@ pub(super) fn slot(
             let step = if m.shift { PAGE } else { STEP };
             // Arrows move the divider the way they point. In a row Up and
             // Down also raise and lower the value, as for any slider.
-            let delta = match event.key {
+            let delta = match crate::style::reading_key(&event.key, e.is_rtl() && row) {
                 Key::ArrowRight if row => step,
                 Key::ArrowLeft if row => -step,
                 Key::ArrowUp if row => step,

@@ -232,13 +232,13 @@ pub(super) fn item(theme: Signal<Theme>, state: MenuRow, marked: bool) -> Elemen
         .child(state.keys.clone().map(|keys| {
             text(keys)
                 .text_wrap(false)
-                .margin_left(16.0)
+                .margin_start(16.0)
                 .font_size_rx(token(theme, |t| t.text.small))
                 .color_rx(token(theme, |t| t.colors.text_muted))
         }))
         .child(state.submenu.then(|| {
             glyph(icons::CHEVRON_RIGHT, 14.0)
-                .margin_right(-3.0)
+                .margin_end(-3.0)
                 .color_rx(token(theme, |t| t.colors.text_muted))
         }))
 }

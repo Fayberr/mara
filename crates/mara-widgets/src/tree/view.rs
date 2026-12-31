@@ -7,7 +7,9 @@ use crate::style::{glyph, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::Color;
-use mara_ui::{Align, BorderColors, Element, IntoElement, Styled, column, row, show, text};
+use mara_ui::{
+    Align, BorderColors, Element, Interactive, IntoElement, Styled, column, row, show, text,
+};
 
 /// The row around the indent, the open button and the item. `indent` is where
 /// the item's own column starts, for the line that shows where a drop goes.
@@ -56,8 +58,8 @@ fn mark(theme: Signal<Theme>, state: TreeRow, indent: f32, place: DropPlace) -> 
         move |_| {
             let line = column()
                 .absolute()
-                .left_rx(move || indent * state.depth() as f32 + 4.0)
-                .right(0.0)
+                .start_rx(move || indent * state.depth() as f32 + 4.0)
+                .end(0.0)
                 .border_top_rx(move || (2.0, theme.with(|t| t.colors.focus_ring)));
             if place == DropPlace::Before {
                 line.top(-1.0)
@@ -75,6 +77,7 @@ pub(super) fn toggle(theme: Signal<Theme>, state: TreeRow) -> Element {
         .center()
         .color_rx(token(theme, |t| t.colors.text_secondary))
         .rotate_rx(move || if state.open() { 0.0 } else { -90.0 })
+        .in_rtl(|s| s.rotate_rx(move || if state.open() { 0.0 } else { 90.0 }))
         .child(glyph(icons::CHEVRON_DOWN, 12.0))
 }
 
@@ -84,8 +87,8 @@ pub(super) fn guide(theme: Signal<Theme>) -> Element {
         .absolute()
         .top(0.0)
         .bottom(0.0)
-        .left(7.0)
-        .border_left_rx(move || (1.0, theme.with(|t| t.colors.border)))
+        .start(7.0)
+        .border_start_rx(move || (1.0, theme.with(|t| t.colors.border)))
 }
 
 pub(super) fn waiting(theme: Signal<Theme>) -> Element {

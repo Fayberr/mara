@@ -394,3 +394,29 @@ fn at_scale_125_nothing_else_moves_and_no_gap_opens() {
         y,
     );
 }
+
+#[test]
+fn rtl_divider_follows_physical_drag_and_arrow_in_either_direction() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(442.0, 160.0), move |cx| {
+            let (state, view) = three(cx);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (state, view.direction(dir))
+        });
+        let first = rect(&m.app, "files");
+        let second = rect(&m.app, "edit");
+        assert_eq!(first.x > second.x, rtl);
+        let x = grip(&m.app, 0).center().x;
+        drag(&mut m.app, 0, 20.0);
+        assert_eq!(grip(&m.app, 0).center().x, x + 20.0);
+        assert_eq!(widths(&m.app)[0], if rtl { 80.0 } else { 120.0 });
+        m.app.key("Left");
+        assert_eq!(grip(&m.app, 0).center().x, x + 10.0);
+    }
+}

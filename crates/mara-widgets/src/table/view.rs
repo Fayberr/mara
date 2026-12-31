@@ -6,7 +6,9 @@ use crate::style::{glyph, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::Color;
-use mara_ui::{Align, Element, Justify, Shadow, Styled, column, row, show, text, weight};
+use mara_ui::{
+    Align, Element, Interactive, Justify, Shadow, Styled, column, row, show, text, weight,
+};
 
 pub(super) fn line(theme: Signal<Theme>, state: TableRow, cells: Element) -> Element {
     row()
@@ -36,16 +38,17 @@ pub(super) fn line(theme: Signal<Theme>, state: TableRow, cells: Element) -> Ele
                 mara_ui::BorderColors([top, top, bottom, bottom])
             })
         })
-        .shadow_rx(edge(theme, state.frozen()))
+        .shadow_rx(edge(theme, state.frozen(), 1.0))
+        .in_rtl(|s| s.shadow_rx(edge(theme, state.frozen(), -1.0)))
         .child(cells.margin_y(-1.0))
 }
 
 /// The line between frozen columns and the ones scrolling beneath them. A
 /// shadow, so that it takes no room.
-fn edge(theme: Signal<Theme>, frozen: bool) -> impl Fn() -> Vec<Shadow> {
+fn edge(theme: Signal<Theme>, frozen: bool, x: f32) -> impl Fn() -> Vec<Shadow> {
     move || {
         if frozen {
-            theme.with(|t| vec![Shadow::new(1.0, 0.0, 0.0, t.colors.border_strong)])
+            theme.with(|t| vec![Shadow::new(x, 0.0, 0.0, t.colors.border_strong)])
         } else {
             Vec::new()
         }
@@ -56,7 +59,8 @@ pub(super) fn bar(theme: Signal<Theme>, frozen: bool, titles: Element) -> Elemen
     row()
         .bg_rx(token(theme, |t| t.colors.sunken))
         .color_rx(token(theme, |t| t.colors.text_secondary))
-        .shadow_rx(edge(theme, frozen))
+        .shadow_rx(edge(theme, frozen, 1.0))
+        .in_rtl(|s| s.shadow_rx(edge(theme, frozen, -1.0)))
         .child(titles)
 }
 
@@ -114,7 +118,7 @@ pub(super) fn header(theme: Signal<Theme>, state: TableHeader) -> Element {
 pub(super) fn grip(theme: Signal<Theme>, state: TableGrip) -> Element {
     row().justify(Justify::End).padding((6.0, 0.0)).child(
         // A border, which is whole pixels wide at every scale.
-        column().border_right_rx(move || {
+        column().border_end_rx(move || {
             let (dragging, hovered) = (state.dragging(), state.hovered());
             let lined = state.at_frozen_edge();
             let color = theme.with(|t| {
