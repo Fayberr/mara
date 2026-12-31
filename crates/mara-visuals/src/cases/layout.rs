@@ -56,6 +56,44 @@ pub const CASES: &[Case] = &[case(
   <div style="background:#b74546"></div>
 </div>
 "#).size(220, 100),
+    case("layout-reverse-dense", reverse_dense, r#"
+<style>
+  .area { background:#ebeff2; display:flex; gap:6px } .area i { display:block }
+  .area i:nth-child(3n+1) { background:#b74546 }
+  .area i:nth-child(3n+2) { background:#2f6091 }
+  .area i:nth-child(3n+3) { background:#55834d }
+</style>
+<div style="margin:10px;display:flex;flex-wrap:wrap;gap:10px;width:220px">
+  <div class="area" style="width:100px;height:62px;flex-wrap:wrap-reverse;align-items:start;align-content:start">
+    <i style="width:44px;height:16px"></i><i style="width:40px;height:22px"></i><i style="width:60px;height:20px"></i>
+  </div>
+  <div class="area" style="width:100px;height:62px;flex-direction:column;flex-wrap:wrap-reverse;align-items:start;align-content:start">
+    <i style="width:20px;height:30px"></i><i style="width:28px;height:20px"></i><i style="width:36px;height:40px"></i>
+  </div>
+  <div class="area" style="width:210px;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:16px;grid-auto-flow:row dense">
+    <i style="grid-column:span 3"></i><i style="grid-column:span 2"></i><i></i><i style="grid-column:span 3"></i><i></i><i></i>
+  </div>
+</div>
+"#),
+    case("layout-reverse-dense-125", reverse_dense, r#"
+<style>
+  .area { background:#ebeff2; display:flex; gap:6px } .area i { display:block }
+  .area i:nth-child(3n+1) { background:#b74546 }
+  .area i:nth-child(3n+2) { background:#2f6091 }
+  .area i:nth-child(3n+3) { background:#55834d }
+</style>
+<div style="margin:10px;display:flex;flex-wrap:wrap;gap:10px;width:220px">
+  <div class="area" style="width:100px;height:62px;flex-wrap:wrap-reverse;align-items:start;align-content:start">
+    <i style="width:44px;height:16px"></i><i style="width:40px;height:22px"></i><i style="width:60px;height:20px"></i>
+  </div>
+  <div class="area" style="width:100px;height:62px;flex-direction:column;flex-wrap:wrap-reverse;align-items:start;align-content:start">
+    <i style="width:20px;height:30px"></i><i style="width:28px;height:20px"></i><i style="width:36px;height:40px"></i>
+  </div>
+  <div class="area" style="width:210px;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:16px;grid-auto-flow:row dense">
+    <i style="grid-column:span 3"></i><i style="grid-column:span 2"></i><i></i><i style="grid-column:span 3"></i><i></i><i></i>
+  </div>
+</div>
+"#).scale(1.25),
     case("layout-overlap-order", overlap_order, r#"
 <div style="position:relative;margin:12px;width:172px;height:116px;background:#ebeff2;display:flex;flex-direction:column">
   <div style="width:108px;height:56px;background:#b74546"></div>
@@ -212,6 +250,62 @@ fn flex_flow(_: Scope) -> Element {
                 .child(tile(72.0, 24.0, 0x2f6091))
                 .child(tile(52.0, 28.0, 0x55834d)),
         )
+}
+
+/// New lines above and before the last ones, and a grid without holes.
+fn reverse_dense(_: Scope) -> Element {
+    let area = |area: Element| {
+        area.gap(6.0)
+            .align(Align::Start)
+            .align_content(Justify::Start)
+            .bg(Color::hex(0xebeff2))
+    };
+    let spans = [
+        (3, 0xb74546),
+        (2, 0x2f6091),
+        (1, 0x55834d),
+        (3, 0xb74546),
+        (1, 0x2f6091),
+        (1, 0x55834d),
+    ];
+    row().padding(10.0).child(
+        row()
+            .width(220.0)
+            .gap(10.0)
+            .wrap(true)
+            .align(Align::Start)
+            .align_content(Justify::Start)
+            .child(
+                area(row())
+                    .width(100.0)
+                    .height(62.0)
+                    .wrap_reverse(true)
+                    .child(tile(44.0, 16.0, 0xb74546))
+                    .child(tile(40.0, 22.0, 0x2f6091))
+                    .child(tile(60.0, 20.0, 0x55834d)),
+            )
+            .child(
+                area(column())
+                    .width(100.0)
+                    .height(62.0)
+                    .wrap_reverse(true)
+                    .child(tile(20.0, 30.0, 0xb74546))
+                    .child(tile(28.0, 20.0, 0x2f6091))
+                    .child(tile(36.0, 40.0, 0x55834d)),
+            )
+            .child(
+                grid()
+                    .width(210.0)
+                    .gap(6.0)
+                    .grid_columns(4)
+                    .grid_auto_rows([16.0])
+                    .grid_dense(true)
+                    .bg(Color::hex(0xebeff2))
+                    .children(spans.map(|(span, fill)| {
+                        row().grid_column(grid_span(span)).bg(Color::hex(fill))
+                    })),
+            ),
+    )
 }
 
 fn baseline_axes(_: Scope) -> Element {

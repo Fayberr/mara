@@ -27,6 +27,9 @@ mod guide_date;
 #[path = "../examples/guide_drawing.rs"]
 mod guide_drawing;
 #[allow(dead_code)]
+#[path = "../examples/guide_flow.rs"]
+mod guide_flow;
+#[allow(dead_code)]
 #[path = "../examples/guide_input.rs"]
 mod guide_input;
 #[allow(dead_code)]
@@ -313,6 +316,18 @@ fn chapter_examples_run_headless() {
     assert!(scrollbar.diagnostics().is_empty());
     assert!(scrollbar.find("Measurement 1").is_some());
     scrollbar.assert_idle();
+
+    let mut flow = TestApp::builder()
+        .size(260.0, 320.0)
+        .build(guide_flow::view);
+    assert!(flow.diagnostics().is_empty());
+    let top = |app: &TestApp, text: &str| {
+        let node = app.find(text).expect("tile");
+        app.ui().bounds(node).expect("mounted").y
+    };
+    assert_eq!(top(&flow, "3"), top(&flow, "1"), "in the hole beside it");
+    assert!(top(&flow, "food") < top(&flow, "sea"));
+    flow.assert_idle();
 
     let mut styling = TestApp::builder()
         .size(480.0, 320.0)

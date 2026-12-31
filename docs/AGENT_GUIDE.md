@@ -79,8 +79,8 @@ Edges: From<f32> | From<Length> | From<(f32, f32)> (v,h) | From<(f32, f32, f32, 
 Tracks: From<u16> | From<[Length; N]> | From<[f32; N]> | From<Vec<Length>> | Tracks::auto_fill(min) | auto_fit(min)
 Size: width height size min_width min_height max_width max_height aspect_ratio
 Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,right,bottom,left} gap row_gap column_gap
-Flex: grow shrink basis wrap reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
-Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row
+Flex: grow shrink basis wrap wrap_reverse reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
+Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row grid_dense(bool: fill holes; focus order stays that of the code)
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
 Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scrollbar_style(ScrollbarStyle::new() .thickness .hover_thickness .inset .radius .min_length .color .hover_color .track .always(bool))
 Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one

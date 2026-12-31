@@ -4,7 +4,7 @@ mod common;
 
 use common::Harness;
 use mara_text::{Constraints, TextStyle, TextSystem};
-use mara_types::WindowEvent;
+use mara_types::{Key, Modifiers, WindowEvent};
 use mara_ui::prelude::*;
 use mara_ui::{Point, Rect};
 use std::cell::Cell;
@@ -339,4 +339,58 @@ fn scroll_containers_clamp_and_move_their_content() {
     assert_eq!(ui.ui.scroll_offset(list), Some(Point::new(0.0, 210.0)));
     assert_eq!(ui.bounds("item9"), Rect::new(5.0, 65.0, 90.0, 30.0));
     assert_eq!(ui.bounds("list").y, 0.0);
+}
+
+#[test]
+fn a_dense_grid_fills_holes_and_reversed_wrapping_stacks_upward() {
+    let view = |dense: bool| {
+        Harness::new(move |_| {
+            column()
+                .width(210.0)
+                .child(
+                    grid()
+                        .grid_columns(4)
+                        .grid_auto_rows([20.0])
+                        .grid_dense(dense)
+                        .child(cell("wide").grid_column(grid_span(3)))
+                        .child(cell("pair").grid_column(grid_span(2)))
+                        .child(cell("small")),
+                )
+                .child(
+                    row()
+                        .wrap(true)
+                        // Switched off, it leaves the wrapping as it was.
+                        .wrap_reverse(dense)
+                        .child(cell("first").width(150.0).height(10.0))
+                        .child(cell("second").width(150.0).height(10.0)),
+                )
+        })
+    };
+    let ui = view(true);
+    assert_rect(&ui, "small", (157.5, 0.0, 52.5, 20.0));
+    assert_rect(&ui, "first", (0.0, 50.0, 150.0, 10.0));
+    assert_rect(&ui, "second", (0.0, 40.0, 150.0, 10.0));
+    let ui = view(false);
+    assert_rect(&ui, "small", (105.0, 20.0, 52.5, 20.0));
+    assert_rect(&ui, "second", (0.0, 50.0, 150.0, 10.0));
+}
+
+#[test]
+fn focus_follows_the_code_where_a_dense_grid_moves_items() {
+    let mut ui = Harness::new(|_| {
+        let stop = |id: &'static str| cell(id).focusable(true);
+        grid()
+            .width(200.0)
+            .grid_columns(4)
+            .grid_auto_rows([20.0])
+            .grid_dense(true)
+            .child(stop("one").grid_column(grid_span(3)))
+            .child(stop("two").grid_column(grid_span(2)))
+            // Stands before "two", in the hole of the first row.
+            .child(stop("three"))
+    });
+    for id in ["one", "two", "three"] {
+        ui.key(Key::Tab, Modifiers::NONE);
+        assert_eq!(ui.ui.focused(), ui.ui.find(id), "{id}");
+    }
 }

@@ -314,6 +314,15 @@ fn calculated(style: &mut Computed, property: usize, value: Sizing) {
     }
 }
 
+/// Switching it off takes only itself away, not a `wrap` that was set.
+fn wrap_reverse(now: ts::FlexWrap, on: bool) -> ts::FlexWrap {
+    match (on, now) {
+        (true, _) => ts::FlexWrap::WrapReverse,
+        (false, ts::FlexWrap::WrapReverse) => ts::FlexWrap::NoWrap,
+        (false, now) => now,
+    }
+}
+
 /// Helper aliases so `style_table!` can match `$ty:tt`.
 type SharedBar = Rc<ScrollbarStyle>;
 type OptSnap = Option<Snap>;
@@ -392,6 +401,10 @@ style_table! {
     Basis: into basis / basis_rx Length => |s, v| s.layout.flex_basis = v.dimension();
     /// Let children flow onto new lines.
     Wrap: val wrap / wrap_rx bool => |s, v| s.layout.flex_wrap = if v { ts::FlexWrap::Wrap } else { ts::FlexWrap::NoWrap };
+    /// Lets children flow onto new lines like [`wrap`](Self::wrap), with every
+    /// new line on the other side: above the last one in a row, before it in a
+    /// column. Focus and reading order stay those of the code.
+    WrapReverse: val wrap_reverse / wrap_reverse_rx bool => |s, v| s.layout.flex_wrap = wrap_reverse(s.layout.flex_wrap, v);
     /// Lay a row or column out from its far end.
     Reverse: val reverse / reverse_rx bool => |s, v| s.layout.flex_direction = direction(s.layout.flex_direction, v);
     /// Cross axis position of the children.
@@ -417,6 +430,10 @@ style_table! {
     GridAutoColumns: into grid_auto_columns / grid_auto_columns_rx Tracks => |s, v| s.layout.grid_auto_columns = v.implicit();
     /// Height of rows created by placement.
     GridAutoRows: into grid_auto_rows / grid_auto_rows_rx Tracks => |s, v| s.layout.grid_auto_rows = v.implicit();
+    /// Fills holes that larger items leave in a grid with later, smaller ones.
+    /// They then stand before items that come earlier in the code; focus and
+    /// reading order stay those of the code.
+    GridDense: val grid_dense / grid_dense_rx bool => |s, v| s.layout.grid_auto_flow = if v { ts::GridAutoFlow::RowDense } else { ts::GridAutoFlow::Row };
     /// Columns this item covers: a start line, `(start, end)` or `grid_span(n)`.
     GridColumn: into grid_column / grid_column_rx GridSpan => |s, v| s.layout.grid_column = v.taffy();
     /// Rows this item covers.

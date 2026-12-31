@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 217, missing 74, not tested 8, together 299.**
+**Works 219, missing 73, not tested 8, together 300.**
 
 ## Text
 
@@ -273,8 +273,9 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`
 | Right to left layout | missing | no call |
 | Tables with column widths by content | missing | no table layout |
 | Overlap with negative margins | works | `layout-overlap-order` |
-| Other order than in the code, reversed wrapping | missing | only reversed rows |
-| Fill holes in a grid | missing | no call |
+| Lines that wrap upward (reversed wrapping) | works | `layout-reverse-dense`, `layout-reverse-dense-125` |
+| Other order than in the code | missing | only reversed rows; the layout engine has no order for single elements |
+| Fill holes in a grid | works | `layout-reverse-dense`, `layout-reverse-dense-125`, `crates/mara-ui/tests/layout.rs::focus_follows_the_code_where_a_dense_grid_moves_items` |
 | Pages with headers and footers | missing | with printing |
 | Hide or flip when an anchor runs out of space | works | `layout-anchors`; flipping tried, hiding not |
 
