@@ -1823,6 +1823,7 @@ pub fn view(cx: Scope) -> Element {
         .padding(24.0)
         .gap(12.0)
         .child(headline())
+        .child(notes())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)
@@ -1863,6 +1864,24 @@ fn headline() -> Element {
         )
 }
 
+/// A wavy underline in its own color, a raised footnote mark and small capitals.
+fn notes() -> Element {
+    column()
+        .child(rich_text([
+            span("Search ").overline(),
+            span("agian")
+                .underline_with(
+                    TextDecoration::new(DecorationStyle::Wavy)
+                        .color(Color::hex(0x9c1760))
+                        .thickness(1.5)
+                        .offset(3.0),
+                )
+                .link(3),
+            span("2").text_baseline(TextBaseline::Superscript),
+        ]))
+        .child(text("Small Capitals").small_caps(true))
+}
+
 fn main() -> mara::Result<()> {
     App::new()
         .window(Window::new("Text").size(460.0, 340.0), view)
@@ -1881,27 +1900,8 @@ and are ignored. Color emoji keep their own colors. All three move with `transit
 ### Decorations and typography
 
 Use `.underline()`, `.strikethrough()` or `.overline()` on text or on a span. The `_with` forms take a
-`TextDecoration` so each line can have its own pattern, color, thickness and offset.
-
-```rust
-/// A wavy underline in its own color, a raised footnote mark and small capitals.
-fn notes() -> Element {
-    column()
-        .child(rich_text([
-            span("Search ").overline(),
-            span("agian")
-                .underline_with(
-                    TextDecoration::new(DecorationStyle::Wavy)
-                        .color(Color::hex(0x9c1760))
-                        .thickness(1.5)
-                        .offset(3.0),
-                )
-                .link(3),
-            span("2").text_baseline(TextBaseline::Superscript),
-        ]))
-        .child(text("Small Capitals").small_caps(true))
-}
-```
+`TextDecoration` so each line can have its own pattern, color, thickness and offset. `notes()` in the
+example above has a wavy underline, a footnote mark and small capitals.
 
 Patterns are `Solid`, `Double`, `Dotted`, `Dashed` and `Wavy`. Use `DecorationStyle::None` to turn
 an inherited line off. Offsets are measured downward from the baseline in logical pixels.
