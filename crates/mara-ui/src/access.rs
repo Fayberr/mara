@@ -11,6 +11,7 @@ pub(crate) use bridge::{AccessBridge, apply_request};
 
 use crate::overlay::Placing;
 use crate::style::Role;
+use crate::text::without_soft_hyphens;
 use crate::tree::{Node, NodeId, NodeKind};
 use crate::ui::Ui;
 use actions::Context;
@@ -341,7 +342,10 @@ impl Ui {
         let name = match (&meta.label, &node.kind) {
             (Some(label), _) => label.clone(),
             _ if here.secret => SharedStr::default(),
-            (None, NodeKind::Text(text)) => text.content.text.clone(),
+            (None, NodeKind::Text(text)) => match without_soft_hyphens(&text.content.text) {
+                std::borrow::Cow::Borrowed(_) => text.content.text.clone(),
+                std::borrow::Cow::Owned(plain) => plain.into(),
+            },
             (None, _) if meta.role.is_some_and(named_by_content) => self.shown_text(id),
             _ => SharedStr::default(),
         };
@@ -412,14 +416,14 @@ impl Ui {
                 && node.inherited.visible
             {
                 // Separate texts are separate words to a screen reader.
-                let part: &str = &text.content.text;
+                let part = without_soft_hyphens(&text.content.text);
                 if !out.is_empty()
                     && !out.ends_with(char::is_whitespace)
                     && !part.starts_with(char::is_whitespace)
                 {
                     out.push(' ');
                 }
-                out.push_str(part);
+                out.push_str(&part);
             }
             stack.extend(node.children.iter().rev());
         }

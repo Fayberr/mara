@@ -92,9 +92,9 @@ pub use style::{
     linear_gradient, radial_gradient, weight,
 };
 pub use text::{
-    BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineHeight, RichText, Span, SpanStyle,
-    TextAlign, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle,
-    TextWrap, VariationSettings, WrapStyle,
+    BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineBreaks, LineHeight, RichText, Span,
+    SpanStyle, TextAlign, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions,
+    TextStyle, TextWrap, VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -119,7 +119,6 @@ pub use mara_types::{
 /// Everything a view function usually needs.
 pub mod prelude {
     pub use crate::BoundsRef;
-    pub use crate::InlineAlign;
     pub use crate::TextStroke;
     pub use crate::font_families;
     pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};
@@ -144,6 +143,7 @@ pub mod prelude {
         DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,
         TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle,
     };
+    pub use crate::{InlineAlign, LineBreaks, find_in_text};
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
     pub use crate::{ListExt, ListSignal};

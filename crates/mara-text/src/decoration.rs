@@ -73,6 +73,20 @@ impl Decoration {
         }
     }
 
+    /// Runs on under a hyphen that joins the line's text at `from` and takes `advance`.
+    pub fn cover(&mut self, from: f32, advance: f32, rtl: bool) {
+        if rtl && (self.x0 - from).abs() < 0.5 {
+            self.x0 -= advance;
+        } else if !rtl && (self.x1 - from).abs() < 0.5 {
+            self.x1 += advance;
+        }
+    }
+
+    /// Whether it belongs to a line between two heights.
+    pub fn is_on(&self, line: &Range<f32>) -> bool {
+        line.contains(&self.baseline)
+    }
+
     pub fn draw(&self, origin: Point, snap: bool, mut emit: impl FnMut(Op)) {
         let round = |v: f32| if snap { (v + 0.5_f32).floor() } else { v };
         let y = round(origin.y + self.baseline) + round(self.top);

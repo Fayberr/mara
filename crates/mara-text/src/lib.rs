@@ -26,6 +26,7 @@ mod families;
 mod fontconfig;
 mod fonts;
 mod layout;
+mod lines;
 mod options;
 mod outline;
 mod paint;
@@ -39,6 +40,7 @@ mod types;
 
 pub use editor::{Document, Motion, OBJECT, Piece, TextEditor, TextObject, word_at};
 pub use layout::{PaintLayer, TextLayout};
+pub use lines::{find_in_text, without_soft_hyphens};
 pub use options::*;
 pub use outline::GlyphShape;
 pub use paint::SpanPaint;

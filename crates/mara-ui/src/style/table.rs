@@ -20,7 +20,8 @@ use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
-    FeatureSettings, TextBaseline, TextCase, TextDecoration, TextIndent, VariationSettings,
+    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextDecoration, TextIndent,
+    VariationSettings,
 };
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -738,6 +739,8 @@ style_table! {
     TextIndent: val text_indent / text_indent_rx TextIndent => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).indent = Some(v);
     /// Changes letter case for display while preserving the original text for selection and copying.
     TextCase: val text_case / text_case_rx TextCase => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).case = Some(v);
+    /// Where wrapped lines may break: at words, anywhere, or never inside a word.
+    LineBreaks: val line_breaks / line_breaks_rx LineBreaks => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).breaks = Some(v);
     /// Cut the text after this many lines.
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.

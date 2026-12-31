@@ -4,7 +4,7 @@
 mod common;
 
 use mara_scene::host::{HostRequest, WindowContent};
-use mara_testing::{TestApp, test_id};
+use mara_testing::{TestApp, test_id, text_contains};
 use mara_types::{
     CursorIcon, Modifiers, PointerButton, PointerEvent, PointerEventKind, PointerId, PointerType,
     WindowEvent,
@@ -242,6 +242,27 @@ fn copy_text_and_inline_elements() {
         g > 150 && b > 120 && r < 90
     });
     assert!(tinted_green);
+}
+
+#[test]
+fn soft_hyphens_are_neither_copied_nor_in_the_way_of_a_search() {
+    let mut app = TestApp::builder().size(300.0, 200.0).build(|_| {
+        column().align(Align::Start).selectable().child(
+            text("An un\u{AD}for\u{AD}get\u{AD}ta\u{AD}ble har\u{AD}bor")
+                .width(90.0)
+                .test_id("a"),
+        )
+    });
+    let area = bounds(&app, "a");
+    let end = Point::new(area.right() + 20.0, area.bottom() - 2.0);
+    press(&mut app, Point::new(area.x, area.y + 2.0));
+    move_to(&mut app, end);
+    release(&mut app, end);
+    assert_eq!(selected(&mut app), "An unforgettable harbor");
+    let node = app.find(test_id("a"));
+    assert!(node.is_some());
+    assert_eq!(app.find("An unforgettable harbor"), node);
+    assert_eq!(app.find(text_contains("table har")), node);
 }
 
 #[test]

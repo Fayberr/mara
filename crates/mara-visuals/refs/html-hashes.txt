@@ -182,6 +182,8 @@ text-italic b909415f568873dd
 text-justify 968df29a62478c70
 text-keep-spaces 85759bc796915ac8
 text-letter-spacing ad55a2a2a9027253
+text-line-breaks bb192f13ff64dcfc
+text-line-breaks-125 43fffcda2888c725
 text-line-height 0b657b05ddf1595b
 text-links 6120c9622d0c549d
 text-lists db2d9f9dc3adc3bc
@@ -197,6 +199,8 @@ text-shadow 40659d6a55fbdbb9
 text-shadow-neon 2920d2fcdce8b8f4
 text-size-range 0611aaf44ba7d5e2
 text-sizes dc4504476275b343
+text-soft-hyphens 90cab222d7d7f1d6
+text-soft-hyphens-125 a25d766aae02bc09
 text-stroke acc83c05c86427c3
 text-stroke-behind e87bae241425e21a
 text-stroke-only c21c8e59500ea2c9

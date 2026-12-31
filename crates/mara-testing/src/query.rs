@@ -2,7 +2,7 @@
 
 use crate::tree::{format_node_summary, format_tree};
 use mara_types::Point;
-use mara_ui::{NodeId, Role, Ui};
+use mara_ui::{NodeId, Role, Ui, find_in_text, without_soft_hyphens};
 use std::fmt;
 
 /// A selector passed to `TestApp` interaction methods.
@@ -214,10 +214,12 @@ fn effective_name(ui: &Ui, id: NodeId) -> String {
 
 fn node_matches(ui: &Ui, id: NodeId, query: &Query) -> bool {
     match query {
-        Query::Text(expected) => ui.node_text(id) == Some(expected.as_str()),
+        Query::Text(expected) => ui
+            .node_text(id)
+            .is_some_and(|t| t == expected || without_soft_hyphens(t) == *expected),
         Query::TextContains(needle) => ui
             .node_text(id)
-            .is_some_and(|t| t.contains(needle.as_str())),
+            .is_some_and(|t| t.contains(needle.as_str()) || !find_in_text(t, needle).is_empty()),
         Query::Role { role, name } => {
             if ui.role(id) != Some(*role) {
                 return false;

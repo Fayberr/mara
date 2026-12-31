@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 237, missing 58, not tested 8, together 303.**
+**Works 238, missing 57, not tested 8, together 303.**
 
 ## Text
 
@@ -45,7 +45,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | First line indent and hanging indent | works | `text-paragraph-spacing`. Both indent from the reading-side edge |
 | Wrapping, balanced and pretty wrapping | works | `text-balance-pretty`, `text-wrap` |
 | Very long words break | works | `text-long-word`; addresses break after slashes, unlike the browser |
-| Choose where lines may break, soft hyphen | missing | only wrap on or off |
+| Choose where lines may break, soft hyphen | works | `text-line-breaks`, `text-line-breaks-125`, `text-soft-hyphens`, `text-soft-hyphens-125`, `crates/mara-ui/tests/selection.rs::soft_hyphens_are_neither_copied_nor_in_the_way_of_a_search`; anywhere, only between words, or not inside a part |
 | Automatic hyphenation | missing | no call |
 | Keep spaces and line breaks as typed | works | `text-keep-spaces` |
 | One line cut with an ellipsis | works | `text-ellipsis-line` |

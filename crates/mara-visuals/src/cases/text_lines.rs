@@ -12,6 +12,14 @@ pub const CASES: &[Case] = &[
     case("text-inline-align-125", inline_align, INLINE_ALIGN)
         .scale(1.25)
         .text(),
+    case("text-soft-hyphens", soft_hyphens, SOFT_HYPHENS).text(),
+    case("text-soft-hyphens-125", soft_hyphens, SOFT_HYPHENS)
+        .scale(1.25)
+        .text(),
+    case("text-line-breaks", line_breaks, LINE_BREAKS).text(),
+    case("text-line-breaks-125", line_breaks, LINE_BREAKS)
+        .scale(1.25)
+        .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -98,4 +106,70 @@ fn inline_align(_: Scope) -> Element {
             ])
             .bg(Color::hex(0xdcfce7)),
         )
+}
+
+const SOFT_HYPHENS: &str = r#"
+    <div style="margin: 10px; line-height: 20px">
+      <div style="width: 116px; background: #e2e8f0">An un&shy;for&shy;get&shy;ta&shy;ble
+        <u>light&shy;house</u> by the har&shy;bor</div>
+      <div style="width: 96px; margin-top: 10px; background: #fef3c7; text-align: right">The
+        un&shy;for&shy;get&shy;ta&shy;ble har&shy;bor</div>
+    </div>
+"#;
+
+fn soft_hyphens(_: Scope) -> Element {
+    column()
+        .padding(10.0)
+        .gap(10.0)
+        .line_height(LineHeight::Px(20.0))
+        .align(Align::Start)
+        .child(
+            rich_text([
+                span("An un\u{AD}for\u{AD}get\u{AD}ta\u{AD}ble "),
+                span("light\u{AD}house").underline(),
+                span(" by the har\u{AD}bor"),
+            ])
+            .width(116.0)
+            .bg(Color::hex(0xe2e8f0)),
+        )
+        .child(
+            text("The un\u{AD}for\u{AD}get\u{AD}ta\u{AD}ble har\u{AD}bor")
+                .width(96.0)
+                .text_align(TextAlign::Right)
+                .bg(Color::hex(0xfef3c7)),
+        )
+}
+
+const LINE_BREAKS: &str = r#"
+    <style>p { margin: 0 0 6px; width: 104px; line-height: 20px }</style>
+    <div style="margin: 8px">
+      <p style="background: #e2e8f0; word-break: break-all">Key 90417285530266184</p>
+      <p style="background: #fef3c7; word-break: keep-all">Unbreakable4210 fits not</p>
+      <p style="background: #dcfce7">Weighs just <span style="white-space: nowrap">12 kg net</span> now</p>
+    </div>
+"#;
+
+fn line_breaks(_: Scope) -> Element {
+    let part = |content: Element, color| content.width(104.0).bg(Color::hex(color));
+    column()
+        .padding(8.0)
+        .gap(6.0)
+        .line_height(LineHeight::Px(20.0))
+        .align(Align::Start)
+        .child(part(
+            text("Key 90417285530266184").line_breaks(LineBreaks::Anywhere),
+            0xe2e8f0,
+        ))
+        .child(part(
+            text("Unbreakable4210 fits not").line_breaks(LineBreaks::KeepWords),
+            0xfef3c7,
+        ))
+        .child(part(
+            rich_text([
+                span("Weighs just "),
+                span("12 kg net").no_break(),
+                span(" now"),
+            ]),
+            0xdcfce7,
+        ))
 }

@@ -51,7 +51,7 @@ impl Out<'_> {
 }
 
 /// Glyphs relative to the layout origin horizontally and to their baseline vertically.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct PaintRun {
     pub group: u8,
     pub font: FontId,

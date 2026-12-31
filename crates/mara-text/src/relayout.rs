@@ -60,7 +60,7 @@ impl TextSystem {
                     )
                     && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
                         || (!crate::casing::requested(text, style)
-                            && data.boxes_map.tabs.is_empty()
+                            && data.boxes_map.tabs().is_empty()
                             && !style
                                 .options
                                 .as_ref()

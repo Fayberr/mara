@@ -3,7 +3,8 @@
 use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
 use crate::text::{
-    BoxAlign, InlineBox, RichText, Span, SpanStyle, TextBaseline, TextCase, TextDecoration,
+    BoxAlign, InlineBox, LineBreaks, RichText, Span, SpanStyle, TextBaseline, TextCase,
+    TextDecoration,
 };
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
@@ -331,6 +332,24 @@ impl TextRun {
             std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).case =
                 Some(value);
         })
+    }
+
+    /// Where lines may break inside this run.
+    pub fn line_breaks(self, value: LineBreaks) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).breaks =
+                Some(value);
+        })
+    }
+
+    /// Keeps this run on one line, such as a name or a number with its unit.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let line = rich_text([span("The parcel weighs "), span("12 kg").no_break()]);
+    /// ```
+    pub fn no_break(self) -> Self {
+        self.line_breaks(LineBreaks::Never)
     }
 
     pub fn letter_spacing(self, spacing: f32) -> Self {

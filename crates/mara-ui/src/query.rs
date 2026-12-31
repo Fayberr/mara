@@ -1,6 +1,7 @@
 //! Looking things up in a mounted tree, for test drivers and tools.
 
 use crate::style::Role;
+use crate::text::without_soft_hyphens;
 use crate::tree::{NodeId, NodeKind};
 use crate::ui::Ui;
 use mara_types::{Point, Rect, SharedStr};
@@ -33,12 +34,12 @@ impl Ui {
         })
     }
 
-    /// The first text element showing exactly `text`.
+    /// The first text element showing exactly `text`. Soft hyphens do not count.
     pub fn find_text(&self, text: &str) -> Option<NodeId> {
         self.walk().find(|&id| {
             matches!(
                 self.tree.nodes.get(id).map(|n| &n.kind),
-                Some(NodeKind::Text(node)) if node.content.text.as_str() == text
+                Some(NodeKind::Text(node)) if without_soft_hyphens(&node.content.text) == text
             )
         })
     }

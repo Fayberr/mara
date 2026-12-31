@@ -3,6 +3,7 @@
 //! Three index spaces exist: the caller's text ("user"), the text with one object replacement
 //! character per inline box ("full"), and that text after ellipsis truncation ("shown").
 
+use crate::lines::Extras;
 use crate::types::{Affinity, BoxAlign, RichText, SpanStyle, TextPosition};
 use std::ops::Range;
 
@@ -43,10 +44,15 @@ pub(crate) struct BoxMap {
     /// User indices of the boxes, sorted.
     user: Vec<usize>,
     pub(crate) display: Vec<Vec<Replacement>>,
-    pub(crate) tabs: std::sync::Arc<[(u64, f32)]>,
+    pub(crate) extras: Option<std::sync::Arc<Extras>>,
 }
 
 impl BoxMap {
+    /// Ids and intervals of the boxes that stand for tabs, sorted by id.
+    pub fn tabs(&self) -> &[(u64, f32)] {
+        self.extras.as_ref().map_or(&[], |e| &e.tabs)
+    }
+
     pub fn to_full(&self, index: usize, affinity: Affinity) -> usize {
         let before = match affinity {
             Affinity::Downstream => self.user.partition_point(|&at| at <= index),
@@ -333,7 +339,6 @@ impl Source {
             }));
         self.boxes.sort_unstable_by_key(|b| b.at);
         map.push_display(changes);
-        map.tabs = self.tab_stops().into();
     }
 
     pub(crate) fn tab_stops(&self) -> Vec<(u64, f32)> {

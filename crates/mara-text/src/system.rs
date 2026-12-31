@@ -6,13 +6,14 @@ use crate::ellipsis::{self, FIT_EPSILON, line_width};
 use crate::families::Families;
 use crate::fonts::{FontRegistry, OwnFamilies};
 use crate::layout::{LayoutData, Repr, TextLayout};
+use crate::lines::{Extras, Hyphen, SOFT_HYPHEN};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintList;
 use crate::raster::Rasterizer;
 use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
 use crate::source::{self, BoxMap, Cuts, Source};
-use crate::types::{Constraints, LineInfo, PlacedBox, RichText, TextStyle, WrapStyle};
+use crate::types::{Constraints, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle, WrapStyle};
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
 use mara_types::{Rect, SharedStr, Size};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
@@ -339,6 +340,7 @@ impl TextSystem {
             style,
             scale,
             lines: &mut self.lines,
+            extras: None,
         };
         let direction = if part.rtl {
             BaseDirection::Rtl
@@ -354,6 +356,20 @@ impl TextSystem {
         } else {
             layout.calculate_content_widths().min
         };
+        let (soft, hyphens) = self.soft_hyphens(&source, style, scale);
+        // Any part of a word may end with one.
+        let widest = hyphens
+            .iter()
+            .fold(0.0_f32, |w, h: &Hyphen| w.max(h.advance));
+        let min_content = min_content + widest;
+        let extras = Extras {
+            tabs: source.tab_stops(),
+            soft,
+            hyphens,
+        };
+        if !extras.is_empty() {
+            boxes.extras = Some(Arc::new(extras));
+        }
         ShapedText {
             source,
             boxes,
@@ -361,6 +377,69 @@ impl TextSystem {
             min_content,
             empty,
         }
+    }
+
+    /// Where the soft hyphens of the text end, and what each one shows when a line ends there.
+    #[allow(clippy::type_complexity)]
+    fn soft_hyphens(
+        &mut self,
+        source: &Source,
+        style: &TextStyle,
+        scale: f32,
+    ) -> (Vec<(usize, usize)>, Vec<Hyphen>) {
+        let (mut soft, mut hyphens) = (Vec::new(), Vec::new());
+        if !source.text.contains(SOFT_HYPHEN) {
+            return (soft, hyphens);
+        }
+        let mut segment = usize::MAX;
+        for (at, _) in source.text.match_indices(SOFT_HYPHEN) {
+            let n = source.segments.partition_point(|s| s.range.end <= at);
+            if hyphens.is_empty() || segment != n {
+                segment = n;
+                let around = source.style_at(at);
+                hyphens.push(self.hyphen(&around, style, scale));
+            }
+            soft.push((at + SOFT_HYPHEN.len_utf8(), hyphens.len() - 1));
+        }
+        (soft, hyphens)
+    }
+
+    /// The hyphen in one style. A font without the real one shows a minus sign.
+    fn hyphen(&mut self, around: &SpanStyle, style: &TextStyle, scale: f32) -> Hyphen {
+        let mut made = None;
+        for sign in ["\u{2010}", "-"] {
+            let mut shaper = Shaper {
+                fcx: &mut self.fcx,
+                lcx: &mut self.lcx,
+                style,
+                scale,
+                lines: &mut self.lines,
+                extras: None,
+            };
+            let layout = shaper.probe(sign, around);
+            let advance = line_width(&layout, 0);
+            let list = PaintList::collect::<false>(
+                &layout,
+                1,
+                sign,
+                &mut self.registry,
+                None,
+                &mut self.outlines,
+                false,
+            );
+            let drawn = list.missing.is_empty();
+            made = Some(Hyphen {
+                advance,
+                runs: list.runs,
+            });
+            if drawn {
+                break;
+            }
+        }
+        made.unwrap_or(Hyphen {
+            advance: 0.0,
+            runs: Vec::new(),
+        })
     }
 
     /// Breaks `layout`, the whole shaped paragraph, into the lines of `max_width`.
@@ -379,12 +458,14 @@ impl TextSystem {
         let max_lines = style
             .max_lines
             .map(|n| usize::try_from(n.max(1)).unwrap_or(1));
+        let extras = paragraph.boxes.extras.clone();
         let mut shaper = Shaper {
             fcx: &mut self.fcx,
             lcx: &mut self.lcx,
             style,
             scale,
             lines: &mut self.lines,
+            extras: extras.as_deref(),
         };
         shaper.break_lines(&mut layout, max_px);
 
@@ -394,7 +475,7 @@ impl TextSystem {
             empty,
             source,
         } = paragraph;
-        shaper.adjust_tabs(&mut layout, max_px, &boxes.tabs);
+        shaper.adjust_tabs(&mut layout, max_px, boxes.tabs());
         // Cutting and pretty wrapping read the text as it was shaped. Breaking lines again
         // does not have it, and preparing it shapes nothing.
         let reads_text = !empty && (style.ellipsis || style.wrap_style == WrapStyle::Pretty);
@@ -440,7 +521,7 @@ impl TextSystem {
 
     fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
-        let paint = if a.hidden || a.empty {
+        let mut paint = if a.hidden || a.empty {
             PaintList::default()
         } else if a.style.options.is_none() && a.input.spans.is_empty() {
             PaintList::collect::<false>(
@@ -483,12 +564,50 @@ impl TextSystem {
                 raised,
             )
         };
+        let rtl = a.layout.is_rtl();
+        let mut hyphens = Vec::new();
+        if let Some(extras) = a.boxes.extras.as_deref().filter(|e| e.guides_lines()) {
+            for (index, line) in a.layout.lines().take(a.visible).enumerate() {
+                let m = line.metrics();
+                let Some(hyphen) = extras
+                    .hyphen_after(&line.text_range(), line.break_reason())
+                    .filter(|_| !a.hidden)
+                else {
+                    continue;
+                };
+                // Where the letters end, with the gaps of a justified line, which its advance lacks.
+                let ends = line.items().filter_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(run) => {
+                        Some((run.offset(), run.offset() + run.advance()))
+                    }
+                    _ => None,
+                });
+                let left = m.offset + m.inline_min_coord;
+                let edge = if rtl {
+                    ends.map(|e| e.0).reduce(f32::min).unwrap_or(left)
+                } else {
+                    ends.map(|e| e.1)
+                        .reduce(f32::max)
+                        .unwrap_or(left + m.advance)
+                };
+                let x = if rtl { edge - hyphen.advance } else { edge };
+                paint.runs.extend(hyphen.at(x, m.baseline));
+                let on_line = m.block_min_coord..m.block_max_coord;
+                for d in &mut paint.decorations {
+                    if d.is_on(&on_line) {
+                        d.cover(edge, hyphen.advance, rtl);
+                    }
+                }
+                hyphens.push((index, hyphen.advance));
+            }
+        }
+        let mut hyphens = hyphens.into_iter().peekable();
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
         let boxes = paint
             .boxes
             .iter()
-            .filter(|(id, _)| a.boxes.tabs.binary_search_by_key(id, |t| t.0).is_err())
+            .filter(|(id, _)| a.boxes.tabs().binary_search_by_key(id, |t| t.0).is_err())
             .map(|&(id, rect)| PlacedBox {
                 id,
                 rect: to_logical(rect),
@@ -505,6 +624,8 @@ impl TextSystem {
             } else {
                 line_width(&a.layout, index)
             };
+            let hyphen = hyphens.next_if(|h| h.0 == index).map_or(0.0, |h| h.1);
+            let content = content + hyphen;
             width = width.max(content);
             height = height.max(m.block_max_coord);
             let hanging = if a.layout.is_rtl() {
@@ -527,6 +648,8 @@ impl TextSystem {
             // An empty line has no content to align, the space standing in for it does.
             let x = if a.empty && a.layout.is_rtl() {
                 x + m.advance - m.hanging_advance
+            } else if rtl {
+                x - hyphen
             } else {
                 x
             };

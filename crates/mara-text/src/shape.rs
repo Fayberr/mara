@@ -1,10 +1,11 @@
 //! Feeds a [`Source`] to Parley.
 
-use crate::TextBaseline;
 use crate::boxes::LineBoxes;
+use crate::lines::{Extras, break_guided};
 use crate::source::Segment;
 use crate::source::Source;
 use crate::types::{LineHeight, SpanStyle, TextAlign, TextStyle, TextWrap, WrapStyle};
+use crate::{LineBreaks, TextBaseline};
 use mara_types::Color;
 use parley::layout::IndentOptions;
 use parley::setting::Tag;
@@ -12,6 +13,7 @@ use parley::{
     Alignment, AlignmentOptions, BaseDirection, Cursor, FontContext, FontFamily, FontFeature,
     FontFeatures, FontStyle, FontVariation, FontVariations, FontWeight, FontWidth, InlineBox,
     LayoutContext, OverflowWrap, RangedBuilder, StyleProperty, TextWrapMode, VerticalAlign,
+    WordBreak,
 };
 
 const TABULAR_NUMS: &[FontFeature] = &[FontFeature::new(Tag::new(b"tnum"), 1)];
@@ -41,15 +43,17 @@ pub(crate) struct Shaper<'a> {
     pub style: &'a TextStyle,
     pub scale: f32,
     pub lines: &'a mut LineBoxes,
+    /// Of the paragraph whose lines are broken.
+    pub extras: Option<&'a Extras>,
 }
 
 impl Shaper<'_> {
-    /// One line of one letter in the base style, overridden by `around`.
-    pub(crate) fn probe(&mut self, around: &SpanStyle) -> ParleyLayout {
+    /// One line of a letter or sign in the base style, overridden by `around`.
+    pub(crate) fn probe(&mut self, letter: &str, around: &SpanStyle) -> ParleyLayout {
         let source = Source {
-            text: "x".to_owned(),
+            text: letter.to_owned(),
             segments: vec![Segment {
-                range: 0..1,
+                range: 0..letter.len(),
                 style: around.clone(),
             }],
             boxes: Vec::new(),
@@ -125,6 +129,14 @@ impl Shaper<'_> {
             }
             if style.options.is_some() || s.options.is_some() {
                 apply_font_options(&mut builder, s, style, size, range.clone());
+            }
+            if let Some(breaks) = s
+                .options
+                .as_ref()
+                .and_then(|o| o.breaks)
+                .or_else(|| style.options.as_ref().and_then(|o| o.breaks))
+            {
+                push_breaks(&mut builder, breaks, range.clone());
             }
             if let Some(px) = s
                 .options
@@ -284,7 +296,14 @@ impl Shaper<'_> {
             TextAlign::Justify => Alignment::Justify,
         };
         layout.set_alignment(align, AlignmentOptions::default());
-        layout.break_all_lines(max_width);
+        match self.guide() {
+            Some(extras) => break_guided(layout, extras, max_width, |_| None),
+            None => layout.break_all_lines(max_width),
+        }
+    }
+
+    fn guide(&self) -> Option<&Extras> {
+        self.extras.filter(|e| e.guides_lines())
     }
 
     /// Breaks a freshly shaped candidate, including any tabs that survived the cut.
@@ -374,8 +393,12 @@ impl Shaper<'_> {
         }
         match self.style.wrap_style {
             WrapStyle::Normal => {}
-            WrapStyle::Balance => balance_lines(layout, outer, min_content, self.style.align),
-            WrapStyle::Pretty => pretty_lines(layout, text, outer, self.style.align),
+            WrapStyle::Balance => {
+                balance_lines(layout, outer, min_content, self.style.align, self.guide());
+            }
+            WrapStyle::Pretty => {
+                pretty_lines(layout, text, outer, self.style.align, self.guide());
+            }
         }
     }
 }
@@ -392,7 +415,16 @@ fn aligned_line_x(outer: f32, line_max: f32, align: TextAlign, rtl: bool) -> f32
 }
 
 /// Breaks lines using `line_max` for wrapping while preserving alignment within `outer`.
-fn break_within(layout: &mut ParleyLayout, outer: f32, line_max: f32, align: TextAlign) {
+fn break_within(
+    layout: &mut ParleyLayout,
+    outer: f32,
+    line_max: f32,
+    align: TextAlign,
+    guide: Option<&Extras>,
+) {
+    if let Some(extras) = guide {
+        return break_guided(layout, extras, Some(outer), |_| Some(line_max));
+    }
     let line_x = aligned_line_x(outer, line_max, align, layout.is_rtl());
     let mut breaker = layout.break_lines();
     breaker.state_mut().set_layout_max_advance(outer);
@@ -407,7 +439,13 @@ fn break_within(layout: &mut ParleyLayout, outer: f32, line_max: f32, align: Tex
 }
 
 /// Finds the narrowest wrapping width that keeps the greedy line count, aligning to `outer`.
-fn balance_lines(layout: &mut ParleyLayout, outer: f32, min_content: f32, align: TextAlign) {
+fn balance_lines(
+    layout: &mut ParleyLayout,
+    outer: f32,
+    min_content: f32,
+    align: TextAlign,
+    guide: Option<&Extras>,
+) {
     const MAX_BALANCED_LINES: usize = 8;
     let target = layout.len();
     if target > MAX_BALANCED_LINES || align == TextAlign::Justify {
@@ -435,7 +473,7 @@ fn balance_lines(layout: &mut ParleyLayout, outer: f32, min_content: f32, align:
         }
         let mid = (lo + hi) * 0.5;
         trial.clone_from(layout);
-        break_within(&mut trial, outer, mid, align);
+        break_within(&mut trial, outer, mid, align, guide);
         if trial.len() <= target && trial_fits(&trial, mid) {
             best = mid;
             hi = mid;
@@ -444,7 +482,7 @@ fn balance_lines(layout: &mut ParleyLayout, outer: f32, min_content: f32, align:
         }
     }
     if best < widest - 0.5 {
-        break_within(layout, outer, best, align);
+        break_within(layout, outer, best, align, guide);
     }
 }
 
@@ -457,7 +495,13 @@ fn trial_fits(layout: &ParleyLayout, limit: f32) -> bool {
 
 /// Pulls the last word of the penultimate line onto the last line when the last line
 /// holds only a single word, without increasing the line count.
-fn pretty_lines(layout: &mut ParleyLayout, text: &str, outer: f32, align: TextAlign) {
+fn pretty_lines(
+    layout: &mut ParleyLayout,
+    text: &str,
+    outer: f32,
+    align: TextAlign,
+    guide: Option<&Extras>,
+) {
     if layout.is_rtl() {
         return;
     }
@@ -498,7 +542,11 @@ fn pretty_lines(layout: &mut ParleyLayout, text: &str, outer: f32, align: TextAl
         return;
     }
     let mut trial = layout.clone();
-    {
+    if let Some(extras) = guide {
+        break_guided(&mut trial, extras, Some(outer), |line| {
+            (line + 2 == target).then_some(target_w)
+        });
+    } else {
         let mut breaker = trial.break_lines();
         breaker.state_mut().set_layout_max_advance(outer);
         for i in 0..target {
@@ -525,6 +573,24 @@ fn pretty_lines(layout: &mut ParleyLayout, text: &str, outer: f32, align: TextAl
     if new_last_trimmed.contains(char::is_whitespace) {
         *layout = trial;
     }
+}
+
+fn push_breaks(
+    builder: &mut RangedBuilder<'_, Ink>,
+    breaks: LineBreaks,
+    range: std::ops::Range<usize>,
+) {
+    let (word, overflow) = match breaks {
+        LineBreaks::Words => (WordBreak::Normal, OverflowWrap::BreakWord),
+        LineBreaks::Anywhere => (WordBreak::BreakAll, OverflowWrap::Anywhere),
+        LineBreaks::KeepWords => (WordBreak::KeepAll, OverflowWrap::Normal),
+        LineBreaks::Never => {
+            let property = StyleProperty::TextWrapMode(TextWrapMode::NoWrap);
+            return builder.push(property, range);
+        }
+    };
+    builder.push(StyleProperty::WordBreak(word), range.clone());
+    builder.push(StyleProperty::OverflowWrap(overflow), range);
 }
 
 fn italic(on: bool) -> FontStyle {

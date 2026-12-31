@@ -91,7 +91,7 @@ impl Shaper<'_> {
 
     /// Lays out one letter, so that the numbers are exactly the ones text lines get.
     fn measure_line(&mut self, around: &SpanStyle) -> LineBox {
-        let layout = self.probe(around);
+        let layout = self.probe("x", around);
         let size = around.size.unwrap_or(self.style.size) * self.scale;
         // Only reached without any font at all.
         let mut line_box = LineBox {

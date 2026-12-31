@@ -52,7 +52,8 @@ impl SelectionState {
 }
 
 impl Ui {
-    /// The selected text as it would be copied, or `None` without a selection.
+    /// The selected text as it would be copied, without soft hyphens, or `None` without a
+    /// selection.
     ///
     /// Rows of a virtual list that are scrolled away are built for a moment to
     /// read them, so this takes time in proportion to how much is selected.
@@ -72,7 +73,8 @@ impl Ui {
         if let Some(node) = self.tree.resolve(&region) {
             self.copy_node(node, &mut key, &range, walk::Level::TOP, &mut copy);
         }
-        (!copy.out.is_empty()).then_some(copy.out)
+        let text = crate::text::without_soft_hyphens(&copy.out).into_owned();
+        (!text.is_empty()).then_some(text)
     }
 
     /// Writes the selection to the clipboard. Returns whether there was one.

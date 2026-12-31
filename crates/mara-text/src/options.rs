@@ -138,6 +138,22 @@ pub enum TextCase {
     Capitalize,
 }
 
+/// Where lines may break when they wrap. A soft hyphen (`U+00AD`) always allows a break and
+/// shows a hyphen there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LineBreaks {
+    /// Between words, and inside a word only if it cannot fit a line by itself.
+    #[default]
+    Words,
+    /// Between any two letters, so that every line is filled, as for codes and long numbers.
+    Anywhere,
+    /// Never inside a word, however long, and in Chinese, Japanese and Korean text only at
+    /// spaces and punctuation. A word wider than its box sticks out.
+    KeepWords,
+    /// Nowhere.
+    Never,
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -160,6 +176,8 @@ pub struct TextOptions {
     /// Indentation for the paragraph. This property applies to the element.
     pub indent: Option<TextIndent>,
     pub case: Option<TextCase>,
+    /// Where lines may break. Without it they do so at [`LineBreaks::Words`].
+    pub breaks: Option<LineBreaks>,
 }
 
 impl TextOptions {
@@ -185,6 +203,7 @@ impl TextOptions {
                 tab_width: l.tab_width.or(p.tab_width),
                 indent: l.indent.or(p.indent),
                 case: l.case.or(p.case),
+                breaks: l.breaks.or(p.breaks),
             })),
         }
     }
@@ -200,6 +219,7 @@ impl TextOptions {
             || self.tab_width.is_some()
             || self.indent.is_some()
             || self.case.is_some()
+            || self.breaks.is_some()
     }
 
     pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
@@ -221,7 +241,7 @@ impl TextOptions {
                 (tag, value.to_bits()).hash(h);
             }
         }
-        (self.optical_sizing, self.small_caps, self.case).hash(h);
+        (self.optical_sizing, self.small_caps, self.case, self.breaks).hash(h);
         if let Some(baseline) = self.baseline {
             baseline.hash(h);
         }
@@ -243,6 +263,7 @@ impl TextOptions {
                     && a.tab_width == b.tab_width
                     && a.indent == b.indent
                     && a.case == b.case
+                    && a.breaks == b.breaks
             }
             _ => false,
         }
