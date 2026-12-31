@@ -24,9 +24,11 @@ mod tests;
 
 mod cache;
 mod fit;
+mod order;
 mod sized;
 use cache::uses_parent_size;
 pub(crate) use fit::Fits;
+pub(crate) use order::Ordered;
 pub(crate) use sized::{Ranges, SizedStyles, key as sized_key};
 use sized::{answer, style_of};
 
@@ -521,7 +523,7 @@ impl TraversePartialTree for LayoutTree<'_> {
         Self: 'a;
 
     fn child_ids(&self, parent: taffy::NodeId) -> Self::ChildIter<'_> {
-        ChildIds(self.node(parent).layout_children.iter())
+        ChildIds(self.tree.placed_children(NodeId::from_taffy(parent)).iter())
     }
 
     fn child_count(&self, parent: taffy::NodeId) -> usize {
@@ -529,7 +531,7 @@ impl TraversePartialTree for LayoutTree<'_> {
     }
 
     fn get_child_id(&self, parent: taffy::NodeId, index: usize) -> taffy::NodeId {
-        self.node(parent).layout_children[index].taffy()
+        self.tree.placed_children(NodeId::from_taffy(parent))[index].taffy()
     }
 }
 
@@ -684,6 +686,7 @@ impl Tree {
         scale: f32,
         now: Option<Instant>,
     ) -> u64 {
+        self.sort_children();
         let mut passes = 1;
         if self.aim_fits(text, viewport, scale, now) {
             passes += 1;

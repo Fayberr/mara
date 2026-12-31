@@ -39,6 +39,7 @@ impl Tree {
             animating: Default::default(),
             fits: Default::default(),
             sized: Default::default(),
+            ordered: Default::default(),
             tables: Default::default(),
             containers: Default::default(),
             containers_stale: false,

@@ -94,6 +94,8 @@ pub const CASES: &[Case] = &[case(
   </div>
 </div>
 "#).scale(1.25),
+    case("layout-visual-order", visual_order, VISUAL_ORDER),
+    case("layout-visual-order-125", visual_order, VISUAL_ORDER).scale(1.25),
     case("layout-overlap-order", overlap_order, r#"
 <div style="position:relative;margin:12px;width:172px;height:116px;background:#ebeff2;display:flex;flex-direction:column">
   <div style="width:108px;height:56px;background:#b74546"></div>
@@ -296,6 +298,53 @@ fn flex_flow(_: Scope) -> Element {
                 .child(tile(56.0, 16.0, 0xb74546))
                 .child(tile(72.0, 24.0, 0x2f6091))
                 .child(tile(52.0, 28.0, 0x55834d)),
+        )
+}
+
+const VISUAL_ORDER: &str = r#"
+<style>
+  .area { background:#ebeff2; display:flex; gap:6px; margin:0 0 10px } .area i { display:block }
+  .area i:nth-child(1) { background:#b74546 } .area i:nth-child(2) { background:#2f6091 }
+  .area i:nth-child(3) { background:#55834d } .area i:nth-child(4) { background:#202632 }
+</style>
+<div style="margin:10px;width:200px">
+  <div class="area"><i style="width:30px;height:20px;order:1"></i><i style="width:40px;height:20px"></i><i style="width:50px;height:20px;order:-1"></i><i style="width:20px;height:20px"></i></div>
+  <div class="area" style="direction:rtl;gap:0"><i style="width:40px;height:30px;order:2"></i><i style="width:40px;height:20px;margin-inline-end:-12px;order:1"></i><i style="width:40px;height:24px"></i></div>
+  <div class="area" style="display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:16px"><i style="order:3"></i><i style="grid-column:span 2"></i><i style="order:-1"></i><i></i></div>
+</div>
+"#;
+
+/// Children moved to the front and to the end; the later of two that overlap is on top.
+fn visual_order(_: Scope) -> Element {
+    let area = |area: Element| area.gap(6.0).bg(Color::hex(0xebeff2));
+    column()
+        .margin(10.0)
+        .width(200.0)
+        .gap(10.0)
+        .child(
+            area(row())
+                .child(tile(30.0, 20.0, 0xb74546).order(1))
+                .child(tile(40.0, 20.0, 0x2f6091))
+                .child(tile(50.0, 20.0, 0x55834d).order(-1))
+                .child(tile(20.0, 20.0, 0x202632)),
+        )
+        .child(
+            area(row())
+                .gap(0.0)
+                .align(Align::Start)
+                .direction(Direction::RightToLeft)
+                .child(tile(40.0, 30.0, 0xb74546).order(2))
+                .child(tile(40.0, 20.0, 0x2f6091).margin_end(-12.0).order(1))
+                .child(tile(40.0, 24.0, 0x55834d)),
+        )
+        .child(
+            area(grid())
+                .grid_columns(3)
+                .grid_auto_rows([16.0])
+                .child(row().bg(Color::hex(0xb74546)).order(3))
+                .child(row().bg(Color::hex(0x2f6091)).grid_column(grid_span(2)))
+                .child(row().bg(Color::hex(0x55834d)).order(-1))
+                .child(row().bg(Color::hex(0x202632))),
         )
 }
 

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 261, missing 37, not tested 8, together 306.**
+**Works 262, missing 36, not tested 8, together 306.**
 
 ## Text
 
@@ -276,7 +276,7 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`, `direction.rs` and `tables.rs`
 | Tables with column widths by content | works | `table-columns`, `table-columns-125`, `table-content`, `table-content-125`, `table-content-rtl`, `table-spans`, `table-spans-125`, `table-sticky-header`, `table-sticky-header-125`, `crates/mara-ui/tests/cell_table.rs::screen_readers_get_rows_cells_and_headers`; `cell_table`; room that is left is shared equally, as in a grid, while a browser gives wide columns more |
 | Overlap with negative margins | works | `layout-overlap-order` |
 | Lines that wrap upward (reversed wrapping) | works | `layout-reverse-dense`, `layout-reverse-dense-125` |
-| Other order than in the code | missing | only reversed rows; the layout engine has no order for single elements |
+| Other order than in the code | works | `layout-visual-order`, `layout-visual-order-125`, `crates/mara-ui/tests/layout.rs::an_order_moves_children_but_not_the_focus_or_screen_readers`; focus, screen readers and selection keep the order of the code |
 | Fill holes in a grid | works | `layout-reverse-dense`, `layout-reverse-dense-125`, `crates/mara-ui/tests/layout.rs::focus_follows_the_code_where_a_dense_grid_moves_items` |
 | Pages with headers and footers | missing | with printing |
 | Hide or flip when an anchor runs out of space | works | `layout-anchors`; flipping tried, hiding not |

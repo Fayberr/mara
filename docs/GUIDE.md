@@ -2880,7 +2880,7 @@ fn main() -> mara::Result<()> {
 
 - `grid_dense(true)` fills the holes that wide items leave with smaller ones from further down in the code. `wrap_reverse(true)` wraps like `wrap(true)`, with every new line above the last one, or in a column before it.
 - Only the picture changes. Tab, screen readers and selecting text go through the elements in the order of the code, so use both where that order does not matter much to the reader.
-- There is no call that gives a single element another place than the code does. Put it there in the code instead, for example with `show_else` or a sorted `each`.
+- `order(n)` gives a single child of a row, column or grid another place among its siblings: they stand from the lowest number to the highest, 0 is the default, and equal ones stand as in the code. `order(-1)` moves it to the front, `order(1)` to the end, and `order_rx` lets it change. Where siblings overlap, the later one is on top. This too changes only the picture. If the meaning changes with the order, change the code instead, for example with a sorted `each`.
 
 ### Sizes that follow the content
 

@@ -485,6 +485,20 @@ style_table! {
     WrapReverse: val wrap_reverse / wrap_reverse_rx bool => |s, v| s.layout.flex_wrap = wrap_reverse(s.layout.flex_wrap, v);
     /// Lay a row or column out from its far end.
     Reverse: val reverse / reverse_rx bool => |s, v| s.layout.flex_direction = direction(s.layout.flex_direction, v);
+    /// Another place among the siblings than in the code, in rows, columns and grids. Children
+    /// stand from the lowest number to the highest, and those with the same one as in the code.
+    /// Without it the number is 0, so -1 goes to the front and 1 to the end. Where siblings
+    /// overlap, the later one is on top. Focus, screen readers and selected text keep the order
+    /// of the code, so use it where that still makes sense. A
+    /// [`cell_table`](crate::cell_table) and a virtual list ignore it.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let bar = row()
+    ///     .child(text("Title"))
+    ///     .child(row().order(-1).child("Back"));
+    /// ```
+    Order: val order / order_rx i32 => |s, v| s.paint.set_order(v);
     /// Cross axis position of the children.
     AlignChildren: val align / align_rx Align => |s, v| s.layout.align_items = v.taffy();
     /// Main axis distribution of the children.

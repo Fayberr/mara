@@ -967,7 +967,7 @@ impl Walker<'_> {
             } else {
                 None
             };
-            (node.layout_children.clone(), inline, table)
+            (self.tree.placed_children(id).to_vec(), inline, table)
         };
         if !children.is_empty() {
             let mut children = children;

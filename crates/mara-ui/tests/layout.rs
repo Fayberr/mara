@@ -531,3 +531,63 @@ fn named_areas_place_items_and_can_change() {
     assert_rect(&ui, "head", (0.0, 20.0, 100.0, 70.0));
     assert_rect(&ui, "side", (100.0, 20.0, 200.0, 70.0));
 }
+
+#[test]
+fn an_order_moves_children_but_not_the_focus_or_screen_readers() {
+    let handle = Rc::new(Cell::new(None));
+    let out = handle.clone();
+    let mut ui = Harness::new(move |cx| {
+        let last = cx.signal(1);
+        let more = cx.signal(false);
+        out.set(Some((last, more)));
+        let stop = |id: &'static str| cell(id).size(20.0).focusable(true);
+        row()
+            .child(stop("a").order_rx(last))
+            .child(stop("b"))
+            .child(show(more, move |_| stop("late").order(-2)))
+            .child(stop("c").order(-1))
+    });
+    let places = |ui: &Harness| ["a", "b", "c"].map(|id| ui.bounds(id).x);
+    assert_eq!(places(&ui), [40.0, 20.0, 0.0]);
+    let (last, more) = handle.get().expect("mounted");
+    more.set(true);
+    ui.frame();
+    assert_eq!(ui.bounds("late").x, 0.0);
+    assert_eq!(places(&ui), [60.0, 40.0, 20.0]);
+    for id in ["a", "b", "late", "c"] {
+        ui.key(Key::Tab, Modifiers::NONE);
+        assert_eq!(ui.ui.focused(), ui.ui.find(id), "{id}");
+    }
+    let tree = ui.ui.access_tree();
+    let read: Vec<_> = tree.iter().filter_map(|n| n.test_id.as_deref()).collect();
+    assert_eq!(read, ["a", "b", "late", "c"]);
+    more.set(false);
+    last.set(0);
+    ui.frame();
+    assert_eq!(places(&ui), [20.0, 40.0, 0.0]);
+}
+
+#[test]
+fn an_order_fills_a_grid_and_a_right_to_left_row() {
+    let ui = Harness::new(|_| {
+        column()
+            .width(60.0)
+            .child(
+                grid().grid_columns(2).children(
+                    [("a", 1), ("b", 0), ("c", -1)]
+                        .map(|(id, order)| cell(id).height(10.0).order(order)),
+                ),
+            )
+            .child(
+                row()
+                    .direction(Direction::RightToLeft)
+                    .child(cell("d").size(10.0).order(1))
+                    .child(cell("e").size(10.0)),
+            )
+    });
+    assert_rect(&ui, "c", (0.0, 0.0, 30.0, 10.0));
+    assert_rect(&ui, "b", (30.0, 0.0, 30.0, 10.0));
+    assert_rect(&ui, "a", (0.0, 10.0, 30.0, 10.0));
+    assert_rect(&ui, "e", (50.0, 20.0, 10.0, 10.0));
+    assert_rect(&ui, "d", (40.0, 20.0, 10.0, 10.0));
+}

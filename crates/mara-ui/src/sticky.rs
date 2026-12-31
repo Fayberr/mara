@@ -104,13 +104,17 @@ pub(crate) fn content_box(node: &Node, origin: Point) -> Rect {
 impl Tree {
     /// The node whose box holds `id`: its parent, past any fragments.
     pub(crate) fn box_parent(&self, id: NodeId) -> Option<&Node> {
-        let mut next = self.nodes.get(id)?.parent;
+        self.nodes.get(self.box_parent_id(id)?)
+    }
+
+    pub(crate) fn box_parent_id(&self, id: NodeId) -> Option<NodeId> {
+        let mut next = self.nodes.get(id)?.parent?;
         loop {
-            let node = self.nodes.get(next?)?;
+            let node = self.nodes.get(next)?;
             if !matches!(node.kind, NodeKind::Fragment { .. }) {
-                return Some(node);
+                return Some(next);
             }
-            next = node.parent;
+            next = node.parent?;
         }
     }
 }

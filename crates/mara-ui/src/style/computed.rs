@@ -86,6 +86,8 @@ pub(crate) struct RarePaint {
     pub decor: Option<Box<Decor>>,
     hide_backface: bool,
     isolate: bool,
+    /// Where it stands among its siblings, 0 for its place in the code.
+    order: i32,
 }
 
 /// What only some scroll containers and their items say about themselves.
@@ -330,6 +332,17 @@ impl PaintStyle {
     pub fn set_isolated(&mut self, isolated: bool) {
         if isolated || self.rare.is_some() {
             self.rare.get_or_insert_with(Box::default).isolate = isolated;
+            self.drop_unused_rare();
+        }
+    }
+
+    pub fn order(&self) -> i32 {
+        self.rare.as_ref().map_or(0, |r| r.order)
+    }
+
+    pub fn set_order(&mut self, order: i32) {
+        if order != 0 || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).order = order;
             self.drop_unused_rare();
         }
     }

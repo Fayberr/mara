@@ -390,13 +390,19 @@ impl Tree {
             // Ranges of sizes are kept beside the layout style.
             let ranges_changed =
                 paint_changed && computed.paint.ranges() != node.computed.paint.ranges();
-            let layout_changed = ranges_changed || computed.layout != node.computed.layout;
+            // So is the order, which few nodes have.
+            let order = computed.paint.order();
+            let reordered = paint_changed && order != node.computed.paint.order();
+            let layout_changed =
+                ranges_changed || reordered || computed.layout != node.computed.layout;
             // On the way to the same goal, no size that others glide to changes.
             let same_goal = match (&goal, &node.anim) {
                 (None, None) => !layout_changed,
                 (goal, anim) => {
                     let new = anim.as_ref().map_or(&computed.layout, |a| &a.target.layout);
-                    !ranges_changed && goal.as_ref().unwrap_or(&node.computed.layout) == new
+                    !ranges_changed
+                        && !reordered
+                        && goal.as_ref().unwrap_or(&node.computed.layout) == new
                 }
             };
             self.fits.any |= node.anim.as_ref().is_some_and(|a| !a.fits.is_empty());
@@ -418,6 +424,9 @@ impl Tree {
             node.computed = computed;
             node.inherited = inherited;
 
+            if reordered {
+                self.note_order(id, order);
+            }
             if snaps {
                 self.note_snap(id);
             }
