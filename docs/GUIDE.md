@@ -1878,6 +1878,49 @@ only the outline. `.text_shadow(...)` takes one or several `Shadow`s, the first 
 and are ignored. Color emoji keep their own colors. All three move with `transition` (`Prop::Color` for fill and outline,
 `Prop::Shadow` for shadows), and changing them does not lay the text out again.
 
+### Decorations and typography
+
+Use `.underline()`, `.strikethrough()` or `.overline()` on text or on a span. The `_with` forms take a
+`TextDecoration` so each line can have its own pattern, color, thickness and offset.
+
+```rust
+use mara::prelude::*;
+
+let line = rich_text([
+    span("Search ").overline(),
+    span("again")
+        .underline_with(
+            TextDecoration::new(DecorationStyle::Wavy)
+                .color(Color::hex(0x9c1760))
+                .thickness(1.5)
+                .offset(3.0),
+        )
+        .link(7),
+]);
+```
+
+Patterns are `Solid`, `Double`, `Dotted`, `Dashed` and `Wavy`. Use `DecorationStyle::None` to turn
+an inherited line off. Offsets are measured downward from the baseline in logical pixels.
+By default the font supplies the line metrics, the decoration takes the text fill, and underlines
+leave gaps around descenders. Use `.skip_ink(false)` for a continuous underline.
+
+- `.text_baseline(TextBaseline::Shift(px))` raises text for positive values and lowers it for negative
+  values. `Superscript` and `Subscript` also reduce the font size. `Normal` restores the baseline.
+- `.font_width(0.875)` requests a condensed face or width axis. `1.0` is normal width. Use
+  `.font_variations([(*b"wght", 550.0), (*b"opsz", 24.0)])` for direct axis control and
+  `.font_features([(*b"frac", 1), (*b"kern", 0)])` for OpenType features. An explicit `opsz` axis
+  takes precedence over `.optical_sizing(true)`. `.small_caps(true)` uses the face's `smcp` feature
+  when available and scales uppercase letters otherwise.
+- `.word_spacing(px)` adds space between words. `.tab_width(px)` sets the distance between stops.
+  `.text_indent(TextIndent::FirstLine(px))` or `TextIndent::Hanging(px)` sets the element's paragraph indent.
+- `.text_case(TextCase::Uppercase)`, `Lowercase` and `Capitalize` change the display. Selection, links,
+  search highlights, clipboard contents and accessibility use the original text and byte positions.
+  `TextCase::Original` restores the source spelling on screen.
+
+The element setters have `_rx` forms. Spans accept the same run styles. Canvas text can use an inherited
+style or take a `TextStyle` through `DrawText::style`. Set `TextStyle::options` when constructing it
+directly. Text fields and rich editors use these same layout styles.
+
 `font_family` takes a CSS list of names. A font file names its family itself ("Inter Variable", not
 "Inter"), so `font_families()` lists what the fonts given with `Window::font` are called. A name no
 font has is reported once in `Ui::diagnostics` and on standard error in debug builds, unless the list

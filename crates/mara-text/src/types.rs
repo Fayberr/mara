@@ -254,14 +254,26 @@ impl TextStyle {
         }
     }
 
+    /// Whether these styles can use the same measured size. Used by a view to
+    /// distinguish visual restyling from a geometry change.
+    pub fn same_measurement(&self, other: &Self) -> bool {
+        self.same_shape_metrics(other)
+            && self.max_lines == other.max_lines
+            && self.ellipsis == other.ellipsis
+            && self.wrap_style == other.wrap_style
+    }
+
     pub(crate) fn same_shaping(&self, other: &Self) -> bool {
+        self.color == other.color && self.same_shape_metrics(other)
+    }
+
+    fn same_shape_metrics(&self, other: &Self) -> bool {
         self.family == other.family
             && self.size == other.size
             && self.weight == other.weight
             && self.italic == other.italic
             && self.line_height == other.line_height
             && self.letter_spacing == other.letter_spacing
-            && self.color == other.color
             && self.wrap == other.wrap
             && self.tabular_nums == other.tabular_nums
             && TextOptions::same_shaping(self.options.as_deref(), other.options.as_deref())

@@ -93,3 +93,90 @@ fn a_shared_gpu_keeps_the_letters_of_two_views_apart() {
     let difference = Difference::compare(&cpu, &shared).expect("same size");
     assert!(difference.max <= 2, "max {}", difference.max);
 }
+
+#[test]
+fn display_case_keeps_accessibility_and_clipboard_text() {
+    use mara_ui::prelude::*;
+    let mut app = TestApp::builder().size(260.0, 100.0).build(|_| {
+        rich_text([span("Straße").text_case(TextCase::Uppercase)])
+            .font_size(24.0)
+            .test_id("street")
+            .selectable()
+    });
+    app.click_at(12.0, 13.0);
+    app.key("Ctrl+A");
+    app.key("Ctrl+C");
+    assert_eq!(app.clipboard(), Some("Straße"));
+    let access = app.ui().access_tree();
+    let node = access
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some("street"))
+        .expect("accessible text");
+    assert_eq!(node.name.as_str(), "Straße");
+}
+
+#[test]
+fn repaint_clears_far_decoration_from_text_and_canvas() {
+    use mara_types::Point;
+    use mara_ui::prelude::*;
+    use std::{cell::Cell, rc::Rc};
+
+    for scale in [1.0, 1.25] {
+        let signal = Rc::new(Cell::new(None));
+        let out = signal.clone();
+        let wave = TextDecoration::new(DecorationStyle::Wavy)
+            .color(Color::hex(0x9c1760))
+            .offset(42.0)
+            .thickness(3.0);
+        let mut app = TestApp::builder()
+            .size(260.0, 120.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(move |cx| {
+                let on = cx.signal(true);
+                out.set(Some(on));
+                row()
+                    .gap(20.0)
+                    .child(
+                        text("Far below")
+                            .font_size(18.0)
+                            .underline_with_rx(move || {
+                                if on.get() {
+                                    wave
+                                } else {
+                                    TextDecoration::new(DecorationStyle::None)
+                                }
+                            }),
+                    )
+                    .child(
+                        canvas(move |p, _| {
+                            if on.get() {
+                                p.text(
+                                    RichText::from("Canvas").with_span(
+                                        0..6,
+                                        SpanStyle {
+                                            options: Some(std::sync::Arc::new(TextOptions {
+                                                underline: Some(wave),
+                                                ..Default::default()
+                                            })),
+                                            ..Default::default()
+                                        },
+                                    ),
+                                    Point::ZERO,
+                                );
+                            }
+                        })
+                        .width(85.0)
+                        .height(24.0),
+                    )
+            });
+        app.render();
+        assert!(count(&app, 0x9c1760) > 40);
+        let before = app.stats();
+        assert!(signal.get().expect("mounted").set(false));
+        app.render();
+        assert_eq!(count(&app, 0x9c1760), 0);
+        assert!(app.stats().paint_passes > before.paint_passes);
+        assert_eq!(app.stats().layout_passes, before.layout_passes);
+    }
+}

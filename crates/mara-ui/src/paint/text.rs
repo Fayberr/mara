@@ -172,7 +172,7 @@ impl TextPaint<'_> {
             behind: stroke.is_some_and(|stroke| stroke.behind),
             shadows: look.shadows.clone().map_or_else(Default::default, |l| l.0),
             block: block.outset(largest * 0.5 + reach).union({
-                let r = self.layout.decoration_bounds();
+                let r = self.layout.ink_overflow_bounds();
                 Rect::new(
                     origin.x + r.x * s,
                     origin.y + r.y * s,

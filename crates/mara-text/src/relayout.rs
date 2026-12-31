@@ -23,11 +23,10 @@ impl TextSystem {
     /// The same result as [`layout`](Self::layout), made from a layout of the same paragraph
     /// at another width: its shaped text is broken into lines again instead of being shaped.
     ///
-    /// `previous` must come from `layout` or `relayout` of this system with the same text,
-    /// spans, boxes and style; only the width may differ. A layout of another text, scale or
-    /// set of fonts is laid out from the start, as is one that an ellipsis cut, since it no
-    /// longer holds the whole paragraph. Lines that have to be shaped differently where they
-    /// end, as in joined scripts, still are.
+    /// Layouts with the same shaped text, scale and fonts can reuse their runs. A
+    /// change in text or shaping properties starts with a fresh layout. A cut
+    /// layout no longer holds the whole paragraph, so it is fetched from the
+    /// cache or laid out again.
     ///
     /// ```
     /// use mara_text::{Constraints, TextStyle, TextSystem};

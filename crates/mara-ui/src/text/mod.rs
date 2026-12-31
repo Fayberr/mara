@@ -1,8 +1,9 @@
 //! The one place mara-ui touches text: the layouts of each text node.
 
 pub use mara_text::{
-    BoxAlign, DecorationStyle, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign,
-    TextBaseline, TextCase, TextDecoration, TextIndent, TextStyle, TextWrap, WrapStyle,
+    BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineHeight, RichText, Span, SpanStyle,
+    TextAlign, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle,
+    TextWrap, VariationSettings, WrapStyle,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 

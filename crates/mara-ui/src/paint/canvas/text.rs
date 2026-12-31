@@ -357,7 +357,9 @@ impl Painter {
         let lines = layout.lines().len().max(1) as f32;
         let tight = (shaped.largest * 1.25 - size.height / lines).max(0.0);
         let block = Rect::new(origin.x, origin.y, width.max(size.width), size.height);
-        let block = block.outset(shaped.largest * 0.25 + tight);
+        let block = block
+            .outset(shaped.largest * 0.25 + tight)
+            .union(layout.ink_overflow_bounds().translate(origin));
         self.area = self.area.union(self.transform.transform_rect(block));
     }
 

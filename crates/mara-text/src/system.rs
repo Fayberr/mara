@@ -206,6 +206,30 @@ impl TextSystem {
         if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
             return layout;
         }
+        if style.ellipsis
+            && let Some(TextLayout(Repr::One(old))) = self
+                .cache
+                .layout_for_repaint(text, style, max_width, scale, part)
+        {
+            let layout = self.assemble(Assembly {
+                layout: old.layout.clone(),
+                input: text,
+                style,
+                boxes: old.boxes_map.clone(),
+                cuts: old.cuts.clone(),
+                visible: old.visible,
+                truncated: old.truncated,
+                hidden: old.hidden,
+                empty: old.empty,
+                min_content: old.min_content,
+                cut: old.cut,
+                scale,
+                limit: max_width.map(|w| w * scale + FIT_EPSILON),
+            });
+            self.cache
+                .insert_layout(text, style, max_width, scale, part, layout.clone());
+            return layout;
+        }
         let shaped = match self.cache.shaped(text, style, scale, part) {
             Some(shaped) => shaped,
             None => {
@@ -254,7 +278,10 @@ impl TextSystem {
     fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
         self.shaped_count += 1;
         let (mut source, mut boxes) = source::prepare(text);
-        crate::casing::apply(&mut source, &mut boxes, style);
+        let extended = style.options.is_some() || !text.spans.is_empty();
+        if extended {
+            crate::casing::apply(&mut source, &mut boxes, style);
+        }
         #[cfg(target_os = "linux")]
         if let Some(on_demand) = &mut self.on_demand {
             let spans = source
@@ -308,7 +335,7 @@ impl TextSystem {
             BaseDirection::Auto
         };
         let mut layout = shaper.shape(&source, direction);
-        if !empty {
+        if extended && !empty {
             boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
         }
         let min_content = if empty {
@@ -425,6 +452,13 @@ impl TextSystem {
                     map: &a.boxes,
                     scale,
                 });
+            let raised = base.is_some_and(|o| o.baseline.is_some())
+                || a.input.spans.iter().any(|s| {
+                    s.style
+                        .options
+                        .as_ref()
+                        .is_some_and(|o| o.baseline.is_some())
+                });
             PaintList::collect(
                 &a.layout,
                 a.visible,
@@ -432,6 +466,7 @@ impl TextSystem {
                 &mut self.registry,
                 decoration,
                 &mut self.outlines,
+                raised,
             )
         };
         let to_logical =
@@ -487,7 +522,7 @@ impl TextSystem {
                 height: (m.block_max_coord - m.block_min_coord) / scale,
                 baseline: m.baseline / scale,
                 x: x / scale,
-                width: content / scale,
+                width: (content - m.indent.max(0.0)).max(0.0) / scale,
             });
         }
         // Rounded up to a whole physical pixel so that it survives the trip back as a limit,
@@ -511,6 +546,7 @@ impl TextSystem {
             size,
             min_content_width,
             truncated: a.truncated,
+            hidden: a.hidden,
             empty: a.empty,
             scale,
             paint,

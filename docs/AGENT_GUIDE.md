@@ -55,7 +55,7 @@ row() column() stack() grid() spacer() divider() -> Element
 text(impl Into<SharedStr>) -> Element
 text_rx<T: Display + 'static>(impl Reactive<T>) -> Element
 rich_text(impl IntoIterator<Item = TextRun>) -> Element
-span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .letter_spacing .link(u64)
+span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .overline .letter_spacing .link(u64); also the run typography setters below
 inline(impl IntoElement) -> TextRun
 image(Image) -> Element | image_rx(impl Reactive<Image>) -> Element
 path(impl Into<Arc<Path>>) -> Element | svg_path(&str) -> Element
@@ -85,6 +85,12 @@ Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,righ
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle) shadow(Shadows)
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
   letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)
+  underline_with strikethrough_with overline_with (TextDecoration); .underline() .strikethrough() .overline() use font metrics
+  TextDecoration::new(DecorationStyle::{None,Solid,Double,Dotted,Dashed,Wavy}) .color .thickness .offset .skip_ink
+  text_baseline(TextBaseline::{Normal,Shift(f32),Superscript,Subscript})
+  font_width(ratio) font_variations([([u8;4], f32)]) font_features([([u8;4], u16)]) optical_sizing(bool) small_caps(bool)
+  word_spacing(px) tab_width(px) text_indent(TextIndent::{FirstLine(f32),Hanging(f32)})
+  text_case(TextCase::{Original,Uppercase,Lowercase,Capitalize}); selection and copy use source bytes
 Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(Shadows; spread/inset ignored)
   TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
 Compositing: opacity blend(BlendMode) filter(Filters) backdrop_filter backdrop_blur(f32) glass(Glass) mask(Background)

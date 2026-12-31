@@ -86,8 +86,9 @@ pub use style::{
     conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
-    BoxAlign, DecorationStyle, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign,
-    TextBaseline, TextCase, TextDecoration, TextIndent, TextStyle, TextWrap, WrapStyle,
+    BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineHeight, RichText, Span, SpanStyle,
+    TextAlign, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle,
+    TextWrap, VariationSettings, WrapStyle,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -133,8 +134,8 @@ pub mod prelude {
         animated, ms,
     };
     pub use crate::{
-        DecorationStyle, RichText, Span, SpanStyle, TextBaseline, TextCase, TextDecoration,
-        TextIndent, TextStyle, TextWrap, WrapStyle,
+        DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,
+        TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle,
     };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};

@@ -14,8 +14,8 @@ const EMOJI: &str =
 pub const CASES: &[Case] = &[
     case("text-display-case", display_case, DISPLAY_CASE).text(),
     case("text-display-case-125", display_case, DISPLAY_CASE).scale(1.25).text(),
-    case("text-paragraph-spacing", paragraph_spacing, PARAGRAPH_SPACING).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
-    case("text-paragraph-spacing-125", paragraph_spacing, PARAGRAPH_SPACING).scale(1.25).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
+    case("text-paragraph-spacing", paragraph_spacing, PARAGRAPH_SPACING).size(240, 184).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
+    case("text-paragraph-spacing-125", paragraph_spacing, PARAGRAPH_SPACING).scale(1.25).size(240, 184).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
     case("text-decoration-patterns", decoration_patterns, DECORATION_PATTERNS)
         .text().loosen(DECORATION_LIMITS, DECORATION_DIFFERENCE),
     case("text-decoration-patterns-125", decoration_patterns, DECORATION_PATTERNS)
@@ -1240,10 +1240,10 @@ fn decoration_patterns(_: Scope) -> Element {
 }
 
 const DECORATION_LIMITS: Limits = Limits {
-    off_pixels: 0.036,
-    mean: 3.9,
+    off_pixels: 0.038,
+    mean: 4.15,
 };
-const DECORATION_DIFFERENCE: &str = "Font-derived offsets and Mara's dash and wave periods differ from Chromium's; dot edges are rounded and the descender gaps are wider";
+const DECORATION_DIFFERENCE: &str = "Font-derived offsets and Mara's dash and wave periods differ from Chromium's; dot edges are rounded and outline clipping leaves different descender gaps";
 
 const BASELINE_POSITIONS: &str = r#"
 <div style="padding: 10px; font-size: 24px; line-height: 28px">
@@ -1283,7 +1283,7 @@ const BASELINE_LIMITS: Limits = Limits {
 const BASELINE_DIFFERENCE: &str = "The super and sub shifts use Parley's em fractions, with baseline rounding and line extents placing later lines one to two physical pixels higher";
 
 const PARAGRAPH_SPACING: &str = r#"
-<div style="padding: 8px; font-size: 16px; line-height: 23px">
+<div style="padding: 8px; font-size: 16px; line-height: 24px">
   <div style="width: 170px; word-spacing: 5px; text-indent: 18px">One two three four five six seven eight.</div>
   <div style="width: 170px; text-indent: 18px hanging">One two three four five six seven eight.</div>
   <div style="white-space: pre; tab-size: 54px">i&#9;six&#9;nine</div>
@@ -1296,7 +1296,7 @@ fn paragraph_spacing(_: Scope) -> Element {
     column()
         .padding(8.0)
         .font_size(16.0)
-        .line_height(LineHeight::Px(23.0))
+        .line_height(LineHeight::Px(24.0))
         .child(
             text(SAMPLE)
                 .width(170.0)
@@ -1313,11 +1313,11 @@ fn paragraph_spacing(_: Scope) -> Element {
 }
 
 const SPACING_LIMITS: Limits = Limits {
-    off_pixels: 0.054,
-    mean: 4.3,
+    off_pixels: 0.0045,
+    mean: 0.67,
 };
 const SPACING_DIFFERENCE: &str =
-    "Word positions and tab columns agree, with cumulative baseline rounding at 1.25";
+    "Word positions and tab columns agree, with different horizontal subpixel rounding at 1.25";
 
 const DISPLAY_CASE: &str = r#"
 <div style="padding: 8px; font-size: 24px; line-height: 32px">

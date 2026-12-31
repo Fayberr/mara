@@ -40,6 +40,7 @@ pub(crate) struct LayoutData {
     pub size: Size,
     pub min_content_width: f32,
     pub truncated: bool,
+    pub hidden: bool,
     /// Empty text is shaped as a space to get line metrics.
     pub empty: bool,
     pub scale: f32,
@@ -70,8 +71,8 @@ pub enum PaintLayer {
 }
 
 impl TextLayout {
-    /// Bounds of decorations, in logical pixels relative to the layout origin.
-    pub fn decoration_bounds(&self) -> Rect {
+    /// Bounds of decorations and shifted glyphs, in logical pixels relative to the layout origin.
+    pub fn ink_overflow_bounds(&self) -> Rect {
         match &self.0 {
             Repr::One(data) => {
                 let r = data
@@ -79,8 +80,7 @@ impl TextLayout {
                     .decorations
                     .iter()
                     .map(|d| d.bounds())
-                    .reduce(Rect::union)
-                    .unwrap_or_default();
+                    .fold(data.paint.shifted_bounds, Rect::union);
                 Rect::new(
                     r.x / data.scale,
                     r.y / data.scale,
@@ -91,7 +91,7 @@ impl TextLayout {
             Repr::Stack(stack) => stack.parts.iter().fold(Rect::default(), |bounds, part| {
                 bounds.union(
                     part.layout
-                        .decoration_bounds()
+                        .ink_overflow_bounds()
                         .translate(Point::new(0.0, part.top)),
                 )
             }),

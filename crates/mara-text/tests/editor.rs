@@ -496,3 +496,40 @@ fn typed_object_characters_are_dropped() {
     e.insert(&format!("a{OBJECT}b"));
     assert_eq!(e.text(), "ab");
 }
+
+#[test]
+fn editor_selection_crosses_a_tab_and_a_raised_span() {
+    use mara_text::{Document, Motion, SpanStyle, TextBaseline, TextOptions};
+    use std::sync::Arc;
+    let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+    let mut system = mara_text::TextSystem::with_fonts_only(vec![font.to_vec()]);
+    let mut editor = mara_text::TextEditor::new("");
+    let mut document = Document::from("a\tX");
+    document.push_style(
+        2..3,
+        SpanStyle {
+            options: Some(Arc::new(TextOptions {
+                baseline: Some(TextBaseline::Shift(9.0)),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+    );
+    editor.set_document(document);
+    let rich = editor.rich_text();
+    let style = mara_text::TextStyle {
+        options: Some(Arc::new(TextOptions {
+            tab_width: Some(64.0),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let layout = system.layout_paragraphs(&rich, &style, mara_text::Constraints::default());
+    editor.set_selection(1, 1);
+    editor.move_caret(&layout, Motion::Right, true);
+    assert_eq!(editor.selected_text(), "\t");
+    assert!((editor.caret_rect(&layout).x - 64.0).abs() < 0.1);
+    assert!(editor.selection_rects(&layout)[0].width > 45.0);
+    editor.move_caret(&layout, Motion::Right, true);
+    assert_eq!(editor.selected_text(), "\tX");
+}

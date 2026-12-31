@@ -345,6 +345,29 @@ impl Cache {
         self.layouts.get(text, style, scale.to_bits(), fit, now)
     }
 
+    /// Finds an already broken ellipsis candidate while ignoring decoration paint.
+    /// This scan is only needed after an exact miss on a paragraph using ellipses.
+    pub fn layout_for_repaint(
+        &self,
+        text: &RichText,
+        style: &TextStyle,
+        width: Option<f32>,
+        scale: f32,
+        part: Part,
+    ) -> Option<TextLayout> {
+        let fit = Fit::new(style, width, part);
+        self.layouts
+            .entries
+            .values()
+            .find(|entry| {
+                entry.fit == fit
+                    && entry.scale == scale.to_bits()
+                    && entry.style.same_shaping(style)
+                    && same_shaped_text(&entry.text, text)
+            })
+            .map(|entry| entry.value.clone())
+    }
+
     pub fn insert_layout(
         &mut self,
         text: &RichText,

@@ -1,12 +1,12 @@
 //! Decoration geometry is resolved after shaping and keeps its phase in layout coordinates.
 
+use crate::TextOptions;
 use crate::options::{DecorationStyle, TextDecoration};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintRun;
 use crate::shape::Ink;
 use crate::source::{BOX_CHAR, BoxMap, Cuts, Source};
-use crate::{Affinity, TextOptions, TextPosition};
-use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, RectOp, Shape};
+use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, PathVerb, RectOp, Shape};
 use mara_types::{Color, Point, Rect};
 use std::ops::Range;
 use std::sync::Arc;
@@ -30,7 +30,6 @@ pub(crate) struct Decoration {
     baseline: f32,
     top: f32,
     thickness: f32,
-    size: f32,
     spec: TextDecoration,
     gaps: Vec<Range<f32>>,
 }
@@ -70,7 +69,10 @@ impl Decoration {
                     DecorationStyle::Dotted => {
                         let step = (t * 2.5).max((end - start) / MAX_REPEATS);
                         let mut dot = start + ((x - start) / step).ceil() * step;
-                        while dot + t <= stop {
+                        for _ in 0..=MAX_REPEATS as u32 {
+                            if dot + t > stop {
+                                break;
+                            }
                             shape(Shape::rounded(Rect::new(dot, y, t, t), t * 0.5));
                             dot += step;
                         }
@@ -78,7 +80,10 @@ impl Decoration {
                     DecorationStyle::Dashed => {
                         let step = (t * 5.0).max((end - start) / MAX_REPEATS);
                         let mut dash = start + ((x - start) / step).floor() * step;
-                        while dash < stop {
+                        for _ in 0..=MAX_REPEATS as u32 {
+                            if dash >= stop {
+                                break;
+                            }
                             let a = dash.max(x);
                             let b = (dash + step * 0.6).min(stop);
                             if b > a {
@@ -115,7 +120,13 @@ impl Decoration {
         cache: &mut OutlineCache,
         fonts: &crate::fonts::FontRegistry,
     ) {
-        let band = self.bounds();
+        let bounds = self.bounds();
+        let band = Rect::from_ltrb(
+            bounds.x,
+            bounds.y + 0.75,
+            bounds.right(),
+            bounds.bottom() - 0.75,
+        );
         for run in runs {
             let Some(font) = fonts.get(run.font) else {
                 continue;
@@ -135,16 +146,93 @@ impl Decoration {
                     continue;
                 };
                 let at = Point::new(glyph.x, run.baseline + glyph.y);
-                if let Some(ink) = bounds.translate(at).intersect(band) {
-                    let pad = self.thickness.clamp(1.0, 3.0) * 0.8;
-                    self.gaps
-                        .push((ink.x - pad).max(self.x0)..(ink.right() + pad).min(self.x1));
+                if bounds.translate(at).intersect(band).is_some()
+                    && let Some(ink) = outline_strip(&path, band.y - at.y..band.bottom() - at.y)
+                {
+                    let pad = self.thickness.clamp(1.0, 3.0) * 0.65;
+                    let a = (at.x + ink.start - pad).max(self.x0);
+                    let b = (at.x + ink.end + pad).min(self.x1);
+                    if b > a {
+                        self.gaps.push(a..b);
+                    }
                 }
             }
         }
         self.gaps
             .sort_unstable_by(|a, b| a.start.total_cmp(&b.start));
     }
+}
+
+/// Extent of the outline within the stroke band, including only the part of a
+/// descender that reaches the underline. Bounding the whole glyph loses the
+/// bar beside descenders with wide bowls.
+fn outline_strip(path: &Path, band: Range<f32>) -> Option<Range<f32>> {
+    let mix = |a: Point, b: Point, t: f32| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    let mut left = f32::INFINITY;
+    let mut right = f32::NEG_INFINITY;
+    let mut line = |a: Point, b: Point| {
+        let dy = b.y - a.y;
+        let (lo, hi) = if dy.abs() <= f32::EPSILON {
+            if a.y < band.start || a.y > band.end {
+                return;
+            }
+            (0.0, 1.0)
+        } else {
+            let from = (band.start - a.y) / dy;
+            let to = (band.end - a.y) / dy;
+            (from.min(to).max(0.0), from.max(to).min(1.0))
+        };
+        if hi >= lo {
+            let a_x = mix(a, b, lo).x;
+            let b_x = mix(a, b, hi).x;
+            left = left.min(a_x.min(b_x));
+            right = right.max(a_x.max(b_x));
+        }
+    };
+    let mut start = Point::ZERO;
+    let mut from = start;
+    for verb in path.verbs() {
+        match *verb {
+            PathVerb::MoveTo(p) => {
+                start = p;
+                from = p;
+            }
+            PathVerb::LineTo(p) => {
+                line(from, p);
+                from = p;
+            }
+            PathVerb::Close => {
+                line(from, start);
+                from = start;
+            }
+            PathVerb::QuadTo(c, p) => {
+                let mut previous = from;
+                for i in 1..=12 {
+                    let t = i as f32 / 12.0;
+                    let next = mix(mix(from, c, t), mix(c, p, t), t);
+                    line(previous, next);
+                    previous = next;
+                }
+                from = p;
+            }
+            PathVerb::CubicTo(c, d, p) => {
+                let mut previous = from;
+                for i in 1..=16 {
+                    let t = i as f32 / 16.0;
+                    let middle = mix(c, d, t);
+                    let next = mix(
+                        mix(mix(from, c, t), middle, t),
+                        mix(middle, mix(d, p, t), t),
+                        t,
+                    );
+                    line(previous, next);
+                    previous = next;
+                }
+                from = p;
+            }
+        }
+    }
+    (right >= left).then_some(left..right)
 }
 
 fn wave(path: &mut Path, start: f32, range: Range<f32>, y: f32, t: f32, period: f32) {
@@ -202,11 +290,9 @@ impl DecorationSource<'_> {
                 if x1 <= x0 {
                     continue;
                 }
-                let full = self.cuts.to_full(TextPosition::new(
-                    cluster.text_range().start,
-                    Affinity::Downstream,
-                ));
-                let full_index = self.map.untransform(full.index);
+                let full_index = self
+                    .map
+                    .untransform(self.cuts.paint_index(cluster.text_range().start));
                 if self.source.text[self
                     .source
                     .text
@@ -259,7 +345,7 @@ impl DecorationSource<'_> {
                         top: spec
                             .offset
                             .filter(|v| v.is_finite())
-                            .map_or(offset, |v| v * self.scale),
+                            .map_or(offset, |v| (v * self.scale).clamp(-1.0e6, 1.0e6)),
                         thickness: spec
                             .thickness
                             .filter(|v| v.is_finite() && *v > 0.0)
@@ -273,7 +359,6 @@ impl DecorationSource<'_> {
                             )
                             .round()
                             .clamp(1.0, 4096.0),
-                        size,
                         group: if spec.color.is_some() {
                             crate::shape::OWN_COLOR
                         } else {
@@ -288,7 +373,6 @@ impl DecorationSource<'_> {
                             && last.spec == d.spec
                             && last.group == d.group
                             && last.color == d.color
-                            && last.size == d.size
                             && last.baseline == d.baseline
                             && (last.x1 - d.x0).abs() < 0.01
                     }) {
@@ -332,6 +416,39 @@ mod tests {
     }
 
     #[test]
+    fn rtl_wrapping_keeps_one_continuous_line_per_visual_line() {
+        let font = include_bytes!("../../../assets/test-fonts/NotoSansHebrew-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let mut rich = RichText::from("שלום עולם שלום עולם");
+        let style = TextStyle {
+            family: "Noto Sans Hebrew".into(),
+            ..TextStyle::default()
+        };
+        let span = SpanStyle {
+            options: Some(Arc::new(TextOptions {
+                underline: Some(TextDecoration::new(DecorationStyle::Solid).skip_ink(false)),
+                ..Default::default()
+            })),
+            ..SpanStyle::default()
+        };
+        let split = rich.text.find(' ').expect("a word break");
+        let end = rich.text.len();
+        rich = rich
+            .with_span(0..split, span.clone())
+            .with_span(split..end, span);
+        let layout = system.layout(&rich, &style, Constraints::width(70.0));
+        assert!(layout.is_rtl() && layout.lines().len() > 1);
+        let crate::layout::Repr::One(data) = layout.0 else {
+            unreachable!()
+        };
+        assert_eq!(data.lines.len(), data.paint.decorations.len());
+        for (line, decoration) in data.lines.iter().zip(&data.paint.decorations) {
+            assert!(decoration.x0 >= 0.0 && decoration.x1 <= 70.01);
+            assert!((decoration.x1 - decoration.x0 - line.width).abs() < 0.01);
+        }
+    }
+
+    #[test]
     fn waves_keep_their_phase_on_whole_pixel_scroll() {
         let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
         let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
@@ -343,7 +460,7 @@ mod tests {
             ..TextStyle::default()
         };
         let layout = system.layout(&"jump gap".into(), &style, Constraints::default());
-        assert!(layout.decoration_bounds().y > layout.size().height);
+        assert!(layout.ink_overflow_bounds().y > layout.size().height);
         let bounds_at = |x, y| {
             let mut scene = Scene::new((100, 100), Color::WHITE);
             layout.paint(Point::new(x, y), &mut scene);

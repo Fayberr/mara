@@ -127,3 +127,64 @@ fn equal_width_digits_line_up_in_a_column() {
     let [ones, eights] = widths(true);
     assert_eq!(ones, eights);
 }
+
+#[test]
+fn condensed_and_normal_faces_match_by_width_when_available() {
+    let dir = std::path::Path::new("/usr/share/fonts/truetype/dejavu");
+    let (Ok(normal), Ok(narrow)) = (
+        std::fs::read(dir.join("DejaVuSans.ttf")),
+        std::fs::read(dir.join("DejaVuSansCondensed.ttf")),
+    ) else {
+        eprintln!("skipped: no regular and condensed DejaVu Sans");
+        return;
+    };
+    let measure = |ratio| {
+        let app = TestApp::builder()
+            .size(320.0, 75.0)
+            .font(normal.clone())
+            .font(narrow.clone())
+            .build(move |_| {
+                row().child(
+                    text("Hamburgefonts")
+                        .font_family("DejaVu Sans")
+                        .font_size(28.0)
+                        .font_width(ratio)
+                        .test_id("sample"),
+                )
+            });
+        app.ui()
+            .access_tree()
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some("sample"))
+            .expect("text")
+            .bounds
+            .width
+    };
+    assert!(measure(0.875) + 10.0 < measure(1.0));
+}
+
+#[test]
+fn native_small_capitals_keep_the_font_size_when_available() {
+    let Ok(face) = std::fs::read("/usr/share/fonts/truetype/freefont/FreeSerif.ttf") else {
+        eprintln!("skipped: no FreeSerif");
+        return;
+    };
+    let draw = |feature| {
+        let mut app = TestApp::builder()
+            .size(160.0, 70.0)
+            .font(face.clone())
+            .build(move |_| {
+                let text = text("Small capitals")
+                    .font_family("FreeSerif")
+                    .font_size(24.0);
+                if feature {
+                    text.font_features([(*b"smcp", 1)])
+                } else {
+                    text.small_caps(true)
+                }
+            });
+        app.render();
+        app.pixels().raw().to_vec()
+    };
+    assert_eq!(draw(false), draw(true));
+}

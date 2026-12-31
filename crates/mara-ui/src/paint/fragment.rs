@@ -138,7 +138,7 @@ pub(crate) fn visual_bounds(
             let width = size.width.max(content.width);
             let block = Rect::new(content.x, content.y, width, size.height)
                 .outset(slack)
-                .union(layout.decoration_bounds().translate(content.origin()));
+                .union(layout.ink_overflow_bounds().translate(content.origin()));
             bounds = bounds.union(block);
             for shadow in inherited.look.shadows.iter().flat_map(|list| list.0.iter()) {
                 // Three times sigma, which is half the radius.

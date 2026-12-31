@@ -153,8 +153,8 @@ text-long-word 4f4fd5b98ef89ea3
 text-mixed-styles 06e8ddaaf571bfd2
 text-paint-scaled b84991119cd60fef
 text-paint-turned 78c2286da597d8e5
-text-paragraph-spacing ebddb0dc2a7421ee
-text-paragraph-spacing-125 edf6be999137dd65
+text-paragraph-spacing 28eeb1e12dd41587
+text-paragraph-spacing-125 fe41a122058c561c
 text-quotes-counters cc1faf71642655ce
 text-search-hits b2a60dc59c3b0d50
 text-shadow 40659d6a55fbdbb9

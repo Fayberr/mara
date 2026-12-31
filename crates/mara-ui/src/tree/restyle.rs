@@ -301,13 +301,7 @@ impl Tree {
             let layout_changed = computed.layout != node.computed.layout;
             let paint_changed = computed.paint != node.computed.paint;
             let text_changed = inherited.text != node.inherited.text;
-            // Color is part of a shaped layout but never changes its size.
-            let resized = text_changed && {
-                let mut old = node.inherited.text.clone();
-                old.color = inherited.text.color;
-                old.align = inherited.text.align;
-                old != inherited.text
-            };
+            let resized = text_changed && !inherited.text.same_measurement(&node.inherited.text);
             if node.computed.paint.clip().is_some() && computed.paint.clip().is_none() {
                 self.clip_cache.remove(&id);
             }

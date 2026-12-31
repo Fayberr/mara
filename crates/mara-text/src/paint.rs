@@ -91,6 +91,8 @@ pub(crate) struct PaintList {
     pub tints: Vec<Tint>,
     pub runs: Vec<PaintRun>,
     pub decorations: Vec<Decoration>,
+    /// Glyph extent for raised or lowered text that can reach past a tight line box.
+    pub shifted_bounds: Rect,
     pub missing: Vec<MissingBox>,
     /// Inline boxes in physical pixels.
     pub boxes: Vec<(u64, Rect)>,
@@ -104,6 +106,7 @@ impl PaintList {
         fonts: &mut FontRegistry,
         decoration: Option<DecorationSource<'_>>,
         outlines: &mut Option<Box<OutlineCache>>,
+        raised: bool,
     ) -> Self {
         let mut list = Self::default();
         for line in layout.lines().take(visible) {
@@ -123,6 +126,18 @@ impl PaintList {
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(run) => {
+                        if raised {
+                            let metrics = run.run().font_metrics();
+                            let overhang = run.run().font_size() * 0.25 + 2.0;
+                            let region = Rect::new(
+                                run.offset(),
+                                run.baseline() - metrics.ascent,
+                                run.advance(),
+                                metrics.ascent + metrics.descent,
+                            )
+                            .outset(overhang);
+                            list.shifted_bounds = list.shifted_bounds.union(region);
+                        }
                         list.tint(&run, left, right, first_tint);
                         list.push_run(&run, text, &line_range, fonts);
                     }

@@ -109,6 +109,24 @@ fn to_display(changes: &[Replacement], index: usize) -> usize {
 /// Builds the full text from caller input, clamping every index to a character boundary.
 pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
     let text = rich.text.as_str();
+    if rich.spans.is_empty() && rich.boxes.is_empty() {
+        let segments = if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Segment {
+                range: 0..text.len(),
+                style: SpanStyle::default(),
+            }]
+        };
+        return (
+            Source {
+                text: text.to_owned(),
+                segments,
+                boxes: Vec::new(),
+            },
+            BoxMap::default(),
+        );
+    }
     let clamp = |i: usize| text.floor_char_boundary(i.min(text.len()));
 
     let mut sorted: Vec<usize> = (0..rich.boxes.len()).collect();
@@ -218,6 +236,14 @@ fn merge(base: &mut SpanStyle, over: &SpanStyle) {
     base.letter_spacing = over.letter_spacing.or(base.letter_spacing);
     base.link = over.link.or(base.link);
     base.paint_group = over.paint_group.or(base.paint_group);
+    if let Some(options) = &mut base.options {
+        if over.underline.is_some() && options.underline.is_some() {
+            std::sync::Arc::make_mut(options).underline = None;
+        }
+        if over.strikethrough.is_some() && options.strikethrough.is_some() {
+            std::sync::Arc::make_mut(options).strikethrough = None;
+        }
+    }
     base.options = crate::TextOptions::inherit(&base.options, &over.options);
 }
 
@@ -407,6 +433,23 @@ impl Cuts {
             added += marker(*ellipsis);
         }
         index + added - removed
+    }
+
+    pub fn paint_index(&self, index: usize) -> usize {
+        let (mut removed, mut added) = (0, 0);
+        for (cut, ellipsis) in &self.0 {
+            let start = cut.start + added - removed;
+            let len = marker(*ellipsis);
+            if index < start {
+                break;
+            }
+            if index < start + len {
+                return cut.start.saturating_sub(1);
+            }
+            removed += cut.len();
+            added += len;
+        }
+        index + removed - added
     }
 
     pub fn to_full(&self, position: TextPosition) -> TextPosition {
