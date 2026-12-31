@@ -39,7 +39,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
 - At a scale such as 1.25, a border width given in percent can leave a 1 px gap beside the content, and a line drawn as a box 1 px wide can come out 2 px thick. Draw lines as borders or with `divider`.
 - A scrolled area cut to a circle is repainted as a whole.
-- On the processor renderer, pages full of large gradients, glass and rounded clips are too slow to scroll smoothly: 24 to 43 ms per frame on the ARM server in the showcase's Music and Visual Lab.
+- On the processor renderer, the first picture of a page full of large gradients, glass or pictures takes 27 to 32 ms on the ARM server, because nothing is cached yet. Scrolling such a page takes 8 to 10 ms per frame, at worst 15 (before the row work of December 2026: 21 to 43, at worst 56).
 - `scroll_into_view` can leave a row under a sticky heading, as in Chromium.
 - Alt alone, which reaches the menu bar, was tested with made-up key events, not under a real window manager or on Windows.
 - The roles for tables, trees, dividers and number fields were tested in the accessibility tree, not with a screen reader. Row and column numbers may not reach the system yet.
