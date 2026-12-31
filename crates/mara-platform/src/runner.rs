@@ -977,7 +977,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 // A key that was already down when the window got the keyboard
                 // was not pressed here, so it must neither click nor start an
                 // Alt tap.
-                mapped.repeat |= is_synthetic && event.state == ElementState::Pressed;
+                mapped.repeat |= is_synthetic && event.state.is_pressed();
                 let res = w.content.handle(WindowEvent::Key(mapped));
                 if res.redraw {
                     w.scheduler.needs_redraw = true;
