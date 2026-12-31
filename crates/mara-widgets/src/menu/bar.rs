@@ -1,5 +1,6 @@
 //! A row of menus, usually across the top of a window.
 
+use super::look::{Looks, replaces_parts};
 use super::{Entry, MenuItems, menu_item, panel, shortcut};
 use crate::part::{Part, part};
 use crate::style::token;
@@ -53,7 +54,9 @@ pub struct MenuBar {
     title_view: Option<Part<MenuTitle>>,
     collapsed_view: Option<Part<MenuTitle>>,
     bar_view: Option<Rc<dyn Fn(Element) -> Element>>,
+    looks: Looks,
 }
+replaces_parts!(MenuBar);
 
 impl std::fmt::Debug for MenuBar {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -93,6 +96,7 @@ pub fn menu_bar() -> MenuBar {
         title_view: None,
         collapsed_view: None,
         bar_view: None,
+        looks: Looks::default(),
     }
 }
 
@@ -352,6 +356,7 @@ fn title(
     name: SharedStr,
     entries: Rc<Vec<Entry>>,
     view: &Option<Part<MenuTitle>>,
+    looks: Looks,
 ) -> Element {
     let cx = Scope::current().expect("menu_bar requires an active scope");
     let open = bar.open[index];
@@ -399,6 +404,7 @@ fn title(
             inside.by_key.get(),
             None,
             Some(hooks.clone()),
+            looks.clone(),
         )
     };
     // Attached, so that a title may be an element that holds no children.
@@ -477,6 +483,7 @@ impl IntoElement for MenuBar {
             title_view,
             collapsed_view,
             bar_view,
+            looks,
         } = self;
         let cx = Scope::current().expect("menu_bar requires an active scope");
         let theme = use_theme();
@@ -525,6 +532,7 @@ impl IntoElement for MenuBar {
                     name.clone(),
                     entries.clone(),
                     &title_view,
+                    looks.clone(),
                 )
                 .shrink(0.0)
             })
@@ -544,6 +552,7 @@ impl IntoElement for MenuBar {
             SharedStr::from_static("Menu"),
             Rc::new(all),
             &collapsed_view,
+            looks,
         );
         let strip = row()
             .shrink(0.0)

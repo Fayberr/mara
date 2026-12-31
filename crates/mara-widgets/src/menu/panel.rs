@@ -1,29 +1,24 @@
 //! One open menu panel: what it shows and how keys and the pointer move in it.
 //! A submenu is another panel in an overlay of its own, anchored to its item.
 
+use super::look::{self, Looks, MenuRow};
 use super::pointing::{TypeAhead, heading_toward};
-use super::{Entry, MenuIcon, MenuItem};
-use crate::icons;
-use crate::style::{glyph, token};
+use super::{Entry, MenuItem};
 use crate::surface::{countdown, probe, surface};
 use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, effect, signal, untrack};
-use mara_types::{Color, Key, KeyEvent, Point, Rect, SharedStr};
+use mara_types::{Key, KeyEvent, Point, Rect, SharedStr};
 use mara_ui::{
-    Align, Element, Event, FocusExt, FocusHandle, Interactive, NodeRef, Overlay, OverlayExt,
-    OverlayHandle, Placement, Role, Styled, column, dynamic, row, text,
+    Element, Event, FocusExt, FocusHandle, Interactive, NodeRef, Overlay, OverlayExt,
+    OverlayHandle, Placement, Role, Styled, column, dynamic,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// The panel's border and padding, by which a submenu is raised so that its
-/// first item is level with the item that opened it.
-const PANEL_EDGE: f32 = 5.0;
 /// How long the pointer must rest on another item, after heading for a
 /// submenu, before the highlight follows it.
 const REST: Duration = Duration::from_millis(300);
-const ROW_HEIGHT: f32 = 28.0;
 
 /// What a submenu knows of the menu it came from.
 #[derive(Clone)]
@@ -54,6 +49,7 @@ struct Panel {
     scope: Scope,
     close_all: Rc<dyn Fn()>,
     bar: Bar,
+    looks: Looks,
 }
 
 /// What a menu bar wants to know from its menus and their submenus, which are
@@ -159,6 +155,7 @@ impl Panel {
             .take_focus(by_key);
         let close_all = self.close_all.clone();
         let bar = self.bar.clone();
+        let looks = self.looks.clone();
         let report = rect.clone();
         let handle = self.scope.overlay(options, move |cx| {
             let entries = entries.clone();
@@ -170,6 +167,7 @@ impl Panel {
                 by_key,
                 Some(report.clone()),
                 bar.clone(),
+                looks.clone(),
             )
         });
         *self.open.borrow_mut() = Some(Submenu {
@@ -298,26 +296,7 @@ impl Panel {
     }
 }
 
-fn mark(theme: Signal<Theme>, item: &MenuItem) -> Element {
-    let slot = column().width(16.0).height(16.0).shrink(0.0).center();
-    match (&item.checked, &item.icon) {
-        (Some(checked), _) => {
-            let checked = checked.clone();
-            slot.child(
-                glyph(icons::CHECK, 15.0).opacity_rx(move || if checked() { 1.0 } else { 0.0 }),
-            )
-        }
-        (None, Some(icon)) => {
-            let slot = slot.color_rx(token(theme, |t| t.colors.text_secondary));
-            match icon {
-                MenuIcon::Path(path) => slot.child(glyph(path, 15.0)),
-                MenuIcon::View(view) => slot.child(view()),
-            }
-        }
-        (None, None) => slot,
-    }
-}
-
+/// One row with the behaviour of a menu item on it, themed or the app's.
 fn item_row(
     panel: &Rc<Panel>,
     theme: Signal<Theme>,
@@ -325,17 +304,24 @@ fn item_row(
     item: &MenuItem,
     marked: bool,
 ) -> Element {
-    let active = panel.active;
-    let danger = item.danger;
     let checked = item.checked.clone();
     let (over, clicked) = (Rc::downgrade(panel), Rc::downgrade(panel));
-    let mut line = row()
-        .gap(9.0)
-        .align(Align::Center)
-        .height(ROW_HEIGHT)
-        .shrink(0.0)
-        .padding_x(8.0)
-        .radius_rx(token(theme, |t| t.radius.sm + 1.0))
+    let state = MenuRow {
+        label: item.label.clone(),
+        keys: item.keys.clone(),
+        icon: item.icon.clone(),
+        checked: item.checked.clone(),
+        disabled: item.disabled.clone(),
+        danger: item.danger,
+        submenu: item.submenu.is_some(),
+        index,
+        active: panel.active,
+    };
+    let line = match &panel.looks.row {
+        Some(view) => view(state),
+        None => look::item(theme, state, marked),
+    };
+    let line = line
         .role(Role::MenuItem)
         .focusable(false)
         .aria_label(item.label.clone())
@@ -346,21 +332,6 @@ fn item_row(
                 None => "",
             })
         })
-        .bg_rx(move || {
-            let on = active.get() == Some(index);
-            theme.with(|t| match (on, danger) {
-                (false, _) => Color::TRANSPARENT,
-                (true, false) => t.colors.active,
-                (true, true) => t.colors.danger_subtle,
-            })
-        })
-        .color_rx(token(theme, move |t| {
-            if danger {
-                t.colors.danger_text
-            } else {
-                t.colors.text
-            }
-        }))
         .node_ref(panel.anchors[index])
         .on_pointer_move(move |e| {
             if let Some(panel) = over.upgrade() {
@@ -371,27 +342,11 @@ fn item_row(
             if let Some(panel) = clicked.upgrade() {
                 panel.activate(index);
             }
-        })
-        .disabled_style(|s| s.opacity(0.45));
-    if let Some(disabled) = item.disabled.clone() {
-        line = line.disabled_rx(move || disabled());
+        });
+    match item.disabled.clone() {
+        Some(disabled) => line.disabled_rx(move || disabled()),
+        None => line,
     }
-    if marked {
-        line = line.child(mark(theme, item));
-    }
-    line.child(text(item.label.clone()).grow(1.0).text_wrap(false))
-        .child(item.keys.clone().map(|keys| {
-            text(keys)
-                .text_wrap(false)
-                .margin_left(16.0)
-                .font_size_rx(token(theme, |t| t.text.small))
-                .color_rx(token(theme, |t| t.colors.text_muted))
-        }))
-        .child(item.submenu.is_some().then(|| {
-            glyph(icons::CHEVRON_RIGHT, 14.0)
-                .margin_right(-3.0)
-                .color_rx(token(theme, |t| t.colors.text_muted))
-        }))
 }
 
 /// The panel for `entries`. `first` highlights its first item, as when the
@@ -405,6 +360,7 @@ pub(super) fn panel(
     first: bool,
     report: Option<Rc<Cell<Option<Rect>>>>,
     bar: Bar,
+    looks: Looks,
 ) -> Element {
     let theme = use_theme();
     let start = if first {
@@ -423,6 +379,7 @@ pub(super) fn panel(
         scope: cx,
         close_all,
         bar: bar.clone(),
+        looks: looks.clone(),
         entries: entries.clone(),
     });
 
@@ -449,10 +406,47 @@ pub(super) fn panel(
     let entered = parent.clone();
     let own = panel.focus;
     let named = panel.clone();
-    let mut root = surface(column(), theme)
-        .padding(PANEL_EDGE - 1.0)
-        .min_width(188.0)
-        .max_width(320.0)
+    let mut rows = match &looks.popup {
+        Some(_) => column(),
+        None => surface(column(), theme)
+            .padding(looks.inset() - 1.0)
+            .min_width(188.0)
+            .max_width(320.0),
+    };
+    for (index, entry) in entries.iter().enumerate() {
+        rows = rows.child(match entry {
+            Entry::Item(item) => item_row(&panel, theme, index, item, marked),
+            Entry::Separator => match &looks.separator {
+                Some(view) => view(()),
+                None => look::separator(theme),
+            },
+            Entry::Heading(title) => match &looks.heading {
+                Some(view) => view(title.clone()),
+                None => look::heading(theme, title.clone()),
+            },
+        });
+    }
+    // Where a submenu is and when the pointer rested, kept out of sight among
+    // the rows, which are always a container.
+    if let Some(report) = report {
+        rows = rows.child(probe(report));
+    }
+    let waiting = panel.pending;
+    rows = rows.child(dynamic(move |_| match waiting.get() {
+        Some(index) => countdown(
+            REST,
+            || false,
+            move || {
+                rested.set(Some(index));
+            },
+        ),
+        None => column().absolute(),
+    }));
+    let root = match &looks.popup {
+        Some(view) => view(rows),
+        None => rows,
+    };
+    let mut root = root
         .role(Role::Menu)
         .focusable(true)
         .focus_handle(panel.focus)
@@ -487,35 +481,7 @@ pub(super) fn panel(
         root = root.on_key_up(move |e| (up.released)(e));
     }
     if submenu {
-        root = root.translate(0.0, -PANEL_EDGE);
+        root = root.translate(0.0, -looks.inset());
     }
-    for (index, entry) in entries.iter().enumerate() {
-        root = root.child(match entry {
-            Entry::Item(item) => item_row(&panel, theme, index, item, marked),
-            Entry::Separator => column()
-                .shrink(0.0)
-                .margin((4.0, 2.0))
-                .border_top_rx(move || (1.0, theme.with(|t| t.colors.border))),
-            Entry::Heading(title) => row()
-                .padding((5.0, 8.0, 3.0, 8.0))
-                .font_size_rx(token(theme, |t| t.text.caption))
-                .font_weight(mara_ui::weight::SEMIBOLD)
-                .color_rx(token(theme, |t| t.colors.text_muted))
-                .child(title.clone()),
-        });
-    }
-    if let Some(report) = report {
-        root = root.child(probe(report));
-    }
-    let waiting = panel.pending;
-    root.child(dynamic(move |_| match waiting.get() {
-        Some(index) => countdown(
-            REST,
-            || false,
-            move || {
-                rested.set(Some(index));
-            },
-        ),
-        None => column().absolute(),
-    }))
+    root
 }

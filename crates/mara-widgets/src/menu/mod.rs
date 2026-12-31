@@ -1,6 +1,7 @@
 //! Dropdown menus and context menus.
 
 mod bar;
+mod look;
 mod panel;
 mod pointing;
 mod shortcut;
@@ -16,6 +17,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub use bar::{MenuBar, MenuTitle, menu_bar};
+pub use look::MenuRow;
+use look::{Looks, replaces_parts};
 pub(crate) use pointing::{TypeAhead, starts_with};
 
 type Flag = Rc<dyn Fn() -> bool>;
@@ -216,8 +219,10 @@ pub struct Menu {
     root: Element,
     items: MenuItems,
     open: Option<Signal<bool>>,
+    looks: Looks,
 }
 adds_entries!(Menu);
+replaces_parts!(Menu);
 
 /// A menu opening below `trigger` when it is clicked, or with the down arrow.
 ///
@@ -238,6 +243,7 @@ pub fn menu(trigger: impl IntoElement) -> Menu {
         root: hug(trigger.into_element()).focusable(false),
         items: MenuItems::default(),
         open: None,
+        looks: Looks::default(),
     }
 }
 
@@ -251,7 +257,12 @@ impl Menu {
 
 impl IntoElement for Menu {
     fn into_element(self) -> Element {
-        let Menu { root, items, open } = self;
+        let Menu {
+            root,
+            items,
+            open,
+            looks,
+        } = self;
         let open = open.unwrap_or_else(|| signal(false));
         let by_key = Rc::new(Cell::new(false));
         let entries = Rc::new(items.0);
@@ -284,6 +295,7 @@ impl IntoElement for Menu {
                 view_key.get(),
                 None,
                 None,
+                looks.clone(),
             )
         }))
     }
@@ -298,11 +310,17 @@ pub(crate) fn open_with(
     options: Overlay,
     by_key: bool,
 ) -> OverlayHandle {
-    open_entries_with(scope, Rc::new(items.0), options, by_key)
+    open_entries_with(scope, Rc::new(items.0), options, by_key, Looks::default())
 }
 
-fn open_entries(scope: Scope, entries: Rc<Vec<Entry>>, at: Point, by_key: bool) -> OverlayHandle {
-    open_entries_with(scope, entries, Overlay::at(at), by_key)
+fn open_entries(
+    scope: Scope,
+    entries: Rc<Vec<Entry>>,
+    at: Point,
+    by_key: bool,
+    looks: Looks,
+) -> OverlayHandle {
+    open_entries_with(scope, entries, Overlay::at(at), by_key, looks)
 }
 
 fn open_entries_with(
@@ -310,6 +328,7 @@ fn open_entries_with(
     entries: Rc<Vec<Entry>>,
     options: Overlay,
     by_key: bool,
+    looks: Looks,
 ) -> OverlayHandle {
     let handle: Rc<Cell<Option<OverlayHandle>>> = Rc::default();
     let own = handle.clone();
@@ -319,7 +338,16 @@ fn open_entries_with(
         }
     });
     let opened = scope.overlay(options, move |cx| {
-        panel::panel(cx, entries.clone(), close.clone(), None, by_key, None, None)
+        panel::panel(
+            cx,
+            entries.clone(),
+            close.clone(),
+            None,
+            by_key,
+            None,
+            None,
+            looks.clone(),
+        )
     });
     handle.set(Some(opened));
     opened
@@ -329,8 +357,10 @@ fn open_entries_with(
 pub struct ContextMenu {
     root: Element,
     items: MenuItems,
+    looks: Looks,
 }
 adds_entries!(ContextMenu);
+replaces_parts!(ContextMenu);
 
 /// Opens a menu where `area` is right clicked, or with the menu key or
 /// Shift+F10 while something inside has focus.
@@ -348,12 +378,13 @@ pub fn context_menu(area: impl IntoElement) -> ContextMenu {
     ContextMenu {
         root: column().child(area),
         items: MenuItems::default(),
+        looks: Looks::default(),
     }
 }
 
 impl IntoElement for ContextMenu {
     fn into_element(self) -> Element {
-        let ContextMenu { root, items } = self;
+        let ContextMenu { root, items, looks } = self;
         let entries = Rc::new(items.0);
         // Menus open in this view's scope, so they go when it does.
         let scope = Scope::current();
@@ -366,7 +397,8 @@ impl IntoElement for ContextMenu {
             if let Some(old) = current.take() {
                 old.close();
             }
-            current.set(Some(open_entries(scope, entries.clone(), at, by_key)));
+            let opened = open_entries(scope, entries.clone(), at, by_key, looks.clone());
+            current.set(Some(opened));
         });
         let (by_key, area) = (show.clone(), place.clone());
         root.on_pointer_down(move |e| {

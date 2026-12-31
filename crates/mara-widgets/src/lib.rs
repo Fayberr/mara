@@ -56,8 +56,8 @@ pub use mara_text::{Document, OBJECT, Piece, TextObject};
 /// What [`TextArea::highlight`] returns.
 pub use mara_text::{Span, SpanStyle};
 pub use menu::{
-    ContextMenu, Menu, MenuBar, MenuItem, MenuItems, MenuTitle, context_menu, menu, menu_bar,
-    menu_item, menu_items,
+    ContextMenu, Menu, MenuBar, MenuItem, MenuItems, MenuRow, MenuTitle, context_menu, menu,
+    menu_bar, menu_item, menu_items,
 };
 pub use number::{NumberField, NumberState, StepButton, Steppers, number_field};
 pub use popover::{Popover, popover};
