@@ -141,6 +141,7 @@ impl Styled for Section {
 
 fn header_look(theme: Signal<Theme>, state: SectionHeader) -> Element {
     let (lit, ringed, turned) = (state.clone(), state.clone(), state.clone());
+    let turned_rtl = turned.clone();
     row()
         .height(32.0)
         .align(Align::Center)
@@ -177,6 +178,7 @@ fn header_look(theme: Signal<Theme>, state: SectionHeader) -> Element {
                 .center()
                 .color_rx(token(theme, |t| t.colors.text_secondary))
                 .rotate_rx(move || -90.0 * (1.0 - turned.progress()))
+                .in_rtl(|s| s.rotate_rx(move || 90.0 * (1.0 - turned_rtl.progress())))
                 .child(glyph(icons::CHEVRON_DOWN, 12.0)),
         )
         .child(

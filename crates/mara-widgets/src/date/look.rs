@@ -5,7 +5,7 @@ use crate::icons;
 use crate::style::{STATE_PROPS, glyph, motion, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
-use mara_types::{Color, Corners, CursorIcon, SharedStr};
+use mara_types::{Color, CursorIcon, SharedStr};
 use mara_ui::{Align, Element, Interactive, Styled, column, row, text, text_rx, weight};
 
 /// The side of the square a day is drawn in.
@@ -29,21 +29,21 @@ fn band(theme: Signal<Theme>, state: DayState) -> Element {
         .absolute()
         .top(0.0)
         .bottom(0.0)
-        .left_rx(move || edge(state.range_start() || point()))
-        .right_rx(move || edge(state.range_end() || point()))
-        .radius_rx(move || {
-            let radius = theme.with(|t| t.radius.md);
-            let left = if solid_end() && (state.range_start() || point()) {
-                radius
+        .start_rx(move || edge(state.range_start() || point()))
+        .end_rx(move || edge(state.range_end() || point()))
+        .radius_start_rx(move || {
+            if solid_end() && (state.range_start() || point()) {
+                theme.with(|t| t.radius.md)
             } else {
                 0.0
-            };
-            let right = if solid_end() && (state.range_end() || point()) {
-                radius
+            }
+        })
+        .radius_end_rx(move || {
+            if solid_end() && (state.range_end() || point()) {
+                theme.with(|t| t.radius.md)
             } else {
                 0.0
-            };
-            Corners::new(left, right, right, left)
+            }
         })
         .bg_rx(token(theme, |t| t.colors.accent_subtle))
         .visible_rx(move || state.in_range() || state.range_start() || state.range_end() || point())

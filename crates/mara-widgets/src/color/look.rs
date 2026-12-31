@@ -6,7 +6,8 @@ use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::{Color, CursorIcon, Rect, Size};
 use mara_ui::{
-    ClipShape, Element, Painter, Shadow, Shadows, Styled, canvas, column, linear_gradient, stack,
+    ClipShape, Element, Interactive, Painter, Shadow, Shadows, Styled, canvas, column,
+    linear_gradient, stack,
 };
 
 const SQUARE: f32 = 6.0;
@@ -65,9 +66,9 @@ fn edge(theme: &Theme, color: Color) -> Color {
     }
 }
 
-fn hues() -> mara_ui::Gradient {
+fn hues(angle: f32) -> mara_ui::Gradient {
     linear_gradient(
-        90.0,
+        angle,
         [
             Color::hex(0xff0000),
             Color::hex(0xffff00),
@@ -82,6 +83,10 @@ fn hues() -> mara_ui::Gradient {
 
 /// The area or a slider, without its thumb.
 pub(super) fn track(theme: Signal<Theme>, state: TrackState) -> Element {
+    let alpha = move |angle| {
+        let color = state.color();
+        linear_gradient(angle, [color.with_alpha(0.0), color.with_alpha(1.0)])
+    };
     match state.part() {
         PickerPart::Area => {
             let black = Color::BLACK;
@@ -111,7 +116,8 @@ pub(super) fn track(theme: Signal<Theme>, state: TrackState) -> Element {
             .height(12.0)
             .radius(6.0)
             .shadow_rx(outline(theme))
-            .bg(hues()),
+            .bg(hues(90.0))
+            .in_rtl(|s| s.bg(hues(270.0))),
         PickerPart::Alpha => column()
             .height(12.0)
             .radius(6.0)
@@ -123,10 +129,13 @@ pub(super) fn track(theme: Signal<Theme>, state: TrackState) -> Element {
                     .pointer_events(false)
                     .clip(ClipShape::inset(0.0).radius(6.0))
                     .child(checks())
-                    .child(column().absolute().inset(0.0).bg_rx(move || {
-                        let color = state.color();
-                        linear_gradient(90.0, [color.with_alpha(0.0), color.with_alpha(1.0)])
-                    })),
+                    .child(
+                        column()
+                            .absolute()
+                            .inset(0.0)
+                            .bg_rx(move || alpha(90.0))
+                            .in_rtl(|s| s.bg_rx(move || alpha(270.0))),
+                    ),
             ),
     }
 }

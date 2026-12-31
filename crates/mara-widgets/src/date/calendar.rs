@@ -424,7 +424,7 @@ impl Grid {
         }
         let model = &self.model;
         let pages = if m.shift { 12 } else { 1 };
-        let day = match event.key {
+        let day = match crate::style::reading_key(&event.key, e.is_rtl()) {
             Key::ArrowLeft => model.step(-1, 0),
             Key::ArrowRight => model.step(1, 0),
             Key::ArrowUp => model.step(-7, 0),

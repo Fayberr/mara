@@ -727,6 +727,13 @@ impl Parts {
                 let start = e.local_position().x < e.size().width / 2.0;
                 let extend = e.modifiers().shift;
                 padding.edit(|f| {
+                    if e.is_rtl() {
+                        let x = e.position().x - f.origin.x + f.scroll.x;
+                        let y = e.position().y - f.origin.y + f.scroll.y;
+                        f.press(Point::new(x, y), 1, extend);
+                        f.touched();
+                        return;
+                    }
                     let at = if start { 0 } else { f.editor.text().len() };
                     let anchor = if extend { f.editor.anchor().index } else { at };
                     f.editor.set_selection(anchor, at);

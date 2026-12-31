@@ -65,17 +65,18 @@ fn key(picker: &Picker, part: PickerPart, e: &mut Event) {
     }
     let one = if m.shift { 10.0 } else { 1.0 };
     // Steps to the right and up, and whether to an end.
-    let (dx, dy) = match event.key {
-        Key::ArrowRight => (one, 0.0),
-        Key::ArrowLeft => (-one, 0.0),
-        Key::ArrowUp => (0.0, one),
-        Key::ArrowDown => (0.0, -one),
-        Key::PageUp => (0.0, 10.0),
-        Key::PageDown => (0.0, -10.0),
-        Key::Home => (-1000.0, 0.0),
-        Key::End => (1000.0, 0.0),
-        _ => return,
-    };
+    let (dx, dy) =
+        match crate::style::reading_key(&event.key, e.is_rtl() && part != PickerPart::Area) {
+            Key::ArrowRight => (one, 0.0),
+            Key::ArrowLeft => (-one, 0.0),
+            Key::ArrowUp => (0.0, one),
+            Key::ArrowDown => (0.0, -one),
+            Key::PageUp => (0.0, 10.0),
+            Key::PageDown => (0.0, -10.0),
+            Key::Home => (-1000.0, 0.0),
+            Key::End => (1000.0, 0.0),
+            _ => return,
+        };
     e.prevent_default();
     e.stop_propagation();
     let hsv = picker.hsv.get_untracked();
@@ -142,10 +143,14 @@ impl Parts<'_> {
         };
         let (across, down) = (picker.clone(), picker.clone());
         // A point at the value, with the thumb's middle on it.
-        let anchor = column()
-            .absolute()
-            .size(0.0)
-            .left_rx(move || pct(place(&across, part).0 * 100.0))
+        let x = move || pct(place(&across, part).0 * 100.0);
+        let anchor = column().absolute().size(0.0);
+        let anchor = if part == PickerPart::Area {
+            anchor.left_rx(x)
+        } else {
+            anchor.start_rx(x)
+        };
+        let anchor = anchor
             .top_rx(move || pct(place(&down, part).1 * 100.0))
             .pointer_events(false)
             .child(
@@ -166,6 +171,11 @@ impl Parts<'_> {
                 if size.width > 0.0 && size.height > 0.0 {
                     let p = e.local_position();
                     let x = (p.x / size.width).clamp(0.0, 1.0);
+                    let x = if e.is_rtl() && part != PickerPart::Area {
+                        1.0 - x
+                    } else {
+                        x
+                    };
                     let y = (p.y / size.height).clamp(0.0, 1.0);
                     move_to(&picker, part, x, y);
                 }
@@ -302,7 +312,7 @@ pub(super) fn swatches(
                     let Some(key) = e.key().map(|k| k.key.clone()) else {
                         return;
                     };
-                    let to = match key {
+                    let to = match crate::style::reading_key(&key, e.is_rtl()) {
                         Key::ArrowRight | Key::ArrowDown => (index + 1) % count,
                         Key::ArrowLeft | Key::ArrowUp => (index + count - 1) % count,
                         Key::Home => 0,

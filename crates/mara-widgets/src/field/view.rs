@@ -52,7 +52,7 @@ fn style_for(cx: &LeafCx<'_>, multiline: bool) -> TextStyle {
 fn lay_out(cx: &mut LeafCx<'_>, field: &Field, width: Option<f32>) -> (TextLayout, bool) {
     let style = style_for(cx, field.options.multiline);
     let constraints = Constraints {
-        max_width: width.filter(|_| field.options.multiline),
+        max_width: width.filter(|_| field.options.multiline || style.direction.is_rtl()),
         scale: cx.scale,
     };
     let shown = field.shown();
@@ -158,7 +158,11 @@ impl Leaf for FieldView {
         let scale = cx.scale;
         let view = Size::new(rect.width / scale, rect.height / scale);
         let (layout, empty) = lay_out(cx, &field, Some(view.width));
-        let caret = field.caret_rect(&layout);
+        let mut caret = field.caret_rect(&layout);
+        let rtl = cx.style.direction.is_rtl();
+        if empty && rtl && cx.style.align == mara_text::TextAlign::Start {
+            caret.x = view.width;
+        }
 
         field.scroll = scroll_for(&field, &layout, view);
         field.follow_caret = false;
@@ -220,7 +224,7 @@ impl Leaf for FieldView {
                 ..style_for(cx, field.options.multiline)
             };
             let constraints = Constraints {
-                max_width: field.options.multiline.then_some(view.width),
+                max_width: (field.options.multiline || rtl).then_some(view.width),
                 scale,
             };
             let hint = cx
@@ -289,7 +293,11 @@ impl Leaf for FieldView {
                 if let Some((start, rtl)) = beside_hint {
                     // One clear pixel, in the room the clip leaves at the start.
                     bar.x = if rtl {
-                        start + 1.0
+                        if cx.style.direction.is_rtl() {
+                            (start + 1.0).min(rect.right() - bar.width)
+                        } else {
+                            start + 1.0
+                        }
                     } else {
                         (start - bar.width - 1.0).max(rect.x - (look.room() * scale).floor())
                     };

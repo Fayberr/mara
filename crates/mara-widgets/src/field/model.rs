@@ -335,7 +335,18 @@ impl Field {
             }
             return;
         }
-        // Bullets have one direction, and a password has no words to find.
+        // The bullets all follow the paragraph direction.
+        let motion = if self.layout.as_ref().is_some_and(TextLayout::is_rtl) {
+            match motion {
+                Motion::Left => Motion::Right,
+                Motion::Right => Motion::Left,
+                Motion::WordLeft => Motion::WordRight,
+                Motion::WordRight => Motion::WordLeft,
+                _ => motion,
+            }
+        } else {
+            motion
+        };
         let text = self.editor.text();
         let (anchor, focus) = (self.editor.anchor().index, self.editor.focus().index);
         let bounds = boundaries(text);

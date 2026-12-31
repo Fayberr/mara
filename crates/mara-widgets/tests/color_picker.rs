@@ -284,3 +284,43 @@ fn own_parts_keep_the_behaviour() {
     press(&mut m.app, "Right");
     assert_ne!(m.state.get(), BLUE);
 }
+
+#[test]
+fn rtl_color_sliders_mirror_but_the_color_area_keeps_its_axis() {
+    use mara_ui::{Direction, Styled};
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(300.0, 420.0), move |cx| {
+            let (s, view) = view(cx);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, view.direction(dir))
+        });
+        let area = bounds(&m.app, AREA);
+        m.app.click_at(area.center().x, area.center().y);
+        press(&mut m.app, "Right");
+        assert_eq!(
+            said(&m.app, Role::Slider, AREA),
+            "Saturation 51%, Brightness 50%"
+        );
+
+        let alpha = bounds(&m.app, "Alpha");
+        m.app.click_at(alpha.center().x, alpha.center().y);
+        press(&mut m.app, "Right");
+        assert_eq!(
+            said(&m.app, Role::Slider, "Alpha"),
+            if rtl { "49%" } else { "51%" }
+        );
+        let start = if rtl { alpha.right() } else { alpha.x };
+        let direction = if rtl { -1.0 } else { 1.0 };
+        drag(
+            &mut m.app,
+            (alpha.center().x, alpha.center().y),
+            (start + direction * 0.25 * alpha.width, alpha.center().y),
+        );
+        assert_eq!(said(&m.app, Role::Slider, "Alpha"), "25%");
+    }
+}

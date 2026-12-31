@@ -445,3 +445,44 @@ fn range_preview_follows_the_pointer_then_keyboard_across_weeks() {
     assert_eq!(highlighted(&m.app), 0);
     assert_eq!(m.state.changes.get(), 0);
 }
+
+#[test]
+fn rtl_calendar_week_and_month_navigation_follow_the_visible_order() {
+    use mara_ui::{Direction, Styled};
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(300.0, 320.0), move |cx| {
+            let (s, calendar) = view(false)(cx);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, calendar.direction(dir))
+        });
+        let button_x = |app: &TestApp, name| {
+            let id = app
+                .find(role_name(Role::Button, name))
+                .expect("month button");
+            app.ui().bounds(id).expect("month button bounds").center().x
+        };
+        assert_eq!(
+            button_x(&m.app, "Previous month") > button_x(&m.app, "Next month"),
+            rtl
+        );
+        let earlier = m.app.ui().bounds(cell(&m.app, d(12, 14))).expect("Monday");
+        let later = m
+            .app
+            .ui()
+            .bounds(cell(&m.app, d(12, 16)))
+            .expect("Wednesday");
+        assert_eq!(earlier.x > later.x, rtl);
+        click_day(&mut m.app, d(12, 15));
+        press(&mut m.app, "Left");
+        assert_eq!(m.state.shown.get(), if rtl { d(12, 16) } else { d(12, 14) });
+        press(&mut m.app, "Right");
+        assert_eq!(m.state.shown.get(), d(12, 15));
+        m.app.click(role_name(Role::Button, "Previous month"));
+        assert_eq!(m.state.shown.get().month(), 11);
+    }
+}

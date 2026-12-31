@@ -517,7 +517,8 @@ impl IntoElement for NumberField {
                 })
                 .on_pointer_move(move |e| {
                     if let Some((x, value)) = drag.get() {
-                        let steps = ((e.position().x - x) / DRAG_STEP).trunc();
+                        let delta = e.position().x - x;
+                        let steps = ((if e.is_rtl() { -delta } else { delta }) / DRAG_STEP).trunc();
                         let next = value + f64::from(steps) * to.step;
                         if steps != 0.0 || to.edited() {
                             to.take(to.rules.settle(next));
@@ -571,11 +572,11 @@ impl IntoElement for NumberField {
         let input = column()
             .grow(1.0)
             .min_width(0.0)
-            .margin_left(if prefix.is_none() { lead } else { 0.0 })
-            .margin_right(if unit.is_none() { trail } else { 0.0 })
+            .margin_start(if prefix.is_none() { lead } else { 0.0 })
+            .margin_end(if unit.is_none() { trail } else { 0.0 })
             .child(input);
-        let prefix = prefix.map(|element| element.margin_left(lead));
-        let unit = unit.map(|element| element.margin_right(trail));
+        let prefix = prefix.map(|element| element.margin_start(lead));
+        let unit = unit.map(|element| element.margin_end(trail));
         root.child(first)
             .child(prefix)
             .child(input)

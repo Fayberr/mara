@@ -446,10 +446,11 @@ impl IntoElement for DateField {
         let input = column()
             .grow(1.0)
             .min_width(0.0)
-            .margin_left(6.0)
+            .margin_start(6.0)
             .child(
                 text(order.placeholder(separator))
                     .absolute()
+                    .in_rtl(|s| s.start(0.0))
                     .text_wrap(false)
                     .color_rx(token(theme, |t| t.colors.text_muted))
                     .pointer_events(false)
