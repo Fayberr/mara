@@ -14,7 +14,7 @@ use std::sync::Arc;
 ///
 /// ```
 /// use mara_ui::prelude::*;
-/// # let picture = Image::from_premul_bgra8(3, 3, vec![0; 9]).unwrap();
+/// # let picture = Image::from_premul_bgra8(3, 3, vec![0; 9].into()).unwrap();
 /// // The outer 10 pixels of the picture are its corners and edges.
 /// let bubble = row().padding((6.0, 14.0)).frame(Frame::new(picture, 10.0)).child("Hello");
 /// ```
