@@ -192,3 +192,26 @@ fn own_parts_keep_their_picker_actions() {
     settle(&mut m.app);
     assert_eq!(m.state.time.get(), Some(t(9, 0, 20)));
 }
+
+#[test]
+fn rtl_time_picker_button_and_selection_follow_the_field() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let dir = if rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        };
+        let mut m = app(t(13, 30, 0), move |field| field.direction(dir));
+        let button = role_name(Role::Button, "Open time picker");
+        let id = m.app.find(button.clone()).expect("picker button");
+        let field = m.app.find(test_id("time")).expect("time field");
+        let x = |id| m.app.ui().bounds(id).expect("laid out").center().x;
+        assert_eq!(x(id) < x(field), rtl);
+        m.app.click(button);
+        m.app.key("Down");
+        m.app.key("Enter");
+        assert_eq!(m.state.time.get(), Some(t(14, 0, 0)));
+    }
+}

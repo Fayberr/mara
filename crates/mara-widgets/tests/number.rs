@@ -388,3 +388,27 @@ fn own_parts_keep_the_behaviour() {
     m.app.key("Down");
     assert_eq!(m.state.value.get(), 1.0);
 }
+
+#[test]
+fn rtl_scrubbing_increases_toward_the_reading_end() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(360.0, 360.0), move |cx| {
+            let (s, view) = width(cx);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, view.direction(dir))
+        });
+        let id = m.app.find(test_id("short")).expect("scrub prefix");
+        let p = m.app.ui().bounds(id).expect("prefix bounds").center();
+        let delta = if rtl { -40.0 } else { 40.0 };
+        m.app.drag(p, (p.x + delta, p.y));
+        assert_eq!(m.state.value.get(), 110.0);
+        m.app.drag(p, (p.x - delta, p.y));
+        assert_eq!(m.state.value.get(), 100.0);
+    }
+}
