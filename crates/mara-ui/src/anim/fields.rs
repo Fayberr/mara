@@ -227,9 +227,8 @@ fn oval(p: &PaintStyle) -> Value {
 
 /// Width, distance and the way of the dashes. No outline has none of it.
 fn outline_line(p: &PaintStyle) -> [f32; 3] {
-    p.outline().map_or([0.0; 3], |o| {
-        [o.width, o.offset, o.dash_offset.unwrap_or(0.0)]
-    })
+    p.outline()
+        .map_or([0.0; 3], |o| [o.width, o.offset, o.moved])
 }
 
 /// What an outline is drawn with while it goes away.
@@ -594,7 +593,7 @@ impl Field {
             Self::OutlineLine => c.paint.set_decor(|d| {
                 let outline = d.outline.get_or_insert_with(no_outline);
                 (outline.width, outline.offset) = (at(0).max(0.0), at(1));
-                outline.dash_offset = outline.dash_offset.map(|_| at(2));
+                outline.moved = at(2);
             }),
             Self::OutlinePaint => {
                 if let Some(paint) = v.to_background() {

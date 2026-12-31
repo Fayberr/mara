@@ -60,8 +60,10 @@ pub struct Outline {
     /// The distance from the box in logical pixels. A negative one goes inside.
     pub offset: f32,
     pub style: BorderStyle,
-    /// How far dashes or dots have moved clockwise, counted in dashes.
-    pub dash_offset: Option<f32>,
+    /// Whether the dashes run around as one line, and how far they have moved then. Two
+    /// fields, because an `Option` would make every style property larger.
+    pub(crate) runs: bool,
+    pub(crate) moved: f32,
 }
 
 impl Outline {
@@ -71,7 +73,8 @@ impl Outline {
             paint: paint.into(),
             offset: 0.0,
             style: BorderStyle::Solid,
-            dash_offset: None,
+            runs: false,
+            moved: 0.0,
         }
     }
 
@@ -89,8 +92,12 @@ impl Outline {
     /// Moves dashes or dots clockwise, see
     /// [`border_dash_offset`](crate::Styled::border_dash_offset).
     pub fn dash_offset(mut self, dashes: f32) -> Self {
-        self.dash_offset = Some(dashes);
+        (self.runs, self.moved) = (true, dashes);
         self
+    }
+
+    pub(crate) fn dashes_moved(&self) -> Option<f32> {
+        self.runs.then_some(self.moved)
     }
 
     /// How far it reaches out of the box, in logical pixels.

@@ -2,7 +2,7 @@
 
 use super::geom::snap_widths;
 use super::tiles::{Run, each};
-use crate::style::{Frame, Repeat};
+use crate::style::{FrameParts, Repeat};
 use mara_scene::{ImageOp, Op, Sampling, Shape};
 use mara_types::{Insets, Rect};
 
@@ -52,7 +52,7 @@ impl Thirds {
 }
 
 /// Draws a frame around `rect`, whose border is `border` wide. Device pixels.
-pub(super) fn draw(frame: &Frame, rect: Rect, border: Insets, scale: f32, ops: &mut Vec<Op>) {
+pub(super) fn draw(frame: &FrameParts, rect: Rect, border: Insets, scale: f32, ops: &mut Vec<Op>) {
     let (w, h) = (frame.image.size.0 as f32, frame.image.size.1 as f32);
     let rect = rect.outset((frame.outset * scale).round());
     if rect.is_empty() || w <= 0.0 || h <= 0.0 || !frame.image.has_valid_pixel_count() {
@@ -120,7 +120,7 @@ pub(super) fn draw(frame: &Frame, rect: Rect, border: Insets, scale: f32, ops: &
 
 /// Draws the part `source` of the picture into `area`, as often as the runs say. Every tile
 /// lies on whole pixels, so that no seam shows between them.
-fn part(frame: &Frame, area: Rect, source: Rect, (x, y): (&Run, &Run), ops: &mut Vec<Op>) {
+fn part(frame: &FrameParts, area: Rect, source: Rect, (x, y): (&Run, &Run), ops: &mut Vec<Op>) {
     let tile = |i: f32, j: f32| {
         let (left, top) = (area.x + x.start + x.step * i, area.y + y.start + y.step * j);
         Rect::from_ltrb(

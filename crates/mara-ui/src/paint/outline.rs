@@ -38,7 +38,7 @@ impl Walker<'_> {
             widths: Insets::from(width.min(room * 0.5)),
             brushes: std::array::from_fn(|_| brush.clone()),
             style: outline.style,
-            dash_offset: outline.dash_offset,
+            dash_offset: outline.dashes_moved(),
         };
         let from = self.ops.len();
         rim.draw(&mut self.ops);

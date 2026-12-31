@@ -18,6 +18,7 @@ pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
 pub use edges::{BorderStyle, Outline, OvalCorners};
 pub use frame::Frame;
+pub(crate) use frame::FrameParts;
 pub use parts::StyleParts;
 pub(crate) use shared::Shared;
 pub(crate) use table::Setting;

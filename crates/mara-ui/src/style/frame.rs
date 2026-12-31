@@ -3,6 +3,7 @@
 use super::backgrounds::Repeat;
 use mara_scene::Image;
 use mara_types::Insets;
+use std::sync::Arc;
 
 /// A picture cut into nine parts, for [`frame`](crate::Styled::frame): four corners that
 /// keep their size, four edges that go on between them, and a middle that fills the rest.
@@ -18,7 +19,10 @@ use mara_types::Insets;
 /// let bubble = row().padding((6.0, 14.0)).frame(Frame::new(picture, 10.0)).child("Hello");
 /// ```
 #[derive(Clone, Debug, PartialEq)]
-pub struct Frame {
+pub struct Frame(Arc<FrameParts>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FrameParts {
     pub(crate) image: Image,
     /// Pixels of the picture.
     pub(crate) cut: Insets,
@@ -33,7 +37,7 @@ impl Frame {
     /// `cut` says how many pixels of the picture belong to its edges: one number,
     /// `(vertical, horizontal)`, or top, right, bottom and left as [`Insets`].
     pub fn new(image: Image, cut: impl Into<Insets>) -> Self {
-        Self {
+        Self(Arc::new(FrameParts {
             image,
             cut: cut.into(),
             width: None,
@@ -41,12 +45,20 @@ impl Frame {
             hollow: false,
             outset: 0.0,
             sharp: false,
-        }
+        }))
+    }
+
+    pub(crate) fn get(&self) -> &FrameParts {
+        &self.0
+    }
+
+    fn parts(&mut self) -> &mut FrameParts {
+        Arc::make_mut(&mut self.0)
     }
 
     /// How wide the edges are drawn, in logical pixels.
     pub fn width(mut self, width: impl Into<Insets>) -> Self {
-        self.width = Some(width.into());
+        self.parts().width = Some(width.into());
         self
     }
 
@@ -58,25 +70,25 @@ impl Frame {
 
     /// Repeats them differently across, at the top and bottom, and down, at the sides.
     pub fn repeat_xy(mut self, across: Repeat, down: Repeat) -> Self {
-        self.repeat = (across, down);
+        self.parts().repeat = (across, down);
         self
     }
 
     /// Leaves the middle of the picture out.
     pub fn hollow(mut self) -> Self {
-        self.hollow = true;
+        self.parts().hollow = true;
         self
     }
 
     /// Draws the frame this many logical pixels outside the box.
     pub fn outset(mut self, distance: f32) -> Self {
-        self.outset = distance;
+        self.parts().outset = distance;
         self
     }
 
     /// Keeps the pixels of an enlarged picture hard instead of blending them.
     pub fn sharp(mut self) -> Self {
-        self.sharp = true;
+        self.parts().sharp = true;
         self
     }
 }

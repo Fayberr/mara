@@ -3,7 +3,7 @@
 use super::backgrounds::{Backgrounds, BgLayer, Paints};
 use super::clip::ClipShape;
 use super::edges::{BorderStyle, Decor, Outline, OvalCorners};
-use super::frame::Frame;
+use super::frame::FrameParts;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
@@ -313,8 +313,8 @@ impl PaintStyle {
         self.decor()?.border_fill.as_ref()
     }
 
-    pub fn frame(&self) -> Option<&Frame> {
-        self.decor()?.frame.as_ref()
+    pub fn frame(&self) -> Option<&FrameParts> {
+        Some(self.decor()?.frame.as_ref()?.get())
     }
 
     pub fn dash_offset(&self) -> Option<f32> {
@@ -575,5 +575,9 @@ mod tests {
             std::mem::size_of::<RarePaint>(),
         );
         assert_eq!(std::mem::size_of::<Option<Box<RarePaint>>>(), 8);
+        // Every element pays for these, whether it uses a new property or not.
+        assert!(std::mem::size_of::<crate::style::Setting>() <= 72);
+        assert!(std::mem::size_of::<PaintStyle>() <= 360);
+        assert!(std::mem::size_of::<RarePaint>() <= 136);
     }
 }
