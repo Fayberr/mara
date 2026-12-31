@@ -23,7 +23,7 @@ use mara_text::{
     FeatureSettings, LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEnding,
     TextIndent, TextTrim, VariationSettings,
 };
-use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use mara_types::{Affine, Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
 use std::sync::Arc;
 use taffy::style as ts;
@@ -796,9 +796,15 @@ style_table! {
     RotateX: val rotate_x / rotate_x_rx f32 => |s, v| s.paint.rotate_x = v;
     /// Turn around the vertical axis, in degrees.
     RotateY: val rotate_y / rotate_y_rx f32 => |s, v| s.paint.rotate_y = v;
+    /// Shear both axes in degrees, around the transform origin. The first
+    /// angle shifts x with y, and the second shifts y with x.
+    Skew: pair skew / skew_rx (f32, f32) => |s, v| s.paint.set_skew(v);
+    /// A free 2D matrix, in CSS coefficient order. It acts before skew, scale,
+    /// rotation and translation, all around the same transform origin.
+    Affine: val affine / affine_rx Affine => |s, v| s.paint.set_affine(v);
     /// Camera distance for `rotate_x` and `rotate_y`; smaller looks deeper.
     Perspective: val perspective / perspective_rx f32 => |s, v| s.paint.perspective = v.max(0.0);
-    /// A 3D transform, applied after translate, rotate and scale. A new matrix
+    /// A 3D transform applied to points before the other transform setters. A new matrix
     /// takes effect at once; use `rotate_x`, `rotate_y` and `perspective` for
     /// tilts that transitions can animate.
     Transform: val transform / transform_rx Transform3d => |s, v| s.paint.transform = Some(v);

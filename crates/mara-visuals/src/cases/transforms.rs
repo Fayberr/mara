@@ -7,7 +7,24 @@ const HALF: &str =
     "scaled edges fall between pixels: Mara blends them, Chromium snaps them to whole pixels";
 const SCALED: &str = "both draw scaled text sharply at its final size; hinting and the rounding of the baseline differ by up to one pixel";
 
+const SKEW: &str = r#"
+<style>
+  .shear { position:absolute; left:32px; top:28px; width:72px; height:56px;
+           background:#256357; overflow:hidden; transform-origin:0 0;
+           transform:skew(22deg, -12deg) }
+  .shear i { position:absolute; left:8px; top:24px; width:80px; height:16px; background:#ffd976 }
+  .matrix { position:absolute; left:132px; top:32px; width:48px; height:40px;
+            background:#963060; transform-origin:0 0;
+            transform:translate(8px, 4px) rotate(15deg) scale(1.2) matrix(1,.2,-.25,1,6,2) }
+</style>
+<div class="shear"><i></i></div><div class="matrix"></div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("transforms-skew-matrix", skew_matrix, SKEW).size(240, 120),
+    case("transforms-skew-matrix-125", skew_matrix, SKEW)
+        .size(240, 120)
+        .scale(1.25),
     case(
         "rotated-box-quarter-turn",
         view,
@@ -265,4 +282,26 @@ fn mirrored(_: Scope) -> Element {
         .child(label(128.0, 12.0).scale_xy(-1.0, 1.0))
         .child(label(12.0, 66.0).scale_xy(1.0, -1.0))
         .child(label(128.0, 66.0).scale_xy(-1.0, -1.0))
+}
+
+fn skew_matrix(_: Scope) -> Element {
+    stack()
+        .child(
+            at(32.0, 28.0, 72.0, 56.0)
+                .bg(Color::hex(0x256357))
+                .transform_origin(0.0, 0.0)
+                .skew(22.0, -12.0)
+                .overflow(Overflow::Hidden)
+                .child(at(8.0, 24.0, 80.0, 16.0).bg(Color::hex(0xffd976))),
+        )
+        .child(
+            at(132.0, 32.0, 48.0, 40.0)
+                .bg(Color::hex(0x963060))
+                .transform_origin(0.0, 0.0)
+                .affine(Affine::new(1.0, 0.2, -0.25, 1.0, 6.0, 2.0))
+                .rotate(10.0)
+                .add_rotate(5.0)
+                .add_translate(8.0, 4.0)
+                .add_scale(1.2),
+        )
 }

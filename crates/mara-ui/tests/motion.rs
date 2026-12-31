@@ -834,3 +834,52 @@ fn show_else_runs_both_directions_at_once() {
     assert!(ui.ui.find("a").is_none() && ui.ui.find("b").is_some());
     assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
 }
+
+#[test]
+fn skew_and_affine_transition_together_without_layout() {
+    let (mut ui, active) = with_signal(false, |_, active| {
+        column().child(
+            row()
+                .size(20.0)
+                .bg(RED)
+                .transform_origin(0.0, 0.0)
+                .skew_rx(move || {
+                    if active.get() {
+                        (40.0, -20.0)
+                    } else {
+                        (0.0, 0.0)
+                    }
+                })
+                .affine_rx(move || {
+                    if active.get() {
+                        Affine::new(2.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+                    } else {
+                        Affine::IDENTITY
+                    }
+                })
+                .transition(Transition::new([Prop::Transform], ms(100), Ease::LINEAR)),
+        )
+    });
+    let layouts = ui.ui.stats().layout_passes;
+    let matrix = |ui: &Harness| {
+        ui.ui
+            .scene()
+            .ops()
+            .iter()
+            .find_map(|op| match op {
+                Op::Rect(rect) => Some(rect.transform),
+                _ => None,
+            })
+            .expect("rectangle")
+    };
+    active.set(true);
+    ui.frame();
+    step(&mut ui, 50);
+    let half = matrix(&ui);
+    assert!((half.0[0] - 1.5).abs() < 0.001);
+    assert!((half.0[1] - 1.5 * (-10_f32).to_radians().tan()).abs() < 0.001);
+    assert!((half.0[2] - 20_f32.to_radians().tan()).abs() < 0.001);
+    step(&mut ui, 50);
+    assert_eq!(matrix(&ui).0[0], 2.0);
+    assert_eq!(ui.ui.stats().layout_passes, layouts);
+}

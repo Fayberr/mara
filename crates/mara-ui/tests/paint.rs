@@ -460,3 +460,53 @@ fn hairlines_are_equally_thick_wherever_they_land() {
     let heights: Vec<f32> = rects(ui.ui.scene()).iter().map(|(r, _)| r.height).collect();
     assert_eq!(heights, [1.0; 6]);
 }
+
+#[test]
+fn skewed_clip_and_affine_focus_ring_follow_hit_geometry() {
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let clicked = count.clone();
+    let mut ui = scaled(
+        move |_| {
+            stack().child(
+                row()
+                    .absolute()
+                    .left(20.0)
+                    .top(20.0)
+                    .size(40.0)
+                    .transform_origin(0.0, 0.0)
+                    .skew(30.0, 0.0)
+                    .overflow(Overflow::Hidden)
+                    .child(
+                        row()
+                            .width(60.0)
+                            .height(28.0)
+                            .shrink(0.0)
+                            .transform_origin(0.0, 0.0)
+                            .affine(Affine::translate(8.0, 0.0))
+                            .bg(RED)
+                            .focus_visible(|s| s.border(2.0, BLUE))
+                            .on_click(move || clicked.set(clicked.get() + 1)),
+                    ),
+            )
+        },
+        1.25,
+    );
+    ui.key(mara_types::Key::Tab, mara_types::Modifiers::NONE);
+    let border = ui
+        .ui
+        .scene()
+        .ops()
+        .iter()
+        .find_map(|op| match op {
+            Op::Border(border) => Some(border.transform),
+            _ => None,
+        })
+        .expect("keyboard focus ring");
+    assert!((border.0[2] - 30_f32.to_radians().tan()).abs() < 0.001);
+    let image = ui.render();
+    assert_eq!(image.logical(62.0, 40.0, 1.25), [255, 0, 0]);
+    assert_eq!(image.logical(74.0, 40.0, 1.25), [255, 255, 255]);
+    ui.click_at(62.0, 40.0);
+    ui.click_at(74.0, 40.0);
+    assert_eq!(count.get(), 1);
+}

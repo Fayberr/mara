@@ -47,13 +47,20 @@ pub(crate) fn local_transform(style: &PaintStyle, rect: Rect) -> Homography {
         rect.x + rect.width * style.origin.0,
         rect.y + rect.height * style.origin.1,
     );
-    let added = style.added();
+    let extra = style.extra_transform();
+    let added = extra.added;
     let to = Affine::translate(
         origin.x + style.translate.x + added.translate.x,
         origin.y + style.translate.y + added.translate.y,
     );
-    let linear = Affine::rotate((style.rotate + added.rotate).to_radians())
+    let mut linear = Affine::rotate((style.rotate + added.rotate).to_radians())
         * Affine::scale(style.scale.0 * added.scale, style.scale.1 * added.scale);
+    if extra.skew != (0.0, 0.0) {
+        linear = linear * Affine::skew(extra.skew.0.to_radians(), extra.skew.1.to_radians());
+    }
+    if extra.affine != Affine::IDENTITY {
+        linear = linear * extra.affine;
+    }
     let mut matrix = Homography::from(to * linear);
     if style.rotate_x != 0.0 || style.rotate_y != 0.0 {
         let tilt = Transform3d::new()

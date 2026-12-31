@@ -2744,6 +2744,10 @@ Layout runs one extra time when such a glide starts and whenever its goal may ha
 
 `translate`, `scale` and `rotate` say where an element is, and the last call wins. `add_translate`, `add_scale` and `add_rotate` all count, on top of that and of each other: shifts and turns are added, scales multiplied. Transitions move the first three and leave what is added alone. So put the place on `translate_rx` with a transition, and the shake on `add_translate_rx`.
 
+`skew(x, y)` shears both axes in degrees. The x angle shifts x with y, and the y angle shifts y with x. `affine(Affine::new(a, b, c, d, e, f))` maps a point to `(a*x + c*y + e, b*x + d*y + f)`. Both have `_rx` setters and follow `Prop::Transform`. A transition interpolates skew angles and matrix coefficients. It starts from zero angles or the identity matrix when no value is set.
+
+The setters combine in a fixed order. A point starts relative to `transform_origin`, goes through `transform` and the tilt, then the affine matrix, skew, scale, rotation and translation. The origin is added back at the end. The `add_*` calls combine with their respective steps. The same geometry moves the drawing, clips, focus rings and pointer targets.
+
 `Route::new(&path)` measures a path, and `.along_rx(&route, fraction)` moves an element along it, at an even speed however the path bends. The path counts from the element's own place, and it is added in the same way. With `Route::new(&path).turning()` the element turns into the direction it moves. `route.at(fraction)` and `route.direction(fraction)` give the numbers, for a canvas for example.
 
 ```rust

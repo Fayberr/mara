@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 244, missing 51, not tested 8, together 303.**
+**Works 245, missing 50, not tested 8, together 303.**
 
 ## Text
 
@@ -239,7 +239,7 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | Shift, scale, rotate | works | `transforms-shift-scale-rotate`, `rotated-box-quarter-turn` |
-| Skew and free matrix | missing | no skew call for elements |
+| Skew and free matrix | works | `transforms-skew-matrix`, `transforms-skew-matrix-125`; both follow `Prop::Transform` |
 | Own turning point | works | `transforms-origin` |
 | Tilt in 3D with perspective | works | `transforms-tilt-3d`; always turns around x first |
 | Shared 3D space for several children (cube, card stack) | missing | each layer is flat on its own |

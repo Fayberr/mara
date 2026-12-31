@@ -5,7 +5,7 @@ use super::value::{Shape, Unit, Value, color_from};
 use crate::style::{Computed, Inherited, Outline, OvalCorners, PaintStyle, Shadows, TextStroke};
 use crate::units::Length;
 use mara_scene::Glass;
-use mara_types::{Color, Corners, Point};
+use mara_types::{Affine, Color, Corners, Point};
 use taffy::style as ts;
 use taffy::style::CompactLength;
 use taffy::style_helpers::TaffyAuto;
@@ -39,6 +39,8 @@ fields!(
     RotateY,
     Perspective,
     Origin,
+    Skew,
+    Affine,
     Filter,
     BackdropFilter,
     BackdropBlur,
@@ -98,6 +100,8 @@ pub(crate) fn mask(prop: Prop) -> u64 {
             F::RotateY,
             F::Perspective,
             F::Origin,
+            F::Skew,
+            F::Affine,
         ],
         Prop::Filter => &[F::Filter],
         Prop::BackdropFilter => &[F::BackdropFilter, F::BackdropBlur],
@@ -314,6 +318,8 @@ impl Field {
             Self::RotateY => p.rotate_y != q.rotate_y,
             Self::Perspective => p.perspective != q.perspective,
             Self::Origin => p.origin != q.origin,
+            Self::Skew => p.extra_transform().skew != q.extra_transform().skew,
+            Self::Affine => p.extra_transform().affine != q.extra_transform().affine,
             Self::Filter => p.filters != q.filters,
             Self::BackdropFilter => p.backdrop_filters != q.backdrop_filters,
             Self::BackdropBlur => p.backdrop_blur != q.backdrop_blur,
@@ -394,6 +400,11 @@ impl Field {
                 0.0
             }]),
             Self::Origin => Value::numbers([p.origin.0, p.origin.1]),
+            Self::Skew => {
+                let (x, y) = p.extra_transform().skew;
+                Value::numbers([x, y])
+            }
+            Self::Affine => Value::numbers(p.extra_transform().affine.0),
             Self::Filter => Value::filters(&p.filters.0),
             Self::BackdropFilter => Value::filters(&p.backdrop_filters.0),
             Self::BackdropBlur => Value::sizes([p.backdrop_blur]),
@@ -519,6 +530,8 @@ impl Field {
                 c.paint.perspective = if at(0) > 0.0 { at(0).recip() } else { 0.0 };
             }
             Self::Origin => c.paint.origin = (at(0), at(1)),
+            Self::Skew => c.paint.set_skew((at(0), at(1))),
+            Self::Affine => c.paint.set_affine(Affine(std::array::from_fn(at))),
             Self::Filter => {
                 if let Some(filters) = v.to_filters() {
                     c.paint.filters = filters.into();

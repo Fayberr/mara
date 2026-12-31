@@ -26,6 +26,11 @@ impl Affine {
         Self::new(cos, sin, -sin, cos, 0.0, 0.0)
     }
 
+    /// Shears x by `tan(x_radians) * y` and y by `tan(y_radians) * x`.
+    pub fn skew(x_radians: f32, y_radians: f32) -> Self {
+        Self::new(1.0, y_radians.tan(), x_radians.tan(), 1.0, 0.0, 0.0)
+    }
+
     /// Applies this transform followed by the supplied transform.
     pub fn then(self, next: Self) -> Self {
         next * self

@@ -628,3 +628,43 @@ fn selected_inline_pill_shares_continuous_band_without_seam() {
         }
     }
 }
+
+#[test]
+fn skewed_text_uses_the_same_positions_for_selection_and_paint() {
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(200.0, 80.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(|_| {
+                column().padding(20.0).align(Align::Start).child(
+                    text("wide world")
+                        .selectable()
+                        .width(100.0)
+                        .selection_color(Color::hex(0xbed1f9))
+                        .transform_origin(0.0, 0.0)
+                        .skew(32.0, -14.0)
+                        .affine(Affine::translate(20.0, 10.0)),
+                )
+            });
+        let origin = Point::new(20.0, 20.0);
+        let delta =
+            Affine::skew(32_f32.to_radians(), -14_f32.to_radians()) * Affine::translate(20.0, 10.0);
+        let point = |x, y| {
+            let at = delta.transform_point(Point::new(x, y));
+            Point::new(origin.x + at.x, origin.y + at.y)
+        };
+        let start = point(0.5, 8.0);
+        let end = point(96.0, 8.0);
+        press(&mut app, start);
+        move_to(&mut app, end);
+        release(&mut app, end);
+        assert_eq!(selected(&mut app), "wide world");
+        assert!(
+            tinted(
+                &mut app,
+                Rect::new(40.0 * scale, 0.0, 100.0 * scale, 50.0 * scale)
+            ) > 30
+        );
+    }
+}

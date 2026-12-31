@@ -16,7 +16,7 @@ use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
 use mara_scene::{BlendMode, Glass};
 use mara_text::TextOptions;
-use mara_types::{Color, Corners, CursorIcon, Point, Rect, SharedStr, Transform3d};
+use mara_types::{Affine, Color, Corners, CursorIcon, Point, Rect, SharedStr, Transform3d};
 use std::rc::Rc;
 
 /// Properties of one node after states are applied.
@@ -73,7 +73,7 @@ pub(crate) struct RarePaint {
     /// None unless it cuts something.
     pub clip: ClipShape,
     pub sticky: Option<Sticky>,
-    pub added: Option<Added>,
+    extra_transform: Option<Box<ExtraTransform>>,
     /// Sizes held between two others, which the layout style has no room for.
     pub ranges: Option<Box<Ranges>>,
     pub scroll: Option<Box<ScrollPaint>>,
@@ -118,6 +118,20 @@ impl Added {
         scale: 1.0,
         rotate: 0.0,
     };
+}
+
+/// Optional transforms that share storage with the additive setters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ExtraTransform {
+    pub added: Added,
+    pub skew: (f32, f32),
+    pub affine: Affine,
+}
+
+impl Default for Added {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 /// Everything that changes pixels but not sizes.
@@ -221,26 +235,53 @@ impl PaintStyle {
             || self.rotate_x != 0.0
             || self.rotate_y != 0.0
             || self.transform.is_some()
-            || self.rare.as_ref().is_some_and(|r| r.added.is_some())
+            || self
+                .rare
+                .as_ref()
+                .is_some_and(|r| r.extra_transform.is_some())
     }
 
-    pub fn added(&self) -> Added {
-        let added = self.rare.as_ref().and_then(|r| r.added);
-        added.unwrap_or(Added::NONE)
+    pub fn extra_transform(&self) -> ExtraTransform {
+        self.rare
+            .as_ref()
+            .and_then(|r| r.extra_transform.as_deref())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn set_extra_transform(&mut self, extra: ExtraTransform) {
+        if extra != ExtraTransform::default() {
+            **self
+                .rare
+                .get_or_insert_with(Box::default)
+                .extra_transform
+                .get_or_insert_with(Box::default) = extra;
+        } else if let Some(rare) = &mut self.rare {
+            rare.extra_transform = None;
+            self.drop_unused_rare();
+        }
+    }
+
+    pub fn set_skew(&mut self, skew: (f32, f32)) {
+        let mut extra = self.extra_transform();
+        extra.skew = skew;
+        self.set_extra_transform(extra);
+    }
+
+    pub fn set_affine(&mut self, affine: Affine) {
+        let mut extra = self.extra_transform();
+        extra.affine = affine;
+        self.set_extra_transform(extra);
     }
 
     /// Puts more on top of what earlier calls have added.
     pub fn add(&mut self, translate: Point, scale: f32, rotate: f32) {
-        let mut added = self.added();
-        added.translate.x += translate.x;
-        added.translate.y += translate.y;
-        added.scale *= scale;
-        added.rotate += rotate;
-        let added = (added != Added::NONE).then_some(added);
-        if added.is_some() || self.rare.is_some() {
-            self.rare.get_or_insert_with(Box::default).added = added;
-            self.drop_unused_rare();
-        }
+        let mut extra = self.extra_transform();
+        extra.added.translate.x += translate.x;
+        extra.added.translate.y += translate.y;
+        extra.added.scale *= scale;
+        extra.added.rotate += rotate;
+        self.set_extra_transform(extra);
     }
 
     pub fn has_backdrop(&self) -> bool {
