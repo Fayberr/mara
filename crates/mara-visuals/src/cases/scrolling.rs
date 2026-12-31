@@ -50,6 +50,34 @@ pub const CASES: &[Case] = &[
   <div style="margin-left:36px;width:120px;height:100px;background:#78629c"></div>
 </div>
 "#).prepare(scroll_nested),
+    case("scroll-snap-items", snap_items, r#"
+<style>
+  .strip { width:60px; height:132px; box-sizing:border-box; padding:10px 6px; scroll-padding:10px 0; border:1px solid #202632;
+    background:#ebeff2; overflow:auto; scroll-snap-type:y mandatory; display:flex; flex-direction:column; gap:8px }
+  .strip > div { flex:none; height:51px; background:#b74546 }
+  .strip > div:nth-child(3n + 2) { height:70px; background:#2f6091 }
+  .strip > div:nth-child(3n) { height:43px; background:#55834d }
+</style>
+<div style="margin:12px;display:flex;gap:12px">
+  <div class="strip"><div></div><div></div><div style="scroll-snap-align:start"></div><div></div><div></div><div></div></div>
+  <div class="strip"><div></div><div></div><div style="scroll-snap-align:center"></div><div></div><div></div><div></div></div>
+  <div class="strip"><div></div><div></div><div></div><div style="scroll-snap-align:end"></div><div></div><div></div></div>
+</div>
+"#).prepare(scroll_to_items),
+    case("scroll-snap-items-125", snap_items, r#"
+<style>
+  .strip { width:60px; height:132px; box-sizing:border-box; padding:10px 6px; scroll-padding:10px 0; border:1px solid #202632;
+    background:#ebeff2; overflow:auto; scroll-snap-type:y mandatory; display:flex; flex-direction:column; gap:8px }
+  .strip > div { flex:none; height:51px; background:#b74546 }
+  .strip > div:nth-child(3n + 2) { height:70px; background:#2f6091 }
+  .strip > div:nth-child(3n) { height:43px; background:#55834d }
+</style>
+<div style="margin:12px;display:flex;gap:12px">
+  <div class="strip"><div></div><div></div><div style="scroll-snap-align:start"></div><div></div><div></div><div></div></div>
+  <div class="strip"><div></div><div></div><div style="scroll-snap-align:center"></div><div></div><div></div><div></div></div>
+  <div class="strip"><div></div><div></div><div></div><div style="scroll-snap-align:end"></div><div></div><div></div></div>
+</div>
+"#).scale(1.25).prepare(scroll_to_items),
     case("scroll-sticky-sections", sticky_sections, r#"
 <style>
   .scene { margin:12px; width:200px; height:136px; border:2px solid #4a4f5c; border-radius:12px; overflow:auto;
@@ -388,6 +416,45 @@ fn update_long_list(app: &mut TestApp) {
     app.scroll(test_id("virtual-entries"), -8.0);
     app.click(test_id("grow-above"));
     app.click(test_id("append"));
+    app.settle();
+}
+
+/// Strips whose items rest at the start, in the middle and at the end.
+fn snap_items(_: Scope) -> Element {
+    let strip = |name: &'static str, align: SnapAlign| {
+        column()
+            .width(60.0)
+            .height(132.0)
+            .padding((10.0, 6.0))
+            .gap(8.0)
+            .border(1.0, Color::hex(0x202632))
+            .bg(Color::hex(0xebeff2))
+            .overflow_y(Overflow::Scroll)
+            .scrollbar(false)
+            .scroll_snap(Snap::Always)
+            .test_id(name)
+            .children((0..6).map(move |i| {
+                let (height, color) = [(51.0, 0xb74546), (70.0, 0x2f6091), (43.0, 0x55834d)][i % 3];
+                row()
+                    .height(height)
+                    .shrink(0.0)
+                    .bg(Color::hex(color))
+                    .snap_to(align)
+            }))
+    };
+    row()
+        .padding(12.0)
+        .gap(12.0)
+        .child(strip("start", SnapAlign::Start))
+        .child(strip("center", SnapAlign::Center))
+        .child(strip("end", SnapAlign::End))
+}
+
+fn scroll_to_items(app: &mut TestApp) {
+    // Near the item, not on it.
+    app.scroll(test_id("start"), -125.0);
+    app.scroll(test_id("center"), -90.0);
+    app.scroll(test_id("end"), -115.0);
     app.settle();
 }
 

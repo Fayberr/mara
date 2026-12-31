@@ -8,7 +8,7 @@ mod view;
 pub(crate) use heights::{HeightEdit, Heights};
 pub(crate) use tree::{VirtualState, VirtualUpdate};
 pub use view::{RowAlign, RowsInView};
-pub(crate) use view::{ViewHook, ViewReport, hook};
+pub(crate) use view::{Seek, ViewHook, ViewReport, Window, hook};
 
 use crate::element::{Element, IntoElement, Kind};
 use crate::list::{Change, ListSource, affected};

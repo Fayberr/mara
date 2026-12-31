@@ -731,6 +731,7 @@ impl Tree {
         for (id, old_max) in sticking {
             self.stick_to_end(id, old_max);
         }
+        self.hold_snapped();
         for id in gliding {
             self.forget_reach(id);
         }

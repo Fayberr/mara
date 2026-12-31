@@ -129,6 +129,17 @@ impl Tree {
 
     /// Scrolls a container, gliding if `smooth`. Returns whether it will move.
     pub fn scroll_to(&mut self, id: NodeId, offset: Point, smooth: bool) -> bool {
+        self.move_to(id, offset, smooth, None)
+    }
+
+    /// The same, with the speed a glide starts at.
+    pub(super) fn move_to(
+        &mut self,
+        id: NodeId,
+        offset: Point,
+        smooth: bool,
+        speed: Option<Point>,
+    ) -> bool {
         let jump = self.aim_list(id, offset);
         let smooth = smooth && !jump && !self.reduced_motion;
         let Some(node) = self.nodes.get(id) else {
@@ -144,7 +155,9 @@ impl Tree {
         };
         scroller.wake(None);
         if smooth {
-            let speed = scroller.glide.as_ref().map(|g| g.run.speed().to_vec());
+            let speed = speed
+                .map(|v| vec![v.x, v.y])
+                .or_else(|| scroller.glide.as_ref().map(|g| g.run.speed().to_vec()));
             let run = Running::new(
                 vec![current.x, current.y],
                 vec![offset.x, offset.y],
@@ -162,6 +175,7 @@ impl Tree {
                 node.scroll = offset;
             }
         }
+        self.unsettle(id);
         self.paint_dirty = true;
         true
     }

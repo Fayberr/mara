@@ -154,20 +154,32 @@ impl Ui {
             }
             AccessAction::ScrollIntoView => self.reveal(node, None, true),
             AccessAction::ScrollUp => {
-                self.tree
-                    .scroll_to(node, Point::new(offset.x, offset.y - page(height)), true);
+                let (to, step) = (
+                    Point::new(offset.x, offset.y - page(height)),
+                    Point::new(0.0, -page(height)),
+                );
+                self.tree.scroll_snapped(node, to, step, true);
             }
             AccessAction::ScrollDown => {
-                self.tree
-                    .scroll_to(node, Point::new(offset.x, offset.y + page(height)), true);
+                let (to, step) = (
+                    Point::new(offset.x, offset.y + page(height)),
+                    Point::new(0.0, page(height)),
+                );
+                self.tree.scroll_snapped(node, to, step, true);
             }
             AccessAction::ScrollLeft => {
-                self.tree
-                    .scroll_to(node, Point::new(offset.x - page(width), offset.y), true);
+                let (to, step) = (
+                    Point::new(offset.x - page(width), offset.y),
+                    Point::new(-page(width), 0.0),
+                );
+                self.tree.scroll_snapped(node, to, step, true);
             }
             AccessAction::ScrollRight => {
-                self.tree
-                    .scroll_to(node, Point::new(offset.x + page(width), offset.y), true);
+                let (to, step) = (
+                    Point::new(offset.x + page(width), offset.y),
+                    Point::new(page(width), 0.0),
+                );
+                self.tree.scroll_snapped(node, to, step, true);
             }
             // Sliders already know their arrow keys.
             AccessAction::Increment => self.press(node, Key::ArrowUp, KeyCode::ArrowUp),

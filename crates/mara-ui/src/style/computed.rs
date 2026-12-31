@@ -5,6 +5,7 @@ use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
 use crate::layout::Ranges;
+use crate::scroll::{Snap, SnapAlign};
 use crate::sizing::Held;
 use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
@@ -120,6 +121,8 @@ pub(crate) struct PaintStyle {
     pub z_index: Option<i32>,
     pub scrollbar: bool,
     pub stick_to_end: bool,
+    pub snap: Option<Snap>,
+    pub snap_to: Option<SnapAlign>,
 }
 
 impl Default for PaintStyle {
@@ -149,6 +152,8 @@ impl Default for PaintStyle {
             z_index: None,
             scrollbar: true,
             stick_to_end: false,
+            snap: None,
+            snap_to: None,
         }
     }
 }

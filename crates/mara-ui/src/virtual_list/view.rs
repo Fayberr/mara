@@ -142,11 +142,17 @@ impl Seek {
         Self { id, align, index }
     }
 
-    /// The offset to be at, or `None` once the row is gone.
-    pub fn target(&mut self, heights: &Heights, window: Window, scale: f32) -> Option<f32> {
+    /// The index the row has now, or `None` once it is gone.
+    pub fn find(&mut self, heights: &Heights) -> Option<usize> {
         if heights.id(self.index) != Some(self.id) {
             self.index = heights.index_near(self.id, self.index)?;
         }
+        Some(self.index)
+    }
+
+    /// The offset to be at, or `None` once the row is gone.
+    pub fn target(&mut self, heights: &Heights, window: Window, scale: f32) -> Option<f32> {
+        self.find(heights)?;
         let origin_top = window.border_top + window.padding_top;
         let top = f64::from(placed_top(heights, self.index, origin_top, scale));
         let height = heights.top(self.index + 1) - heights.top(self.index);

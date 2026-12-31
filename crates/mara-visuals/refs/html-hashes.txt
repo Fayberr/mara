@@ -125,6 +125,8 @@ rounded-border 8d9f6b0b0bb583fc
 scroll-both-axes b0f030921db21952
 scroll-linked-effects f2dbffa25485e514
 scroll-nested-handoff c0f9997e34234b4e
+scroll-snap-items b245ea8790891482
+scroll-snap-items-125 54d2aa89133d9579
 scroll-sticky-sections 817ba4dbbf9a453c
 scroll-sticky-table 7f18fac3a70e1251
 shadows-drop 4356598cff182d65

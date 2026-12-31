@@ -408,12 +408,9 @@ impl Ui {
             Gesture::Panning { axis, target } => {
                 finger.trail.push_back((now, at));
                 if let Some(velocity) = release_velocity(&finger.trail, now) {
-                    self.touch.fling = Some(Fling {
-                        target,
-                        started: now,
-                        velocity: lock(velocity, axis),
-                        applied: Point::ZERO,
-                    });
+                    self.start_fling(target, lock(velocity, axis), now);
+                } else {
+                    self.tree.let_go();
                 }
                 handled = true;
             }

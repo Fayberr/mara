@@ -410,6 +410,8 @@ impl Ui {
             self.tooltip_tick(now);
             self.touch_tick(now);
             self.select_autoscroll(now);
+            let held = self.scroll_held();
+            self.tree.tick_snap(now, held);
         }
         if self.text.fonts_changed() {
             self.redraw_canvas_texts();
@@ -846,6 +848,7 @@ impl WindowContent for Ui {
             .tree
             .motion(now)
             .and(self.tree.scroll_motion(now))
+            .and(self.tree.snap_motion(now, self.scroll_held()))
             .and(self.hub.motion(now))
             .and(self.tooltip_motion(now))
             .and(self.touch_motion(now));

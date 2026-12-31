@@ -3,8 +3,11 @@
 
 pub(crate) mod bar;
 mod input;
+mod snap;
 mod state;
 
+pub(crate) use snap::Snapped;
+pub use snap::{Snap, SnapAlign};
 pub(crate) use state::Scroller;
 
 use crate::overlay::NodeRef;

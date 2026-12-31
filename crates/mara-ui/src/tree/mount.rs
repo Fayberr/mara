@@ -43,6 +43,7 @@ impl Tree {
             leaving: Default::default(),
             sticky: false,
             scrolling: Default::default(),
+            snapping: Default::default(),
             virtual_lists: Default::default(),
             bounded: Default::default(),
             videos: Default::default(),
@@ -525,6 +526,7 @@ impl Tree {
             }
             self.animating.remove(&id);
             self.scrolling.remove(&id);
+            self.snapping.remove(&id);
             self.virtual_lists.remove(&id);
             self.videos.remove(&id);
             self.span_fills.remove(&id);

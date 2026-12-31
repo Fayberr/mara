@@ -37,22 +37,35 @@ impl Ui {
             };
             next = node.parent;
             let max = node.scroll_max;
+            // A step goes to an item. What follows a hand settles later.
+            let snaps = smooth && node.computed.paint.snap.is_some();
             let (sx, sy) = self.scrolls(id);
             let at = self.tree.scroll_target(id);
             let mut to = at;
+            let (mut stepped_x, mut stepped_y) = (0.0, 0.0);
             if sx && x != 0.0 {
                 let new = (at.x + x).clamp(0.0, max.x);
                 if new != at.x {
                     to.x = new;
-                    x = 0.0;
+                    stepped_x = std::mem::take(&mut x);
                 }
             }
             if sy && y != 0.0 {
                 let new = (at.y + y).clamp(0.0, max.y);
                 if new != at.y {
                     to.y = new;
-                    y = 0.0;
+                    stepped_y = std::mem::take(&mut y);
                 }
+            }
+            if to != at && snaps {
+                let step = Point::new(stepped_x, stepped_y);
+                if self.tree.scroll_snapped(id, to, step, true) {
+                    moved = true;
+                } else {
+                    // No item that way, so the step is for the next container.
+                    (x, y) = (x + stepped_x, y + stepped_y);
+                }
+                continue;
             }
             if to != at {
                 moved |= self.tree.scroll_to(id, to, smooth);
@@ -120,7 +133,8 @@ impl Ui {
                 } else {
                     Point::new(offset.x + page, offset.y)
                 };
-                self.tree.scroll_to(id, to, true);
+                let step = Point::new(to.x - offset.x, to.y - offset.y);
+                self.tree.scroll_snapped(id, to, step, true);
             }
         }
         true
@@ -158,6 +172,7 @@ impl Ui {
             scroller.drag = None;
             scroller.wake(None);
         }
+        self.tree.let_go();
         self.tree.paint_dirty = true;
         true
     }
@@ -328,11 +343,19 @@ impl Ui {
             if dx == 0.0 && dy == 0.0 {
                 continue;
             }
-            self.tree.scroll_to(
-                container,
-                Point::new(current.x + dx, current.y + dy),
-                smooth,
-            );
+            let to = Point::new(current.x + dx, current.y + dy);
+            if node.computed.paint.snap.is_some() {
+                // The offsets at which all of the element shows.
+                let first = Point::new(current.x + rect.x - view.x, current.y + rect.y - view.y);
+                let last = Point::new(
+                    current.x + Rect::right(rect) - view.right(),
+                    current.y + rect.bottom() - view.bottom(),
+                );
+                self.tree
+                    .reveal_snapped(container, to, [first, last], smooth);
+            } else {
+                self.tree.scroll_to(container, to, smooth);
+            }
             let new = self.tree.scroll_target(container);
             shift = Point::new(shift.x + new.x - current.x, shift.y + new.y - current.y);
         }
@@ -349,6 +372,11 @@ impl Ui {
                 .nodes
                 .get(id)
                 .map_or(Point::ZERO, |n| n.scroll_max);
+            // Only going by a distance has a direction to insist on.
+            let step = match command {
+                Command::By(d) => d,
+                _ => Point::ZERO,
+            };
             let (to, smooth, to_end) = match command {
                 Command::To(p) => (p, true, false),
                 Command::Jump(p) => (p, false, false),
@@ -359,6 +387,7 @@ impl Ui {
                 Command::JumpToEnd => (max, false, true),
                 Command::ToIndex(index, align) => {
                     self.tree.scroll_to_row(id, index, align);
+                    self.tree.snap_to_row(id, index);
                     continue;
                 }
                 Command::Reveal(element) => {
@@ -368,7 +397,7 @@ impl Ui {
                     continue;
                 }
             };
-            self.tree.scroll_to(id, to, smooth);
+            self.tree.scroll_snapped(id, to, step, smooth);
             if to_end {
                 self.tree.seek_end(id);
             }

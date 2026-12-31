@@ -9,6 +9,7 @@ use super::computed::Computed;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
+use crate::scroll::{Snap, SnapAlign};
 use crate::sizing::Sizing;
 use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
@@ -314,6 +315,8 @@ fn calculated(style: &mut Computed, property: usize, value: Sizing) {
 }
 
 /// Helper aliases so `style_table!` can match `$ty:tt`.
+type OptSnap = Option<Snap>;
+type OptSnapAlign = Option<SnapAlign>;
 type OptSelection = Option<(usize, usize)>;
 type OptNodeId = Option<crate::tree::NodeId>;
 type ByteRanges = Vec<(usize, usize)>;
@@ -443,6 +446,41 @@ style_table! {
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;
+    /// Has a scroll container come to rest on its items, the elements inside
+    /// that say [`snap_to`](Self::snap_to): [`Snap::Always`], or [`Snap::Near`]
+    /// only where one is near. `None` turns it off.
+    ///
+    /// A wheel notch, an arrow or page key, a click beside the scrollbar's thumb
+    /// and a [`ScrollHandle`](crate::ScrollHandle) go to an item directly.
+    /// Touchpad, finger and a dragged thumb move freely and settle after. An
+    /// item larger than the view can be read to its end. When sizes change, the
+    /// container stays on its item.
+    ///
+    /// With `Always`, what no item leads to cannot be reached, so let the items
+    /// cover the content.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let pages = row()
+    ///     .width(300.0)
+    ///     .overflow_x(Overflow::Scroll)
+    ///     .scroll_snap(Snap::Always)
+    ///     .children((1..=5).map(|n| {
+    ///         column()
+    ///             .width(pct(100.0))
+    ///             .shrink(0.0)
+    ///             .snap_to(SnapAlign::Start)
+    ///             .child(format!("Page {n}"))
+    ///     }));
+    /// ```
+    ScrollSnap: into scroll_snap / scroll_snap_rx OptSnap => |s, v| s.paint.snap = v;
+    /// Makes the element an item its scroll container snaps to, with its start,
+    /// center or end at that of the view, inside the container's padding. See
+    /// [`scroll_snap`](Self::scroll_snap).
+    ///
+    /// The rows of a [`virtual_list`](crate::virtual_list) are made alike: set
+    /// it on the element each row returns, and it counts for all of them.
+    SnapTo: into snap_to / snap_to_rx OptSnapAlign => |s, v| s.paint.snap_to = v;
     /// Holds the element at least this many logical pixels below the top edge of
     /// its scrolled view, as CSS `position: sticky` with `top` does.
     ///

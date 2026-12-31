@@ -446,6 +446,8 @@ pub(crate) struct Tree {
     /// A fragment under the window whose children are the overlay roots.
     /// Nodes with scroll state.
     pub scrolling: FxHashSet<NodeId>,
+    /// Scroll containers that snap to items.
+    pub snapping: FxHashMap<NodeId, crate::scroll::Snapped>,
     pub virtual_lists: FxHashSet<NodeId>,
     /// Nodes that report where they are painted.
     pub bounded: FxHashSet<NodeId>,

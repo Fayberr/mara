@@ -824,6 +824,72 @@ fn main() -> mara::Result<()> {
 - Everything settles before a frame is painted, also with containers inside containers. Nobody sees the old arrangement at the new size.
 - A program that sets the width of a container from what the container told is stopped after a few turns, and `Ui::diagnostics` says so.
 
+### Scrolling that rests on items
+
+`scroll_snap` has a scroll container come to rest on the elements inside that say `snap_to`, with their start, center or end at that of the view:
+
+```rust
+//! Pages that a swipe, a key or a button turns one at a time.
+
+use mara::prelude::*;
+
+const PAGES: [(&str, u32); 4] = [
+    ("Morning", 0x2563eb),
+    ("Noon", 0x0f766e),
+    ("Evening", 0xb45309),
+    ("Night", 0x6d28d9),
+];
+
+pub fn view(cx: Scope) -> Element {
+    let scroll = cx.scroll_handle();
+    // Any distance goes at least one page on.
+    let turn = move |by: f32| scroll.scroll_by(Point::new(by, 0.0));
+    column()
+        .full()
+        .padding(16.0)
+        .gap(12.0)
+        .child(
+            row()
+                .grow(1.0)
+                .overflow_x(Overflow::Scroll)
+                .scroll_snap(Snap::Always)
+                .scroll_handle(scroll)
+                .children(PAGES.map(|(name, color)| {
+                    row()
+                        .width(pct(100.0))
+                        .shrink(0.0)
+                        .center()
+                        .bg(Color::hex(color))
+                        .color(Color::WHITE)
+                        .snap_to(SnapAlign::Start)
+                        .child(text(name).font_size(24.0))
+                })),
+        )
+        .child(
+            row()
+                .justify(Justify::SpaceBetween)
+                .child(button("Back").on_click(move || turn(-1.0)))
+                .child(button("Next").on_click(move || turn(1.0))),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Pages").size(360.0, 240.0), view)
+        .run()
+}
+```
+
+- `Snap::Always` always rests on an item. `Snap::Near` does so only where one is within a third of the view, and leaves the places between alone.
+- A wheel notch, an arrow or page key, a click beside the scrollbar's thumb and a `ScrollHandle` go to an item directly. A touchpad, a finger and a dragged thumb move freely, and the content settles once they let go. A flick ends on an item.
+- `scroll_by` always gets on by at least one item. `scroll_to` goes to the one nearest to the offset.
+- Items are aligned inside the padding of the container. One that is larger than the view can be read to its end before the next step leaves it.
+- When sizes change, the container stays on its item. With less motion switched on it is there at once.
+- In a `virtual_list`, put `snap_to` on the element every row returns. All rows count as aligned like it, also those that are not on screen.
+- An element belongs to its nearest scrolling ancestor, not to the ones around that.
+
+**Common mistake:** `Snap::Always` with content that no item covers, such as a long text under the last item. Nothing rests there, so nobody can read it. Make it an item too, or use `Snap::Near`.
+
 ### Sticky elements
 
 `sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.

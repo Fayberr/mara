@@ -83,7 +83,7 @@ pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide
 pub use port::{
     copy_to_clipboard, focus, high_contrast, reduced_motion, set_reduced_motion, set_zoom,
 };
-pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo};
+pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
     Background, BorderColors, ClipShape, Filters, Gradient, HueArc, ImageFit, RadialExtent, Role,
@@ -146,7 +146,9 @@ pub mod prelude {
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
     pub use crate::{ListExt, ListSignal};
     pub use crate::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
-    pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};
+    pub use crate::{
+        RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, Snap, SnapAlign, virtual_list,
+    };
     pub use crate::{Sizing, fit_content, max_content, min_content};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
     pub use crate::{by_size, by_width};

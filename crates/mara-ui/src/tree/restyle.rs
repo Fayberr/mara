@@ -330,10 +330,20 @@ impl Tree {
                 self.clip_cache.remove(&id);
             }
             force_children = inherited != node.inherited;
+            let snaps = computed.paint.snap.is_some();
+            // Containers find their items after a layout, which has nothing else to do.
+            self.layout_dirty |= computed.paint.snap != node.computed.paint.snap
+                || computed.paint.snap_to != node.computed.paint.snap_to;
             self.sticky |= computed.paint.sticky().is_some();
             node.computed = computed;
             node.inherited = inherited;
 
+            if snaps {
+                self.note_snap(id);
+            }
+            let Some(node) = self.nodes.get_mut(id) else {
+                return;
+            };
             let mut reshaped = false;
             if text_changed && let NodeKind::Text(text) = &mut node.kind {
                 text.invalidate();

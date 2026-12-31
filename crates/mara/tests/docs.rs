@@ -63,6 +63,9 @@ mod guide_signals;
 #[path = "../examples/guide_sizes.rs"]
 mod guide_sizes;
 #[allow(dead_code)]
+#[path = "../examples/guide_snap.rs"]
+mod guide_snap;
+#[allow(dead_code)]
 #[path = "../examples/guide_split.rs"]
 mod guide_split;
 #[allow(dead_code)]
@@ -286,6 +289,20 @@ fn chapter_examples_run_headless() {
     assert!(sizes.diagnostics().is_empty());
     assert!(sizes.find("Fits its text").is_some());
     sizes.assert_idle();
+
+    let mut snap = TestApp::builder()
+        .size(360.0, 240.0)
+        .build(guide_snap::view);
+    assert!(snap.diagnostics().is_empty());
+    let left = |app: &TestApp| {
+        let page = app.find("Noon").expect("page");
+        app.ui().bounds(page).expect("mounted").x
+    };
+    let before = left(&snap);
+    snap.click("Next");
+    snap.settle();
+    assert_eq!(before - left(&snap), 328.0, "one page");
+    snap.assert_idle();
 
     let mut styling = TestApp::builder()
         .size(480.0, 320.0)

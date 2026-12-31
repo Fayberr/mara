@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 213, missing 78, not tested 8, together 299.**
+**Works 214, missing 77, not tested 8, together 299.**
 
 ## Text
 
@@ -286,7 +286,7 @@ Cases: `crates/mara-visuals/src/cases/scrolling.rs`
 | --- | --- | --- |
 | Scroll both ways | works | `scroll-both-axes` |
 | Smooth scrolling to a place | works | `scroll-pager-in-flight` |
-| Snap to items | missing | no call |
+| Snap to items | works | `scroll-snap-items`, `scroll-snap-items-125`, `crates/mara-ui/tests/scroll_snap.rs::a_wheel_notch_goes_to_the_next_item_and_back`, `crates/mara-ui/tests/scroll_snap.rs::a_virtual_list_snaps_to_rows_it_has_not_measured`; wheel, touchpad, finger, keys, scrollbar and program; tried with synthetic input only |
 | Own look for scrollbars | missing | on or off only |
 | Fading edges while scrolling | works | `scroll-linked-effects`; built from parts |
 | Endless and very long lists | works | `scroll-virtual-append` |
