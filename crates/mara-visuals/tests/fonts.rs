@@ -139,7 +139,7 @@ fn condensed_and_normal_faces_match_by_width_when_available() {
         return;
     };
     let measure = |ratio| {
-        let app = TestApp::builder()
+        let mut app = TestApp::builder()
             .size(320.0, 75.0)
             .font(normal.clone())
             .font(narrow.clone())
@@ -152,6 +152,7 @@ fn condensed_and_normal_faces_match_by_width_when_available() {
                         .test_id("sample"),
                 )
             });
+        app.render();
         app.ui()
             .access_tree()
             .iter()

@@ -11,7 +11,7 @@ use crate::paint::PaintList;
 use crate::raster::Rasterizer;
 use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
-use crate::source::{self, BoxMap, Cuts};
+use crate::source::{self, BoxMap, Cuts, Source};
 use crate::types::{Constraints, LineInfo, PlacedBox, RichText, TextStyle, WrapStyle};
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
 use mara_types::{Rect, SharedStr, Size};
@@ -277,8 +277,18 @@ impl TextSystem {
 
     fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
         self.shaped_count += 1;
-        let (mut source, mut boxes) = source::prepare(text);
         let extended = style.options.is_some() || !text.spans.is_empty();
+        let (mut source, mut boxes) = if !extended && text.boxes.is_empty() {
+            (
+                Source {
+                    text: text.text.as_str().to_owned(),
+                    ..Source::default()
+                },
+                Default::default(),
+            )
+        } else {
+            source::prepare(text)
+        };
         if extended {
             crate::casing::apply(&mut source, &mut boxes, style);
         }
@@ -431,6 +441,16 @@ impl TextSystem {
         let scale = a.scale;
         let paint = if a.hidden || a.empty {
             PaintList::default()
+        } else if a.style.options.is_none() && a.input.spans.is_empty() {
+            PaintList::collect::<false>(
+                &a.layout,
+                a.visible,
+                &a.input.text,
+                &mut self.registry,
+                None,
+                &mut self.outlines,
+                false,
+            )
         } else {
             let base = a.style.options.as_deref();
             let decorated = base.is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
@@ -459,7 +479,7 @@ impl TextSystem {
                         .as_ref()
                         .is_some_and(|o| o.baseline.is_some())
                 });
-            PaintList::collect(
+            PaintList::collect::<true>(
                 &a.layout,
                 a.visible,
                 &a.input.text,
@@ -538,7 +558,8 @@ impl TextSystem {
         TextLayout(Repr::One(Arc::new(LayoutData {
             layout: a.layout,
             text: a.input.text.clone(),
-            input: a.input.clone(),
+            input: (!a.input.spans.is_empty() || !a.input.boxes.is_empty())
+                .then(|| a.input.clone()),
             style: a.style.clone(),
             boxes_map: a.boxes,
             cuts: a.cuts,

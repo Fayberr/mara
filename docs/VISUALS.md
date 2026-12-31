@@ -23,14 +23,14 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Sizes from tiny to huge | works | `text-size-range`, `text-sizes`; 5 to 96 px |
 | Weights from thin to black | works | `text-weights` |
 | Italic, real and slanted | works | `text-italic`, `crates/mara-visuals/tests/fonts.rs::italic_takes_the_real_italic_face_when_the_app_brings_one`; a made-up slant is less steep than the browser's |
-| Condensed and wide letters (`font-stretch`) | works | `crates/mara-visuals/tests/fonts.rs::condensed_and_normal_faces_match_by_width_when_available`; requires matching faces or a width axis |
+| Condensed and wide letters (`font-stretch`) | works | `crates/mara-visuals/tests/fonts.rs::condensed_and_normal_faces_match_by_width_when_available`. The test uses a condensed face. |
 | Several styles in one paragraph | works | `text-mixed-styles` |
 | Color per word | works | `text-word-colors` |
 | Tint behind words | works | `text-tint`; corners always round by 3 px |
 | Underline and strikethrough | works | `text-decorations`; 1 to 2 px from the browser's placement |
-| Underline with own color, thickness, distance | works | `text-decoration-patterns`; each line has its own metrics and color |
-| Wavy, dotted, dashed, double underline | works | `text-decoration-patterns`, `text-decoration-patterns-125`; includes wavy strike, with different pattern periods from Chromium |
-| Line above text | works | `text-decoration-patterns`; dashed overline on a span |
+| Underline with own color, thickness, distance | works | `text-decoration-patterns`. Each line has its own metrics and color |
+| Wavy, dotted, dashed, double underline | works | `text-decoration-patterns`, `text-decoration-patterns-125`. Includes wavy strike, with different pattern periods from Chromium |
+| Line above text | works | `text-decoration-patterns`. Dashed overline on a span |
 | Text filled with a gradient | works | `text-fill-gradient`, `text-fill-word`, `text-fill-inherited`, `text-fill-emoji-underline`; letters keep colored subpixel edges, the browser turns them gray; a filled part that wraps gets one gradient over both lines, the browser cuts one gradient across them; emoji keep their colors, the browser fills them too |
 | Text filled with a picture or moving content | works | `text-fill-picture`, `crates/mara-ui/tests/text_paint.rs::a_new_fill_or_a_live_picture_repaints_without_layout`; a live picture through `text_fill_rx`, not a playing video |
 | Outlined text, with and without fill | works | `text-stroke`, `text-stroke-behind`, `text-stroke-only`, `text-paint-scaled`, `text-paint-turned`; corners are round, pointed in the browser; underline and strikethrough are not outlined |
@@ -42,7 +42,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Tabs with a set width | works | `text-paragraph-spacing` and `tab_stops_align_carets_and_selections_after_different_prefixes` |
 | Left, center, right aligned | works | `text-align`; at scale 1.25 some lines sit 1 px off |
 | Justified text | works | `text-justify` |
-| First line indent and hanging indent | works | `text-paragraph-spacing`; both indent from the reading-side edge |
+| First line indent and hanging indent | works | `text-paragraph-spacing`. Both indent from the reading-side edge |
 | Wrapping, balanced and pretty wrapping | works | `text-balance-pretty`, `text-wrap` |
 | Very long words break | works | `text-long-word`; addresses break after slashes, unlike the browser |
 | Choose where lines may break, soft hyphen | missing | only wrap on or off |
@@ -50,8 +50,8 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Keep spaces and line breaks as typed | works | `text-keep-spaces` |
 | One line cut with an ellipsis | works | `text-ellipsis-line` |
 | Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
-| Superscript and subscript | works | `text-baseline-positions`; positions differ by up to two physical pixels in the cases |
-| Capitals, small capitals, case change | works | `text-display-case`, `fonts-typography-controls`, and `native_small_capitals_keep_the_font_size_when_available`; source bytes are preserved |
+| Superscript and subscript | works | `text-baseline-positions`. Positions differ by up to two physical pixels in the cases |
+| Capitals, small capitals, case change | works | `text-display-case`, `fonts-typography-controls`, and `native_small_capitals_keep_the_font_size_when_available`. Source bytes are preserved |
 | Big first letter over several lines | missing | needs text around a shape |
 | Text flowing around a picture or shape | missing | no call |
 | Text in columns | missing | no call |
@@ -68,9 +68,9 @@ Cases: `crates/mara-visuals/src/cases/text.rs` and `text_paint.rs`
 | Marked search hits inside text | works | `text-search-hits` |
 | List markers and numbers | works | `text-lists`; the program builds them |
 | Emphasis dots beside letters | missing | no call |
-| Underline that skips the tails of letters | works | `text-decoration-patterns`; skips ink by default, with a switch to draw through it |
+| Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
 | No blank space above and below text (`text-box-trim`) | missing | no call |
-| Raise or lower text in a line | works | `text-baseline-positions`; logical pixels relative to the baseline |
+| Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
 | Letters grown to fill the line | missing | no call |
 | Punctuation hanging past the edge, spacing between scripts | missing | no call |
 | Own ending for cut text, fade, cut by height | missing | only the ellipsis |
@@ -86,15 +86,15 @@ Cases: `crates/mara-visuals/src/cases/fonts.rs`
 | --- | --- | --- |
 | Own font files | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
 | Variable fonts: weight | works | `fonts-variable-weight`; weight 100 a little darker than the browser |
-| Variable fonts: any axis | works | `fonts-typography-controls`; tested with `wght` and `opsz` |
-| Font features: ligatures, alternates, fractions | works | `fonts-typography-controls` exercises fractions and kerning switches; arbitrary OpenType tags use the same setting |
+| Variable fonts: any axis | works | `fonts-typography-controls`. Checked with `wght` and `opsz` |
+| Font features: ligatures, alternates, fractions | works | `fonts-typography-controls` exercises fractions and kerning switches. Arbitrary OpenType tags use the same setting |
 | Equal width digits | works | `crates/mara-visuals/tests/fonts.rs::equal_width_digits_line_up_in_a_column`; the test skips where the font Lato is not installed |
 | Fallback for missing letters | works | `fonts-fallback`, `crates/mara-visuals/tests/fonts.rs::letters_the_named_font_lacks_come_from_another_font` |
 | Color fonts | works | `text-emoji`, `crates/mara-visuals/tests/fonts.rs::a_color_bitmap_font_keeps_its_own_colors`; two of the color font formats tried |
 | Icon fonts | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
 | Smooth text on any scale (1.25, 1.5, 2) | works | `fonts-scale-125`, `fonts-scale-150`, `fonts-scale-200`; at 1.25 some lines sit 1 px lower |
 | Color palettes of color fonts, emoji as plain text | missing | no call |
-| Kerning and optical size on or off | works | `fonts-typography-controls`; `kern` as a feature, optical sizing as a switch or explicit `opsz` |
+| Kerning and optical size on or off | works | `fonts-typography-controls`. `kern` as a feature, optical sizing as a switch or explicit `opsz` |
 | Match a fallback font in size | missing | no call |
 | Bigger text by system setting | missing | not read |
 

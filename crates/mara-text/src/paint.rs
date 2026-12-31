@@ -99,7 +99,7 @@ pub(crate) struct PaintList {
 }
 
 impl PaintList {
-    pub fn collect(
+    pub fn collect<const STYLED: bool>(
         layout: &ParleyLayout,
         visible: usize,
         text: &str,
@@ -110,15 +110,19 @@ impl PaintList {
     ) -> Self {
         let mut list = Self::default();
         for line in layout.lines().take(visible) {
-            let m = line.metrics();
             let line_range = line.text_range();
-            // Where the line's ink can be, without the whitespace hanging off its end.
-            let left = m.offset + m.inline_min_coord;
-            let hanging = m.hanging_advance;
-            let (left, right) = if layout.is_rtl() {
-                (left + hanging, left + m.advance)
+            let (left, right) = if STYLED {
+                let m = line.metrics();
+                // Where the line's ink can be, without the whitespace hanging off its end.
+                let left = m.offset + m.inline_min_coord;
+                let hanging = m.hanging_advance;
+                if layout.is_rtl() {
+                    (left + hanging, left + m.advance)
+                } else {
+                    (left, left + m.advance - hanging)
+                }
             } else {
-                (left, left + m.advance - hanging)
+                (0.0, 0.0)
             };
             let first_decoration = list.decorations.len();
             let first_run = list.runs.len();
@@ -126,7 +130,7 @@ impl PaintList {
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(run) => {
-                        if raised {
+                        if STYLED && raised {
                             let metrics = run.run().font_metrics();
                             let overhang = run.run().font_size() * 0.25 + 2.0;
                             let region = Rect::new(
@@ -138,7 +142,9 @@ impl PaintList {
                             .outset(overhang);
                             list.shifted_bounds = list.shifted_bounds.union(region);
                         }
-                        list.tint(&run, left, right, first_tint);
+                        if STYLED {
+                            list.tint(&run, left, right, first_tint);
+                        }
                         list.push_run(&run, text, &line_range, fonts);
                     }
                     PositionedLayoutItem::InlineBox(b) => {
@@ -147,7 +153,7 @@ impl PaintList {
                     }
                 }
             }
-            if let Some(source) = &decoration {
+            if STYLED && let Some(source) = &decoration {
                 source.line(&line, left, right, &mut list.decorations);
                 for d in &mut list.decorations[first_decoration..] {
                     if d.skips_ink() {

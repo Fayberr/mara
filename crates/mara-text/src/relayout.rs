@@ -50,7 +50,14 @@ impl TextSystem {
                     && data.fonts == self.fonts
                     && data.scale == scale
                     && data.style.same_shaping(style)
-                    && same_shaped_text(&data.input, text)
+                    && data.text == text.text
+                    && data.input.as_ref().map_or_else(
+                        || {
+                            text.boxes.is_empty()
+                                && !text.spans.iter().any(|s| s.style.has_shaping())
+                        },
+                        |input| same_shaped_text(input, text),
+                    )
                     && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
                         || (!crate::casing::requested(text, style)
                             && data.boxes_map.tabs.is_empty()
@@ -69,7 +76,13 @@ impl TextSystem {
             }
             _ => return self.layout(text, style, c),
         };
-        if data.style == *style && data.input == *text && data.holds_at(style, max_width) {
+        if data.style == *style
+            && data.input.as_ref().map_or_else(
+                || text.spans.is_empty() && text.boxes.is_empty(),
+                |input| input == text,
+            )
+            && data.holds_at(style, max_width)
+        {
             return TextLayout(Repr::One(data));
         }
         let part = Part::default();
