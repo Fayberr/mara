@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 264, missing 34, not tested 8, together 306.**
+**Works 266, missing 32, not tested 8, together 306.**
 
 ## Text
 
@@ -152,7 +152,7 @@ Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 | Children and lines meet borders without a gap at fractional scales | works | `borders-meet-light`, `borders-meet-dark`, `crates/mara-ui/tests/border_snap.rs::a_child_meets_its_parents_border_at_every_position`; widths are whole device pixels, rounded down, as in Chromium |
 | See-through border over a background | works | `borders-see-through` |
 | Lines between rows and columns | works | `layout-gap-lines-grid`, `layout-gap-lines-grid-125`, `layout-gap-lines-flow`, `layout-gap-lines-flow-125`, `layout-gap-lines-styles`, `layout-gap-lines-styles-125`, `layout-gap-lines-masonry`, `crates/mara-ui/tests/gap_lines.rs::a_line_is_in_the_middle_between_the_margins_of_two_items`; beside an item with margins the line is in the middle of the gap, where Chromium puts it next to the later item; no curves or pictures as lines |
-| Border with a caption in a gap | missing | no call |
+| Border with a caption in a gap | works | `borders-caption`, `borders-caption-125`, `crates/mara-ui/tests/box_parts.rs::a_caption_stands_on_the_line_and_the_content_begins_below_it`; with every border style; a box with a caption should not itself scroll or cut off, or the caption is cut too |
 | Moving dashes on a border | works | `borders-moved-dashes`, `crates/mara-ui/tests/edges.rs::dashes_run_around_the_box_and_come_back`; also for the outline |
 
 ## Shadows and glows
@@ -205,7 +205,7 @@ Cases: `crates/mara-visuals/src/cases/clipping.rs` and `masks.rs`
 | Fade out edges with a gradient mask | works | `clipping-fade-mask` |
 | Picture as a mask | works | `clipping-picture-mask` |
 | Brightness as a mask, several masks | works | `masks-brightness`, `masks-brightness-125`, `masks-combined`, `masks-combined-125`, `crates/mara-ui/tests/masks.rs::brightness_and_alpha_agree_where_they_mean_the_same`; `BgLayer::by_brightness`, and a list of layers, which `BgLayer::blend` can also intersect, subtract or exclude; round corners keep their edge, the browser cuts it twice and thins it |
-| Content cut to text | missing | gradients and pictures can fill letters (`text_fill`); elements and video cannot be cut to them |
+| Content cut to text | works | `masks-cut-to-text`, `masks-cut-to-text-125`, `crates/mara-ui/tests/box_parts.rs::a_box_shows_only_where_its_shape_is_and_takes_clicks_everywhere`, `crates/mara-ui/tests/box_parts.rs::pictures_and_videos_are_cut_as_well`; to any other element as well; clicks still go to the whole box |
 | Mask with own size, place and repeat | works | `masks-tiles`, `masks-tiles-125`, `crates/mara-ui/tests/masks.rs::a_mask_ends_at_the_box_and_turns_and_scrolls_with_it`; as backgrounds, and nothing shows outside the box |
 | Cut a little outside the box | works | `clipping-outside`, `crates/mara-ui/tests/clip.rs::negative_inset_clips_outside_box_and_hits_overflowing_child`; negative insets and out-of-box coordinates expand the clip |
 

@@ -2904,6 +2904,93 @@ Use `filter(Filter::Sepia(amount))` to recolor the element and its contents, or 
 
 `filter(Filter::Matrix(RgbaMatrix::new(rows)))` mixes the channels freely, as SVG `feColorMatrix` does in sRGB: each row holds the shares of red, green, blue and alpha and an offset, for colors that are not multiplied by alpha. It works on `backdrop_filter` too and has transitions.
 
+### Lines in gaps, captions and corner shapes
+
+```rust
+//! A ticket with a caption in its border, lines between its facts and scooped corners.
+
+use mara::prelude::*;
+
+const LINE: Color = Color::rgb8(0x94, 0xa3, 0xb8);
+
+fn fact(name: &'static str, value: &'static str) -> Element {
+    column()
+        .grow(1.0)
+        .child(text(name).font_size(12.0).color(Color::hex(0x475569)))
+        .child(text(value).bold())
+}
+
+pub fn view(cx: Scope) -> Element {
+    let price_first = cx.signal(false);
+    let facts = row()
+        .gap(24.0)
+        // In the middle of the gaps, and never at the edges.
+        .gap_lines(GapLine::new(1.0, LINE).style(BorderStyle::Dashed))
+        .child(fact("From", "Pier 4"))
+        .child(fact("Departs", "09:40"))
+        // Only the picture changes: Tab and screen readers still find it last.
+        .child(fact("Price", "12 EUR").order_rx(move || if price_first.get() { -1 } else { 0 }));
+    let ticket = column()
+        .role(Role::Group)
+        .aria_label("Ferry")
+        .padding(16.0)
+        .border(1.0, LINE)
+        .radius(12.0)
+        .corner_shape(CornerShape::Scoop)
+        .bg(Color::WHITE)
+        // The padding keeps the line away from the letters.
+        .border_caption(Align::Center, text("Ferry").padding((0.0, 8.0)).bold())
+        .child(facts);
+    let waves = stack()
+        .height(64.0)
+        .child(
+            column()
+                .child(row().grow(1.0).bg(Color::hex(0x38bdf8)))
+                .child(row().grow(1.0).bg(Color::hex(0x1d4ed8))),
+        )
+        // Everything in the box shows only inside these letters.
+        .cut_to(
+            text("ISLAND")
+                .font_size(56.0)
+                .line_height(1.0)
+                .text_align(TextAlign::Center)
+                .bold(),
+        );
+    column()
+        .full()
+        .padding(16.0)
+        .gap(16.0)
+        .bg(Color::hex(0xf1f5f9))
+        .child(waves)
+        .child(ticket)
+        .child(
+            row()
+                .align_self(Align::Start)
+                .padding((6.0, 14.0))
+                .radius(8.0)
+                .corner_shape(CornerShape::Cut)
+                .bg(Color::hex(0x1e293b))
+                .color(Color::WHITE)
+                .role(Role::Button)
+                .focusable(true)
+                .on_click(move || price_first.update(|first| *first = !*first))
+                .child("Move the price"),
+        )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Ticket").size(380.0, 260.0), view)
+        .run()
+}
+```
+
+- `gap_lines` draws a line in the middle of every gap of a row, column, wrapped row, grid or masonry, `row_lines` and `column_lines` only one kind of them. They take `(width, color)` or a `GapLine` with a `BorderStyle`, need no room of their own and lie behind the children. An item of a grid that covers several columns or rows has no line through it.
+- `border_caption(align, element)` stands in the upper border, at the start, center or end of the content, and the border has a gap there, whatever is behind the box. What is in the box begins below the caption. If the content should scroll, put a scrolling element inside.
+- `corner_shape` says how a corner looks within its `radius`: `Cut`, `Scoop`, `Notch`, `Squircle` or `Superellipse(k)`, where 1 is round, 0 a straight cut and -1 a scoop. `[top left, top right, bottom right, bottom left]` gives each corner its own. Border, outline, shadow, clipping and clicks follow.
+- `cut_to(element)` shows a box with everything in it only where that element is painted. It works with text, paths and canvases, and what is in the box can move, be a picture or play a video. For letters filled with one color, gradient or picture, `text_fill` is lighter.
+- `order` is described with the grids above.
+
 ### Cutting, adding and masks
 
 - **Between elements:** `blend(BlendMode::Erase)` takes an element out of what is below it, `Keep` leaves only what it covers, `In` and `Out` show the element only where something or nothing was below, `Atop` keeps it on what is there, `Xor` removes the overlap, and `PlusLighter` adds both as two lights do. Put the parts into an element with `isolate(true)`: otherwise they also cut what lies behind, down to the window itself. `In`, `Out` and `Keep` clear the whole group, also where the element is empty, out of view or has an opacity of 0.

@@ -4,7 +4,23 @@ use mara_ui::prelude::*;
 const DASH: &str = "CSS leaves dot shape, spacing and dashes around curves to the renderer (Chromium draws thick dots square, Mara round); straight dashed sides, widths, colors and curves match";
 const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
 
+const CAPTIONS: &str = r#"
+<style>
+  fieldset { margin:0; min-width:0; box-sizing:border-box; background:#ebeff2; padding:8px 12px; width:100px; font-size:12px; line-height:16px }
+  legend div { text-align:start } legend { padding:0 5px; box-sizing:border-box } .p { height:14px; background:#9aa5b1 }
+</style>
+<div style="margin:8px;display:grid;grid-template-columns:100px 100px;gap:10px;align-items:start">
+  <fieldset style="border:1px solid #475569;border-radius:8px"><legend style="width:40px">Start</legend><div class="p"></div></fieldset>
+  <fieldset style="border:3px solid #b74546;border-radius:10px"><legend align="center" style="width:32px"><div>Mid</div></legend><div class="p"></div></fieldset>
+  <fieldset style="border:4px double #2f6091"><legend align="right" style="width:32px"><div>End</div></legend><div class="p"></div></fieldset>
+  <fieldset dir="rtl" style="border:2px dashed #55834d"><legend style="width:40px">Start</legend><div class="p"></div></fieldset>
+  <fieldset style="border:solid #475569;border-width:14px 2px 2px"><legend style="padding:0;height:6px;width:30px;background:#b74546"></legend><div class="p"></div></fieldset>
+</div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("borders-caption", captions, CAPTIONS).size(226, 170).text(),
+    case("borders-caption-125", captions, CAPTIONS).size(226, 170).scale(1.25).text(),
     case(
         "borders-meet-light",
         lines_light,
@@ -424,5 +440,55 @@ fn lines_dark(_: Scope) -> Element {
                 .bg(fill)
                 .border_left(3.0, ink)
                 .border_bottom(1.0, second),
+        )
+}
+
+fn captions(_: Scope) -> Element {
+    let ink = Color::hex(0x475569);
+    let area = |align: Align, caption: &'static str| {
+        let width = if caption == "Start" { 40.0 } else { 32.0 };
+        column()
+            .width(100.0)
+            .padding((8.0, 12.0))
+            .bg(Color::hex(0xebeff2))
+            .font_size(12.0)
+            .line_height(LineHeight::Px(16.0))
+            .border_caption(align, text(caption).padding((0.0, 5.0)).width(width))
+            .child(row().height(14.0).bg(Color::hex(0x9aa5b1)))
+    };
+    grid()
+        .margin(8.0)
+        .grid_columns([100.0, 100.0])
+        .gap(10.0)
+        .align(Align::Start)
+        .child(area(Align::Start, "Start").border(1.0, ink).radius(8.0))
+        .child(
+            area(Align::Center, "Mid")
+                .border(3.0, Color::hex(0xb74546))
+                .radius(10.0),
+        )
+        .child(
+            area(Align::End, "End")
+                .border(4.0, Color::hex(0x2f6091))
+                .border_style(BorderStyle::Double),
+        )
+        .child(
+            area(Align::Start, "Start")
+                .direction(Direction::RightToLeft)
+                .border(2.0, Color::hex(0x55834d))
+                .border_style(BorderStyle::Dashed),
+        )
+        .child(
+            column()
+                .width(100.0)
+                .padding((8.0, 12.0))
+                .bg(Color::hex(0xebeff2))
+                .border(2.0, ink)
+                .border_top(14.0, ink)
+                .border_caption(
+                    Align::Start,
+                    row().width(30.0).height(6.0).bg(Color::hex(0xb74546)),
+                )
+                .child(row().height(14.0).bg(Color::hex(0x9aa5b1))),
         )
 }

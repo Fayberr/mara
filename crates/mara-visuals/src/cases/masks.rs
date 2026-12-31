@@ -67,7 +67,32 @@ fn combined(_: Scope) -> Element {
         )
 }
 
+const CUT_TO_TEXT: &str = r##"
+<svg width="0" height="0" style="position:absolute"><mask id="t" maskUnits="userSpaceOnUse" x="0" y="0" width="220" height="72"><text x="0" y="62" font-family="Inter" font-weight="800" font-size="72" fill="white">Ocean</text></mask></svg>
+<div style="margin:8px;display:flex;flex-direction:column;gap:8px">
+  <div style="width:220px;height:72px;mask:url(#t);background:#2f6091;overflow:hidden">
+    <div style="width:110px;height:36px;background:#b74546"></div><div style="width:160px;height:20px;border-radius:0 10px 10px 0;background:#facc15"></div>
+  </div>
+  <div style="width:110px;height:36px;background:#9aa5b1"><div style="width:220px;height:72px;mask:url(#t);background:linear-gradient(90deg,#22d3ee,#a855f7);transform:scale(.5);transform-origin:0 0"></div></div>
+</div>
+"##;
+
+/// The base line on a whole pixel at 1.25, as text has it anywhere else.
+const CUT_TO_TEXT_125: &str = r##"
+<svg width="0" height="0" style="position:absolute"><mask id="t" maskUnits="userSpaceOnUse" x="0" y="0" width="220" height="72"><text x="0" y="61.6" font-family="Inter" font-weight="800" font-size="72" fill="white">Ocean</text></mask></svg>
+<div style="margin:8px;display:flex;flex-direction:column;gap:8px">
+  <div style="width:220px;height:72px;mask:url(#t);background:#2f6091;overflow:hidden">
+    <div style="width:110px;height:36px;background:#b74546"></div><div style="width:160px;height:20px;border-radius:0 10px 10px 0;background:#facc15"></div>
+  </div>
+  <div style="width:110px;height:36px;background:#9aa5b1"><div style="width:220px;height:72px;mask:url(#t);background:linear-gradient(90deg,#22d3ee,#a855f7);transform:scale(.5);transform-origin:0 0"></div></div>
+</div>
+"##;
+
 pub const CASES: &[Case] = &[
+    case("masks-cut-to-text", cut_to_text, CUT_TO_TEXT).text(),
+    case("masks-cut-to-text-125", cut_to_text, CUT_TO_TEXT_125)
+        .scale(1.25)
+        .text(),
     case("masks-combined", combined, COMBINED).size(240, 72),
     case("masks-combined-125", combined, COMBINED)
         .size(240, 72)
@@ -234,5 +259,49 @@ fn brightness(_: Scope) -> Element {
             at(168.0, 72.0)
                 .mask(ramp(90.0, [Color::WHITE, Color::hex(0x333333)]).by_brightness())
                 .child(row().width(48.0).height(56.0).bg(Color::hex(0xf97316))),
+        )
+}
+
+/// Elements inside the letters of a text.
+fn cut_to_text(_: Scope) -> Element {
+    let area = || column().width(220.0).height(72.0).shrink(0.0);
+    let word = || {
+        text("Ocean")
+            .font_size(72.0)
+            .font_weight(800)
+            .line_height(1.0)
+    };
+    let bar = |width: f32, height: f32, color| {
+        row()
+            .width(width)
+            .height(height)
+            .shrink(0.0)
+            .bg(Color::hex(color))
+    };
+    column()
+        .margin(8.0)
+        .gap(8.0)
+        .child(
+            area()
+                .bg(Color::hex(0x2f6091))
+                .child(bar(110.0, 36.0, 0xb74546))
+                .child(bar(160.0, 20.0, 0xfacc15).radius(Corners::new(0.0, 10.0, 10.0, 0.0)))
+                .cut_to(word()),
+        )
+        .child(
+            row()
+                .width(110.0)
+                .height(36.0)
+                .bg(Color::hex(0x9aa5b1))
+                .child(
+                    area()
+                        .bg(linear_gradient(
+                            90.0,
+                            [Color::hex(0x22d3ee), Color::hex(0xa855f7)],
+                        ))
+                        .scale(0.5)
+                        .transform_origin(0.0, 0.0)
+                        .cut_to(word()),
+                ),
         )
 }

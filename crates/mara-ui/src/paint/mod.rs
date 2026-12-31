@@ -467,6 +467,8 @@ impl Walker<'_> {
     ) -> Option<Rect> {
         let s = self.scale;
         let suppress_chrome = place.covered_by_text.is_some() && self.has_text_descendant(id);
+        let notch = self.tree.notch(id);
+        let cut_to = self.tree.parts.mask(id);
         let system = &mut *self.text;
         let Some(node) = self.tree.nodes.get_mut(id) else {
             return Some(Rect::ZERO);
@@ -553,6 +555,10 @@ impl Walker<'_> {
             place.covered_by_text.is_some(),
             suppress_chrome,
         );
+        let geometry = match notch {
+            Some(notch) => geometry.notched(unscrolled, notch),
+            None => geometry,
+        };
 
         if let Some(ink) = &mut self.ink {
             let mut area = popup::shadowed(rect, &node.computed.paint.shadows.0);
@@ -627,7 +633,7 @@ impl Walker<'_> {
         // Then it matters to its whole group, also where it draws nothing or is out of view.
         let clears = blend.clears_outside();
         let masked = style.mask_layers().is_some();
-        let layered = needs_layer(style, has_backdrop) || projection.is_some();
+        let layered = needs_layer(style, has_backdrop) || projection.is_some() || cut_to.is_some();
         let has_own_clip = own_clip.is_some();
         let matrix = physical_affine(place.affine, s, !place.moving);
         let (own_dev_clip, own_clip_dev_bounds, own_clip_logical) = match &own_clip {
@@ -751,6 +757,7 @@ impl Walker<'_> {
             && layer.filters.is_empty()
             && layer.mask.is_none()
             && !masked
+            && cut_to.is_none()
             && !has_own_clip
             && layer.backdrop.is_some()
         {
@@ -1003,6 +1010,9 @@ impl Walker<'_> {
             if is_table && self.tree.tables.paints_backwards(id) {
                 children.reverse();
             }
+            if let Some(shape) = cut_to {
+                children.retain(|&child| child != shape);
+            }
             let mut inside = place;
             inside.origin = unscrolled.origin();
             // Cutting off and scrolling is what makes a scroll container.
@@ -1190,6 +1200,16 @@ impl Walker<'_> {
             }
             if masked {
                 self.mask(id, at, geometry, place);
+            }
+            if let Some(shape) = cut_to
+                && masks::keep(at, &mut self.ops)
+            {
+                let mut inside = place;
+                inside.origin = unscrolled.origin();
+                self.drawn.push(Rect::ZERO);
+                self.context(&[shape], inside);
+                self.drawn.pop();
+                self.ops.push(Op::PopLayer);
             }
             self.ops.push(Op::PopLayer);
             if clears {

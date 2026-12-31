@@ -6,7 +6,7 @@ use super::geom::{snap_rect, snap_width, snap_widths};
 use super::rim::Rim;
 use super::text::TextPaint;
 use super::tiles::Areas;
-use crate::layout::fit_image;
+use crate::layout::{Notch, fit_image};
 use crate::leaf::{LeafCx, LeafState};
 use crate::style::{Background, BorderStyle};
 use crate::text::TextSystem;
@@ -35,6 +35,8 @@ pub(crate) struct Geometry {
     /// True when an inline text pill's own background, shadows and border are
     /// omitted so the ancestor text selection reads as one seamless rectangle.
     pub suppress_chrome: bool,
+    /// Where the upper border has a gap for a caption: from and to, in physical pixels.
+    pub gap: Option<(f32, f32)>,
 }
 
 impl Geometry {
@@ -64,7 +66,19 @@ impl Geometry {
             selection_surface,
             covered_by_text,
             suppress_chrome,
+            gap: None,
         }
+    }
+
+    /// Makes room for a caption in the upper border of a box at `unscrolled`.
+    pub fn notched(mut self, unscrolled: Rect, notch: Notch) -> Self {
+        let s = self.scale;
+        let top = ((unscrolled.y + notch.lower) * s).round();
+        self.rect.height = (self.rect.bottom() - top).max(0.0);
+        self.rect.y = top;
+        let at = |x: f32| ((unscrolled.x + x) * s).round();
+        self.gap = Some((at(notch.from), at(notch.to)));
+        self
     }
 }
 
@@ -231,7 +245,8 @@ pub(crate) fn build(
     let border = geometry.border;
     let border_fill = style.border_fill();
     // An opaque solid rim hides whatever stops at its middle.
-    let rimmed = border_fill.is_none()
+    let rimmed = geometry.gap.is_none()
+        && border_fill.is_none()
         && style.frame().is_none()
         && style.border_style == BorderStyle::Solid
         && [border.top, border.right, border.bottom, border.left]
@@ -381,6 +396,7 @@ pub(crate) fn build(
         && !rect.is_empty()
         && (border_fill.is_some() || colors.iter().any(|c| c.a > 0.0))
     {
+        let from = ops.len();
         Rim {
             outer: oval.unwrap_or(Contour {
                 rect,
@@ -402,6 +418,9 @@ pub(crate) fn build(
             dash_offset: style.dash_offset(),
         }
         .draw(&mut ops);
+        if let Some((left, right)) = geometry.gap {
+            super::rim::leave_gap(rect, (left, right, border.top), from, &mut ops);
+        }
     }
 
     let content = geometry.content;

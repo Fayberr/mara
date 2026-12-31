@@ -23,11 +23,13 @@ use taffy::{RequestedAxis, SizingMode};
 mod tests;
 
 mod cache;
+mod caption;
 mod fit;
 mod gaps;
 mod order;
 mod sized;
 use cache::uses_parent_size;
+pub(crate) use caption::{Notch, Part, Parts};
 pub(crate) use fit::Fits;
 pub(crate) use gaps::Gaps;
 pub(crate) use order::Ordered;
@@ -152,6 +154,44 @@ impl LayoutTree<'_> {
             && matches!(self.tree.nodes[key].kind, NodeKind::Video(_))
         {
             self.place_filling(key, output.size, inputs.parent_size.width);
+        }
+        output
+    }
+
+    /// The layout of one node, whatever kind of box it is.
+    fn compute_own(&mut self, id: taffy::NodeId, mut inputs: LayoutInput) -> LayoutOutput {
+        let tree = self;
+        let node = tree.node(id);
+        if matches!(node.kind, NodeKind::VirtualList(_)) {
+            return tree.virtual_list(id, inputs);
+        }
+        match node.kind {
+            NodeKind::Box(BoxLayout::ByWidth | BoxLayout::BySize) => {
+                tree.hold_container(id, &mut inputs);
+            }
+            NodeKind::Box(BoxLayout::Table) if node.computed.layout.display != Display::None => {
+                return tree.cell_table(id, inputs);
+            }
+            _ => {}
+        }
+        let node = tree.node(id);
+        let display = node.computed.layout.display;
+        // Text is a leaf even with inline elements inside: it places them, and so
+        // does a leaf that holds elements.
+        let leaf = node.layout_children.is_empty()
+            || matches!(
+                node.kind,
+                NodeKind::Text(_) | NodeKind::Leaf(_) | NodeKind::Video(_)
+            );
+        let mut output = match (display, leaf) {
+            (Display::None, _) => compute_hidden_layout(tree, id),
+            (Display::Flex, false) => compute_flexbox_layout(tree, id, inputs),
+            (Display::Grid, false) => compute_grid_layout(tree, id, inputs),
+            (Display::GridLanes, false) => compute_grid_lanes_layout(tree, id, inputs),
+            _ => tree.leaf(id, inputs),
+        };
+        if inputs.run_mode == RunMode::PerformLayout {
+            compute_oof_layout(tree, id, &mut output);
         }
         output
     }
@@ -560,44 +600,13 @@ impl LayoutPartialTree for LayoutTree<'_> {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, id);
         }
-        compute_cached_layout(self, id, inputs, |tree, id, mut inputs| {
+        compute_cached_layout(self, id, inputs, |tree, id, inputs| {
             #[cfg(test)]
             tests::MISSES.set(tests::MISSES.get() + 1);
-            let node = tree.node(id);
-            if matches!(node.kind, NodeKind::VirtualList(_)) {
-                return tree.virtual_list(id, inputs);
+            match tree.tree.parts.caption(NodeId::from_taffy(id)) {
+                Some(caption) => tree.captioned(id, inputs, caption),
+                None => tree.compute_own(id, inputs),
             }
-            match node.kind {
-                NodeKind::Box(BoxLayout::ByWidth | BoxLayout::BySize) => {
-                    tree.hold_container(id, &mut inputs);
-                }
-                NodeKind::Box(BoxLayout::Table)
-                    if node.computed.layout.display != Display::None =>
-                {
-                    return tree.cell_table(id, inputs);
-                }
-                _ => {}
-            }
-            let node = tree.node(id);
-            let display = node.computed.layout.display;
-            // Text is a leaf even with inline elements inside: it places them, and so
-            // does a leaf that holds elements.
-            let leaf = node.layout_children.is_empty()
-                || matches!(
-                    node.kind,
-                    NodeKind::Text(_) | NodeKind::Leaf(_) | NodeKind::Video(_)
-                );
-            let mut output = match (display, leaf) {
-                (Display::None, _) => compute_hidden_layout(tree, id),
-                (Display::Flex, false) => compute_flexbox_layout(tree, id, inputs),
-                (Display::Grid, false) => compute_grid_layout(tree, id, inputs),
-                (Display::GridLanes, false) => compute_grid_lanes_layout(tree, id, inputs),
-                _ => tree.leaf(id, inputs),
-            };
-            if inputs.run_mode == RunMode::PerformLayout {
-                compute_oof_layout(tree, id, &mut output);
-            }
-            output
         })
     }
 }

@@ -41,6 +41,7 @@ impl Tree {
             sized: Default::default(),
             ordered: Default::default(),
             gaps: Default::default(),
+            parts: Default::default(),
             tables: Default::default(),
             containers: Default::default(),
             containers_stale: false,
@@ -136,6 +137,7 @@ impl Tree {
             bounds,
             tooltip,
             scroll_handle,
+            part,
         } = element;
 
         let mut canvas: Option<DrawFn> = None;
@@ -197,6 +199,9 @@ impl Tree {
             _ => None,
         };
         let id = self.insert(Some(parent), scope, kind);
+        if let Some(part) = part {
+            self.parts.note(parent, id, part);
+        }
         #[cfg(feature = "native-view")]
         if let Some(view) = native {
             self.leaf.native.insert(id, view);
@@ -543,6 +548,7 @@ impl Tree {
             self.bounded.remove(&id);
             self.containers.remove(&id);
             self.tables.remove(id);
+            self.parts.forget(id);
             node.bounds.iter().for_each(|b| b.set(None));
             stack.extend(node.children);
         }

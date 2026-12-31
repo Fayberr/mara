@@ -43,8 +43,24 @@ pub(super) fn build(layers: &[BgLayer], rect: Rect, inner: [Insets; 2], s: f32, 
 /// Ends the layer of an element that began at `at` with its masks, which `to` moves there.
 /// Its bounds are known by now.
 pub(super) fn apply(masks: &[Op], to: Affine, at: usize, ops: &mut Vec<Op>) {
-    let Some(Op::PushLayer(layer)) = ops.get_mut(at) else {
+    if !keep(at, ops) {
         return;
+    }
+    let from = ops.len();
+    ops.extend_from_slice(masks);
+    if to != Affine::IDENTITY {
+        for op in &mut ops[from..] {
+            super::ops::transform(op, to);
+        }
+    }
+    ops.push(Op::PopLayer);
+}
+
+/// Opens a layer at the end of the one that began at `at`. Of what is in that one, only what
+/// is covered by what is drawn from here on stays.
+pub(super) fn keep(at: usize, ops: &mut Vec<Op>) -> bool {
+    let Some(Op::PushLayer(layer)) = ops.get_mut(at) else {
+        return false;
     };
     let bounds = layer.bounds;
     layer.isolated = true;
@@ -59,12 +75,5 @@ pub(super) fn apply(masks: &[Op], to: Affine, at: usize, ops: &mut Vec<Op>) {
     let mut keep = Layer::new(bounds);
     keep.blend = BlendMode::Keep;
     ops.push(Op::PushLayer(keep));
-    let from = ops.len();
-    ops.extend_from_slice(masks);
-    if to != Affine::IDENTITY {
-        for op in &mut ops[from..] {
-            super::ops::transform(op, to);
-        }
-    }
-    ops.push(Op::PopLayer);
+    true
 }

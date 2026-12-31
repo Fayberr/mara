@@ -60,7 +60,7 @@ inline(impl IntoElement) -> TextRun  // .inline_align(InlineAlign::{Auto,Baselin
 image(Image) -> Element | image_rx(impl Reactive<Image>) -> Element
 path(impl Into<Arc<Path>>) -> Element | svg_path(&str) -> Element
 Element inherent (debug warning once per site on wrong kind): .fit(ImageFit) .view_box(x,y,w,h) .fill(Color) .stroke(w, Color) .reset_on(source)
-Element: .child(impl IntoElement) .children(impl IntoIterator<Item = impl IntoElement>)
+Element: .child(impl IntoElement) .children(impl IntoIterator<Item = impl IntoElement>) .border_caption(Align, impl IntoElement): in a gap of the upper border .cut_to(impl IntoElement): shows the box only where that is painted, e.g. a text
 canvas(impl FnMut(&mut Painter, Size) + 'static) -> Element
 leaf<T: 'static>(impl Leaf, impl Reactive<T>) -> Element
 show<E: IntoElement + 'static>(impl Reactive<bool>, impl Fn(Scope) -> E + 'static) -> Element

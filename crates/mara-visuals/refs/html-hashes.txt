@@ -25,6 +25,8 @@ backgrounds-layers 48fa337e2006d3c7
 backgrounds-layers-125 b1a74b6ef34fe420
 backgrounds-repeats f7a1012e5106730a
 backgrounds-repeats-125 52ae9318818165ed
+borders-caption 52bdfff1b44c789a
+borders-caption-125 b0258a9e2bd19be5
 borders-carved 0bcf74fb8e03771d
 borders-carved-125 17965c47be05c1da
 borders-dashed-corner e5a5edb2fad18697
@@ -162,6 +164,8 @@ masks-brightness 0d117d358f820001
 masks-brightness-125 808d80096514c2c4
 masks-combined 64717cfc9b3d2a7a
 masks-combined-125 3457fe02f3a1cc01
+masks-cut-to-text 733737b3cf0e7503
+masks-cut-to-text-125 4feec95841b5fbe1
 masks-tiles ff440dbba4eb8db2
 masks-tiles-125 ab374aaa6d7a14cb
 media-camera cd9f2bb457f9b7e1

@@ -2,6 +2,7 @@
 
 use crate::bounds::BoundsRef;
 use crate::events::{Event, EventKind, Handler};
+use crate::layout::Part;
 use crate::overlay::tooltip::Tooltip;
 use crate::overlay::{NodeRef, OverlayState};
 use crate::paint::Painter;
@@ -9,6 +10,7 @@ use crate::scroll::ScrollHandle;
 use crate::style::{ImageFit, StateKind, StateStyle, StyleParts, Styled};
 use crate::text::RichText;
 use crate::tree::MountCx;
+use crate::units::Align;
 use mara_reactive::{Reactive, Scope};
 use mara_scene::VideoSource;
 use mara_scene::{Image, Path, Stroke};
@@ -104,6 +106,7 @@ pub struct Element {
     pub(crate) bounds: Vec<BoundsRef>,
     pub(crate) tooltip: Option<Tooltip>,
     pub(crate) scroll_handle: Option<ScrollHandle>,
+    pub(crate) part: Option<Part>,
 }
 
 impl std::fmt::Debug for Element {
@@ -143,12 +146,66 @@ impl Element {
             bounds: Vec::new(),
             tooltip: None,
             scroll_handle: None,
+            part: None,
         }
     }
 
     /// Appends one child. `&str`, `String` and `Option` work too.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.children.push(child.into_element());
+        self
+    }
+
+    /// Puts a caption into the upper border of this box, which has a gap there. `align` says
+    /// where: at the start, the center or the end of the content. The line runs through the
+    /// middle of the caption, and the content begins below it. Padding of the caption keeps the
+    /// line away from it. It comes first for screen readers; a group is announced with
+    /// `role(Role::Group)` and an `aria_label`.
+    ///
+    /// The background begins at the line as well. Let an element inside scroll or cut off, not
+    /// this one, or the caption is cut off too. In a [`cell_table`](crate::cell_table) and in
+    /// elements without children it does nothing.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let address = column()
+    ///     .border(1.0, Color::hex(0x94a3b8))
+    ///     .radius(8.0)
+    ///     .padding(12.0)
+    ///     .border_caption(Align::Start, text("Address").padding((0.0, 6.0)))
+    ///     .child("12 Harbour Street");
+    /// ```
+    pub fn border_caption(mut self, align: Align, caption: impl IntoElement) -> Self {
+        let mut holder = crate::row().absolute().child(caption);
+        holder.part = Some(Part::Caption(align));
+        self.children.insert(0, holder);
+        self
+    }
+
+    /// Shows this box, with everything in it, only where `shape` is painted: pictures, videos
+    /// and moving content inside the letters of a text, for example. The shape lies over the
+    /// whole box within its border and takes no part in its size. Only how opaque it is counts,
+    /// not its color. Clicks still go to the box.
+    ///
+    /// To fill letters with a color, a gradient or one picture,
+    /// [`text_fill`](crate::Styled::text_fill) is lighter.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let title = stack()
+    ///     .width(300.0)
+    ///     .height(80.0)
+    ///     .child(row().bg(Color::hex(0x2563eb)))
+    ///     .cut_to(text("OCEAN").font_size(72.0).bold());
+    /// ```
+    pub fn cut_to(mut self, shape: impl IntoElement) -> Self {
+        let mut holder = crate::stack()
+            .absolute()
+            .inset(0.0)
+            .pointer_events(false)
+            .child(shape);
+        holder.part = Some(Part::Mask);
+        self.children.push(holder);
         self
     }
 

@@ -12,6 +12,9 @@ mod guide_animation;
 #[path = "../examples/guide_async.rs"]
 mod guide_async;
 #[allow(dead_code)]
+#[path = "../examples/guide_box_details.rs"]
+mod guide_box_details;
+#[allow(dead_code)]
 #[path = "../examples/guide_boxes.rs"]
 mod guide_boxes;
 #[allow(dead_code)]
@@ -402,6 +405,19 @@ fn chapter_examples_run_headless() {
     assert_eq!(top(&flow, "3"), top(&flow, "1"), "in the hole beside it");
     assert!(top(&flow, "food") < top(&flow, "sea"));
     flow.assert_idle();
+
+    let mut details = TestApp::builder()
+        .size(380.0, 260.0)
+        .build(guide_box_details::view);
+    assert!(details.diagnostics().is_empty());
+    let left = |app: &TestApp, text: &str| {
+        let node = app.find(text).expect("fact");
+        app.ui().bounds(node).expect("mounted").x
+    };
+    assert!(left(&details, "Price") > left(&details, "Departs"));
+    details.click("Move the price");
+    assert!(left(&details, "Price") < left(&details, "From"));
+    details.assert_idle();
 
     let mut styling = TestApp::builder()
         .size(480.0, 320.0)

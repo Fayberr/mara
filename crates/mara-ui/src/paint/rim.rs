@@ -227,6 +227,37 @@ impl Rim {
     }
 }
 
+/// Leaves a part of the upper border out of the operations from `from` on: from the left to the
+/// right, and how deep.
+pub(super) fn leave_gap(
+    rect: Rect,
+    (left, right, depth): (f32, f32, f32),
+    from: usize,
+    ops: &mut Vec<Op>,
+) {
+    if right <= left || ops.len() == from {
+        return;
+    }
+    let bounds = super::layers::round_out(rect);
+    let bottom = rect.y + depth;
+    let mut around = Path::new();
+    // Three sides and a slit in the fourth, as one outline.
+    around
+        .move_to(Point::new(bounds.x, bounds.y))
+        .line_to(Point::new(left, bounds.y))
+        .line_to(Point::new(left, bottom))
+        .line_to(Point::new(right, bottom))
+        .line_to(Point::new(right, bounds.y))
+        .line_to(Point::new(bounds.right(), bounds.y))
+        .line_to(Point::new(bounds.right(), bounds.bottom()))
+        .line_to(Point::new(bounds.x, bounds.bottom()))
+        .close();
+    let mut layer = Layer::new(bounds);
+    layer.clip = Some(Clip::Path(Arc::new(around), FillRule::NonZero));
+    ops.insert(from, Op::PushLayer(layer));
+    ops.push(Op::PopLayer);
+}
+
 /// How long a path of lines and cubics is, to a small fraction of a pixel.
 fn length(path: &Path) -> f32 {
     const STEPS: u32 = 24;
