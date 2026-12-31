@@ -2,7 +2,7 @@ use crate::pixel::{Pixel, byte, mul255, scale};
 use crate::shape::Round;
 use crate::storage::{Cache, View, bounds, point};
 use mara_scene::{Glass, Shape};
-use mara_types::{Affine, IntRect, Point};
+use mara_types::{Affine, IntRect, Point, Rect};
 
 const LIMIT: usize = 6 * 1024 * 1024;
 pub(crate) type LensCache = Cache<LensKey, Lens>;
@@ -14,6 +14,8 @@ pub(crate) fn cache() -> LensCache {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct LensKey([u32; 14]);
 
+/// The optics of one glass shape, for the shape moved to the origin by whole
+/// pixels. A panel that is scrolled keeps its lens.
 #[derive(Debug)]
 pub(crate) struct Lens {
     rect: IntRect,
@@ -32,7 +34,14 @@ struct Cell {
 }
 
 impl Lens {
-    pub fn get(cache: &mut LensCache, shape: Shape, glass: Glass) -> &Self {
+    /// How far a shape is moved for its lens.
+    fn origin(rect: Rect) -> Point {
+        Point::new(rect.x.floor(), rect.y.floor())
+    }
+
+    pub fn get(cache: &mut LensCache, mut shape: Shape, glass: Glass) -> &Self {
+        let origin = Self::origin(shape.rect);
+        shape.rect = shape.rect.translate(Point::new(-origin.x, -origin.y));
         let r = shape.rect;
         let c = shape.radii;
         let key = LensKey(
@@ -114,11 +123,14 @@ impl Lens {
         y: i32,
         row: &mut [Pixel],
     ) {
-        let (l, r) = self.core_span(y);
+        let origin = Self::origin(round.rect);
+        let (left, top) = (origin.x as i32 + self.rect.x, origin.y as i32);
+        let (l, r) = self.core_span(y - top);
+        let (l, r) = (l + origin.x as i32, r + origin.x as i32);
         let w = self.rect.width as usize;
-        let skip = (y - self.core.y).clamp(0, self.core.height.max(0)) as usize
+        let skip = (y - top - self.core.y).clamp(0, self.core.height.max(0)) as usize
             * self.core.width.max(0) as usize;
-        let start = (y - self.rect.y) as usize * w - skip;
+        let start = (y - top - self.rect.y) as usize * w - skip;
         let input = view
             .rect
             .intersect(IntRect::new(x, y, row.len() as i32, 1))
@@ -132,7 +144,7 @@ impl Lens {
                 .cells
                 .get(start + index)
                 .copied()
-                .unwrap_or_else(|| self.make_cell(round, glass, p));
+                .unwrap_or_else(|| self.cell_at(round, glass, p));
             if cell.dx == 0
                 && cell.dy == 0
                 && cell.coverage == 255
@@ -142,28 +154,28 @@ impl Lens {
             }
             shade(cell, glass, view, p, &self.grain)
         };
-        let left = (l - x).clamp(0, row.len() as i32) as usize;
-        let right = (r - x).clamp(left as i32, row.len() as i32) as usize;
-        for (i, dst) in row[..left].iter_mut().enumerate() {
+        let before = (l - x).clamp(0, row.len() as i32) as usize;
+        let right = (r - x).clamp(before as i32, row.len() as i32) as usize;
+        for (i, dst) in row[..before].iter_mut().enumerate() {
             let xx = x + i as i32;
-            *dst = write_edge(xx, (xx - self.rect.x) as usize);
+            *dst = write_edge(xx, (xx - left) as usize);
         }
-        if right > left {
-            let start_x = x + left as i32;
-            let len = (right - left) as i32;
+        if right > before {
+            let start_x = x + before as i32;
+            let len = (right - before) as i32;
             if view.rect.intersect(IntRect::new(start_x, y, len, 1))
                 == Some(IntRect::new(start_x, y, len, 1))
             {
                 let src = view.row(start_x, y, len);
                 if glass.noise == 0.0 {
-                    row[left..right].copy_from_slice(src);
+                    row[before..right].copy_from_slice(src);
                 } else {
-                    for (i, (dst, &src)) in row[left..right].iter_mut().zip(src).enumerate() {
+                    for (i, (dst, &src)) in row[before..right].iter_mut().zip(src).enumerate() {
                         *dst = illuminate(src, 0, grain(start_x + i as i32, y, &self.grain));
                     }
                 }
             } else {
-                for (i, dst) in row[left..right].iter_mut().enumerate() {
+                for (i, dst) in row[before..right].iter_mut().enumerate() {
                     let xx = start_x + i as i32;
                     *dst = illuminate(view.clamped(xx, y), 0, grain(xx, y, &self.grain));
                 }
@@ -171,14 +183,22 @@ impl Lens {
         }
         for (i, dst) in row[right..].iter_mut().enumerate() {
             let xx = x + (right + i) as i32;
-            *dst = write_edge(xx, (xx - self.rect.x - (r - l)) as usize);
+            *dst = write_edge(xx, (xx - left - (r - l)) as usize);
         }
     }
 
     pub fn sample(&self, round: Round, glass: Glass, view: View<'_>, p: Point) -> Pixel {
-        let mut cell = self.make_cell(round, glass, p);
+        let mut cell = self.cell_at(round, glass, p);
         cell.coverage = 255;
         shade(cell, glass, view, p, &self.grain)
+    }
+
+    /// The cell of a device point, for a shape in device coordinates.
+    fn cell_at(&self, mut round: Round, glass: Glass, p: Point) -> Cell {
+        let origin = Self::origin(round.rect);
+        let back = Point::new(-origin.x, -origin.y);
+        round.rect = round.rect.translate(back);
+        self.make_cell(round, glass, Point::new(p.x + back.x, p.y + back.y))
     }
 
     fn make_cell(&self, round: Round, glass: Glass, p: Point) -> Cell {
@@ -441,7 +461,7 @@ fn sample_bgra(view: View<'_>, x: f32, y: f32) -> Pixel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mara_types::{Corners, Rect};
+    use mara_types::Corners;
 
     #[test]
     fn lens_displacement_is_continuous_across_corners_and_medial_axes() {

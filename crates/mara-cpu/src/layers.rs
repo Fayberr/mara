@@ -3,7 +3,7 @@ use crate::backdrop::Background;
 use crate::brush::{Paint, brush_coverage};
 use crate::draw::RUN;
 use crate::filter::{filter_halo, filters};
-use crate::path::{AlphaMask, path_mask};
+use crate::path::{AlphaMask, MaskIdentity, path_mask};
 use crate::pixel::{byte, composite, scale};
 use crate::project::Projection;
 use crate::round_cache::Edges;
@@ -136,7 +136,7 @@ impl<'a> ClipContext<'a> {
         y: i32,
         mut coverage: f32,
         mut shape: Option<Round>,
-        mut path: Option<(IntRect, *const u8)>,
+        mut path: Option<MaskIdentity>,
     ) -> f32 {
         if coverage <= 0.0 {
             return 0.0;

@@ -1,5 +1,5 @@
 use crate::storage::{Cache, area, bounds, intersect};
-use mara_scene::{FillRule, Path, PathPaint};
+use mara_scene::{FillRule, Path, PathPaint, PathVerb};
 use mara_types::{Affine, IntRect};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ impl PartialEq for PathKey {
         self.linear == other.linear
             && self.translation == other.translation
             && self.size == other.size
-            && Arc::ptr_eq(&self.path, &other.path)
+            && (Arc::ptr_eq(&self.path, &other.path) || self.path == other.path)
             && match (&self.paint, &other.paint) {
                 (PathPaint::Fill(a), PathPaint::Fill(b)) => a == b,
                 (PathPaint::Stroke(a), PathPaint::Stroke(b)) => {
@@ -42,7 +42,23 @@ impl Eq for PathKey {}
 
 impl Hash for PathKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        Arc::as_ptr(&self.path).hash(state);
+        // A canvas builds its paths anew for every frame, so equal paths have
+        // to be found by content. A few points tell most paths apart; the rest
+        // is left to the comparison.
+        let verbs = self.path.verbs();
+        verbs.len().hash(state);
+        for at in [0, 1, verbs.len() / 2, verbs.len().saturating_sub(2)] {
+            let (a, b) = match verbs.get(at) {
+                Some(PathVerb::MoveTo(p) | PathVerb::LineTo(p)) => (*p, *p),
+                Some(PathVerb::QuadTo(a, p)) => (*a, *p),
+                Some(PathVerb::CubicTo(a, _, p)) => (*a, *p),
+                Some(PathVerb::Close) | None => continue,
+            };
+            // Zero is added so that both zeros, which are equal, hash the same.
+            [a.x, a.y, b.x, b.y]
+                .map(|v| (v + 0.0).to_bits())
+                .hash(state);
+        }
         self.linear.hash(state);
         self.translation.hash(state);
         self.size.hash(state);
@@ -61,16 +77,20 @@ pub(crate) struct MaskRun {
     pub full_end: i32,
 }
 
+pub(crate) type MaskIdentity = (IntRect, *const u8, usize);
+
 #[derive(Debug)]
 pub(crate) struct AlphaMask {
     pub rect: IntRect,
     pub alpha: Arc<Vec<u8>>,
     pub runs: Option<Arc<Vec<MaskRun>>>,
     pub has_rim: bool,
+    /// Address of the path drawn, 0 for other masks.
+    path: usize,
 }
 
 impl AlphaMask {
-    pub fn build(rect: IntRect, alpha: Vec<u8>) -> Self {
+    pub fn build(rect: IntRect, alpha: Vec<u8>, path: usize) -> Self {
         let w = rect.width as usize;
         let h = rect.height as usize;
         let mut runs = Vec::with_capacity(h);
@@ -122,6 +142,7 @@ impl AlphaMask {
             alpha: Arc::new(alpha),
             runs: Some(Arc::new(runs)),
             has_rim,
+            path,
         }
     }
 
@@ -131,11 +152,14 @@ impl AlphaMask {
             alpha,
             runs: None,
             has_rim: true,
+            path: 0,
         }
     }
 
-    pub fn identity(&self) -> (IntRect, *const u8) {
-        (self.rect, self.alpha.as_ptr())
+    /// Equal for masks of one path in one place. Another path that happens to
+    /// look the same shares the coverage, but is still a shape of its own.
+    pub fn identity(&self) -> MaskIdentity {
+        (self.rect, self.alpha.as_ptr(), self.path)
     }
 
     #[inline]
@@ -259,13 +283,15 @@ pub(crate) fn path_mask(
     }
     let tiled = area(path_bounds) > (TILE * TILE * 4) as usize;
     let rect = if tiled {
-        let start = |x: i32| x.div_euclid(TILE) * TILE;
-        let end = |x: i32| start(x.saturating_add(TILE - 1));
+        // Tiles are laid out from the path's own corner, so that a path keeps
+        // its tiles when it is scrolled.
+        let start = |x: i32, from: i32| from + (x - from).div_euclid(TILE) * TILE;
+        let end = |x: i32, from: i32| start(x.saturating_add(TILE - 1), from);
         IntRect::from_ltrb(
-            start(visible.x),
-            start(visible.y),
-            end(visible.right()),
-            end(visible.bottom()),
+            start(visible.x, path_bounds.x),
+            start(visible.y, path_bounds.y),
+            end(visible.right(), path_bounds.x),
+            end(visible.bottom(), path_bounds.y),
         )
     } else {
         path_bounds
@@ -284,9 +310,10 @@ pub(crate) fn path_mask(
         .map(f64::to_bits),
         size: (rect.width, rect.height),
     };
+    let address = Arc::as_ptr(path) as usize;
     if let Some(mask) = cache.masks.get(&key) {
         return mask.as_ref().map(|mask| {
-            if mask.rect == rect {
+            if mask.rect == rect && mask.path == address {
                 Arc::clone(mask)
             } else {
                 Arc::new(AlphaMask {
@@ -294,6 +321,7 @@ pub(crate) fn path_mask(
                     alpha: Arc::clone(&mask.alpha),
                     runs: mask.runs.clone(),
                     has_rim: mask.has_rim,
+                    path: address,
                 })
             }
         });
@@ -304,7 +332,7 @@ pub(crate) fn path_mask(
             crate::coverage::rasterize(&outline, FillRule::NonZero, transform, rect)
         }),
     }
-    .map(|alpha| Arc::new(AlphaMask::build(rect, alpha)));
+    .map(|alpha| Arc::new(AlphaMask::build(rect, alpha, address)));
     let bytes = mask.as_ref().map_or(0, |mask| {
         mask.alpha.capacity()
             + mask

@@ -389,9 +389,43 @@ impl crate::CpuRenderer {
             let end = &mut tail[right - left..];
             let aligned = inverse == Affine::IDENTITY;
             let mapped_y = y_axis.map(y as f32 + 0.5).floor() as i32;
+            // Beside the box and inside the clips the mask is all there is.
+            let (full_from, full_to) = context.full_span(y);
+            let beside = |from: i32, to: i32| {
+                let (from, to) = (from.max(full_from), to.min(full_to));
+                (from, to.max(from))
+            };
+            let bare = if op.inset || !aligned || mask.is_none() {
+                [(0, 0); 2]
+            } else if (original.bounds.y..original.bounds.bottom()).contains(&y) {
+                [
+                    beside(visible.x, original.bounds.x.min(visible.right())),
+                    beside(original.bounds.right().max(visible.x), visible.right()),
+                ]
+            } else {
+                [beside(visible.x, visible.right()), (0, 0)]
+            };
             for (start_x, span) in [(visible.x, start), (visible.x + right as i32, end)] {
+                if let Some(mask) = mask {
+                    for (from, to) in bare {
+                        let from = (from - start_x).clamp(0, span.len() as i32);
+                        let to = (to - start_x).clamp(from, span.len() as i32);
+                        apply_patch(
+                            &mut span[from as usize..to as usize],
+                            mask.row(y_axis.aligned(y)),
+                            start_x + from,
+                            (x_axis.origin as i32).saturating_add(mask.rect.x),
+                            (x_axis.origin as i32).saturating_add(x_axis.keep as i32),
+                            x_axis.removed as i32,
+                            color,
+                        );
+                    }
+                }
                 for (i, dst) in span.iter_mut().enumerate() {
                     let x = start_x + i as i32;
+                    if bare.iter().any(|&(from, to)| x >= from && x < to) {
+                        continue;
+                    }
                     let p = point(x, y);
                     let local = inverse.transform_point(p);
                     let clip = if x < original.bounds.x

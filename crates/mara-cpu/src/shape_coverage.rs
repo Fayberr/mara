@@ -3,6 +3,7 @@
 use crate::shape::{Round, half_plane};
 use mara_types::{Affine, Point};
 use std::mem::MaybeUninit;
+use std::sync::OnceLock;
 
 /// Clips the device pixel by the box sides and the relevant pieces of its
 /// corner arcs. Keeping the polygon in pixel coordinates avoids cancellation
@@ -176,7 +177,7 @@ fn clipped(round: Round, p: Point, inverse: Affine, clip: Option<&mut Pixel>) ->
         let axis = |t: f64| 1.0 + ((3.0 * k - 3.0) + (2.0 - 3.0 * k) * t) * t * t;
         let sample = |t: f64| {
             if rounding == 0.0 {
-                let (s, c) = (t * std::f64::consts::FRAC_PI_2).sin_cos();
+                let (s, c) = quarter_turn(t);
                 (rx * c, ry * s)
             } else {
                 (rx * axis(t), ry * axis(1.0 - t))
@@ -202,6 +203,24 @@ fn clipped(round: Round, p: Point, inverse: Affine, clip: Option<&mut Pixel>) ->
     pixel.area()
 }
 
+/// Sine and cosine of `t` quarter turns. [`curve`] halves the arc again and
+/// again, so nearly all its places are among a few that every circle shares.
+fn quarter_turn(t: f64) -> (f64, f64) {
+    const STEPS: usize = 256;
+    static TABLE: OnceLock<Vec<(f64, f64)>> = OnceLock::new();
+    let exact = |t: f64| (t * std::f64::consts::FRAC_PI_2).sin_cos();
+    let at = t * STEPS as f64;
+    if at.fract() != 0.0 {
+        return exact(t);
+    }
+    let table = TABLE.get_or_init(|| {
+        (0..=STEPS)
+            .map(|i| exact(i as f64 / STEPS as f64))
+            .collect()
+    });
+    table.get(at as usize).copied().unwrap_or_else(|| exact(t))
+}
+
 type Pt = (f64, f64);
 
 fn curve(
@@ -219,7 +238,8 @@ fn curve(
     let t = (t0 + t1) * 0.5;
     let m = sample(t);
     let bulge = ((b.1 - a.1) * (m.0 - a.0) + (a.0 - b.0) * (m.1 - a.1)).abs();
-    if depth == 0 || bulge <= 0.003 * chord.0.hypot(chord.1) {
+    let length = (chord.0 * chord.0 + chord.1 * chord.1).sqrt();
+    if depth == 0 || bulge <= 0.003 * length {
         pixel.clip(chord);
     } else {
         curve(pixel, [t0, t], [a, m], sample, plane, depth - 1);
