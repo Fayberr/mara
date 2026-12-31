@@ -299,7 +299,7 @@ impl IntoElement for Slider {
                 .focus_handle(knob_focus)
                 .aria_value_rx(move || SharedStr::from(format!("{}", value.get())))
         };
-        let (root, content) = match watch {
+        let (root, track) = match watch {
             Some(watch) => {
                 let state = SliderState::new(value, range, dragging.seen, watch, vertical);
                 let knob = match &looks.thumb {
@@ -314,7 +314,7 @@ impl IntoElement for Slider {
                     thumb,
                 };
                 let content = layers.build(watch.keyboard(take(knob)));
-                (watch.pointer(root), content)
+                (watch.pointer(root).children(content), None)
             }
             None => {
                 let place = move || pct(range.fraction(value.get()) * 100.0);
@@ -325,7 +325,7 @@ impl IntoElement for Slider {
                         .margin_left(-KNOB / 2.0)
                         .left_rx(place),
                 );
-                (root, vec![themed_track(theme, knob, place)])
+                (root, Some(themed_track(theme, knob, place)))
             }
         };
         let (down, drag, up, key) = (
@@ -404,7 +404,7 @@ impl IntoElement for Slider {
                 e.stop_propagation();
                 key(next);
             })
-            .children(content)
+            .children(track)
     }
 }
 

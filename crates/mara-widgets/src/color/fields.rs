@@ -54,9 +54,9 @@ pub(super) fn hex(
         text.set(write_hex(value.get_untracked(), taking.alpha));
     });
     let bad: Box<dyn Fn() -> bool> = Box::new(move || invalid.get());
-    let focused = cx.signal(false);
     let root = match &looks.field {
         Some(view) => {
+            let focused = cx.signal(false);
             let wrong = cx.signal(false);
             cx.effect(move || {
                 wrong.set(invalid.get());

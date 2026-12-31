@@ -157,8 +157,19 @@ pub struct Button {
     disabled: Option<Flag>,
     prefix: Option<Element>,
     suffix: Option<Element>,
-    custom: Option<ButtonState>,
+    custom: Option<(ButtonState, Own)>,
 }
+
+/// [`own`], reached through a pointer so that an app without a
+/// [`custom_button`] does not link it.
+type Own = fn(
+    Element,
+    ButtonState,
+    Option<&'static str>,
+    Option<Flag>,
+    Option<Flag>,
+    [Option<Element>; 2],
+) -> Element;
 
 impl std::fmt::Debug for Button {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -293,7 +304,7 @@ pub fn custom_button<E: IntoElement>(
         disabled: None,
         prefix: None,
         suffix: None,
-        custom: Some(state),
+        custom: Some((state, own)),
     }
 }
 
@@ -411,8 +422,8 @@ impl IntoElement for Button {
             suffix,
             custom,
         } = self;
-        if let Some(state) = custom {
-            return own(root, state, icon, loading, disabled, [prefix, suffix]);
+        if let Some((state, finish)) = custom {
+            return finish(root, state, icon, loading, disabled, [prefix, suffix]);
         }
         if label.is_some() {
             root = root.padding_x(look.size.get().padding());
@@ -423,7 +434,10 @@ impl IntoElement for Button {
                 l.as_ref().is_some_and(|f| f()) || d.as_ref().is_some_and(|f| f())
             });
         }
-        root = root.child(prefix);
+        // Not even an empty child without one: apps pay for every node.
+        if let Some(prefix) = prefix {
+            root = root.child(prefix);
+        }
         let symbol = move || icon.map(|data| glyph(data, 16.0));
         match loading {
             Some(busy) => {
@@ -446,8 +460,11 @@ impl IntoElement for Button {
                 root = root.child(symbol());
             }
         }
-        root.child(label.map(|label| text(label).text_wrap(false)))
-            .child(suffix)
+        root = root.child(label.map(|label| text(label).text_wrap(false)));
+        match suffix {
+            Some(suffix) => root.child(suffix),
+            None => root,
+        }
     }
 }
 

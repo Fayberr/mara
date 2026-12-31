@@ -360,10 +360,13 @@ impl IntoElement for DateField {
             }
         });
 
-        let shown_invalid = state.invalid;
-        cx.effect(move || {
-            shown_invalid.set(invalid.get());
-        });
+        // Only parts of the app's own read it.
+        if custom_frame || button_view.is_some() {
+            let shown_invalid = state.invalid;
+            cx.effect(move || {
+                shown_invalid.set(invalid.get());
+            });
+        }
         let root = if custom_frame {
             root
         } else {
