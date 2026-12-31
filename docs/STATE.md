@@ -10,6 +10,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
 - **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line.
 - **Movement:** transitions and springs that can be interrupted, scripts with stops that can be paused, moved, reversed and run at another speed, steps, several movements added up, movement along a path, and gliding to and from the size of the content.
+- **Effects:** free color matrices, several masks by alpha or brightness with own size, place and repetition, adding light and cutting modes, blending between backgrounds, and round gradients with a focus or between two circles.
 - **Turning and tilting:** skew and free matrices, cards with a hidden back side, a movable vanishing point, blending kept inside a group, and sepia.
 - **Export:** a view or the content of a window as a picture or PNG at any scale (feature `export`).
 - **Right to left:** layout, text, scrolling, overlays and all controls, set for an element or a window or taken from the text, with start and end forms of the setters for sides.
@@ -39,7 +40,6 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
-- The two renderers differ on edge pixels of oval glass, by up to 5 of 255 levels.
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Turned text is a little softer than in Chromium.
