@@ -372,7 +372,10 @@ fn clip_coverage(head_index: u32, p: vec2<f32>, drawn: Shape, has_drawn: bool) -
                 needed = relation >= 2;
             }
             if (needed) {
-                let c = shape_coverage(shape, p, vec4<f32>(1.0, 0.0, 0.0, 1.0));
+                // From the shape's corner, so that a shape and a pixel that
+                // move together round the same way.
+                let at = Shape(vec4<f32>(0.0, 0.0, shape.rect.zw), shape.rx, shape.ry, shape.smoothness);
+                let c = shape_coverage(at, p - shape.rect.xy, vec4<f32>(1.0, 0.0, 0.0, 1.0));
                 // FXC cannot store to a component chosen at run time.
                 if (k == 0) {
                     areas.x = c;
@@ -396,8 +399,8 @@ fn clip_coverage(head_index: u32, p: vec2<f32>, drawn: Shape, has_drawn: bool) -
             }
             if (bounded) {
                 let b = limits.rect;
-                let cx = overlap(p.x, 1.0, b.x, b.x + b.z);
-                let cy = overlap(p.y, 1.0, b.y, b.y + b.w);
+                let cx = overlap(p.x - b.x, 1.0, 0.0, b.z);
+                let cy = overlap(p.y - b.y, 1.0, 0.0, b.w);
                 c = min(c, cx * cy);
             }
             if (relation == 0) {

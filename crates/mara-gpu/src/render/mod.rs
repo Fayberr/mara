@@ -18,12 +18,13 @@ mod project;
 mod records;
 mod rim;
 mod rim_atlas;
+mod scroll;
 mod video;
 
 use std::collections::HashMap;
 
 use mara_cpu::coverage::{shares_box, under_box};
-use mara_scene::{Brush, GlyphSource, Op, Scene};
+use mara_scene::{Brush, GlyphSource, Move, Op, Scene};
 use mara_types::IntRect;
 
 use crate::device::{Blend, Device, GpuError, Instance, Pass, Pipeline, TexId};
@@ -111,6 +112,12 @@ pub struct FrameStats {
     pub passes: u32,
     /// Submissions before the final one, forced by a full atlas.
     pub flushes: u32,
+    /// Pixels drawn again, including what backdrops read around them.
+    pub painted_pixels: u64,
+    /// Pixels moved inside the canvas instead of drawn.
+    pub moved_pixels: u64,
+    /// Bytes sent to the device: instances, uniforms, records and textures.
+    pub uploaded_bytes: u64,
 }
 
 /// Bytes of GPU resources the renderer holds, by purpose.
@@ -280,11 +287,13 @@ impl<D: Device> Renderer<D> {
         canvas.destroy(&mut self.device);
     }
 
-    /// Draws `damage` of `scene` into `canvas`, which keeps the rest. Invalid
-    /// scenes (unbalanced layers) leave the canvas untouched.
+    /// Moves the pixels of `moved` inside `canvas`, then draws `damage` of
+    /// `scene` into it and keeps the rest. Invalid scenes (unbalanced layers)
+    /// leave the canvas untouched.
     pub(crate) fn render(
         &mut self,
         scene: &Scene,
+        moved: Option<Move>,
         damage: &[IntRect],
         canvas: &mut Canvas,
         glyphs: &mut dyn GlyphSource,
@@ -294,7 +303,7 @@ impl<D: Device> Renderer<D> {
         let (Some(texture), Some((width, height))) = (canvas.texture(), canvas.size()) else {
             return Err(GpuError::new("no canvas"));
         };
-        if scene.size != (width, height) || damage.is_empty() {
+        if scene.size != (width, height) || (damage.is_empty() && moved.is_none()) {
             return Ok(());
         }
         let viewport = IntRect::new(0, 0, width as i32, height as i32);
@@ -316,7 +325,7 @@ impl<D: Device> Renderer<D> {
             width,
             height,
         };
-        let result = self.render_regions(scene, damage, canvas, glyphs);
+        let result = self.render_moved(scene, moved, damage, canvas, glyphs);
         if let Err(e) = result {
             // Drop the half recorded frame and hand back pooled targets.
             self.release_rim_atlas();
@@ -331,7 +340,24 @@ impl<D: Device> Renderer<D> {
         self.evict_masks();
         self.lenses.end_frame(&mut self.device);
         self.stats.draw_calls = self.enc.draw_calls;
+        self.stats.uploaded_bytes = self.device.take_uploaded();
         Ok(())
+    }
+
+    fn render_moved(
+        &mut self,
+        scene: &Scene,
+        moved: Option<Move>,
+        damage: &[IntRect],
+        canvas: Surface,
+        glyphs: &mut dyn GlyphSource,
+    ) -> Result<(), GpuError> {
+        if let Some(moved) = moved
+            && !self.shift(canvas.texture, &moved, self.viewport)?
+        {
+            return self.render_regions(scene, &[self.viewport], canvas, glyphs);
+        }
+        self.render_regions(scene, damage, canvas, glyphs)
     }
 
     fn render_regions(
@@ -360,6 +386,7 @@ impl<D: Device> Renderer<D> {
             .into_iter()
             .map(|dirty| (dirty, self.read_region(dirty, viewport)))
             .collect();
+        self.stats.painted_pixels = works.iter().map(|w| geom::area(w.1)).sum();
         self.prepare_rim_atlas(scene.ops(), &works, opaque, glyphs)?;
         for (dirty, work) in works {
             if work == dirty {

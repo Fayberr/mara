@@ -814,8 +814,8 @@ float clip_coverage(uint head_index, float2 p_6, Shape drawn, bool has_drawn)
     bool loop_init_2 = true;
     [loop] while(true) {
         if (!loop_init_2) {
-            int _e274 = n;
-            n = asint(asuint(_e274) + asuint(int(1)));
+            int _e290 = n;
+            n = asint(asuint(_e290) + asuint(int(1)));
         }
         loop_init_2 = false;
         int _e11 = n;
@@ -906,8 +906,8 @@ float clip_coverage(uint head_index, float2 p_6, Shape drawn, bool has_drawn)
             bool loop_init_3 = true;
             [loop] while(true) {
                 if (!loop_init_3) {
-                    int _e143 = k_2;
-                    k_2 = asint(asuint(_e143) + asuint(int(1)));
+                    int _e159 = k_2;
+                    k_2 = asint(asuint(_e159) + asuint(int(1)));
                 }
                 loop_init_3 = false;
                 int _e108 = k_2;
@@ -935,50 +935,55 @@ float clip_coverage(uint head_index, float2 p_6, Shape drawn, bool has_drawn)
                     }
                     bool _e130 = needed;
                     if (_e130) {
-                        Shape _e131 = shape;
-                        const float _e137 = shape_coverage(_e131, p_6, float4(1.0, 0.0, 0.0, 1.0));
-                        int _e138 = k_2;
-                        if ((_e138 == int(0))) {
-                            areas.x = _e137;
+                        float4 _e132 = shape.rect;
+                        float4 _e138 = shape.rx;
+                        float4 _e140 = shape.ry;
+                        float _e142 = shape.smoothness;
+                        Shape at_5 = ConstructShape(float4(0.0, 0.0, _e132.zw), _e138, _e140, _e142);
+                        float4 _e145 = shape.rect;
+                        const float _e153 = shape_coverage(at_5, (p_6 - _e145.xy), float4(1.0, 0.0, 0.0, 1.0));
+                        int _e154 = k_2;
+                        if ((_e154 == int(0))) {
+                            areas.x = _e153;
                         } else {
-                            areas.y = _e137;
+                            areas.y = _e153;
                         }
                     }
                 }
             }
-            int _e146 = relation;
-            if ((_e146 != int(1))) {
-                float _e150 = areas.x;
-                c_1 = _e150;
+            int _e162 = relation;
+            if ((_e162 != int(1))) {
+                float _e166 = areas.x;
+                c_1 = _e166;
                 if ((kind == 2u)) {
-                    uint _e154 = i_4;
-                    const float4 _e157 = data((_e154 + 1u));
+                    uint _e170 = i_4;
+                    const float4 _e173 = data((_e170 + 1u));
                     float2 q_1 = floor(p_6);
                     c_1 = 0.0;
-                    if ((q_1.x >= _e157.x)) {
-                        local_36 = (q_1.y >= _e157.y);
+                    if ((q_1.x >= _e173.x)) {
+                        local_36 = (q_1.y >= _e173.y);
                     } else {
                         local_36 = false;
                     }
-                    bool _e169 = local_36;
-                    if (_e169) {
-                        local_37 = (q_1.x < _e157.z);
+                    bool _e185 = local_36;
+                    if (_e185) {
+                        local_37 = (q_1.x < _e173.z);
                     } else {
                         local_37 = false;
                     }
-                    bool _e176 = local_37;
-                    if (_e176) {
-                        local_38 = (q_1.y < _e157.w);
+                    bool _e192 = local_37;
+                    if (_e192) {
+                        local_38 = (q_1.y < _e173.w);
                     } else {
                         local_38 = false;
                     }
-                    bool _e183 = local_38;
-                    if (_e183) {
-                        uint _e184 = i_4;
-                        const float4 _e187 = data((_e184 + 2u));
-                        int2 uv = naga_f2i32((q_1 + _e187.xy));
-                        float4 _e193 = mask_atlas.Load(int3(uv, int(0)));
-                        c_1 = _e193.x;
+                    bool _e199 = local_38;
+                    if (_e199) {
+                        uint _e200 = i_4;
+                        const float4 _e203 = data((_e200 + 2u));
+                        int2 uv = naga_f2i32((q_1 + _e203.xy));
+                        float4 _e209 = mask_atlas.Load(int3(uv, int(0)));
+                        c_1 = _e209.x;
                     }
                 } else {
                     if ((kind == 3u)) {
@@ -987,76 +992,76 @@ float clip_coverage(uint head_index, float2 p_6, Shape drawn, bool has_drawn)
                 }
                 if (bounded) {
                     float4 b_7 = limits.rect;
-                    const float _e206 = overlap(p_6.x, 1.0, b_7.x, (b_7.x + b_7.z));
-                    const float _e213 = overlap(p_6.y, 1.0, b_7.y, (b_7.y + b_7.w));
-                    float _e214 = c_1;
-                    c_1 = min(_e214, (_e206 * _e213));
+                    const float _e222 = overlap((p_6.x - b_7.x), 1.0, 0.0, b_7.z);
+                    const float _e229 = overlap((p_6.y - b_7.y), 1.0, 0.0, b_7.w);
+                    float _e230 = c_1;
+                    c_1 = min(_e230, (_e222 * _e229));
                 }
-                int _e217 = relation;
-                if ((_e217 == int(0))) {
-                    float _e220 = factor;
-                    float _e221 = c_1;
-                    factor = (_e220 * _e221);
-                    bool _e223 = holding;
-                    if (!(_e223)) {
-                        bool _e227 = has_edge;
-                        local_39 = _e227;
+                int _e233 = relation;
+                if ((_e233 == int(0))) {
+                    float _e236 = factor;
+                    float _e237 = c_1;
+                    factor = (_e236 * _e237);
+                    bool _e239 = holding;
+                    if (!(_e239)) {
+                        bool _e243 = has_edge;
+                        local_39 = _e243;
                     } else {
                         local_39 = false;
                     }
-                    bool _e229 = local_39;
-                    if (_e229) {
-                        Shape _e230 = edge_1;
-                        held = _e230;
+                    bool _e245 = local_39;
+                    if (_e245) {
+                        Shape _e246 = edge_1;
+                        held = _e246;
                         holding = true;
                     }
                 } else {
                     float a_9 = areas.y;
                     share = 0.0;
                     if ((a_9 > 0.0)) {
-                        float _e238 = c_1;
-                        share = min((_e238 / a_9), 1.0);
-                        int _e242 = relation;
-                        if ((_e242 == int(3))) {
+                        float _e254 = c_1;
+                        share = min((_e254 / a_9), 1.0);
+                        int _e258 = relation;
+                        if ((_e258 == int(3))) {
                             local_40 = (a_9 < 1.0);
                         } else {
                             local_40 = false;
                         }
-                        bool _e250 = local_40;
-                        if (_e250) {
-                            float _e253 = c_1;
-                            local_41 = (_e253 < 1.0);
+                        bool _e266 = local_40;
+                        if (_e266) {
+                            float _e269 = c_1;
+                            local_41 = (_e269 < 1.0);
                         } else {
                             local_41 = false;
                         }
-                        bool _e257 = local_41;
-                        if (_e257) {
-                            float _e258 = c_1;
-                            share = (min(_e258, a_9) / a_9);
+                        bool _e273 = local_41;
+                        if (_e273) {
+                            float _e274 = c_1;
+                            share = (min(_e274, a_9) / a_9);
                         }
                     }
-                    float _e261 = factor;
-                    float _e262 = share;
-                    factor = (_e261 * _e262);
-                    int _e264 = relation;
-                    if ((_e264 == int(2))) {
-                        Shape _e267 = edge_1;
-                        held = _e267;
+                    float _e277 = factor;
+                    float _e278 = share;
+                    factor = (_e277 * _e278);
+                    int _e280 = relation;
+                    if ((_e280 == int(2))) {
+                        Shape _e283 = edge_1;
+                        held = _e283;
                     } else {
                         holding = false;
                     }
                 }
             }
-            float _e269 = factor;
-            if ((_e269 == 0.0)) {
+            float _e285 = factor;
+            if ((_e285 == 0.0)) {
                 break;
             }
-            const uint _e273 = index_of(_e18.y);
-            i_4 = _e273;
+            const uint _e289 = index_of(_e18.y);
+            i_4 = _e289;
         }
     }
-    float _e277 = factor;
-    return _e277;
+    float _e293 = factor;
+    return _e293;
 }
 
 int naga_mod(int lhs, int rhs) {
@@ -1926,21 +1931,21 @@ uint4 layer_texel(int x_5, int y_6)
     int2 origin_1 = naga_f2i32(_e4.xy);
     float4 _e9 = params.work;
     int2 size_2 = naga_f2i32(_e9.zw);
-    int2 at_5 = asint(asuint(int2(x_5, y_6)) - asuint(origin_1));
-    if (!((at_5.x < int(0)))) {
-        local_61 = (at_5.y < int(0));
+    int2 at_6 = asint(asuint(int2(x_5, y_6)) - asuint(origin_1));
+    if (!((at_6.x < int(0)))) {
+        local_61 = (at_6.y < int(0));
     } else {
         local_61 = true;
     }
     bool _e24 = local_61;
     if (!(_e24)) {
-        local_62 = (at_5.x >= size_2.x);
+        local_62 = (at_6.x >= size_2.x);
     } else {
         local_62 = true;
     }
     bool _e32 = local_62;
     if (!(_e32)) {
-        local_63 = (at_5.y >= size_2.y);
+        local_63 = (at_6.y >= size_2.y);
     } else {
         local_63 = true;
     }
@@ -1948,7 +1953,7 @@ uint4 layer_texel(int x_5, int y_6)
     if (_e40) {
         return (0u).xxxx;
     }
-    float4 _e45 = layer_tex.Load(int3(at_5, int(0)));
+    float4 _e45 = layer_tex.Load(int3(at_6, int(0)));
     const uint4 _e46 = bytes(_e45);
     return _e46;
 }
@@ -2231,9 +2236,9 @@ Sampled projected(float2 p_11)
     float4 _e110 = params.source;
     float4 _e114 = params.source;
     float4 _e118 = params.source;
-    float2 at_6 = (clamp(src_1, _e110.xy, (_e114.xy + _e118.zw)) - (0.5).xx);
-    float2 f_2 = floor(at_6);
-    float2 uv_2 = (at_6 - f_2);
+    float2 at_7 = (clamp(src_1, _e110.xy, (_e114.xy + _e118.zw)) - (0.5).xx);
+    float2 f_2 = floor(at_7);
+    float2 uv_2 = (at_7 - f_2);
     float4 _e129 = params.work;
     int2 lo_3 = naga_f2i32(_e129.xy);
     float4 _e134 = params.work;

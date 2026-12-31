@@ -288,6 +288,11 @@ impl Frame {
         }
     }
 
+    /// Bytes of the buffers a submission uploads.
+    pub(crate) fn buffer_bytes(&self) -> u64 {
+        (std::mem::size_of_val(&self.instances[..]) + self.uniforms.len()) as u64
+    }
+
     pub(crate) fn clear(&mut self) {
         self.instances.clear();
         self.uniforms.clear();
@@ -330,6 +335,8 @@ pub(crate) trait Device: Sized {
     fn destroy_texture(&mut self, id: TexId);
     /// Writes a `width` by `height` block of texels, rows `stride` bytes apart.
     fn upload(&mut self, id: TexId, rect: [u32; 4], data: &[u8], stride: usize);
+    /// Bytes written to textures and buffers since the last call.
+    fn take_uploaded(&mut self) -> u64;
 
     /// Opens a texture another device wrote, such as a hardware decoder's.
     /// Gives the luma and chroma planes of NV12, or the one BGRA texture.

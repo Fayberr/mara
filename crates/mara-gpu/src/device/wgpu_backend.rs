@@ -46,6 +46,7 @@ pub(crate) struct WgpuDevice {
     bind_groups: HashMap<BindKey, wgpu::BindGroup>,
     instances: wgpu::Buffer,
     uniforms: wgpu::Buffer,
+    uploaded: u64,
     /// Stands in for unused texture bindings.
     dummy: wgpu::TextureView,
     lost: Arc<Mutex<Option<String>>>,
@@ -286,6 +287,7 @@ impl WgpuDevice {
             bind_groups: HashMap::new(),
             instances,
             uniforms,
+            uploaded: 0,
             dummy,
             lost,
             errors,
@@ -625,6 +627,11 @@ impl Device for WgpuDevice {
                 depth_or_array_layers: 1,
             },
         );
+        self.uploaded += row as u64 * u64::from(height);
+    }
+
+    fn take_uploaded(&mut self) -> u64 {
+        std::mem::take(&mut self.uploaded)
     }
 
     fn create_shader(&mut self, wgsl: &str) -> Result<ShaderId, String> {
@@ -662,6 +669,7 @@ impl Device for WgpuDevice {
             return Ok(());
         }
         self.upload_buffers(frame);
+        self.uploaded += frame.buffer_bytes();
         // Pipelines and bind groups first: passes borrow them.
         for pass in &frame.passes {
             let Pass::Render { draws, .. } = pass else {

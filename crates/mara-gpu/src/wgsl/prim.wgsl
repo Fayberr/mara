@@ -27,6 +27,8 @@ const LARGE: u32 = 0x20000u;
 // A border drawn together with the fill it shares its outer edge with.
 const FILL: u32 = 0x40000u;
 const IMAGE_FILL: u32 = 0x80000u;
+// An image whose source starts at the corner of its box.
+const CORNER: u32 = 0x100000u;
 
 struct Instance {
     @location(0) bounds: vec4<f32>,
@@ -378,6 +380,15 @@ fn glyph_pixel(v: Varyings, texel: vec4<u32>, color: vec4<u32>, coverage: u32) -
     return solid_pixel(scale_px(color, mask.x));
 }
 
+// The texel an image shows at `device`. `corner` is the one at the corner of its
+// box and `local` the way there, which stays the same when the box moves.
+fn image_point(q: vec4<f32>, t: vec2<f32>, corner: vec2<f32>, device: vec2<f32>, local: vec2<f32>, use_corner: bool) -> vec2<f32> {
+    if (use_corner) {
+        return corner + q.xw * local;
+    }
+    return vec2<f32>(q.x * device.x + q.z * device.y + t.x, q.y * device.x + q.w * device.y + t.y);
+}
+
 // Every expensive function is called from one place here: FXC inlines all calls
 // and would otherwise repeat the sampler, gradient and corner code per kind.
 fn shade(v: Varyings) -> Pixel {
@@ -385,7 +396,15 @@ fn shade(v: Varyings) -> Pixel {
     let flags = v.ids.x;
     let kind = flags & 0xffu;
     let nothing = solid_pixel(vec4<u32>(0u));
-    let local = local_point(v, device);
+    // From here on `u` and `local` are measured from the shape's corner: a
+    // shape that moved by whole pixels then rounds as it did before, and pixels
+    // a renderer copies equal the ones it would draw.
+    var u = v;
+    u.rect = vec4<f32>(0.0, 0.0, v.rect.zw);
+    if (kind == KIND_SHADOW) {
+        u.p = vec4<f32>(v.p.xy - v.rect.xy, v.p.zw);
+    }
+    let local = local_point(v, device) - v.rect.xy;
     let patterned = (flags & (DASHED | DOTTED)) != 0u;
 
     var cover = vec2<f32>(0.0);
@@ -394,17 +413,17 @@ fn shade(v: Varyings) -> Pixel {
     var paints = 1;
     var extra = vec4<f32>(0.0);
     if (kind == KIND_FILL || kind == KIND_IMAGE) {
-        cover = shape_pair(v, kind, local);
+        cover = shape_pair(u, kind, local);
         if (cover.x == 0.0) {
             return nothing;
         }
     } else if (kind == KIND_BORDER) {
-        cover = shape_pair(v, kind, local);
+        cover = shape_pair(u, kind, local);
         if (cover.x <= 0.0) {
             return nothing;
         }
         if ((flags & ONE_BRUSH) == 0u) {
-            sides = border_sides(v, local);
+            sides = border_sides(u, local);
             if (sides.second >= 0) {
                 paints = 2;
             }
@@ -413,7 +432,7 @@ fn shade(v: Varyings) -> Pixel {
             extra = data(v.ids.w);
         }
     } else if (kind == KIND_SHADOW) {
-        cover = shape_pair(v, kind, local);
+        cover = shape_pair(u, kind, local);
         // Fully under what casts it, an outer shadow shows nothing, and an
         // inset one nothing outside it: skip the blur there.
         if (cover.x == select(1.0, 0.0, (flags & INSET) != 0u)) {
@@ -423,7 +442,7 @@ fn shade(v: Varyings) -> Pixel {
         if ((flags & HARD) == 0u) {
             // Coverage is area sampled, which adds the variance of a pixel box.
             let sigma = sqrt(v.t.w * v.t.w + 1.0 / 12.0);
-            cover.y = blurred_shape(Shape(v.p, v.q, v.q, v.t.z), local, sigma);
+            cover.y = blurred_shape(Shape(u.p, v.q, v.q, v.t.z), local, sigma);
         }
     } else if (kind == KIND_GLYPH || kind == KIND_GLYPH_AFFINE) {
         texel = glyph_sample(v, kind, device);
@@ -471,10 +490,15 @@ fn shade(v: Varyings) -> Pixel {
         }
     }
 
+    let upright = all(v.m == vec4<f32>(1.0, 0.0, 0.0, 1.0));
     var direct = Sample();
     if (kind == KIND_IMAGE) {
         let q = v.q;
-        direct.p = vec2<f32>(q.x * device.x + q.z * device.y + v.color.x, q.y * device.x + q.w * device.y + v.color.y);
+        var corner = v.p.xy;
+        if (v.ids.y != NONE) {
+            corner = data(v.ids.y).xy;
+        }
+        direct.p = image_point(q, v.color.xy, corner, device, local, upright && (flags & CORNER) != 0u);
         direct.size = vec2<i32>(i32(v.ids.w & 0xffffu), i32(v.ids.w >> 16u));
         direct.source = v.p;
         direct.nearest = (flags & NEAREST) != 0u;
@@ -483,12 +507,13 @@ fn shade(v: Varyings) -> Pixel {
     }
     var opacity = 255u;
     if ((flags & IMAGE_FILL) != 0u) {
-        // [map], [translation, levels, opacity], [source], [size, lod, nearest]
+        // [map], [translation, levels, opacity], [source], [size, lod, nearest],
+        // [texel at the shape's corner]
         let at = u32(extra.w);
         let q = data(at);
         let t = data(at + 1u);
         let shape = data(at + 3u);
-        direct.p = vec2<f32>(q.x * device.x + q.z * device.y + t.x, q.y * device.x + q.w * device.y + t.y);
+        direct.p = image_point(q, t.xy, data(at + 4u).xy, device, local, upright);
         direct.size = vec2<i32>(shape.xy);
         direct.source = data(at + 2u);
         direct.nearest = shape.w != 0.0;

@@ -281,6 +281,15 @@ impl<D: Device> Renderer<D> {
             return Ok(());
         };
         let map = local * geometry.inverse;
+        // Worked out as if the picture were at the origin, so that it comes out
+        // the same wherever the picture is.
+        let mut unmoved = op.clone();
+        (unmoved.dest.rect.x, unmoved.dest.rect.y) = (0.0, 0.0);
+        let corner = unmoved
+            .frame_from_local()
+            .map_or(mara_types::Point::ZERO, |m| {
+                m.transform_point(mara_types::Point::ZERO)
+            });
         // A moved box keeps its analytic spans, as in mara-cpu.
         let shape_geometry = match op.transform.0 {
             [1.0, 0.0, 0.0, 1.0, x, y] => {
@@ -327,7 +336,7 @@ impl<D: Device> Renderer<D> {
             [a, b, c, d],
             [e, f, shape_geometry.smoothing, 0.0],
             [ma, mb, mc, md],
-            [me, mf, 0.0, 0.0],
+            [me, mf, corner.x, corner.y],
         ] {
             push_vec4(&mut params, v);
         }

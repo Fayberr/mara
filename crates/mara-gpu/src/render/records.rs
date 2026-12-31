@@ -232,9 +232,15 @@ impl Records {
     }
 
     /// An image that fills a border's shape: the map from device to source
-    /// texels, then the source rect and how to sample it.
-    pub(crate) fn image_fill(&mut self, texels: [[f32; 4]; 4]) -> u32 {
+    /// texels, the source rect, how to sample it, and the texel at the corner
+    /// of the shape.
+    pub(crate) fn image_fill(&mut self, texels: [[f32; 4]; 5]) -> u32 {
         self.push(&texels)
+    }
+
+    /// The texel at the corner of an image whose source starts outside it.
+    pub(crate) fn image_corner(&mut self, [x, y]: [f32; 2]) -> u32 {
+        self.push(&[[x, y, 0.0, 0.0]])
     }
 
     /// The parent of a clip record that clips with its mask alone.

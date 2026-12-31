@@ -34,6 +34,7 @@ pub(super) const FORMAT_BGRA: u32 = 0x10000;
 const LARGE: u32 = 0x20000;
 const FILL: u32 = 0x40000;
 const IMAGE_FILL: u32 = 0x80000;
+const CORNER: u32 = 0x10_0000;
 
 /// What fills a border's shape when the two are drawn as one.
 pub(super) enum Fill<'a> {
@@ -50,6 +51,8 @@ struct PlacedImage {
     levels: f32,
     opacity: f32,
     source: [f32; 4],
+    /// What the corner of the box shows: that of `source` unless cut off.
+    corner: [f32; 2],
     size: [u32; 2],
     lod: f32,
     nearest: bool,
@@ -57,7 +60,7 @@ struct PlacedImage {
 
 impl PlacedImage {
     /// The record `prim.wgsl` reads for an image fill.
-    fn texels(&self) -> [[f32; 4]; 4] {
+    fn texels(&self) -> [[f32; 4]; 5] {
         let [x, y] = self.shift;
         let [w, h] = self.size;
         [
@@ -70,6 +73,7 @@ impl PlacedImage {
                 self.lod,
                 f32::from(u8::from(self.nearest)),
             ],
+            [self.corner[0], self.corner[1], 0.0, 0.0],
         ]
     }
 }
@@ -646,6 +650,7 @@ impl<D: Device> Renderer<D> {
             * Affine::scale(source.width / r.width, source.height / r.height)
             * Affine::translate(-r.x, -r.y)
             * inverse;
+        let corner = source.origin();
         let Some(source) = source.intersect(full) else {
             return Ok(None);
         };
@@ -672,6 +677,7 @@ impl<D: Device> Renderer<D> {
                 source.right() - x,
                 source.bottom() - y,
             ],
+            corner: [corner.x - x, corner.y - y],
             size: [place.size.0, place.size.1],
             lod: if mipped { lod } else { 0.0 },
             nearest: op.quality == Sampling::Nearest,
@@ -689,7 +695,7 @@ impl<D: Device> Renderer<D> {
         let Some(image) = self.place_image(op, geometry.inverse)? else {
             return Ok(());
         };
-        let mut instance = geometry.instance(KIND_IMAGE, context.node);
+        let mut instance = geometry.instance(KIND_IMAGE | CORNER, context.node);
         if image.nearest {
             instance.ids[0] |= NEAREST;
         }
@@ -698,6 +704,9 @@ impl<D: Device> Renderer<D> {
         instance.color = [x, y, image.levels, image.opacity];
         instance.t[3] = image.lod;
         instance.p = image.source;
+        if image.corner != image.source[..2] {
+            instance.ids[1] = self.records.image_corner(image.corner);
+        }
         instance.ids[3] = image.size[0] | (image.size[1] << 16);
         let blend = self.over();
         let texture = Some(image.texture);

@@ -15,7 +15,8 @@ struct Video {
     // Device to local: linear part, then translation and smoothing.
     m: vec4<f32>,
     t: vec4<f32>,
-    // Device to coded picture pixels, likewise.
+    // Device to coded picture pixels: linear part, then translation and the
+    // point that the top left corner of `rect` shows.
     coded_m: vec4<f32>,
     coded_t: vec4<f32>,
     // Texels that luma and chroma samples may read: lo x, lo y, hi x, hi y.
@@ -82,10 +83,14 @@ fn bilinear(plane: i32, column: Tap, row: Tap) -> vec4<i32> {
 // The picture at one device point: RGB for BGRA, else luma, U and V.
 fn sample_at(device: vec2<f32>) -> vec3<i32> {
     let m = params.coded_m;
-    let p = vec2<f32>(
-        m.x * device.x + m.z * device.y + params.coded_t.x,
-        m.y * device.x + m.w * device.y + params.coded_t.y,
-    );
+    var way = device;
+    var at = params.coded_t.xy;
+    if (all(params.m == vec4<f32>(1.0, 0.0, 0.0, 1.0))) {
+        // From the corner, so that a moved picture samples as it did before.
+        way = device + params.t.xy - params.rect.xy;
+        at = params.coded_t.zw;
+    }
+    let p = vec2<f32>(m.x * way.x + m.z * way.y, m.y * way.x + m.w * way.y) + at;
     let l = params.luma_range;
     let column = tap(p.x, 1.0, 0.0, l.x, l.z);
     let row = tap(p.y, 1.0, 0.0, l.y, l.w);
@@ -120,8 +125,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let local = vec2<f32>(
         m.x * device.x + m.z * device.y + params.t.x,
         m.y * device.x + m.w * device.y + params.t.y,
-    );
-    let shape = Shape(params.rect, params.radii, params.radii, params.t.z);
+    ) - params.rect.xy;
+    let shape = Shape(vec4<f32>(0.0, 0.0, params.rect.zw), params.radii, params.radii, params.t.z);
     var cover = shape_coverage(shape, local, m);
     if (cover <= 0.0) {
         return vec4<f32>(0.0);
@@ -131,7 +136,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         // Only a moved shape has a device space twin.
         let moved = all(m == vec4<f32>(1.0, 0.0, 0.0, 1.0));
         var drawn = shape;
-        drawn.rect = vec4<f32>(shape.rect.xy - params.t.xy, shape.rect.zw);
+        drawn.rect = vec4<f32>(params.rect.xy - params.t.xy, params.rect.zw);
         cover = cover * clip_coverage(node, device, drawn, moved);
     }
     let coverage = byte(cover);

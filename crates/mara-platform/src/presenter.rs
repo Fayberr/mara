@@ -159,11 +159,15 @@ impl Presenter {
             }
             #[cfg(feature = "gpu")]
             Tier::Gpu(gpu) => {
-                let damage = self.tracker.update(scene);
+                let update = self.tracker.update_scrolling(scene);
                 // An invalidation outside the drawable area has no new pixels to submit.
-                let unchanged = damage.rects(scene.size).len() == 0;
-                let damage = if unchanged { Damage::None } else { damage };
-                let drawn = match gpu.draw(window, scene, glyphs, &damage, full) {
+                let unchanged = update.changed().rects(scene.size).len() == 0;
+                let update = if unchanged {
+                    Update::repaint(Damage::None)
+                } else {
+                    update
+                };
+                let drawn = match gpu.draw(window, scene, glyphs, &update, full) {
                     Some(drawn) => drawn,
                     None => self.fall_back(window, scene, glyphs),
                 };

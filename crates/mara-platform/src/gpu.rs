@@ -5,7 +5,7 @@ use crate::PresentBackend;
 use crate::options::RenderMode;
 use crate::presenter::Drawn;
 use mara_gpu::{Adapter, Gpu, GpuError, Presented, WindowSurface};
-use mara_scene::{Damage, GlyphSource, Op, Scene, ShaderEffect, VideoPixels};
+use mara_scene::{Damage, GlyphSource, Op, Scene, ShaderEffect, Update, VideoPixels};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -183,27 +183,27 @@ impl GpuOutput {
         Ok(())
     }
 
-    /// Draws `damage` of `scene` and presents it. `None` once the GPU has
+    /// Brings the window to `scene` with `update` and presents it. `None` once the GPU has
     /// failed for good and the CPU tier must take over.
     pub(crate) fn draw(
         &mut self,
         window: &Window,
         scene: &Scene,
         glyphs: &mut dyn GlyphSource,
-        damage: &Damage,
+        update: &Update,
         full: bool,
     ) -> Option<Drawn> {
-        if !full && damage.is_none() && !self.missed {
+        if !full && update.is_none() && !self.missed {
             return Some(Drawn::Unchanged);
         }
-        let damage = match (full, damage.is_none()) {
+        let update = match (full, update.is_none()) {
             // An empty rectangle list submits the entire retained canvas without
             // rasterizing it. The GPU still redraws if the canvas is stale.
-            (true, true) => Damage::Rects(Default::default()),
-            (true, false) => Damage::Full,
-            (false, _) => *damage,
+            (true, true) => Update::repaint(Damage::Rects(Default::default())),
+            (true, false) => Update::repaint(Damage::Full),
+            (false, _) => *update,
         };
-        match self.present(window, scene, glyphs, &damage) {
+        match self.present(window, scene, glyphs, &update) {
             Ok(drawn) => Some(drawn),
             Err(e) => self.recover(&e),
         }
@@ -214,7 +214,7 @@ impl GpuOutput {
         window: &Window,
         scene: &Scene,
         glyphs: &mut dyn GlyphSource,
-        damage: &Damage,
+        update: &Update,
     ) -> Result<Drawn, ConnectError> {
         self.connect()?;
         let mut device = self.device.borrow_mut();
@@ -226,7 +226,7 @@ impl GpuOutput {
         window.pre_present_notify();
         // A stale swapchain was just remade, so it is worth a second try.
         for _ in 0..2 {
-            let presented = gpu.present(surface, scene, damage, glyphs)?;
+            let presented = gpu.present(surface, scene, update, glyphs)?;
             for error in gpu.take_shader_errors() {
                 eprintln!("mara: a shader does not compile: {}", error.message);
             }

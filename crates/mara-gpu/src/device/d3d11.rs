@@ -55,6 +55,7 @@ pub(crate) struct D3d11Device {
     app: Dynamic,
     params: Dynamic,
     shared: shared::Shared,
+    uploaded: u64,
 }
 
 fn error(context: &str, e: windows::core::Error) -> GpuError {
@@ -188,6 +189,7 @@ impl D3d11Device {
             app,
             params,
             shared: Default::default(),
+            uploaded: 0,
         })
     }
 
@@ -513,6 +515,11 @@ impl Device for D3d11Device {
                 0,
             );
         }
+        self.uploaded += row as u64 * u64::from(height);
+    }
+
+    fn take_uploaded(&mut self) -> u64 {
+        std::mem::take(&mut self.uploaded)
     }
 
     fn create_shader(&mut self, wgsl: &str) -> Result<ShaderId, String> {
@@ -527,6 +534,7 @@ impl Device for D3d11Device {
         if !instances.is_empty() {
             Self::write(&self.device, &self.context, &mut self.instances, instances)?;
         }
+        self.uploaded += frame.buffer_bytes();
         let held = self.acquire_shared(&frame.shared);
         let drawn = self.run(frame, &held.blocked);
         self.release_shared(held);

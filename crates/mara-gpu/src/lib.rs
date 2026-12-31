@@ -20,7 +20,7 @@ mod shader;
 
 use std::sync::Arc;
 
-use mara_scene::{Damage, GlyphSource, Scene};
+use mara_scene::{GlyphSource, Scene, Update};
 use mara_types::IntRect;
 
 pub use device::{Adapter, GpuError, Presented, WindowTarget};
@@ -97,39 +97,44 @@ impl Gpu {
         Ok(WindowSurface::new(surface, width, height))
     }
 
-    /// Draws the damaged parts of `scene` into `canvas`. A canvas of another
-    /// size is recreated and drawn completely.
+    /// Brings `canvas` from the previous frame to `scene`: draws the damaged
+    /// parts, given as a [`Damage`], or also moves what scrolled, given as the
+    /// [`Update`] of [`mara_scene::DamageTracker::update_scrolling`]. A canvas
+    /// of another size is recreated and drawn completely.
     pub fn render(
         &mut self,
         canvas: &mut Canvas,
         scene: &Scene,
-        damage: &Damage,
+        update: impl Into<Update>,
         glyphs: &mut dyn GlyphSource,
     ) -> Result<(), GpuError> {
+        let Update { damage, mut moved } = update.into();
         let (width, height) = scene.size;
         if width == 0 || height == 0 {
             return Ok(());
         }
         let fresh = self.renderer.resize_canvas(canvas, scene.size)?;
         let rects: Vec<IntRect> = if fresh || canvas.stale {
+            moved = None;
             vec![IntRect::new(0, 0, width as i32, height as i32)]
         } else {
             damage.rects(scene.size).collect()
         };
-        let result = self.renderer.render(scene, &rects, canvas, glyphs);
+        let result = self.renderer.render(scene, moved, &rects, canvas, glyphs);
         canvas.stale = result.is_err();
         result
     }
 
-    /// Renders into the window's canvas and shows it. Nothing happens when
-    /// nothing changed.
+    /// Renders into the window's canvas and shows it. Takes the same updates
+    /// as [`Self::render`]. Nothing happens when nothing changed.
     pub fn present(
         &mut self,
         window: &mut WindowSurface,
         scene: &Scene,
-        damage: &Damage,
+        update: impl Into<Update>,
         glyphs: &mut dyn GlyphSource,
     ) -> Result<Presented, GpuError> {
+        let update = update.into();
         let (width, height) = scene.size;
         if width == 0 || height == 0 {
             return Ok(Presented::Skipped);
@@ -142,10 +147,13 @@ impl Gpu {
             window.missed = true;
         }
         let redraw = window.canvas.stale || window.canvas.size() != Some(scene.size);
-        if !redraw && !window.missed && matches!(damage, Damage::None) {
+        if !redraw && !window.missed && update.is_none() {
             return Ok(Presented::Shown);
         }
-        self.render(&mut window.canvas, scene, damage, glyphs)?;
+        self.render(&mut window.canvas, scene, update, glyphs)?;
+        // The caller repeats a frame that was not shown, but pixels may only
+        // move once: until this one is on screen, a repeat draws everything.
+        window.canvas.stale = update.moved.is_some();
         let Some(canvas) = window.canvas.texture() else {
             return Ok(Presented::Skipped);
         };
@@ -153,7 +161,8 @@ impl Gpu {
         let rects: Vec<[u32; 4]> = if redraw || window.missed {
             Vec::new()
         } else {
-            damage
+            update
+                .changed()
                 .rects(scene.size)
                 .map(|r| {
                     [
@@ -170,6 +179,7 @@ impl Gpu {
             .device
             .present(&mut window.surface, canvas, &rects)?;
         window.missed = presented != Presented::Shown;
+        window.canvas.stale &= window.missed;
         Ok(presented)
     }
 
