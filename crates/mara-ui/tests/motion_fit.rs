@@ -142,7 +142,7 @@ fn content_that_keeps_moving_does_not_hold_up_the_arrival() {
 #[test]
 fn layout_runs_once_more_only_when_a_goal_is_looked_up() {
     let (mut ui, (open, content)) = with_signals(|cx| fold(cx, false, 120.0));
-    let mut passes = |ui: &mut Harness, millis| {
+    let passes = |ui: &mut Harness, millis| {
         let before = ui.ui.stats().layout_passes;
         step(ui, millis);
         ui.ui.stats().layout_passes - before
