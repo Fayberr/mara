@@ -1,6 +1,7 @@
 use crate::CpuRenderer;
 use crate::backdrop::Background;
 use crate::brush::{Paint, brush_coverage};
+use crate::draw::RUN;
 use crate::filter::{filter_halo, filters};
 use crate::path::{AlphaMask, path_mask};
 use crate::pixel::{byte, composite, scale};
@@ -640,40 +641,72 @@ impl CpuRenderer {
             self.pool.give(pixels);
             return;
         }
-        for y in visible.y..visible.bottom() {
-            let row = dst.row_mut(visible.x, y, visible.width);
-            for (i, dst) in row.iter_mut().enumerate() {
-                let x = visible.x + i as i32;
-                let (color, coverage) = if let Some(p) = &projection {
+        if let Some(p) = &projection {
+            for y in visible.y..visible.bottom() {
+                let row = dst.row_mut(visible.x, y, visible.width);
+                for (x, dst) in (visible.x..).zip(row) {
                     let Some((source, coverage)) = p.sample(point(x, y)) else {
                         continue;
                     };
-                    (src.sample(source, true), coverage)
-                } else {
-                    let color = src.get(x, y);
+                    let color = src.sample(source, true);
+                    let q = byte(layer.opacity * coverage * pass.clip.cover(x, y));
+                    *dst = composite(scale(color, q), *dst, layer.blend);
+                }
+            }
+            self.pool.give(pixels);
+            return;
+        }
+        let cover = |x, y| {
+            source_shape.map_or_else(
+                || composite_clip.cover(x, y),
+                |shape| {
+                    let area = shape.coverage(point(x, y), Affine::IDENTITY);
+                    if area > 0.0 {
+                        composite_clip.intersect_cover(x, y, area, Some(shape)) / area
+                    } else {
+                        0.0
+                    }
+                },
+            )
+        };
+        let plain =
+            mask.is_none() && layer.opacity == 1.0 && layer.blend == mara_scene::BlendMode::Normal;
+        let mut tints = [0; RUN];
+        for y in visible.y..visible.bottom() {
+            let (from, to) = composite_clip.active_span(y);
+            let (from, to) = (from.max(visible.x), to.min(visible.right()));
+            // Where every clip is full, only the mask and the opacity are left.
+            let (full_from, full_to) = composite_clip.full_span(y);
+            for x in (from..to).step_by(RUN) {
+                let count = (to - x).min(RUN as i32);
+                let input = src.row(x, y, count);
+                if input.iter().all(|&color| color == 0) {
+                    continue;
+                }
+                let row = dst.row_mut(x, y, count);
+                if plain && full_from <= x && x + count <= full_to {
+                    crate::simd::over_span(row, input);
+                    continue;
+                }
+                if let Some((paint, _)) = &mask {
+                    paint.fill_row(x, y, &mut tints[..count as usize]);
+                }
+                for (i, (dst, &color)) in row.iter_mut().zip(input).enumerate() {
                     if color == 0 {
                         continue;
                     }
-                    let cover = source_shape.map_or_else(
-                        || composite_clip.cover(x, y),
-                        |shape| {
-                            let area = shape.coverage(point(x, y), Affine::IDENTITY);
-                            if area > 0.0 {
-                                composite_clip.intersect_cover(x, y, area, Some(shape)) / area
-                            } else {
-                                0.0
-                            }
-                        },
-                    );
-                    (color, cover * sample_mask(x, y))
-                };
-                let inherited_clip = if projection.is_some() {
-                    pass.clip.cover(x, y)
-                } else {
-                    1.0
-                };
-                let q = byte(layer.opacity * coverage * inherited_clip);
-                *dst = composite(scale(color, q), *dst, layer.blend);
+                    let x = x + i as i32;
+                    let cover = if x >= full_from && x < full_to {
+                        1.0
+                    } else {
+                        cover(x, y)
+                    };
+                    let tint = mask.as_ref().map_or(1.0, |(_, mode)| {
+                        brush_coverage(tints[i], *mode == MaskMode::Luminance)
+                    });
+                    let q = byte(layer.opacity * (cover * tint));
+                    *dst = composite(scale(color, q), *dst, layer.blend);
+                }
             }
         }
         self.pool.give(pixels);

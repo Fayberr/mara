@@ -1,4 +1,5 @@
 use crate::brush::{ImageSampler, Paint};
+use crate::draw::RUN;
 use crate::pixel::{Pixel, byte, channels, lerp, over, pack, paint, scale};
 use crate::round_cache::Edges;
 use crate::shape::Geometry;
@@ -71,6 +72,18 @@ impl BoxPaint<'_> {
         match self {
             Self::Brush(brush) => brush.sample(p, x, y),
             Self::Image(image, opacity) => scale(image.sample(p), *opacity),
+        }
+    }
+
+    /// Fills `out` with the samples from `x` on row `y`.
+    fn fill_row(&self, x: i32, y: i32, out: &mut [Pixel]) {
+        match self {
+            Self::Brush(brush) => brush.fill_row(x, y, out),
+            Self::Image(..) => {
+                for (x, out) in (x..).zip(out) {
+                    *out = self.sample(point(x, y), x, y);
+                }
+            }
         }
     }
 }
@@ -237,12 +250,26 @@ impl CpuRenderer {
                     let in_end = rect.x + right as i32;
                     let al = act_l.max(in_x);
                     let ar = act_r.min(in_end);
-                    for x in al..ar {
-                        let dst = &mut inside[(x - in_x) as usize];
-                        let cov = byte(clip.cover(x, y));
-                        if cov != 0 {
-                            let color = fill.sample(point(x, y), x, y);
-                            *dst = over(scale(color, cov), *dst);
+                    let mut colors = [0; RUN];
+                    for x in (al..ar).step_by(RUN) {
+                        let count = (ar - x).min(RUN as i32);
+                        let colors = &mut colors[..count as usize];
+                        fill.fill_row(x, y, colors);
+                        let at = (x - in_x) as usize;
+                        let row = &mut inside[at..at + count as usize];
+                        if full_l <= x && x + count <= full_r {
+                            crate::simd::over_span(row, colors);
+                            continue;
+                        }
+                        for (x, (dst, &color)) in (x..).zip(row.iter_mut().zip(&*colors)) {
+                            let cov = if x >= full_l && x < full_r {
+                                255
+                            } else {
+                                byte(clip.cover(x, y))
+                            };
+                            if cov != 0 {
+                                *dst = over(scale(color, cov), *dst);
+                            }
                         }
                     }
                 }

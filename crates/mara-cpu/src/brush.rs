@@ -1,4 +1,5 @@
 mod rows;
+mod spans;
 
 use crate::pixel::{Pixel, channels, lerp};
 use crate::storage::Cache;
@@ -711,6 +712,15 @@ thread_local! {
 /// pixel, so the last few pairs of colors are tabulated and read with linear interpolation,
 /// which stays well below one step of a byte.
 fn oklch_ramp(a: Color, b: Color, u: f32) -> [f32; 4] {
+    with_ramp(a, b, |steps| {
+        let at = u.clamp(0.0, 1.0) * RAMP as f32;
+        let low = (at as usize).min(RAMP - 1);
+        lerp(steps[low], steps[low + 1], at - low as f32)
+    })
+}
+
+/// Hands the table for a pair of colors to `read`.
+fn with_ramp<R>(a: Color, b: Color, read: impl FnOnce(&[[f32; 4]]) -> R) -> R {
     RAMPS.with_borrow_mut(|ramps| {
         let found = ramps.iter().position(|r| r.0 == a && r.1 == b);
         let index = found.unwrap_or_else(|| {
@@ -723,13 +733,11 @@ fn oklch_ramp(a: Color, b: Color, u: f32) -> [f32; 4] {
             ramps.push((a, b, steps));
             ramps.len() - 1
         });
-        let at = u.clamp(0.0, 1.0) * RAMP as f32;
-        let low = (at as usize).min(RAMP - 1);
-        let steps = &ramps[index].2;
-        lerp(steps[low], steps[low + 1], at - low as f32)
+        read(&ramps[index].2)
     })
 }
 
+#[inline]
 fn euclid(v: f32, m: f32) -> f32 {
     if m <= 0.0 || !m.is_finite() || !v.is_finite() {
         return 0.0;
@@ -890,17 +898,19 @@ fn pack_premul([b, g, r, a]: [f32; 4]) -> Pixel {
     u32::from_le_bytes([ch(b), ch(g), ch(r), alpha])
 }
 
+/// The order in which a dithered step reaches the pixels of an eight pixel tile.
+const BAYER: [u8; 64] = [
+    0, 48, 12, 60, 3, 51, 15, 63, 32, 16, 44, 28, 35, 19, 47, 31, 8, 56, 4, 52, 11, 59, 7, 55, 40,
+    24, 36, 20, 43, 27, 39, 23, 2, 50, 14, 62, 1, 49, 13, 61, 34, 18, 46, 30, 33, 17, 45, 29, 10,
+    58, 6, 54, 9, 57, 5, 53, 42, 26, 38, 22, 41, 25, 37, 21,
+];
+
 impl GradientValue {
     fn quantize(&self, x: i32, y: i32) -> Pixel {
         let [blue, green, red, alpha] = match *self {
             Self::Exact(pixel) => return pixel,
             Self::Dither(values) => values,
         };
-        const BAYER: [u8; 64] = [
-            0, 48, 12, 60, 3, 51, 15, 63, 32, 16, 44, 28, 35, 19, 47, 31, 8, 56, 4, 52, 11, 59, 7,
-            55, 40, 24, 36, 20, 43, 27, 39, 23, 2, 50, 14, 62, 1, 49, 13, 61, 34, 18, 46, 30, 33,
-            17, 45, 29, 10, 58, 6, 54, 9, 57, 5, 53, 42, 26, 38, 22, 41, 25, 37, 21,
-        ];
         let bias = (f32::from(BAYER[(y as usize & 7) * 8 + (x as usize & 7)]) + 0.5) / 64.0;
         let a = crate::pixel::byte(alpha);
         let quantize = |v: f32| ((v.clamp(0.0, 1.0) * 255.0 + bias) as u8).min(a);

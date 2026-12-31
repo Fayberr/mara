@@ -3,7 +3,7 @@ use crate::path::path_mask;
 use crate::pixel::{Pixel, byte, over, paint, scale};
 use crate::round_cache::Edges;
 use crate::shape::Geometry;
-use crate::storage::{Surface, intersect, point};
+use crate::storage::{EMPTY, Surface, intersect, point};
 use crate::{ClipContext, CpuRenderer};
 use mara_scene::{CpuShaderInput, ImageOp, PathOp, RectOp, ShaderOp};
 use mara_types::{Affine, IntRect, Point};
@@ -123,11 +123,10 @@ impl CpuRenderer {
                 }
                 return;
             }
-            let vertical = brush.is_vertical_gradient();
-            for y in rect.y..rect.bottom() {
-                let edge = edges.as_ref().and_then(|edges| edges.row(y));
-                let (l, r) = geom.round.solid_span(y);
-                if vertical {
+            if brush.is_vertical_gradient() {
+                for y in rect.y..rect.bottom() {
+                    let edge = edges.as_ref().and_then(|edges| edges.row(y));
+                    let (l, r) = geom.round.solid_span(y);
                     let row = dst.row_mut(rect.x, y, rect.width);
                     let left = l.saturating_sub(rect.x).clamp(0, rect.width) as usize;
                     let right = r.saturating_sub(rect.x).clamp(left as i32, rect.width) as usize;
@@ -154,24 +153,17 @@ impl CpuRenderer {
                             *dst = over(scale(colors[col & 7], byte(area)), *dst);
                         }
                     }
-                    continue;
                 }
-                for (i, dst) in dst.row_mut(rect.x, y, rect.width).iter_mut().enumerate() {
-                    let x = rect.x + i as i32;
-                    let p = point(x, y);
-                    let cov = if x >= l && x < r {
-                        255
-                    } else {
-                        byte(edge.as_ref().map_or_else(|| geom.cover(p), |row| row.at(x)))
-                    };
-                    *dst = over(scale(brush.sample(p, x, y), cov), *dst);
-                }
+                return;
             }
-            return;
         }
-        shade(dst, rect, clip, geom, edges.as_ref(), |p, x, y| {
-            brush.sample(p, x, y)
-        });
+        let shading = Shading {
+            geom,
+            edges: edges.as_ref(),
+            covered: EMPTY,
+            opaque: brush.is_opaque(),
+        };
+        shading.draw(dst, rect, clip, |x, y, out| brush.fill_row(x, y, out));
     }
 
     pub(crate) fn path(&mut self, op: &PathOp, dst: &mut Surface<'_>, clip: ClipContext<'_>) {
@@ -208,13 +200,32 @@ impl CpuRenderer {
                 }
                 continue;
             }
-            for (i, (dst, &coverage)) in row.iter_mut().zip(alpha).enumerate() {
-                if coverage != 0 {
-                    let x = rect.x + i as i32;
-                    let p = point(x, y);
-                    let coverage =
-                        byte(f32::from(coverage) * (1.0 / 255.0) * clip.path_cover(x, y, &mask));
-                    *dst = over(scale(brush.sample(p, x, y), coverage), *dst);
+            let (left, right) = mask.active_span(y);
+            let (from, to) = clip.active_span(y);
+            let (from, to) = (from.max(left).max(rect.x), to.min(right).min(rect.right()));
+            let (full_from, full_to) = clip.full_span(y);
+            let mut colors = [solid.unwrap_or(0); RUN];
+            for x in (from..to).step_by(RUN) {
+                let count = (to - x).min(RUN as i32) as usize;
+                let at = (x - rect.x) as usize;
+                let alpha = &alpha[at..at + count];
+                if solid.is_none() {
+                    if alpha.iter().all(|&a| a == 0) {
+                        continue;
+                    }
+                    brush.fill_row(x, y, &mut colors[..count]);
+                }
+                let row = row[at..at + count].iter_mut().zip(alpha).zip(&colors);
+                for (x, ((dst, &a), &color)) in (x..).zip(row) {
+                    if a == 0 {
+                        continue;
+                    }
+                    let a = if x >= full_from && x < full_to {
+                        a
+                    } else {
+                        byte(f32::from(a) * (1.0 / 255.0) * clip.path_cover(x, y, &mask))
+                    };
+                    *dst = over(scale(color, a), *dst);
                 }
             }
         }
@@ -230,22 +241,24 @@ impl CpuRenderer {
         let Some(geom) = Geometry::new(op.shape, op.transform) else {
             return;
         };
-        shade(
-            dst,
-            intersect(geom.bounds, clip.rect),
-            clip,
+        let shading = Shading {
             geom,
-            None,
-            |p, _, _| {
-                cpu(&CpuShaderInput {
-                    position: p,
+            edges: None,
+            covered: EMPTY,
+            opaque: false,
+        };
+        let visible = intersect(geom.bounds, clip.rect);
+        shading.draw(dst, visible, clip, |x, y, out| {
+            for (x, out) in (x..).zip(out) {
+                *out = cpu(&CpuShaderInput {
+                    position: point(x, y),
                     bounds: op.transform.transform_rect(op.shape.rect),
                     uniforms: &op.effect.uniforms,
                     backdrop: None,
                 })
-                .to_premul_bgra8()
-            },
-        );
+                .to_premul_bgra8();
+            }
+        });
     }
 
     pub(crate) fn image(&mut self, op: &ImageOp, dst: &mut Surface<'_>, clip: ClipContext<'_>) {
@@ -292,34 +305,34 @@ impl CpuRenderer {
         }
         let edges = Edges::new(&mut self.rounds, geom);
         let mut rows = Rows::new(&sampler, visible, &mut self.rows);
-        let mut sample = |p: Point, x: i32, y: i32| match &mut rows {
-            Some(rows) => rows.row(y)[(x - visible.x) as usize],
-            None => sampler.sample(p),
+        let shading = Shading {
+            geom,
+            edges: edges.as_ref(),
+            covered: if opacity == 255 && clip.node.is_none() {
+                image_opaque_rect(op)
+            } else {
+                EMPTY
+            },
+            opaque: opacity == 255 && op.image.opaque,
         };
-        if opacity == 255 && op.image.opaque && clip.node.is_none() {
-            let covered = intersect(visible, image_opaque_rect(op));
-            for y in visible.y..visible.bottom() {
-                let edge = edges.as_ref().and_then(|edges| edges.row(y));
-                let row = dst.row_mut(visible.x, y, visible.width);
-                for (i, dst) in row.iter_mut().enumerate() {
-                    let x = visible.x + i as i32;
-                    let p = point(x, y);
-                    if (covered.y..covered.bottom()).contains(&y)
-                        && (covered.x..covered.right()).contains(&x)
-                    {
-                        *dst = sample(p, x, y);
-                    } else {
-                        let coverage =
-                            byte(edge.as_ref().map_or_else(|| geom.cover(p), |row| row.at(x)));
-                        *dst = over(scale(sample(p, x, y), coverage), *dst);
+        shading.draw(dst, visible, clip, |x, y, out| {
+            match &mut rows {
+                Some(rows) => {
+                    let from = (x - visible.x) as usize;
+                    out.copy_from_slice(&rows.row(y)[from..from + out.len()]);
+                }
+                None => {
+                    for (x, out) in (x..).zip(&mut *out) {
+                        *out = sampler.sample(point(x, y));
                     }
                 }
             }
-        } else {
-            shade(dst, visible, clip, geom, edges.as_ref(), |p, x, y| {
-                scale(sample(p, x, y), opacity)
-            });
-        }
+            if opacity != 255 {
+                for out in out {
+                    *out = scale(*out, opacity);
+                }
+            }
+        });
     }
 }
 
@@ -488,43 +501,90 @@ fn solid_spans(dst: &mut Surface<'_>, rect: IntRect, geom: Geometry, color: Pixe
     }
 }
 
-fn shade(
-    dst: &mut Surface<'_>,
-    rect: IntRect,
-    clip: ClipContext<'_>,
+/// Pixels whose colors are worked out at once.
+pub(crate) const RUN: usize = 128;
+
+/// How a shape is filled with colors that differ from pixel to pixel.
+struct Shading<'a> {
     geom: Geometry,
-    edges: Option<&Edges>,
-    mut color: impl FnMut(Point, i32, i32) -> Pixel,
-) {
-    let round = geom.device_round();
-    for y in rect.y..rect.bottom() {
-        let (act_l, act_r) = clip.active_span(y);
-        let al = act_l.max(rect.x);
-        let ar = act_r.min(rect.right());
-        if al >= ar {
-            continue;
-        }
-        let edge = edges.and_then(|edges| edges.row(y));
-        // Inside both the shape and the clips nothing needs a coverage test.
-        let (start, end) = round.map_or((0, 0), |round| {
-            let (a, b) = edge
-                .as_ref()
-                .map_or_else(|| round.solid_span(y), |row| row.solid_span());
-            let (c, d) = clip.full_span(y);
-            (a.max(c), b.min(d))
-        });
-        let row = dst.row_mut(al, y, ar - al);
-        for (i, dst) in row.iter_mut().enumerate() {
-            let x = al + i as i32;
-            let p = point(x, y);
-            if x >= start && x < end {
-                *dst = over(color(p, x, y), *dst);
+    edges: Option<&'a Edges>,
+    /// Pixels known to be inside the shape, besides those its edges tell.
+    covered: IntRect,
+    /// Whether every color is opaque.
+    opaque: bool,
+}
+
+impl Shading<'_> {
+    /// `colors` fills a slice with the colors from a pixel `x`, `y` to the right.
+    fn draw(
+        &self,
+        dst: &mut Surface<'_>,
+        rect: IntRect,
+        clip: ClipContext<'_>,
+        mut colors: impl FnMut(i32, i32, &mut [Pixel]),
+    ) {
+        let round = self.geom.device_round();
+        let mut buffer = [0; RUN];
+        for y in rect.y..rect.bottom() {
+            let (from, to) = clip.active_span(y);
+            let (from, to) = (from.max(rect.x), to.min(rect.right()));
+            if from >= to {
                 continue;
             }
-            let area = edge.as_ref().map_or_else(|| geom.cover(p), |row| row.at(x));
-            let cover = byte(clip.intersect_cover(x, y, area, round));
-            if cover != 0 {
-                *dst = over(scale(color(p, x, y), cover), *dst);
+            let edge = self.edges.and_then(|edges| edges.row(y));
+            // Inside both the shape and the clips nothing needs a coverage test.
+            let mut full = round.map_or((0, 0), |round| {
+                edge.as_ref()
+                    .map_or_else(|| round.solid_span(y), |row| row.solid_span())
+            });
+            if (self.covered.y..self.covered.bottom()).contains(&y) {
+                let known = (self.covered.x, self.covered.right());
+                full = if full.0 < full.1 && full.0 <= known.1 && known.0 <= full.1 {
+                    (full.0.min(known.0), full.1.max(known.1))
+                } else {
+                    known
+                };
+            }
+            let inside = clip.full_span(y);
+            let start = full.0.max(inside.0).clamp(from, to);
+            let end = full.1.min(inside.1).clamp(start, to);
+            let row = dst.row_mut(from, y, to - from);
+            let mut edge_run = |x: i32, end: i32, row: &mut [Pixel]| {
+                for x in (x..end).step_by(RUN) {
+                    let count = (end - x).min(RUN as i32) as usize;
+                    let mut covers = [0; RUN];
+                    let mut any = 0;
+                    for (x, cover) in (x..).zip(&mut covers[..count]) {
+                        let area = edge
+                            .as_ref()
+                            .map_or_else(|| self.geom.cover(point(x, y)), |row| row.at(x));
+                        *cover = byte(clip.intersect_cover(x, y, area, round));
+                        any |= *cover;
+                    }
+                    if any == 0 {
+                        continue;
+                    }
+                    colors(x, y, &mut buffer[..count]);
+                    let at = (x - from) as usize;
+                    let row = row[at..at + count].iter_mut().zip(&buffer).zip(&covers);
+                    for ((dst, &color), &cover) in row {
+                        if cover != 0 {
+                            *dst = over(scale(color, cover), *dst);
+                        }
+                    }
+                }
+            };
+            edge_run(from, start, row);
+            edge_run(end, to, row);
+            let middle = &mut row[(start - from) as usize..(end - from) as usize];
+            for (x, dst) in (start..).step_by(RUN).zip(middle.chunks_mut(RUN)) {
+                if self.opaque {
+                    colors(x, y, dst);
+                } else {
+                    let colors_here = &mut buffer[..dst.len()];
+                    colors(x, y, colors_here);
+                    crate::simd::over_span(dst, colors_here);
+                }
             }
         }
     }
