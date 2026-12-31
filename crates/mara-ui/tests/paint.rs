@@ -510,3 +510,46 @@ fn skewed_clip_and_affine_focus_ring_follow_hit_geometry() {
     ui.click_at(74.0, 40.0);
     assert_eq!(count.get(), 1);
 }
+
+#[test]
+fn backface_is_removed_from_paint_and_pointer_targets() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let state = Rc::new(RefCell::new(None));
+    let out = state.clone();
+    let mut ui = scaled(
+        move |cx| {
+            let turn = cx.signal(30.0);
+            let clicks = cx.signal(0);
+            *out.borrow_mut() = Some((turn, clicks));
+            stack().child(
+                row()
+                    .size(80.0)
+                    .rotate_y_rx(turn)
+                    .perspective(200.0)
+                    .perspective_origin(0.2, 0.3)
+                    .backface_hidden(true)
+                    .child(
+                        row()
+                            .size(80.0)
+                            .bg(RED)
+                            .on_click(move || clicks.update(|n| *n += 1)),
+                    ),
+            )
+        },
+        1.25,
+    );
+    let (turn, clicks) = state.borrow().expect("mounted");
+    ui.click_at(40.0, 40.0);
+    assert_eq!(clicks.get(), 1);
+    assert_eq!(ui.render().logical(40.0, 40.0, 1.25), [255, 0, 0]);
+    turn.set(150.0);
+    ui.frame();
+    ui.click_at(40.0, 40.0);
+    assert_eq!(clicks.get(), 1);
+    assert_eq!(ui.render().logical(40.0, 40.0, 1.25), [255, 255, 255]);
+    turn.set(30.0);
+    ui.frame();
+    ui.click_at(40.0, 40.0);
+    assert_eq!(clicks.get(), 2);
+}

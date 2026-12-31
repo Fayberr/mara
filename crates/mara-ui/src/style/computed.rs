@@ -126,6 +126,13 @@ pub(crate) struct ExtraTransform {
     pub added: Added,
     pub skew: (f32, f32),
     pub affine: Affine,
+    pub perspective_origin: Option<(f32, f32)>,
+}
+
+impl ExtraTransform {
+    fn moves(&self) -> bool {
+        self.added != Added::NONE || self.skew != (0.0, 0.0) || self.affine != Affine::IDENTITY
+    }
 }
 
 impl Default for Added {
@@ -166,6 +173,7 @@ pub(crate) struct PaintStyle {
     pub z_index: Option<i32>,
     pub scrollbar: bool,
     pub stick_to_end: bool,
+    pub hide_backface: bool,
 }
 
 impl Default for PaintStyle {
@@ -195,6 +203,7 @@ impl Default for PaintStyle {
             z_index: None,
             scrollbar: true,
             stick_to_end: false,
+            hide_backface: false,
         }
     }
 }
@@ -238,7 +247,8 @@ impl PaintStyle {
             || self
                 .rare
                 .as_ref()
-                .is_some_and(|r| r.extra_transform.is_some())
+                .and_then(|r| r.extra_transform.as_deref())
+                .is_some_and(|extra| extra.moves())
     }
 
     pub fn extra_transform(&self) -> ExtraTransform {
@@ -271,6 +281,18 @@ impl PaintStyle {
     pub fn set_affine(&mut self, affine: Affine) {
         let mut extra = self.extra_transform();
         extra.affine = affine;
+        self.set_extra_transform(extra);
+    }
+
+    pub fn perspective_origin(&self) -> (f32, f32) {
+        self.extra_transform()
+            .perspective_origin
+            .unwrap_or(self.origin)
+    }
+
+    pub fn set_perspective_origin(&mut self, origin: (f32, f32)) {
+        let mut extra = self.extra_transform();
+        extra.perspective_origin = Some(origin);
         self.set_extra_transform(extra);
     }
 

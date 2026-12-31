@@ -254,19 +254,40 @@ impl Transform3d {
 
     /// Restricts the model and camera to input points on the layer's z = 0 plane.
     pub fn to_homography(self) -> Homography {
+        self.project_at(Point::ZERO)
+    }
+
+    /// Projects onto z = 0 with the camera offset from the model origin.
+    pub fn project_at(self, offset: Point) -> Homography {
         let [x, y, z, _] = self.model;
         let p = self.inverse_distance;
+        let w = [-z[0] * p, -z[1] * p, -z[3] * p];
         Homography([
-            x[0],
-            x[1],
-            x[3],
-            y[0],
-            y[1],
-            y[3],
-            -z[0] * p,
-            -z[1] * p,
-            1.0 - z[3] * p,
+            x[0] + offset.x * w[0],
+            x[1] + offset.x * w[1],
+            x[3] + offset.x * w[2],
+            y[0] + offset.y * w[0],
+            y[1] + offset.y * w[1],
+            y[3] + offset.y * w[2],
+            w[0],
+            w[1],
+            1.0 + w[2],
         ])
+    }
+
+    /// Whether the model plane's front faces away from the camera at `offset`.
+    pub fn is_back_facing(self, offset: Point) -> bool {
+        let [x, y, z, _] = self.model;
+        // The inverse transpose gives the direction of the front even if the
+        // model includes a reflection across x or y. Its third column is the
+        // cross product of the model's first two columns, divided by det.
+        let nx = y[0] * z[1] - z[0] * y[1];
+        let ny = z[0] * x[1] - x[0] * z[1];
+        let nz = x[0] * y[1] - y[0] * x[1];
+        let determinant = nx * x[2] + ny * y[2] + nz * z[2];
+        let towards_camera = nz
+            + self.inverse_distance * (nx * (offset.x - x[3]) + ny * (offset.y - y[3]) - nz * z[3]);
+        (determinant > 0.0 && towards_camera < 0.0) || (determinant < 0.0 && towards_camera > 0.0)
     }
 }
 
@@ -312,6 +333,27 @@ mod tests {
             point,
         );
         assert!(Affine::scale(0.0, 1.0).inverse().is_none());
+    }
+
+    #[test]
+    fn shifted_camera_changes_view_without_moving_the_hinge() {
+        let tilt = Transform3d::new().rotate_y(FRAC_PI_3).perspective(100.0);
+        let offset = Point::new(0.0, 20.0);
+        let matrix = tilt.project_at(offset);
+        assert_point(
+            matrix.transform_point(Point::ZERO).expect("hinge"),
+            Point::ZERO,
+        );
+        let point = Point::new(30.0, 0.0);
+        let w = 1.0 + point.x * FRAC_PI_3.sin() / 100.0;
+        assert_point(
+            matrix.transform_point(point).expect("front"),
+            Point::new(15.0 / w, offset.y * (1.0 - w.recip())),
+        );
+
+        assert!(!tilt.is_back_facing(offset));
+        assert!(tilt.rotate_y(FRAC_PI_3).is_back_facing(offset));
+        assert!(!tilt.scale(-1.0, 1.0, 1.0).is_back_facing(offset));
     }
 
     #[test]

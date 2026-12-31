@@ -804,6 +804,12 @@ style_table! {
     Affine: val affine / affine_rx Affine => |s, v| s.paint.set_affine(v);
     /// Camera distance for `rotate_x` and `rotate_y`; smaller looks deeper.
     Perspective: val perspective / perspective_rx f32 => |s, v| s.paint.perspective = v.max(0.0);
+    /// Vanishing point in fractions of the element's box. Defaults to the
+    /// transform origin. Values outside 0..=1 place it outside the box.
+    PerspectiveOrigin: pair perspective_origin / perspective_origin_rx (f32, f32) => |s, v| s.paint.set_perspective_origin(v);
+    /// Hides the element and its contents from drawing and pointer hits when
+    /// its 3D transform turns their front away from the viewer.
+    BackfaceHidden: val backface_hidden / backface_hidden_rx bool => |s, v| s.paint.hide_backface = v;
     /// A 3D transform applied to points before the other transform setters. A new matrix
     /// takes effect at once; use `rotate_x`, `rotate_y` and `perspective` for
     /// tilts that transitions can animate.

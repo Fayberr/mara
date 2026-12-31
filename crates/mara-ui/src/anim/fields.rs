@@ -38,6 +38,7 @@ fields!(
     RotateX,
     RotateY,
     Perspective,
+    PerspectiveOrigin,
     Origin,
     Skew,
     Affine,
@@ -99,6 +100,7 @@ pub(crate) fn mask(prop: Prop) -> u64 {
             F::RotateX,
             F::RotateY,
             F::Perspective,
+            F::PerspectiveOrigin,
             F::Origin,
             F::Skew,
             F::Affine,
@@ -317,6 +319,9 @@ impl Field {
             Self::RotateX => p.rotate_x != q.rotate_x,
             Self::RotateY => p.rotate_y != q.rotate_y,
             Self::Perspective => p.perspective != q.perspective,
+            Self::PerspectiveOrigin => {
+                p.extra_transform().perspective_origin != q.extra_transform().perspective_origin
+            }
             Self::Origin => p.origin != q.origin,
             Self::Skew => p.extra_transform().skew != q.extra_transform().skew,
             Self::Affine => p.extra_transform().affine != q.extra_transform().affine,
@@ -399,6 +404,10 @@ impl Field {
             } else {
                 0.0
             }]),
+            Self::PerspectiveOrigin => {
+                let (x, y) = p.perspective_origin();
+                Value::numbers([x, y])
+            }
             Self::Origin => Value::numbers([p.origin.0, p.origin.1]),
             Self::Skew => {
                 let (x, y) = p.extra_transform().skew;
@@ -529,6 +538,7 @@ impl Field {
             Self::Perspective => {
                 c.paint.perspective = if at(0) > 0.0 { at(0).recip() } else { 0.0 };
             }
+            Self::PerspectiveOrigin => c.paint.set_perspective_origin((at(0), at(1))),
             Self::Origin => c.paint.origin = (at(0), at(1)),
             Self::Skew => c.paint.set_skew((at(0), at(1))),
             Self::Affine => c.paint.set_affine(Affine(std::array::from_fn(at))),

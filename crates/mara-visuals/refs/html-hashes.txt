@@ -221,6 +221,8 @@ text-turned db96edd2ca3a524a
 text-weights 3bb8cb6e7b2d2dc3
 text-word-colors b3a62be90a7e1079
 text-wrap a484f3119906d152
+transforms-card-flip ca43b0b69f1b746d
+transforms-card-flip-125 bd39f515a98b8b58
 transforms-mirrored 3e598eaddf580de5
 transforms-origin 93fa89cc2b8c3656
 transforms-scaled-text 0482bf981e6c5b70

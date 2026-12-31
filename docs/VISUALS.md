@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 245, missing 50, not tested 8, together 303.**
+**Works 247, missing 48, not tested 8, together 303.**
 
 ## Text
 
@@ -243,11 +243,11 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 | Own turning point | works | `transforms-origin` |
 | Tilt in 3D with perspective | works | `transforms-tilt-3d`; always turns around x first |
 | Shared 3D space for several children (cube, card stack) | missing | each layer is flat on its own |
-| Hide the back side | missing | no call |
+| Hide the back side | works | `transforms-card-flip`, `transforms-card-flip-125`; also removes pointer hits |
 | Move along a path | works | `animation-path`; also turning with it |
 | Sharp text while scaled | works | `transforms-scaled-text` |
 | Mirrored | works | `transforms-mirrored`; gray smoothing |
-| Move the vanishing point | missing | no call |
+| Move the vanishing point | works | `transforms-card-flip`, `transforms-card-flip-125` |
 
 ## Layout
 

@@ -30,6 +30,9 @@ mod guide_date;
 #[path = "../examples/guide_drawing.rs"]
 mod guide_drawing;
 #[allow(dead_code)]
+#[path = "../examples/guide_flip_card.rs"]
+mod guide_flip_card;
+#[allow(dead_code)]
 #[path = "../examples/guide_flow.rs"]
 mod guide_flow;
 #[allow(dead_code)]
@@ -560,5 +563,24 @@ fn guide_drawing_click_finds_the_shape() {
         app.click_at(x, y);
         let shown = format!("Picked: {name}");
         assert!(app.find(shown.as_str()).is_some(), "{shown}");
+    }
+}
+
+#[test]
+fn guide_card_flips_at_both_scales() {
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(224.0, 240.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(guide_flip_card::view);
+        let sample = (40.0 * scale) as u32;
+        assert_eq!(app.render().rgb_at(sample, sample), [21, 94, 117]);
+        app.click("Flip card");
+        for _ in 0..30 {
+            app.advance(16);
+            app.render();
+        }
+        assert_eq!(app.render().rgb_at(sample, sample), [133, 77, 14]);
     }
 }

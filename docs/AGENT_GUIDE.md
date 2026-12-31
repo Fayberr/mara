@@ -104,7 +104,7 @@ Text (inherited): color font_size font_weight(u16) font_family italic line_heigh
 Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(Shadows; spread/inset ignored)
   TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
 Compositing: opacity blend(BlendMode) filter(Filters) backdrop_filter backdrop_blur(f32) glass(Glass) mask(Background)
-Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate skew(x_degrees,y_degrees) affine(Affine) rotate_x rotate_y perspective transform(Transform3d) transform_origin(x,y)
+Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate skew(x_degrees,y_degrees) affine(Affine) rotate_x rotate_y perspective perspective_origin(x,y) backface_hidden(bool) transform(Transform3d) transform_origin(x,y)
   add_translate(x,y) add_scale(f32) add_rotate(f32) (every call counts, on top of the above; transitions leave them alone) along(&Route, 0..1) along_rx(&Route, source)
 Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value aria_detail(AccessDetail: row/column count and index, sort, min/max/now)
 Shortcuts: .full() .center() .absolute() .bold() .rounded_full()

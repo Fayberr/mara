@@ -20,7 +20,30 @@ const SKEW: &str = r#"
 <div class="shear"><i></i></div><div class="matrix"></div>
 "#;
 
+const FLIP: &str = r#"
+<style>
+  .card { position:absolute; width:72px; height:56px; top:32px;
+          perspective:360px; perspective-origin:20% 30% }
+  .card div { position:absolute; inset:0; backface-visibility:hidden }
+  .front { background:#617f83 }
+  .back { background:#855e76 }
+  .card b { position:absolute; width:20px; height:12px; top:12px; left:12px; background:#e9ceb5 }
+</style>
+<div class="card" style="left:32px">
+  <div class="front" style="transform:rotateY(35deg)"><b></b></div>
+  <div class="back" style="transform:rotateY(215deg)"><b></b></div>
+</div>
+<div class="card" style="left:128px">
+  <div class="front" style="transform:rotateY(145deg)"><b></b></div>
+  <div class="back" style="transform:rotateY(325deg)"><b></b></div>
+</div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("transforms-card-flip", flipped_cards, FLIP).size(240, 120),
+    case("transforms-card-flip-125", flipped_cards, FLIP)
+        .size(240, 120)
+        .scale(1.25),
     case("transforms-skew-matrix", skew_matrix, SKEW).size(240, 120),
     case("transforms-skew-matrix-125", skew_matrix, SKEW)
         .size(240, 120)
@@ -304,4 +327,21 @@ fn skew_matrix(_: Scope) -> Element {
                 .add_translate(8.0, 4.0)
                 .add_scale(1.2),
         )
+}
+
+fn flipped_cards(_: Scope) -> Element {
+    let face = |left, angle, color| {
+        at(left, 32.0, 72.0, 56.0)
+            .bg(Color::hex(color))
+            .perspective(360.0)
+            .perspective_origin(0.2, 0.3)
+            .rotate_y(angle)
+            .backface_hidden(true)
+            .child(at(12.0, 12.0, 20.0, 12.0).bg(Color::hex(0xe9ceb5)))
+    };
+    stack()
+        .child(face(32.0, 35.0, 0x617f83))
+        .child(face(32.0, 215.0, 0x855e76))
+        .child(face(128.0, 145.0, 0x617f83))
+        .child(face(128.0, 325.0, 0x855e76))
 }

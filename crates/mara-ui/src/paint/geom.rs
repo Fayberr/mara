@@ -43,6 +43,11 @@ pub(crate) fn snap_widths(widths: Insets, scale: f32) -> Insets {
 
 /// The node's own transform around its origin, in logical window coordinates.
 pub(crate) fn local_transform(style: &PaintStyle, rect: Rect) -> Homography {
+    node_transform(style, rect).0
+}
+
+/// The transform plus whether backface hiding removes this subtree.
+pub(crate) fn node_transform(style: &PaintStyle, rect: Rect) -> (Homography, bool) {
     let origin = Point::new(
         rect.x + rect.width * style.origin.0,
         rect.y + rect.height * style.origin.1,
@@ -62,17 +67,30 @@ pub(crate) fn local_transform(style: &PaintStyle, rect: Rect) -> Homography {
         linear = linear * extra.affine;
     }
     let mut matrix = Homography::from(to * linear);
+    let mut back_facing = false;
+    let camera_offset = extra.perspective_origin.map_or(Point::ZERO, |(x, y)| {
+        Point::new(
+            rect.width * (x - style.origin.0),
+            rect.height * (y - style.origin.1),
+        )
+    });
     if style.rotate_x != 0.0 || style.rotate_y != 0.0 {
         let tilt = Transform3d::new()
             .perspective(style.perspective)
             .rotate_x(style.rotate_x.to_radians())
             .rotate_y(style.rotate_y.to_radians());
-        matrix = matrix * tilt.to_homography();
+        matrix = matrix * tilt.project_at(camera_offset);
+        back_facing = style.hide_backface && tilt.is_back_facing(camera_offset);
     }
     if let Some(transform) = style.transform {
-        matrix = matrix * transform.to_homography();
+        matrix = matrix * transform.project_at(camera_offset);
+        // As with their projections, the two 3D stages are flattened separately.
+        back_facing ^= style.hide_backface && transform.is_back_facing(camera_offset);
     }
-    matrix * Homography::from(Affine::translate(-origin.x, -origin.y))
+    (
+        matrix * Homography::from(Affine::translate(-origin.x, -origin.y)),
+        back_facing,
+    )
 }
 
 /// The 2D transform equal to `matrix`, if it has no perspective.

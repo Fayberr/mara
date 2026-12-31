@@ -516,7 +516,12 @@ impl Walker<'_> {
         let mut projection = None;
         let transformed = node.computed.paint.has_transform();
         if transformed {
-            let local = local_transform(&node.computed.paint, rect);
+            let (local, hide) = geom::node_transform(&node.computed.paint, rect);
+            if hide {
+                node.reach = None;
+                self.forget_subtree_leaves(id);
+                return Some(Rect::ZERO);
+            }
             own_transform = Some(local);
             place.hit = place.hit * local;
             match as_affine(local) {
