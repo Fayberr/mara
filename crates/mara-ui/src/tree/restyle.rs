@@ -2,6 +2,7 @@
 
 use super::{Node, NodeId, NodeKind, Tree};
 use crate::anim::{NodeAnim, Start, Timing};
+use crate::cells::Within;
 use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::paint::snap_width;
@@ -37,7 +38,9 @@ fn initial(kind: &NodeKind) -> Computed {
         NodeKind::Box(BoxLayout::Column | BoxLayout::ByWidth | BoxLayout::BySize) => {
             COLUMN.with(Clone::clone)
         }
-        NodeKind::Box(BoxLayout::Stack | BoxLayout::Grid) => GRID.with(Clone::clone),
+        NodeKind::Box(BoxLayout::Stack | BoxLayout::Grid | BoxLayout::Table) => {
+            GRID.with(Clone::clone)
+        }
         NodeKind::Spacer => SPACER.with(Clone::clone),
         NodeKind::VirtualList(_) => with_layout(|layout| {
             layout.flex_direction = ts::FlexDirection::Column;
@@ -165,7 +168,7 @@ fn snap_borders(kind: &NodeKind, computed: &mut Computed, scale: f32) {
 fn compute(
     node: &Node,
     parent: &Inherited,
-    in_stack: bool,
+    within: Within,
     entering: bool,
     scale: f32,
     direction: Direction,
@@ -210,7 +213,7 @@ fn compute(
         computed.pointer_events = Some(false);
     }
     // Everything in a stack shares its first grid cell unless placed by hand.
-    if in_stack && computed.layout.position != ts::Position::Absolute {
+    if within == Within::Stack && computed.layout.position != ts::Position::Absolute {
         let first = taffy::geometry::Line {
             start: ts::GridPlacement::from_line_index(1),
             end: ts::GridPlacement::Auto,
@@ -248,7 +251,7 @@ impl Tree {
             size: None,
             reduced: true,
         };
-        self.restyle_node(id, parent, false, true, start, &mut 0);
+        self.restyle_node(id, parent, Within::Other, true, start, &mut 0);
     }
 
     /// Recomputes dirty styles from the root down. Returns how many nodes it visited.
@@ -268,11 +271,16 @@ impl Tree {
         self.restyle_node(
             self.root,
             root_inherited,
-            false,
+            Within::Other,
             force,
             start,
             &mut restyled,
         );
+        if self.tables.stale && self.place_cells() {
+            let (root, within) = (self.root, Within::Other);
+            self.restyle_node(root, root_inherited, within, false, start, &mut restyled);
+            self.tables.stale = false;
+        }
         self.style_dirty = false;
         restyled
     }
@@ -281,7 +289,7 @@ impl Tree {
         &mut self,
         id: NodeId,
         parent: &Rc<Inherited>,
-        in_stack: bool,
+        within: Within,
         force: bool,
         start: Start,
         restyled: &mut u64,
@@ -301,7 +309,7 @@ impl Tree {
             node.inherited = parent.clone();
             let children = node.children.clone();
             for child in children {
-                self.restyle_node(child, parent, in_stack, own, start, restyled);
+                self.restyle_node(child, parent, within, own, start, restyled);
             }
             return;
         }
@@ -312,7 +320,7 @@ impl Tree {
             *restyled += 1;
             let given = parent.text.direction;
             let mut direction = given;
-            let mut target = compute(node, parent, in_stack, false, scale, direction);
+            let mut target = compute(node, parent, within, false, scale, direction);
             let overlay = matches!(node.kind, NodeKind::Overlay(_));
             let node = if target.direction.is_some() || overlay {
                 direction = self.direction_of(id, &target, given);
@@ -320,13 +328,19 @@ impl Tree {
                     return;
                 };
                 if direction.is_rtl() != given.is_rtl() {
-                    target = compute(node, parent, in_stack, false, scale, direction);
+                    target = compute(node, parent, within, false, scale, direction);
                 }
                 target.direction = Some(direction).filter(|&direction| direction != given);
                 node
             } else {
                 node
             };
+            if within == Within::Cells {
+                let cell = self.tables.cells.entry(id).or_default();
+                self.tables.stale |= cell.note(&target);
+                cell.apply(&node.kind, &mut target);
+                snap_borders(&node.kind, &mut target, scale);
+            }
             // Transitions run from what is on screen. A new element appears
             // as it is, unless it has a style to enter from.
             let mut start = start;
@@ -337,7 +351,11 @@ impl Tree {
                 && node.states.iter().any(|(k, _)| *k == StateKind::Enter)
             {
                 start.fallback = Some(Timing::DEFAULT);
-                compute(node, parent, in_stack, true, scale, direction)
+                let mut from = compute(node, parent, within, true, scale, direction);
+                if let Some(cell) = self.tables.cells.get(&id) {
+                    cell.apply(&node.kind, &mut from);
+                }
+                from
             } else {
                 target.clone()
             };
@@ -387,6 +405,9 @@ impl Tree {
             let resized = text_changed && !inherited.text.same_measurement(&node.inherited.text);
             if node.computed.paint.clip().is_some() && computed.paint.clip().is_none() {
                 self.clip_cache.remove(&id);
+            }
+            if (layout_changed || paint_changed) && Within::of(&node.kind) == Within::Cells {
+                self.tables.stale = true;
             }
             force_children = inherited != node.inherited;
             let (scroll, old) = (computed.paint.scroll(), node.computed.paint.scroll());
@@ -446,10 +467,10 @@ impl Tree {
         {
             Rc::make_mut(&mut inherited).text.options = Some(options.into());
         }
-        let is_stack = matches!(node.kind, NodeKind::Box(BoxLayout::Stack));
+        let inside = Within::of(&node.kind);
         let children = node.children.clone();
         for child in children {
-            self.restyle_node(child, &inherited, is_stack, force_children, start, restyled);
+            self.restyle_node(child, &inherited, inside, force_children, start, restyled);
         }
     }
 }

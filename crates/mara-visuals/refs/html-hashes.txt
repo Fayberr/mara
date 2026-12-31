@@ -185,6 +185,15 @@ shadows-glow 409d4fd2c6b4f3b7
 shadows-inset 017b4cb9fd6a9a43
 shadows-round-corners 5e10068bf21766b8
 shadows-several a112c30017ec5f8e
+table-columns 13fc37fa13f2d7f6
+table-columns-125 573d0bb7a9a97437
+table-content 1edcc8fa3f34e621
+table-content-125 76204237a8ff88fc
+table-content-rtl 0106abc8690a7c31
+table-spans 5cd2878832815dfc
+table-spans-125 41facc467eec9903
+table-sticky-header cff863e5bbd4ac65
+table-sticky-header-125 39dacdd917176856
 text-align f1554d73d36d4d18
 text-arabic 7f4955c491dba406
 text-around-boxes 054f0d357e4bf887

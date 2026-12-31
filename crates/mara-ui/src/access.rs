@@ -9,6 +9,7 @@ mod bridge;
 
 pub(crate) use bridge::{AccessBridge, apply_request};
 
+use crate::element::BoxLayout;
 use crate::overlay::Placing;
 use crate::style::Role;
 use crate::text::{BoxAlign, RichText, without_soft_hyphens};
@@ -314,6 +315,9 @@ impl Ui {
         {
             described.detail.row_index = Some(first + pos - 1);
         }
+        if self.tree.tables.any() {
+            self.describe_cells(id, node, &mut described);
+        }
         tree.nodes.push(described);
         for &child in &node.children {
             self.collect_access(child, Some(at), here, placing, child_forward, walk, tree);
@@ -402,6 +406,44 @@ impl Ui {
             } else {
                 meta.invalid_ranges.clone()
             },
+        }
+    }
+
+    /// What a `cell_table` knows about itself, its rows and its cells.
+    fn describe_cells(&self, id: NodeId, node: &Node, described: &mut AccessNode) {
+        let (tables, detail) = (&self.tree.tables, &mut described.detail);
+        let given = tables.cells.get(&id).and_then(|cell| cell.given);
+        let role = match (&node.kind, given) {
+            (_, Some(given)) if !given.whole => {
+                detail.row_index = detail.row_index.or(Some(given.row));
+                detail.column_index = detail.column_index.or(Some(given.column));
+                let row = self.tree.box_parent(id).map(|row| &row.kind);
+                match row {
+                    Some(NodeKind::Box(BoxLayout::HeaderRow)) => Role::ColumnHeader,
+                    _ => Role::Cell,
+                }
+            }
+            (NodeKind::Box(BoxLayout::Table), _) => {
+                let (rows, columns) = tables.size(id).unwrap_or_default();
+                detail.row_count = detail.row_count.or(Some(rows));
+                detail.column_count = detail.column_count.or(Some(columns));
+                Role::Table
+            }
+            (NodeKind::Box(BoxLayout::CellRow | BoxLayout::HeaderRow), _) => {
+                let row = self.tree.box_parent(id).and_then(|table| {
+                    let at = table.layout_children.iter().position(|&row| row == id);
+                    at.filter(|_| matches!(table.kind, NodeKind::Box(BoxLayout::Table)))
+                });
+                detail.row_index = detail.row_index.or(row);
+                Role::Row
+            }
+            _ => return,
+        };
+        if node.computed.meta.role.is_none() {
+            described.role = AccessRole::Widget(role);
+            if described.name.is_empty() && !described.state.protected && named_by_content(role) {
+                described.name = self.shown_text(id);
+            }
         }
     }
 

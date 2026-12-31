@@ -899,6 +899,80 @@ The themed controls inherit the direction of their area. Text field prefixes and
 
 For custom parts, use start and end for spacing and placement, and `in_rtl` for sideways arrows. `translate_inline` moves toward the reading end, including in an exit animation. With `Overlay::at(point)`, set `direction_from(node_ref)` when the overlay should read like an element at that point.
 
+### Tables sized by their content
+
+`cell_table()` holds rows of cells, and each column is as wide as its widest cell needs. Every child of a `cell_row()` or `header_row()` is a cell, whatever element it is.
+
+```rust
+//! A table whose columns are as wide as their content.
+
+use mara::prelude::*;
+
+pub fn view(_cx: Scope) -> Element {
+    let line = Color::hex(0xcbd5e1);
+    let cell = |content: &'static str| text(content).padding((6.0, 12.0));
+    let amount = |content| cell(content).text_align(TextAlign::End).tabular_nums(true);
+    let entry = |what, place, price| {
+        cell_row()
+            .child(cell(what))
+            .child(cell(place))
+            .child(amount(price))
+    };
+    let table = cell_table()
+        .shrink(0.0)
+        .cell_lines(1.0, line)
+        .align(Align::Center)
+        // The first two take what their content needs, the first not more than
+        // 180. The last one gets the rest. Without this line all share it.
+        .grid_columns([track_up_to(180.0), auto().into(), fr(1.0).into()])
+        .child(
+            header_row()
+                .sticky_top(0.0)
+                .bg(Color::hex(0xe2e8f0))
+                .bold()
+                .child(cell("What"))
+                .child(cell("Where"))
+                .child(amount("Price")),
+        )
+        .child(
+            cell_row()
+                .child(cell("Train to the coast and back"))
+                // Stands beside the next row as well.
+                .child(cell("Station").grid_row(grid_span(2)))
+                .child(amount("48.00")),
+        )
+        .child(cell_row().child(cell("Seat")).child(amount("5.50")))
+        .child(entry("Lunch", "Harbour", "17.20"))
+        .child(entry("Museum", "Old town", "12.00"))
+        .child(
+            cell_row()
+                .bg(Color::hex(0xf1f5f9))
+                .child(cell("Together").grid_column(grid_span(2)))
+                .child(amount("82.70")),
+        );
+    column().full().padding(16.0).child(
+        column()
+            .max_height(200.0)
+            .overflow_y(Overflow::Scroll)
+            .child(table),
+    )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Travel costs").size(420.0, 260.0), view)
+        .run()
+}
+```
+
+- **Which table:** `cell_table` is for text and forms of up to some hundred rows, because every cell exists. For large data use the [`table`](#tables) control: it keeps only the rows in view, and sorts, selects and resizes.
+- **Widths:** auto columns share the room that is left, and texts wrap when there is too little. `grid_columns` fixes a column (`80.0`), gives it a share (`fr(1.0)`) or limits it: `track_up_to(180.0)` follows the content up to there, `track_between(80.0, 200.0)` stays between the two. Columns without an entry follow their content. In a `column()` a table is stretched to the full width; with `.align_self(Align::Start)` it is only as wide as it needs. A `width` or `height` on a cell is the least its column or row gets.
+- **Several columns or rows:** `.grid_column(grid_span(2))` and `.grid_row(grid_span(2))` on the cell. Later cells move aside. A child of the table that is no row takes a line across all columns.
+- **Lines:** `cell_lines` draws one line between two cells, never two. A border of a cell's own replaces it, and where two borders meet the wider one is drawn. If the table has a border itself, that is the outer line. The lines belong to the cells, so they need a table without `gap`.
+- **Backgrounds and alignment:** a cell fills its place, so its background does too. `align` on the table, or `align_self` on a cell, moves what is in it up or down; `text_align` moves text to the side. The background of a row lies behind its cells; a row's own padding, border and gap have no effect.
+- `sticky_top(0.0)` holds a row, with the line below it, while something around the table scrolls. `sticky_start(0.0)` holds a cell the same way; give both a background.
+- From right to left the first column is on the right, as in the rest of a layout. Screen readers get a table with rows, cells, column headers and their positions.
+
 ### Scrolling that rests on items
 
 `scroll_snap` has a scroll container come to rest on the elements inside that say `snap_to`, with their start, center or end at that of the view:
@@ -1691,7 +1765,7 @@ fn main() -> mara::Result<()> {
 
 ### Tables
 
-`table(rows, key)` shows a `ListSignal` of any length: only the rows in view exist. Each `table_column(title, view)` returns any element for a row's item. A column takes a share of the room, a fixed `width`, or with `content` what the header and the cells seen so far need. Columns are resized at the right edge of their header and moved by dragging it, sorting asks your `on_sort`, `frozen` keeps the first columns in place while the others scroll sideways, and `order`, `widths`, `sorting` and `selection` are signals you can read and set.
+`table(rows, key)` shows a `ListSignal` of any length: only the rows in view exist. For some rows of text or a form, [`cell_table`](#tables-sized-by-their-content) is simpler and sizes its columns by all of its cells. Each `table_column(title, view)` returns any element for a row's item. A column takes a share of the room, a fixed `width`, or with `content` what the header and the cells seen so far need. Columns are resized at the right edge of their header and moved by dragging it, sorting asks your `on_sort`, `frozen` keeps the first columns in place while the others scroll sideways, and `order`, `widths`, `sorting` and `selection` are signals you can read and set.
 
 On the header, Left and Right go from column to column, Enter sorts, Shift with the arrows resizes and Ctrl with them moves the column. On the rows, the arrows, Page Up, Page Down, Home and End move, Enter activates and Space toggles. With `SelectMode::Multiple`, Shift extends the selection, Ctrl moves without selecting and Ctrl+A takes all.
 

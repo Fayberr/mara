@@ -33,6 +33,7 @@ pub(crate) use layers::transform_path;
 #[cfg(feature = "export")]
 pub(crate) use ops::scale_for_export;
 
+use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
 use crate::scroll::bar::BarPart;
@@ -947,8 +948,9 @@ impl Walker<'_> {
             self.track_video(id);
         }
 
-        let (children, inline_selection) = {
+        let (children, inline_selection, is_table) = {
             let node = self.tree.nodes.get(id)?;
+            let table = matches!(node.kind, crate::tree::NodeKind::Box(BoxLayout::Table));
             let inline = if let crate::tree::NodeKind::Text(text) = &node.kind
                 && let Some((from, to)) = node.selected
                 && node.computed.meta.copy_text.is_none()
@@ -965,9 +967,13 @@ impl Walker<'_> {
             } else {
                 None
             };
-            (node.layout_children.clone(), inline)
+            (node.layout_children.clone(), inline, table)
         };
         if !children.is_empty() {
+            let mut children = children;
+            if is_table && self.tree.tables.paints_backwards(id) {
+                children.reverse();
+            }
             let mut inside = place;
             inside.origin = unscrolled.origin();
             // Cutting off and scrolling is what makes a scroll container.

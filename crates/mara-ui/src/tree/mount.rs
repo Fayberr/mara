@@ -3,6 +3,7 @@
 use super::{
     CanvasBox, Interaction, MountCx, Node, NodeId, NodeKind, NodeUpdate, TextNode, Tree, VideoNode,
 };
+use crate::cells::Within;
 use crate::element::{DrawFn, Element, Kind};
 use crate::paint::Painter;
 use crate::scroll::ScrollHandle;
@@ -38,6 +39,7 @@ impl Tree {
             animating: Default::default(),
             fits: Default::default(),
             sized: Default::default(),
+            tables: Default::default(),
             containers: Default::default(),
             containers_stale: false,
             driven: Default::default(),
@@ -538,6 +540,7 @@ impl Tree {
             self.sized.remove(&crate::layout::sized_key(id));
             self.bounded.remove(&id);
             self.containers.remove(&id);
+            self.tables.remove(id);
             node.bounds.iter().for_each(|b| b.set(None));
             stack.extend(node.children);
         }
@@ -580,6 +583,10 @@ impl Tree {
                 && node.layout_children != flat
             {
                 node.layout_children = flat;
+                if Within::of(&node.kind) == Within::Cells {
+                    self.tables.stale = true;
+                    self.style_dirty = true;
+                }
                 self.mark_layout(id);
             }
         }

@@ -97,14 +97,20 @@ impl Ui {
         let layout = &node.computed.layout;
         let kind = match &node.kind {
             NodeKind::Root => NodeKindInfo::Root,
-            NodeKind::Box(crate::element::BoxLayout::Row) => NodeKindInfo::Row,
+            NodeKind::Box(
+                crate::element::BoxLayout::Row
+                | crate::element::BoxLayout::CellRow
+                | crate::element::BoxLayout::HeaderRow,
+            ) => NodeKindInfo::Row,
             NodeKind::Box(
                 crate::element::BoxLayout::Column
                 | crate::element::BoxLayout::ByWidth
                 | crate::element::BoxLayout::BySize,
             ) => NodeKindInfo::Column,
             NodeKind::Box(crate::element::BoxLayout::Stack) => NodeKindInfo::Stack,
-            NodeKind::Box(crate::element::BoxLayout::Grid) => NodeKindInfo::Grid,
+            NodeKind::Box(crate::element::BoxLayout::Grid | crate::element::BoxLayout::Table) => {
+                NodeKindInfo::Grid
+            }
             NodeKind::Text(_) => NodeKindInfo::Text,
             NodeKind::Image { .. } => NodeKindInfo::Image,
             NodeKind::Video(_) => NodeKindInfo::Video,

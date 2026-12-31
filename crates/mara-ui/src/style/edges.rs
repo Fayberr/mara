@@ -3,6 +3,7 @@
 use super::backgrounds::BgLayer;
 use super::frame::Frame;
 use super::types::Background;
+use crate::cells::CellLines;
 use crate::paint::Contour;
 use crate::units::Length;
 use mara_types::{Color, Corners, Rect};
@@ -124,6 +125,7 @@ pub(crate) struct Decor {
     pub border_fill: Option<Background>,
     pub dash_offset: Option<f32>,
     pub frame: Option<Frame>,
+    pub cell_lines: Option<CellLines>,
     /// In place of the circular radii.
     pub oval: Option<OvalCorners>,
     /// Several backgrounds, or one that does not simply fill the box.

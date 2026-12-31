@@ -34,6 +34,7 @@
 mod access;
 mod anim;
 mod bounds;
+mod cells;
 mod container;
 mod element;
 mod events;
@@ -72,6 +73,7 @@ pub use anim::{
     Transition, animated, ms,
 };
 pub use bounds::BoundsRef;
+pub use cells::{cell_row, cell_table, header_row};
 pub use container::{by_size, by_width};
 pub use element::{Element, Interactive, IntoElement};
 pub use events::{Event, FocusExt, FocusHandle};
@@ -102,7 +104,10 @@ pub use text::{
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
-pub use units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
+pub use units::{
+    Align, Edges, GridSpan, Justify, Length, Overflow, Position, TrackSize, Tracks, track_between,
+    track_up_to,
+};
 pub use units::{auto, fr, grid_span, pct, px};
 pub use views::*;
 pub use virtual_list::{RowAlign, RowsInView, virtual_list};
@@ -163,6 +168,7 @@ pub mod prelude {
     pub use crate::{Sizing, fit_content, max_content, min_content};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
     pub use crate::{by_size, by_width};
+    pub use crate::{cell_row, cell_table, header_row, track_between, track_up_to};
     pub use mara_reactive::{
         Memo, Reactive, Scope, Signal, SignalSender, TimerHandle, batch, channel, effect, memo,
         on_cleanup, oneshot, provide_context, signal, sleep, spawn, untrack, use_context,

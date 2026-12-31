@@ -18,6 +18,9 @@ mod guide_boxes;
 #[path = "../examples/guide_canvas.rs"]
 mod guide_canvas;
 #[allow(dead_code)]
+#[path = "../examples/guide_cells.rs"]
+mod guide_cells;
+#[allow(dead_code)]
 #[path = "../examples/guide_color.rs"]
 mod guide_color;
 #[allow(dead_code)]
@@ -304,6 +307,23 @@ fn chapter_examples_run_headless() {
     assert!(container.diagnostics().is_empty());
     assert_eq!(container.find_all("Updated today").len(), 1);
     container.assert_idle();
+
+    let mut cells = TestApp::builder()
+        .size(420.0, 260.0)
+        .build(guide_cells::view);
+    assert!(cells.diagnostics().is_empty());
+    let bounds = |text: &str| {
+        let id = cells.find(text).expect("cell");
+        cells.ui().bounds(id).expect("mounted")
+    };
+    // The limit and the line before the cell.
+    assert!(bounds("What").width <= 180.0);
+    assert_eq!(bounds("What").width, bounds("Seat").width);
+    assert_eq!(
+        bounds("Station").height,
+        bounds("48.00").height + bounds("5.50").height
+    );
+    cells.assert_idle();
 
     let mut direction = TestApp::builder()
         .size(420.0, 220.0)

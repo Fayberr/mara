@@ -229,6 +229,10 @@ impl Position {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Track {
     One(Length),
+    /// Not smaller than the first, and up to the second where there is room.
+    Between(Length, Length),
+    /// As the content needs, up to this length.
+    UpTo(Length),
     /// Repeat columns of at least this many pixels as often as they fit.
     Repeat {
         min: f32,
@@ -268,11 +272,45 @@ impl Tracks {
         }
     }
 
+    fn least(length: Length) -> ts::MinTrackSizingFunction {
+        match length {
+            Length::Px(v) => ts::MinTrackSizingFunction::length(v),
+            Length::Pct(v) => ts::MinTrackSizingFunction::percent(v / 100.0),
+            Length::Auto | Length::Fr(_) => ts::MinTrackSizingFunction::auto(),
+        }
+    }
+
+    fn most(length: Length) -> ts::MaxTrackSizingFunction {
+        match length {
+            Length::Px(v) => ts::MaxTrackSizingFunction::length(v),
+            Length::Pct(v) => ts::MaxTrackSizingFunction::percent(v / 100.0),
+            Length::Auto => ts::MaxTrackSizingFunction::auto(),
+            Length::Fr(v) => ts::MaxTrackSizingFunction::fr(v),
+        }
+    }
+
+    /// `None` for repeated tracks.
+    fn track(track: Track) -> Option<ts::TrackSizingFunction> {
+        let (least, most) = match track {
+            Track::One(length) => return Some(Self::sizing(length)),
+            Track::Between(min, max) => (Self::least(min), Self::most(max)),
+            Track::UpTo(length) => {
+                let most = match length {
+                    Length::Px(v) => ts::MaxTrackSizingFunction::fit_content_px(v),
+                    Length::Pct(v) => ts::MaxTrackSizingFunction::fit_content_percent(v / 100.0),
+                    Length::Auto | Length::Fr(_) => Self::most(length),
+                };
+                (ts::MinTrackSizingFunction::auto(), most)
+            }
+            Track::Repeat { .. } => return None,
+        };
+        Some(taffy::style_helpers::minmax(least, most))
+    }
+
     pub(crate) fn template(&self) -> Vec<ts::GridTemplateComponent<String>> {
         self.0
             .iter()
             .map(|track| match *track {
-                Track::One(length) => ts::GridTemplateComponent::Single(Self::sizing(length)),
                 Track::Repeat { min, fit } => {
                     let count = if fit { "auto-fit" } else { "auto-fill" };
                     let track: ts::TrackSizingFunction = taffy::style_helpers::minmax(
@@ -281,6 +319,9 @@ impl Tracks {
                     );
                     taffy::style_helpers::repeat(count, vec![track])
                 }
+                track => ts::GridTemplateComponent::Single(
+                    Self::track(track).unwrap_or(ts::TrackSizingFunction::AUTO),
+                ),
             })
             .collect()
     }
@@ -288,10 +329,7 @@ impl Tracks {
     pub(crate) fn implicit(&self) -> Vec<ts::TrackSizingFunction> {
         self.0
             .iter()
-            .filter_map(|track| match *track {
-                Track::One(length) => Some(Self::sizing(length)),
-                Track::Repeat { .. } => None,
-            })
+            .filter_map(|track| Self::track(*track))
             .collect()
     }
 }
@@ -318,6 +356,44 @@ impl<const N: usize> From<[f32; N]> for Tracks {
 impl From<Vec<Length>> for Tracks {
     fn from(lengths: Vec<Length>) -> Self {
         Self(lengths.into_iter().map(Track::One).collect())
+    }
+}
+
+/// The size of one column or row of a grid or table that has a limit, from [`track_between`] or
+/// [`track_up_to`]. In a list with one of them, plain lengths need `.into()`.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// let form = grid().grid_columns([
+///     track_up_to(160.0),           // as wide as its content, at most 160
+///     track_between(80.0, fr(1.0)), // the rest, but never under 80
+///     px(24.0).into(),
+/// ]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackSize(Track);
+
+/// Not smaller than `min`, and up to `max` where there is room. With `auto()` as `min` it is
+/// never smaller than its content allows.
+pub fn track_between(min: impl Into<Length>, max: impl Into<Length>) -> TrackSize {
+    TrackSize(Track::Between(min.into(), max.into()))
+}
+
+/// As large as its content needs, but not larger than `max` unless the content cannot be
+/// smaller.
+pub fn track_up_to(max: impl Into<Length>) -> TrackSize {
+    TrackSize(Track::UpTo(max.into()))
+}
+
+impl From<Length> for TrackSize {
+    fn from(length: Length) -> Self {
+        Self(Track::One(length))
+    }
+}
+
+impl<const N: usize> From<[TrackSize; N]> for Tracks {
+    fn from(sizes: [TrackSize; N]) -> Self {
+        Self(sizes.into_iter().map(|size| size.0).collect())
     }
 }
 

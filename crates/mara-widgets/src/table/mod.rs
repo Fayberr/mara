@@ -95,7 +95,9 @@ impl<T, K> std::fmt::Debug for Table<T, K> {
 ///
 /// The header stays in place while the rows scroll, and everything scrolls
 /// sideways when the columns are wider than the table. What a frame costs
-/// depends on the rows in view, not on how many there are.
+/// depends on the rows in view, not on how many there are. For some rows of
+/// text or a form, `mara_ui::cell_table` is simpler: its columns are as wide
+/// as their content.
 ///
 /// ```
 /// use mara_reactive::{Scope, Signal};

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 258, missing 39, not tested 8, together 305.**
+**Works 259, missing 38, not tested 8, together 305.**
 
 ## Text
 
@@ -252,7 +252,7 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 
 ## Layout
 
-Cases: `crates/mara-visuals/src/cases/layout.rs` and `direction.rs`
+Cases: `crates/mara-visuals/src/cases/layout.rs`, `direction.rs` and `tables.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -272,7 +272,7 @@ Cases: `crates/mara-visuals/src/cases/layout.rs` and `direction.rs`
 | Change by window size | works | `layout-grid-resize`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program reads the window size |
 | Change by the size of a parent (container query) | works | `layout-container-width`, `layout-container-width-125`, `crates/mara-ui/tests/container.rs::nested_containers_settle_in_one_update_without_sizes_that_do_not_last`; the size of the container never comes from its content |
 | Right to left layout | works | `rtl-rows`, `rtl-rows-125`, `rtl-sides`, `rtl-sides-125`, `rtl-text`, `rtl-text-125`, `rtl-scrolled`, `rtl-scrolled-125`, `rtl-sticky`, `rtl-overlays`, `rtl-scrollbars`, `crates/mara-ui/tests/direction.rs::overlays_go_the_way_of_what_they_open_from`; set, or taken from the first letter |
-| Tables with column widths by content | missing | no table layout |
+| Tables with column widths by content | works | `table-columns`, `table-columns-125`, `table-content`, `table-content-125`, `table-content-rtl`, `table-spans`, `table-spans-125`, `table-sticky-header`, `table-sticky-header-125`, `crates/mara-ui/tests/cell_table.rs::screen_readers_get_rows_cells_and_headers`; `cell_table`; room that is left is shared equally, as in a grid, while a browser gives wide columns more |
 | Overlap with negative margins | works | `layout-overlap-order` |
 | Lines that wrap upward (reversed wrapping) | works | `layout-reverse-dense`, `layout-reverse-dense-125` |
 | Other order than in the code | missing | only reversed rows; the layout engine has no order for single elements |

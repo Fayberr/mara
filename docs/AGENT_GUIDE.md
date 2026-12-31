@@ -51,7 +51,7 @@ Runtime::set_waker(Arc<dyn Fn() + Send + Sync>) | Runtime::stats() -> RuntimeSta
 
 ### Elements and Control Flow (`mara_ui`)
 ```text
-row() column() stack() grid() spacer() divider() -> Element
+row() column() stack() grid() spacer() divider() -> Element | cell_table() of cell_row() / header_row(): columns by content, up to some hundred rows (large data: widgets::table)
 text(impl Into<SharedStr>) -> Element
 text_rx<T: Display + 'static>(impl Reactive<T>) -> Element
 rich_text(impl IntoIterator<Item = TextRun>) -> Element
@@ -72,7 +72,7 @@ virtual_list<T, K, E>(impl Reactive<Vec<T>>, est_h: f32, impl Fn(&T)->K, impl Fn
 
 ### Styling (`Styled` trait, static / `_rx` twin)
 ```text
-Units: f32 (logical px), pct(f32), auto(), fr(f32), grid_span(u16)
+Units: f32 (logical px), pct(f32), auto(), fr(f32), grid_span(u16); limited grid tracks: track_up_to(max) track_between(min, max), then .into() on plain lengths beside them
 Sizing (width height size min_* max_*): any length | sums pct(100.0) - 48.0 | .clamp(min, max) .at_least(min) .at_most(max) | min_content() max_content() fit_content()
 Container: by_width(|w: Memo<f32>| view) | by_size(|s: Memo<Size>| view): a column whose content reads the size it got; that size comes from outside (stretch, width, grow), never from the content
 Edges: From<f32> | From<Length> | From<(f32, f32)> (v,h) | From<(f32, f32, f32, f32)> (t,r,b,l)
@@ -80,7 +80,7 @@ Tracks: From<u16> | From<[Length; N]> | From<[f32; N]> | From<Vec<Length>> | Tra
 Size: width height size min_width min_height max_width max_height aspect_ratio
 Direction (inherited): direction(Direction::{ByText,LeftToRight,RightToLeft}) | whole window: Window::direction(..), mara::ui::set_direction(..) at any time. start/end setters follow it, left/right never do: padding_start margin_start border_start(w,Color) radius_start(r | (top, bottom)) sticky_start start(inset), each with _end/end. .in_rtl(|s| s...) styles right to left only; Event::is_rtl(); ScrollHandle x counts from where content starts. Widgets inherit direction and horizontal keys follow visible positions. The saturation and brightness area keeps its axes. translate_inline moves toward end. Overlay::at(..).direction_from(node_ref) reads like the opener. Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,right,bottom,left} gap row_gap column_gap
 Flex: grow shrink basis wrap wrap_reverse reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
-Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row grid_dense(bool: fill holes; focus order stays that of the code)
+Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row grid_dense(bool: fill holes; focus order stays that of the code). In a cell_table: cell_lines(w, Color) one line between cells, spans by grid_column/grid_row(grid_span(n)), align for content in cells, sticky_top on a header_row
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
 Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scrollbar_style(ScrollbarStyle::new() .thickness .hover_thickness .inset .radius .min_length .color .hover_color .track .always(bool))
 Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one

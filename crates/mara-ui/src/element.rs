@@ -24,6 +24,10 @@ pub(crate) enum BoxLayout {
     Column,
     Stack,
     Grid,
+    /// See [`cell_table`](crate::cell_table).
+    Table,
+    CellRow,
+    HeaderRow,
     /// A column whose width does not come from its content.
     ByWidth,
     /// The same for both sides.
@@ -347,6 +351,9 @@ impl Kind {
             Kind::Box(BoxLayout::Column) => "column",
             Kind::Box(BoxLayout::Stack) => "stack",
             Kind::Box(BoxLayout::Grid) => "grid",
+            Kind::Box(BoxLayout::Table) => "cell_table",
+            Kind::Box(BoxLayout::CellRow) => "cell_row",
+            Kind::Box(BoxLayout::HeaderRow) => "header_row",
             Kind::Box(BoxLayout::ByWidth) => "by_width",
             Kind::Box(BoxLayout::BySize) => "by_size",
             Kind::Text(_) => "text",

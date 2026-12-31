@@ -563,11 +563,16 @@ impl LayoutPartialTree for LayoutTree<'_> {
             if matches!(node.kind, NodeKind::VirtualList(_)) {
                 return tree.virtual_list(id, inputs);
             }
-            if matches!(
-                node.kind,
-                NodeKind::Box(BoxLayout::ByWidth | BoxLayout::BySize)
-            ) {
-                tree.hold_container(id, &mut inputs);
+            match node.kind {
+                NodeKind::Box(BoxLayout::ByWidth | BoxLayout::BySize) => {
+                    tree.hold_container(id, &mut inputs);
+                }
+                NodeKind::Box(BoxLayout::Table)
+                    if node.computed.layout.display != Display::None =>
+                {
+                    return tree.cell_table(id, inputs);
+                }
+                _ => {}
             }
             let node = tree.node(id);
             let display = node.computed.layout.display;

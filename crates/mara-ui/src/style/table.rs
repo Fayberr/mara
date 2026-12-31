@@ -515,6 +515,13 @@ style_table! {
     /// Rows this item covers.
     GridRow: into grid_row / grid_row_rx GridSpan => |s, v| s.layout.grid_row = v.taffy();
 
+    /// Lines of this width and color between the cells of a [`cell_table`](crate::cell_table)
+    /// and around it. Two neighbours share one line. A border of a cell's own replaces it, and
+    /// where two meet, the wider one is drawn. A side on which the table itself has a border and
+    /// no padding gets no second line. With a width of 0 only the cells' own borders are drawn,
+    /// and they meet in the same way.
+    CellLines: pair cell_lines / cell_lines_rx (f32, Color) => |s, v| s.paint.set_decor(|d| d.cell_lines = Some(crate::cells::CellLines { width: v.0, color: v.1 }));
+
     // Position, overflow, order
 
     /// In flow or absolute.
