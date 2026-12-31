@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 262, missing 36, not tested 8, together 306.**
+**Works 263, missing 35, not tested 8, together 306.**
 
 ## Text
 
@@ -151,7 +151,7 @@ Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 | Hairline of one real pixel | works | `borders-hairline` |
 | Children and lines meet borders without a gap at fractional scales | works | `borders-meet-light`, `borders-meet-dark`, `crates/mara-ui/tests/border_snap.rs::a_child_meets_its_parents_border_at_every_position`; widths are whole device pixels, rounded down, as in Chromium |
 | See-through border over a background | works | `borders-see-through` |
-| Lines between rows and columns | missing | no call, extra elements help |
+| Lines between rows and columns | works | `layout-gap-lines-grid`, `layout-gap-lines-grid-125`, `layout-gap-lines-flow`, `layout-gap-lines-flow-125`, `layout-gap-lines-styles`, `layout-gap-lines-styles-125`, `layout-gap-lines-masonry`, `crates/mara-ui/tests/gap_lines.rs::a_line_is_in_the_middle_between_the_margins_of_two_items`; beside an item with margins the line is in the middle of the gap, where Chromium puts it next to the later item; no curves or pictures as lines |
 | Border with a caption in a gap | missing | no call |
 | Moving dashes on a border | works | `borders-moved-dashes`, `crates/mara-ui/tests/edges.rs::dashes_run_around_the_box_and_come_back`; also for the outline |
 

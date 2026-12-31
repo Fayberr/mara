@@ -2,7 +2,7 @@
 
 use super::backgrounds::{Backgrounds, BgLayer, Paints};
 use super::clip::ClipShape;
-use super::edges::{BorderStyle, Decor, Outline, OvalCorners};
+use super::edges::{BorderStyle, Decor, GapLine, Outline, OvalCorners};
 use super::frame::FrameParts;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
@@ -427,6 +427,12 @@ impl PaintStyle {
 
     pub fn frame(&self) -> Option<&FrameParts> {
         Some(self.decor()?.frame.as_ref()?.get())
+    }
+
+    /// The lines between rows and between columns, if there are any.
+    pub fn gap_lines(&self) -> Option<[Option<GapLine>; 2]> {
+        let lines = self.decor()?.gap_lines;
+        (lines != [None; 2]).then_some(lines)
     }
 
     pub fn dash_offset(&self) -> Option<f32> {

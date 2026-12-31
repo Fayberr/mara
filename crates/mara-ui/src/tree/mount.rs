@@ -40,6 +40,7 @@ impl Tree {
             fits: Default::default(),
             sized: Default::default(),
             ordered: Default::default(),
+            gaps: Default::default(),
             tables: Default::default(),
             containers: Default::default(),
             containers_stale: false,

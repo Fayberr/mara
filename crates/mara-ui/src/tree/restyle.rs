@@ -393,8 +393,12 @@ impl Tree {
             // So is the order, which few nodes have.
             let order = computed.paint.order();
             let reordered = paint_changed && order != node.computed.paint.order();
+            // Layout says where the tracks are, once somebody asks.
+            let lined = paint_changed
+                && computed.paint.gap_lines().is_some()
+                && node.computed.paint.gap_lines().is_none();
             let layout_changed =
-                ranges_changed || reordered || computed.layout != node.computed.layout;
+                lined || ranges_changed || reordered || computed.layout != node.computed.layout;
             // On the way to the same goal, no size that others glide to changes.
             let same_goal = match (&goal, &node.anim) {
                 (None, None) => !layout_changed,

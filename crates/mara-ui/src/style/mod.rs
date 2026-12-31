@@ -16,7 +16,7 @@ pub(crate) use backgrounds::{Paints, TileSize, is_auto};
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
-pub use edges::{BorderStyle, Outline, OvalCorners, SideRadius};
+pub use edges::{BorderStyle, GapLine, Outline, OvalCorners, SideRadius};
 pub use frame::Frame;
 pub(crate) use frame::FrameParts;
 pub use parts::StyleParts;

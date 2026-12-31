@@ -8,6 +8,7 @@ mod canvas;
 mod contour;
 mod fragment;
 mod frame;
+mod gap_lines;
 mod geom;
 mod layers;
 mod masks;
@@ -1013,6 +1014,16 @@ impl Walker<'_> {
                         Some(self.cut(corners, border, outer, place, &mut inside, clips));
                 }
                 clip_start = Some(self.cut(shape, frame, outer, place, &mut inside, clips));
+            }
+            let lined = |node: &crate::tree::Node| {
+                let paint = &node.computed.paint;
+                paint.rare.is_some() && paint.gap_lines().is_some()
+            };
+            if visible && self.tree.nodes.get(id).is_some_and(lined) {
+                let lines = self.gap_lines(id, inside);
+                if !clip_children && !has_own_clip {
+                    covered = covered.map(|area| area.union(lines));
+                }
             }
             // The window is a context too, so nothing can sink below it.
             let below = if let Some((surface, from, to, len, ref indices)) = inline_selection {

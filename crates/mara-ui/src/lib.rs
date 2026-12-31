@@ -92,8 +92,8 @@ pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, Snap
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
     Background, Backgrounds, BgLayer, BorderColors, BorderStyle, BoxArea, ClipShape, Filters,
-    Frame, Gradient, HueArc, ImageFit, Outline, OvalCorners, RadialExtent, Repeat, Role, Shadow,
-    Shadows, SideRadius, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
+    Frame, GapLine, Gradient, HueArc, ImageFit, Outline, OvalCorners, RadialExtent, Repeat, Role,
+    Shadow, Shadows, SideRadius, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
     conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
@@ -147,7 +147,7 @@ pub mod prelude {
         Animated, Ease, FocusExt, FocusHandle, Keyframes, Playback, PlaybackExt, Prop, Route,
         Spring, Timing, Transition, animated, ms,
     };
-    pub use crate::{Backgrounds, BgLayer, BoxArea, Frame, Outline, OvalCorners, Repeat};
+    pub use crate::{Backgrounds, BgLayer, BoxArea, Frame, GapLine, Outline, OvalCorners, Repeat};
     pub use crate::{
         DecorationStyle, Direction, FeatureSettings, RichText, Span, SpanStyle, TextBaseline,
         TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings,

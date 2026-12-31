@@ -96,6 +96,14 @@ pub const CASES: &[Case] = &[case(
 "#).scale(1.25),
     case("layout-visual-order", visual_order, VISUAL_ORDER),
     case("layout-visual-order-125", visual_order, VISUAL_ORDER).scale(1.25),
+    case("layout-gap-lines-grid", gap_lines_grid, GAP_LINES_GRID),
+    case("layout-gap-lines-grid-125", gap_lines_grid, GAP_LINES_GRID).scale(1.25),
+    case("layout-gap-lines-flow", gap_lines_flow, GAP_LINES_FLOW).size(240, 280),
+    case("layout-gap-lines-flow-125", gap_lines_flow, GAP_LINES_FLOW).size(240, 280).scale(1.25),
+    case("layout-gap-lines-styles", gap_lines_styles, GAP_LINES_STYLES),
+    case("layout-gap-lines-styles-125", gap_lines_styles, GAP_LINES_STYLES).scale(1.25),
+    case("layout-gap-lines-masonry", gap_lines_masonry, "")
+        .own("This Chromium has no masonry; the lines were compared with places worked out by hand."),
     case("layout-overlap-order", overlap_order, r#"
 <div style="position:relative;margin:12px;width:172px;height:116px;background:#ebeff2;display:flex;flex-direction:column">
   <div style="width:108px;height:56px;background:#b74546"></div>
@@ -299,6 +307,159 @@ fn flex_flow(_: Scope) -> Element {
                 .child(tile(72.0, 24.0, 0x2f6091))
                 .child(tile(52.0, 28.0, 0x55834d)),
         )
+}
+
+const GAP_LINES_GRID: &str = r#"
+<style>
+  .g { display:grid; gap:12px; background:#ebeff2; row-rule:3px solid #b74546; column-rule:2px solid #2f6091 }
+  .g i { background:#9aa5b1; display:block }
+</style>
+<div style="margin:10px;display:flex;flex-direction:column;gap:10px;width:204px">
+  <div class="g" style="grid-template-columns:repeat(3,44px);grid-auto-rows:14px;padding:4px"><i></i><i style="grid-column:span 2"></i><i style="grid-row:span 2"></i><i></i><i></i><i></i></div>
+  <div class="g" style="grid-template-columns:30px 50px 20px;grid-auto-rows:12px;justify-content:space-between;direction:rtl"><i></i><i></i><i></i><i style="grid-column:span 2"></i></div>
+</div>
+"#;
+
+/// Between the tracks of grids, with items that cover several, and from right to left.
+fn gap_lines_grid(_: Scope) -> Element {
+    let area = |columns: [f32; 3], height: f32| {
+        grid()
+            .grid_columns(columns)
+            .grid_auto_rows([height])
+            .gap(12.0)
+            .row_lines((3.0, Color::hex(0xb74546)))
+            .column_lines((2.0, Color::hex(0x2f6091)))
+            .bg(Color::hex(0xebeff2))
+    };
+    let item = || row().bg(Color::hex(0x9aa5b1));
+    column()
+        .margin(10.0)
+        .gap(10.0)
+        .width(204.0)
+        .child(
+            area([44.0; 3], 14.0)
+                .padding(4.0)
+                .child(item())
+                .child(item().grid_column(grid_span(2)))
+                .child(item().grid_row(grid_span(2)))
+                .children((0..3).map(|_| item())),
+        )
+        .child(
+            area([30.0, 50.0, 20.0], 12.0)
+                .justify(Justify::SpaceBetween)
+                .direction(Direction::RightToLeft)
+                .children((0..3).map(|_| item()))
+                .child(item().grid_column(grid_span(2))),
+        )
+}
+
+const GAP_LINES_FLOW: &str = r#"
+<style>
+  .f { display:flex; gap:12px; background:#ebeff2; row-rule:3px solid #b74546; column-rule:2px solid #2f6091; align-items:start }
+  .f i { background:#9aa5b1; display:block; width:40px; height:16px; flex:none }
+</style>
+<div style="margin:10px;display:flex;flex-direction:column;gap:10px;width:200px">
+  <div class="f" style="padding:5px"><i></i><i style="height:26px"></i><i></i></div>
+  <div class="f" style="flex-wrap:wrap;height:78px"><i></i><i style="height:10px"></i><i></i><i style="width:90px"></i><i style="width:50px;height:22px"></i></div>
+  <div class="f" style="flex-wrap:wrap;direction:rtl;justify-content:center;align-content:start"><i></i><i style="height:10px"></i><i></i><i style="width:90px"></i></div>
+  <div class="f" style="flex-direction:column;align-items:stretch"><i style="width:auto;height:8px"></i><i style="width:auto;height:8px"></i><i style="width:80px;height:8px"></i></div>
+</div>
+"#;
+
+/// Between the items of rows and columns, and between lines that wrap.
+fn gap_lines_flow(_: Scope) -> Element {
+    let area = |area: Element| {
+        area.gap(12.0)
+            .row_lines((3.0, Color::hex(0xb74546)))
+            .column_lines((2.0, Color::hex(0x2f6091)))
+            .bg(Color::hex(0xebeff2))
+            .align(Align::Start)
+    };
+    let item = |width: f32, height: f32| tile(width, height, 0x9aa5b1).shrink(0.0);
+    column()
+        .margin(10.0)
+        .gap(10.0)
+        .width(200.0)
+        .child(
+            area(row())
+                .padding(5.0)
+                .child(item(40.0, 16.0))
+                .child(item(40.0, 26.0))
+                .child(item(40.0, 16.0)),
+        )
+        .child(
+            area(row())
+                .wrap(true)
+                .height(78.0)
+                .child(item(40.0, 16.0))
+                .child(item(40.0, 10.0))
+                .child(item(40.0, 16.0))
+                .child(item(90.0, 16.0))
+                .child(item(50.0, 22.0)),
+        )
+        .child(
+            area(row())
+                .wrap(true)
+                .direction(Direction::RightToLeft)
+                .justify(Justify::Center)
+                .align_content(Justify::Start)
+                .child(item(40.0, 16.0))
+                .child(item(40.0, 10.0))
+                .child(item(40.0, 16.0))
+                .child(item(90.0, 16.0)),
+        )
+        .child(
+            area(column())
+                .align(Align::Stretch)
+                .child(item(80.0, 8.0).width(auto()))
+                .child(item(80.0, 8.0).width(auto()))
+                .child(item(80.0, 8.0)),
+        )
+}
+
+const GAP_LINES_STYLES: &str = r#"
+<style>
+  .s { display:flex; gap:20px } .s i { display:block; width:34px; height:52px; background:#ebeff2 }
+</style>
+<div style="margin:12px;display:flex;flex-direction:column;gap:20px;width:196px;row-rule:5px groove #2f6091">
+  <div class="s" style="column-rule:4px dashed #b74546"><i></i><i></i><i></i><i></i></div>
+  <div class="s" style="column-rule:6px double #55834d"><i></i><i></i><i></i><i></i></div>
+</div>
+"#;
+
+fn gap_lines_styles(_: Scope) -> Element {
+    let bars = |line: GapLine| {
+        row()
+            .gap(20.0)
+            .gap_lines(line)
+            .children((0..4).map(|_| tile(34.0, 52.0, 0xebeff2)))
+    };
+    let line = |width, color| GapLine::new(width, Color::hex(color));
+    column()
+        .margin(12.0)
+        .width(196.0)
+        .gap(20.0)
+        .gap_lines(line(5.0, 0x2f6091).style(BorderStyle::Groove))
+        .child(bars(line(4.0, 0xb74546).style(BorderStyle::Dashed)))
+        .child(bars(line(6.0, 0x55834d).style(BorderStyle::Double)))
+}
+
+fn gap_lines_masonry(_: Scope) -> Element {
+    let item = |height: f32| row().height(height).bg(Color::hex(0x9aa5b1));
+    grid()
+        .masonry(true)
+        .margin(10.0)
+        .grid_columns(3)
+        .gap(12.0)
+        .row_lines((3.0, Color::hex(0xb74546)))
+        .column_lines((2.0, Color::hex(0x2f6091)))
+        .bg(Color::hex(0xebeff2))
+        .child(item(30.0))
+        .child(item(48.0))
+        .child(item(20.0))
+        .child(item(24.0))
+        .child(item(18.0).grid_column(grid_span(2)))
+        .child(item(20.0))
 }
 
 const VISUAL_ORDER: &str = r#"

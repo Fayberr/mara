@@ -117,6 +117,42 @@ impl From<(f32, Color)> for Outline {
     }
 }
 
+/// A line in the middle of the gaps between children, for
+/// [`gap_lines`](crate::Styled::gap_lines), [`row_lines`](crate::Styled::row_lines) and
+/// [`column_lines`](crate::Styled::column_lines).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GapLine {
+    /// Logical pixels. 0 draws nothing.
+    pub width: f32,
+    pub color: Color,
+    pub style: BorderStyle,
+}
+
+impl GapLine {
+    pub fn new(width: f32, color: Color) -> Self {
+        Self {
+            width,
+            color,
+            style: BorderStyle::Solid,
+        }
+    }
+
+    pub fn style(mut self, style: impl Into<BorderStyle>) -> Self {
+        self.style = style.into();
+        self
+    }
+
+    pub(crate) fn shown(self) -> Option<Self> {
+        (self.width > 0.0 && self.color.a > 0.0).then_some(self)
+    }
+}
+
+impl From<(f32, Color)> for GapLine {
+    fn from((width, color): (f32, Color)) -> Self {
+        Self::new(width, color)
+    }
+}
+
 /// What only few boxes have painted on or around them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Decor {
@@ -126,6 +162,8 @@ pub(crate) struct Decor {
     pub dash_offset: Option<f32>,
     pub frame: Option<Frame>,
     pub cell_lines: Option<CellLines>,
+    /// Between rows, and between columns.
+    pub gap_lines: [Option<GapLine>; 2],
     /// In place of the circular radii.
     pub oval: Option<OvalCorners>,
     /// Several backgrounds, or one that does not simply fill the box.

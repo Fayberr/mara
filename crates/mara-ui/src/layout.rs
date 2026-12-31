@@ -24,10 +24,12 @@ mod tests;
 
 mod cache;
 mod fit;
+mod gaps;
 mod order;
 mod sized;
 use cache::uses_parent_size;
 pub(crate) use fit::Fits;
+pub(crate) use gaps::Gaps;
 pub(crate) use order::Ordered;
 pub(crate) use sized::{Ranges, SizedStyles, key as sized_key};
 use sized::{answer, style_of};
@@ -672,6 +674,22 @@ impl LayoutGridContainer for LayoutTree<'_> {
     fn get_grid_child_style(&self, id: taffy::NodeId) -> &taffy::Style {
         self.style(id)
     }
+
+    fn set_detailed_grid_info(&mut self, id: taffy::NodeId, info: taffy::DetailedGridInfo<String>) {
+        if self.node(id).computed.paint.gap_lines().is_some() {
+            self.tree.gaps.note_grid(NodeId::from_taffy(id), info);
+        }
+    }
+
+    fn set_detailed_grid_lanes_info(
+        &mut self,
+        id: taffy::NodeId,
+        info: taffy::DetailedGridLanesInfo<String>,
+    ) {
+        if self.node(id).computed.paint.gap_lines().is_some() {
+            self.tree.gaps.note_lanes(NodeId::from_taffy(id), info);
+        }
+    }
 }
 
 impl Tree {
@@ -687,6 +705,7 @@ impl Tree {
         now: Option<Instant>,
     ) -> u64 {
         self.sort_children();
+        self.forget_gaps();
         let mut passes = 1;
         if self.aim_fits(text, viewport, scale, now) {
             passes += 1;

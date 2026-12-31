@@ -7,7 +7,7 @@
 use super::ClipShape;
 use super::backgrounds::Backgrounds;
 use super::computed::Computed;
-use super::edges::{BorderStyle, Outline, OvalCorners, SideRadius};
+use super::edges::{BorderStyle, GapLine, Outline, OvalCorners, SideRadius};
 use super::frame::Frame;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
@@ -468,6 +468,30 @@ style_table! {
     RowGap: into row_gap / row_gap_rx Length => |s, v| s.layout.gap.height = v.lp();
     /// Space between columns.
     ColumnGap: into column_gap / column_gap_rx Length => |s, v| s.layout.gap.width = v.lp();
+
+    /// Lines in the middle of the gaps between children: between the items of a row or column,
+    /// between wrapped lines, and between the rows and columns of a grid, also with
+    /// [`masonry`](Self::masonry). They are never at the edges, take no room and lie behind the
+    /// children. One that is wider than the gap goes on beneath them. An item that covers
+    /// several columns or rows of a grid has no line through it. A
+    /// [`cell_table`](crate::cell_table) has [`cell_lines`](Self::cell_lines) instead.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let facts = row()
+    ///     .gap(16.0)
+    ///     .gap_lines(GapLine::new(1.0, Color::hex(0xcbd5e1)).style(BorderStyle::Dashed))
+    ///     .child(text("12 km"))
+    ///     .child(text("3 h"))
+    ///     .child(text("420 m"));
+    /// ```
+    GapLines: into gap_lines / gap_lines_rx GapLine => |s, v| s.paint.set_decor(|d| d.gap_lines = [v.shown(); 2]);
+    /// Like [`gap_lines`](Self::gap_lines), only between rows, where
+    /// [`row_gap`](Self::row_gap) is.
+    RowLines: into row_lines / row_lines_rx GapLine => |s, v| s.paint.set_decor(|d| d.gap_lines[0] = v.shown());
+    /// Like [`gap_lines`](Self::gap_lines), only between columns, where
+    /// [`column_gap`](Self::column_gap) is.
+    ColumnLines: into column_lines / column_lines_rx GapLine => |s, v| s.paint.set_decor(|d| d.gap_lines[1] = v.shown());
 
     // Flex and alignment
 

@@ -472,6 +472,8 @@ pub(crate) struct Tree {
     /// The styles layout reads for nodes with [`Node::sized`] set.
     pub sized: crate::layout::SizedStyles,
     pub ordered: crate::layout::Ordered,
+    /// The tracks of grids with lines between them.
+    pub gaps: crate::layout::Gaps,
     /// The cells of tables that size their columns by content.
     pub tables: crate::cells::Tables,
     /// Elements whose content depends on their size, and where they tell it.
