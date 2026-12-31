@@ -1,14 +1,21 @@
 //! Checkboxes, switches and radio groups.
 
-use crate::icons;
-use crate::style::{STATE_PROPS, focus_ring, glyph, motion, shared, token};
-use crate::theme::{Theme, use_theme};
+mod look;
+mod state;
+
+pub use state::ToggleState;
+
+use crate::part::{Part, part};
+use crate::style::shared;
+use crate::theme::use_theme;
+use crate::watch::Watch;
 use mara_reactive::{Reactive, Scope, Signal};
-use mara_types::{Color, CursorIcon, Key, SharedStr};
+use mara_types::{CursorIcon, Key, SharedStr};
 use mara_ui::{
-    Align, Ease, Element, Event, FocusExt, FocusHandle, Interactive, IntoElement, Prop, Role,
-    Shadow, StyleParts, Styled, Transition, column, row, stack, text,
+    Align, Element, Event, FocusExt, FocusHandle, Interactive, IntoElement, Role, StyleParts,
+    Styled, column, row, text,
 };
+use state::{On, RowPart, row_part};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -19,17 +26,6 @@ fn notify(changed: &Changed, value: bool) {
     if let Some(run) = changed.borrow_mut().as_mut() {
         run(value);
     }
-}
-
-/// A check or dash that fades and grows in. It stays mounted, so a box that
-/// starts checked does not animate when the view appears.
-fn mark(theme: Signal<Theme>, icon: &str, shown: impl Fn() -> bool + 'static) -> Element {
-    let shown = Rc::new(shown);
-    let also = shown.clone();
-    glyph(icon, 14.0)
-        .transition(motion(theme, [Prop::Opacity, Prop::Transform]))
-        .opacity_rx(move || if shown() { 1.0 } else { 0.0 })
-        .scale_rx(move || if also() { 1.0 } else { 0.6 })
 }
 
 /// The clickable row holding a control and its label. The control takes the
@@ -74,6 +70,8 @@ pub struct Checkbox {
     mixed: Option<Rc<dyn Fn() -> bool>>,
     label: Option<SharedStr>,
     changed: Changed,
+    box_view: Option<Part<ToggleState>>,
+    row_view: Option<RowPart>,
 }
 delegate_to_root!(Checkbox);
 
@@ -95,10 +93,72 @@ pub fn checkbox(checked: Signal<bool>) -> Checkbox {
         mixed: None,
         label: None,
         changed: Changed::default(),
+        box_view: None,
+        row_view: None,
+    }
+}
+
+/// The watcher of a control with replaced parts, and the state they read.
+fn watched(replaced: bool) -> Option<Watch> {
+    replaced.then(Watch::new)
+}
+
+/// Puts the box or track, named after the label, into its row: the themed one
+/// or the app's. The app's row goes inside `root`, which keeps the click.
+fn fill_row(
+    root: Element,
+    control: Element,
+    state: ToggleState,
+    view: Option<&RowPart>,
+) -> Element {
+    let control = match &state.label {
+        Some(name) if !name.is_empty() => control.aria_label(name.clone()),
+        _ => control,
+    };
+    let root = match state.watch {
+        Some(watch) => watch.pointer(root).child(watch.probe()),
+        None => root,
+    };
+    match view {
+        Some(view) => root.child(view(state, control)),
+        None => root.child(control).child(state.label.map(text)),
     }
 }
 
 impl Checkbox {
+    /// Replaces the box. The checkbox gives it its focus, name and state; show
+    /// the keyboard focus yourself, from the state or with `focus_visible`.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::{Color, Styled, column};
+    /// use mara_widgets::checkbox;
+    /// let cx = Scope::new_root();
+    /// # mara_reactive::with_owner(cx, || {
+    /// let done = cx.signal(false);
+    /// let row = checkbox(done).label("Done").box_view(|state| {
+    ///     column().size(16.0).border(2.0, Color::hex(0x888888)).bg_rx(move || {
+    ///         if state.checked() { Color::hex(0x2b8a3e) } else { Color::TRANSPARENT }
+    ///     })
+    /// });
+    /// # });
+    /// ```
+    pub fn box_view<E: IntoElement>(mut self, view: impl Fn(ToggleState) -> E + 'static) -> Self {
+        self.box_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the row of box and label. The view gets the box, to be put
+    /// anywhere inside what it returns, and builds the label itself. The row
+    /// sits inside the checkbox's own element, which keeps the click.
+    pub fn row_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(ToggleState, Element) -> E + 'static,
+    ) -> Self {
+        self.row_view = Some(row_part(view));
+        self
+    }
+
     pub fn label(mut self, label: impl Into<SharedStr>) -> Self {
         self.label = Some(label.into());
         self
@@ -128,89 +188,49 @@ impl IntoElement for Checkbox {
             mixed,
             label,
             changed,
+            box_view,
+            row_view,
         } = self;
         let theme = use_theme();
+        let asked = mixed.clone();
         let mixed = mixed.unwrap_or_else(|| Rc::new(|| false));
-        let (m1, m2, m3, m4, m5, m6) = (
-            mixed.clone(),
-            mixed.clone(),
-            mixed.clone(),
-            mixed.clone(),
-            mixed.clone(),
-            mixed.clone(),
-        );
-        let on = move || m1() || checked.get();
-        let on2 = move || m2() || checked.get();
-        let on3 = move || m5() || checked.get();
-        let square = stack()
-            .size(16.0)
-            .shrink(0.0)
-            .center()
-            .radius_rx(token(theme, |t| t.radius.sm + 1.0))
-            .border_width(1.0)
+        let state = ToggleState {
+            on: On::Value(checked),
+            mixed: asked,
+            label,
+            watch: watched(box_view.is_some() || row_view.is_some()),
+        };
+        let square = match &box_view {
+            Some(view) => view(state.clone()),
+            None => look::check_box(theme, checked, mixed.clone()),
+        };
+        let handle = Scope::current()
+            .expect("checkbox requires an active scope")
+            .focus_handle();
+        let said = mixed.clone();
+        let square = square
             .role(Role::Checkbox)
             .focusable(true)
+            .focus_handle(handle)
             .aria_value_rx(move || {
-                SharedStr::from(match (m3(), checked.get()) {
+                SharedStr::from(match (said(), checked.get()) {
                     (true, _) => "mixed",
                     (false, true) => "checked",
                     (false, false) => "unchecked",
                 })
-            })
-            .bg_rx(move || {
-                let on = on();
-                theme.with(|t| {
-                    if on {
-                        t.colors.accent
-                    } else {
-                        t.colors.surface
-                    }
-                })
-            })
-            .border_color_rx(move || {
-                let on = on2();
-                theme.with(|t| {
-                    if on {
-                        t.colors.accent
-                    } else {
-                        t.colors.border_control
-                    }
-                })
-            })
-            .shadow_rx(move || {
-                let on = on3();
-                theme.with(|t| {
-                    let color = if on {
-                        Color::TRANSPARENT
-                    } else {
-                        t.colors.shadow
-                    };
-                    Shadow::new(0.0, 1.0, 1.0, color)
-                })
-            })
-            .color_rx(token(theme, |t| t.colors.on_accent))
-            .transition(motion(theme, STATE_PROPS))
-            .hover(move |s| s.border_color_rx(token(theme, |t| t.colors.accent)))
-            .child(mark(theme, icons::CHECK, move || !m4() && checked.get()))
-            .child(mark(theme, icons::MINUS, move || m6()));
-        let handle = Scope::current()
-            .expect("checkbox requires an active scope")
-            .focus_handle();
-        let square = focus_ring(square.focus_handle(handle), theme);
-        let name = label.clone().unwrap_or_default();
-        root.on_click_event(move |e| {
+            });
+        let square = match state.watch {
+            Some(watch) => watch.keyboard(square),
+            None => square,
+        };
+        let root = root.on_click_event(move |e| {
             // A click on the label focuses the box, as if it had been hit.
             e.focus(handle);
             let next = mixed() || !checked.get_untracked();
             checked.set(next);
             notify(&changed, next);
-        })
-        .child(if name.is_empty() {
-            square
-        } else {
-            square.aria_label(name)
-        })
-        .child(label.map(text))
+        });
+        fill_row(root, square, state, row_view.as_ref())
     }
 }
 
@@ -220,6 +240,9 @@ pub struct Switch {
     on: Signal<bool>,
     label: Option<SharedStr>,
     changed: Changed,
+    track_view: Option<Part<ToggleState>>,
+    thumb_view: Option<Part<ToggleState>>,
+    row_view: Option<RowPart>,
 }
 delegate_to_root!(Switch);
 
@@ -230,10 +253,36 @@ pub fn switch(on: Signal<bool>) -> Switch {
         on,
         label: None,
         changed: Changed::default(),
+        track_view: None,
+        thumb_view: None,
+        row_view: None,
     }
 }
 
 impl Switch {
+    /// Replaces the track. The switch puts the thumb into it, so it has to be
+    /// a container, and gives it its focus, name and state.
+    pub fn track_view<E: IntoElement>(mut self, view: impl Fn(ToggleState) -> E + 'static) -> Self {
+        self.track_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the thumb, which places itself in the track from its state.
+    pub fn thumb_view<E: IntoElement>(mut self, view: impl Fn(ToggleState) -> E + 'static) -> Self {
+        self.thumb_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the row of track and label, as
+    /// [`Checkbox::row_view`] does.
+    pub fn row_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(ToggleState, Element) -> E + 'static,
+    ) -> Self {
+        self.row_view = Some(row_part(view));
+        self
+    }
+
     pub fn label(mut self, label: impl Into<SharedStr>) -> Self {
         self.label = Some(label.into());
         self
@@ -255,58 +304,46 @@ impl IntoElement for Switch {
             on,
             label,
             changed,
+            track_view,
+            thumb_view,
+            row_view,
         } = self;
         let theme = use_theme();
-        let knob = column()
-            .absolute()
-            .top(2.0)
-            .size(14.0)
-            .rounded_full()
-            .left_rx(move || if on.get() { 16.0 } else { 2.0 })
-            .transition(Transition::new(
-                [Prop::Inset],
-                theme.with_untracked(|t| t.motion.normal),
-                Ease::OUT,
-            ))
-            .bg_rx(token(theme, |t| t.colors.knob))
-            .shadow(Shadow::new(0.0, 1.0, 2.5, Color::rgba8(0, 0, 0, 70)));
-        let track = column()
-            .width(32.0)
-            .height(18.0)
-            .shrink(0.0)
-            .rounded_full()
-            .role(Role::Switch)
-            .focusable(true)
-            .transition(motion(theme, STATE_PROPS))
-            .aria_value_rx(move || SharedStr::from(if on.get() { "on" } else { "off" }))
-            .bg_rx(move || {
-                let on = on.get();
-                theme.with(|t| {
-                    if on {
-                        t.colors.accent
-                    } else {
-                        t.colors.border_control
-                    }
-                })
-            })
-            .child(knob);
+        let replaced = track_view.is_some() || thumb_view.is_some() || row_view.is_some();
+        let state = ToggleState {
+            on: On::Value(on),
+            mixed: None,
+            label,
+            watch: watched(replaced),
+        };
+        let thumb = match &thumb_view {
+            Some(view) => view(state.clone()),
+            None => look::thumb(theme, on),
+        };
+        let track = match &track_view {
+            Some(view) => view(state.clone()),
+            None => look::track(theme, on),
+        };
         let handle = Scope::current()
             .expect("switch requires an active scope")
             .focus_handle();
-        let track = focus_ring(track.focus_handle(handle), theme);
-        let name = label.clone().unwrap_or_default();
-        root.on_click_event(move |e| {
+        let track = track
+            .role(Role::Switch)
+            .focusable(true)
+            .focus_handle(handle)
+            .aria_value_rx(move || SharedStr::from(if on.get() { "on" } else { "off" }))
+            .child(thumb);
+        let track = match state.watch {
+            Some(watch) => watch.keyboard(track),
+            None => track,
+        };
+        let root = root.on_click_event(move |e| {
             e.focus(handle);
             let next = !on.get_untracked();
             on.set(next);
             notify(&changed, next);
-        })
-        .child(if name.is_empty() {
-            track
-        } else {
-            track.aria_label(name)
-        })
-        .child(label.map(text))
+        });
+        fill_row(root, track, state, row_view.as_ref())
     }
 }
 
@@ -352,6 +389,8 @@ pub struct RadioGroup {
     selected: Signal<usize>,
     options: Vec<SharedStr>,
     changed: Chosen,
+    box_view: Option<Part<ToggleState>>,
+    row_view: Option<RowPart>,
 }
 delegate_to_root!(RadioGroup);
 
@@ -375,10 +414,29 @@ pub fn radio_group<S: Into<SharedStr>>(
         selected,
         options: options.into_iter().map(Into::into).collect(),
         changed: Rc::default(),
+        box_view: None,
+        row_view: None,
     }
 }
 
 impl RadioGroup {
+    /// Replaces the circle of every option. The group gives it its focus, name
+    /// and state.
+    pub fn box_view<E: IntoElement>(mut self, view: impl Fn(ToggleState) -> E + 'static) -> Self {
+        self.box_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the row of circle and label of every option, as
+    /// [`Checkbox::row_view`] does.
+    pub fn row_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(ToggleState, Element) -> E + 'static,
+    ) -> Self {
+        self.row_view = Some(row_part(view));
+        self
+    }
+
     /// Runs after the user chose another option.
     pub fn on_change<R>(self, mut run: impl FnMut(usize) -> R + 'static) -> Self {
         *self.changed.borrow_mut() = Some(Box::new(move |v| {
@@ -395,8 +453,11 @@ impl IntoElement for RadioGroup {
             selected,
             options,
             changed,
+            box_view,
+            row_view,
         } = self;
         let theme = use_theme();
+        let replaced = box_view.is_some() || row_view.is_some();
         let count = options.len();
         let cx = Scope::current().expect("radio_group requires an active scope");
         let handles: Vec<FocusHandle> = (0..count).map(|_| cx.focus_handle()).collect();
@@ -417,12 +478,18 @@ impl IntoElement for RadioGroup {
         });
         for (index, (option, handle)) in options.into_iter().zip(&handles).enumerate() {
             let is_on = move || selected.get() == index;
-            let circle = column()
-                .size(16.0)
-                .shrink(0.0)
-                .rounded_full()
+            let state = ToggleState {
+                on: On::Option(selected, index),
+                mixed: None,
+                label: Some(option),
+                watch: watched(replaced),
+            };
+            let circle = match &box_view {
+                Some(view) => view(state.clone()),
+                None => look::circle(theme, selected, index),
+            };
+            let circle = circle
                 .role(Role::Radio)
-                .aria_label(option.clone())
                 .aria_value_rx(move || {
                     SharedStr::from(if is_on() { "selected" } else { "not selected" })
                 })
@@ -431,55 +498,21 @@ impl IntoElement for RadioGroup {
                     let chosen = selected.get();
                     chosen == index || (chosen >= count && index == 0)
                 })
-                .focus_handle(*handle)
-                .transition(motion(theme, STATE_PROPS))
-                // A thick accent border leaves the white dot in the middle.
-                .border_width_rx(move || if is_on() { 5.0 } else { 1.0 })
-                .bg_rx(move || {
-                    let on = is_on();
-                    theme.with(|t| {
-                        if on {
-                            t.colors.on_accent
-                        } else {
-                            t.colors.surface
-                        }
-                    })
-                })
-                .border_color_rx(move || {
-                    let on = is_on();
-                    theme.with(|t| {
-                        if on {
-                            t.colors.accent
-                        } else {
-                            t.colors.border_control
-                        }
-                    })
-                })
-                .shadow_rx(move || {
-                    let on = is_on();
-                    theme.with(|t| {
-                        let color = if on {
-                            Color::TRANSPARENT
-                        } else {
-                            t.colors.shadow
-                        };
-                        Shadow::new(0.0, 1.0, 1.0, color)
-                    })
-                });
+                .focus_handle(*handle);
+            let circle = match state.watch {
+                Some(watch) => watch.keyboard(circle),
+                None => circle,
+            };
             let pick = choose.clone();
             let own = *handle;
-            root = root.child(
-                labelled_row()
-                    .on_click_event(move |e| {
-                        e.focus(own);
-                        if selected.get_untracked() != index {
-                            selected.set(index);
-                            pick(index);
-                        }
-                    })
-                    .child(focus_ring(circle, theme))
-                    .child(text(option)),
-            );
+            let line = labelled_row().on_click_event(move |e| {
+                e.focus(own);
+                if selected.get_untracked() != index {
+                    selected.set(index);
+                    pick(index);
+                }
+            });
+            root = root.child(fill_row(line, circle, state, row_view.as_ref()));
         }
         root
     }
