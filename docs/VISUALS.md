@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 251, missing 45, not tested 8, together 304.**
+**Works 256, missing 45, not tested 8, together 309.**
 
 ## Text
 
@@ -408,6 +408,11 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Field that grows with its text, corner to drag | not tested | growing works (`controls-text-area`); a corner to drag was not tried |
 | File field, file dialog | not tested | only the look of the field compared (`controls-file-field`); the dialog was not opened |
 | Preview that follows while dragging | works | `controls-drag-sort` |
+| Right to left text fields, toggles, sliders, tabs and drop-downs | works | `controls-rtl-inputs`, `controls-rtl-inputs-dark` |
+| Right to left number, date, time and color controls | works | `controls-rtl-values`, `controls-rtl-values-dark`; the saturation and brightness area keeps its axes |
+| Right to left menu bar, submenus, tree, table, splits and sections | works | `controls-rtl-navigation`, `controls-rtl-navigation-dark` |
+| Right to left popovers and toasts | works | `controls-rtl-overlays`, `controls-rtl-overlays-dark` |
+| Right to left dialogs | works | `controls-rtl-dialog`, `controls-rtl-dialog-dark` |
 
 ## Video, 3D and foreign content
 

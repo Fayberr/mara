@@ -10,6 +10,65 @@ use mara_widgets::*;
 const OWN: &str = "widgets have Mara's own look";
 
 pub const CASES: &[Case] = &[
+    case("controls-rtl-inputs", |cx| rtl_page(cx, Theme::light(), rtl_inputs), "")
+        .size(380, 440)
+        .prepare(rtl_search)
+    .animation()
+        .text()
+        .own(OWN),
+    case("controls-rtl-inputs-dark", |cx| rtl_page(cx, Theme::dark(), rtl_inputs), "")
+        .size(380, 474)
+        .scale(1.25)
+        .prepare(rtl_choose)
+    .animation()
+        .text()
+        .own(OWN),
+    case("controls-rtl-values", |cx| rtl_page(cx, Theme::light(), rtl_values), "")
+        .size(594, 450)
+        .prepare(settle)
+        .text()
+        .own(OWN),
+    case("controls-rtl-values-dark", |cx| rtl_page(cx, Theme::dark(), rtl_values), "")
+        .size(594, 450)
+        .scale(1.25)
+        .prepare(settle)
+        .text()
+        .own(OWN),
+    case("controls-rtl-navigation", |cx| rtl_page(cx, Theme::light(), rtl_navigation), "")
+        .size(640, 366)
+        .prepare(rtl_submenu)
+        .text()
+        .own(OWN),
+    case("controls-rtl-navigation-dark", |cx| rtl_page(cx, Theme::dark(), rtl_navigation), "")
+        .size(640, 366)
+        .scale(1.25)
+        .prepare(rtl_submenu)
+        .text()
+        .own(OWN),
+    case("controls-rtl-overlays", |cx| rtl_page(cx, Theme::light(), rtl_overlays), "")
+        .size(440, 290)
+        .prepare(rtl_popover)
+        .text()
+        .own(OWN),
+    case("controls-rtl-overlays-dark", |cx| rtl_page(cx, Theme::dark(), rtl_overlays), "")
+        .size(440, 290)
+        .scale(1.25)
+        .prepare(rtl_popover)
+        .text()
+        .own(OWN),
+    case("controls-rtl-dialog", |cx| rtl_page(cx, Theme::light(), rtl_dialog), "")
+        .size(410, 260)
+        .prepare(settle)
+        .animation()
+        .text()
+        .own(OWN),
+    case("controls-rtl-dialog-dark", |cx| rtl_page(cx, Theme::dark(), rtl_dialog), "")
+        .size(410, 260)
+        .scale(1.25)
+        .prepare(settle)
+        .animation()
+        .text()
+        .own(OWN),
     case("controls-button-states", button_states, "")
         .size(360, 200)
         .prepare(focus_first)
@@ -1149,5 +1208,244 @@ fn file_field(cx: Scope) -> Element {
                     .child(text("Choose file").line_height(LineHeight::Px(20.0))),
             )
             .child(text_rx(move || name.get()).line_height(LineHeight::Px(20.0))),
+    )
+}
+
+fn rtl_page(cx: Scope, theme: Theme, view: fn(Scope) -> Element) -> Element {
+    column()
+        .direction(Direction::RightToLeft)
+        .child(themed(cx.signal(theme), move |cx| {
+            column().padding(18.0).child(view(cx))
+        }))
+}
+
+fn rtl_inputs(cx: Scope) -> Element {
+    let value = cx.signal("ירושלים".to_owned());
+    let prefix = svg_path(icons::SEARCH)
+        .view_box(0.0, 0.0, 16.0, 16.0)
+        .size(16.0);
+    let cities = ["ירושלים", "חיפה", "תל אביב"];
+    column()
+        .gap(9.0)
+        .child(
+            text_input(value).aria_label("חיפוש").prefix(prefix).suffix(
+                icon_button(icons::CLOSE, "ניקוי")
+                    .ghost()
+                    .small()
+                    .on_click(move || value.set(String::new())),
+            ),
+        )
+        .child(
+            text_area(cx.signal(String::new()))
+                .rows(2, 2)
+                .placeholder("הערות נוספות"),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .align(Align::Center)
+                .child(checkbox(cx.signal(true)).label("הצגה"))
+                .child(switch(cx.signal(true)).label("מעקב"))
+                .child(radio_group(cx.signal(1), ["רגיל", "מתקדם"])),
+        )
+        .child(progress(|| 0.34))
+        .child(slider(cx.signal(28.0)).range(0.0, 100.0))
+        .child(range_slider(cx.signal(22.0), cx.signal(64.0)).range(0.0, 100.0))
+        .child(
+            tabs(cx.signal(1))
+                .tab("פרטים", |_| text("פרטי העיר"))
+                .tab("מפה", |_| text("מפת העיר")),
+        )
+        .child(segmented(cx.signal(1), ["יום", "שבוע", "חודש"]))
+        .child(
+            row()
+                .gap(12.0)
+                .child(select(cx.signal(0), cities).aria_label("עיר"))
+                .child(
+                    combobox(cx.signal(String::new()), cities)
+                        .aria_label("בחירת עיר")
+                        .placeholder("בחירת עיר")
+                        .width(166.0),
+                ),
+        )
+}
+
+fn rtl_search(app: &mut TestApp) {
+    app.click(role_name(Role::TextInput, "חיפוש"));
+    app.key("Home");
+    app.key("Shift+Left");
+    app.advance(1500);
+}
+
+fn rtl_choose(app: &mut TestApp) {
+    app.click(role_name(Role::TextInput, "בחירת עיר"));
+    app.type_text("ח");
+    app.advance(1500);
+}
+
+fn rtl_values(cx: Scope) -> Element {
+    let month = december(15);
+    let range = DateRange::new(december(7), december(17));
+    let names = CalendarNames {
+        months: [
+            "ינואר",
+            "פברואר",
+            "מרץ",
+            "אפריל",
+            "מאי",
+            "יוני",
+            "יולי",
+            "אוגוסט",
+            "ספטמבר",
+            "אוקטובר",
+            "נובמבר",
+            "דצמבר",
+        ]
+        .map(SharedStr::from_static),
+        weekdays_short: ["ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳", "א׳"].map(SharedStr::from_static),
+        previous_month: "החודש הקודם".into(),
+        next_month: "החודש הבא".into(),
+        ..CalendarNames::default()
+    };
+    row()
+        .align(Align::Start)
+        .gap(18.0)
+        .child(
+            column()
+                .width(270.0)
+                .gap(9.0)
+                .child(number_field(cx.signal(24.5)).step(0.5).unit("פיקסלים"))
+                .child(time_field(cx.signal(Time::new(13, 30, 0))))
+                .child(
+                    date_field(cx.signal(None))
+                        .today(month)
+                        .names(names.clone()),
+                )
+                .child(
+                    calendar_range(cx.signal(Some(range)))
+                        .today(month)
+                        .names(names),
+                ),
+        )
+        .child(
+            column()
+                .width(270.0)
+                .gap(12.0)
+                .child(text("בחירת צבע").bold())
+                .child(
+                    color_picker(cx.signal(Color::hex(0x3465d9).with_alpha(0.62))).swatches([
+                        Color::hex(0x3465d9),
+                        Color::hex(0xa85264),
+                        Color::hex(0x339370),
+                        Color::BLACK,
+                    ]),
+                ),
+        )
+}
+
+fn rtl_navigation(cx: Scope) -> Element {
+    let data = tree_data(cx, |name: &&str| *name);
+    data.add(None, "מסמכים");
+    data.add(Some(&"מסמכים"), "דוחות");
+    data.add(Some(&"מסמכים"), "ארכיון");
+    data.add_later(None, "תמונות");
+    data.open(&"מסמכים");
+    let files = cx.list_signal(vec![("תקציב", 128), ("סיכום", 56), ("תוכנית", 84)]);
+    column()
+        .gap(12.0)
+        .child(
+            menu_bar()
+                .menu(
+                    "קובץ",
+                    menu_items()
+                        .item(
+                            menu_item("שיתוף").submenu(
+                                menu_items()
+                                    .item(menu_item("העתקת קישור"))
+                                    .item(menu_item("שליחה")),
+                            ),
+                        )
+                        .item(menu_item("שמירה").shortcut("Ctrl+S")),
+                )
+                .menu("עריכה", menu_items().item(menu_item("העתקה"))),
+        )
+        .child(
+            split_row()
+                .height(150.0)
+                .margin_top(62.0)
+                .pane(
+                    pane(mara_widgets::tree(data, |name| (*name).to_owned()).guides(true))
+                        .size(200.0),
+                )
+                .pane(pane(
+                    mara_widgets::table(files, |file| file.0)
+                        .column(table_column("שם", |_, file: Signal<(&str, i32)>| {
+                            text_rx(move || file.with(|f| f.0))
+                        }))
+                        .column(
+                            table_column("גודל", |_, file: Signal<(&str, i32)>| {
+                                text_rx(move || file.with(|f| f.1.to_string()))
+                            })
+                            .width(92.0)
+                            .sortable(true),
+                        )
+                        .frozen(1),
+                )),
+        )
+        .child(mara_widgets::section("מידע נוסף", |_| {
+            text("קבצים שמורים")
+        }))
+}
+
+fn rtl_submenu(app: &mut TestApp) {
+    app.key("Tab");
+    app.key("Down");
+    app.key("Left");
+    app.advance(1500);
+}
+
+fn rtl_overlays(cx: Scope) -> Element {
+    let open = cx.signal(false);
+    let toasts = Toasts::new(cx);
+    toasts.show(
+        toast("הקובץ נשמר")
+            .description("אפשר להמשיך לערוך")
+            .success()
+            .persistent(),
+    );
+    column()
+        .align(Align::Start)
+        .child(
+            button("שיתוף")
+                .icon(icons::ARROW_RIGHT)
+                .on_click(move || open.set(true))
+                .into_element()
+                .child(popover(open, |_| {
+                    column()
+                        .gap(8.0)
+                        .child(text("כל מי שיש לו קישור"))
+                        .child(button("העתקה"))
+                })),
+        )
+        .child(toaster(toasts))
+}
+
+fn rtl_popover(app: &mut TestApp) {
+    app.click("שיתוף");
+    app.advance(1500);
+}
+
+fn rtl_dialog(cx: Scope) -> Element {
+    column().child(text("המסמכים שלי")).child(
+        dialog(cx.signal(true), "שינוי שם")
+            .description("יש להזין שם חדש לקובץ.")
+            .width(306.0)
+            .body(|cx| text_input(cx.signal("סיכום ישיבה".to_owned())))
+            .actions(|_| {
+                row()
+                    .gap(8.0)
+                    .child(button("ביטול"))
+                    .child(button("שמירה").primary())
+            }),
     )
 }

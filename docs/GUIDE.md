@@ -895,6 +895,10 @@ fn main() -> mara::Result<()> {
 - Vertical scrollbars stand on the left. A `ScrollHandle` counts from where the content starts, so `offset().x` is 0 at the right edge and grows to the left.
 - In a handler, `e.is_rtl()` tells which way the element goes. The left arrow key is still the left arrow key.
 
+The themed controls inherit the direction of their area. Text field prefixes and suffixes follow reading order, and arrow keys move the caret visually, including in mixed text. Horizontal sliders start at the right in a right-to-left area. Left and Right follow the visible positions in sliders, tabs, menus, trees, tables, splits and calendars. Menus open submenus toward the reading end when space allows. Tables begin with the first column on the right, and calendars put the first weekday there. The color picker's hue and alpha tracks follow reading order. Its saturation and brightness area keeps saturation increasing to the right and brightness increasing upwards.
+
+For custom parts, use start and end for spacing and placement, and `in_rtl` for sideways arrows. `translate_inline` moves toward the reading end, including in an exit animation. With `Overlay::at(point)`, set `direction_from(node_ref)` when the overlay should read like an element at that point.
+
 ### Scrolling that rests on items
 
 `scroll_snap` has a scroll container come to rest on the elements inside that say `snap_to`, with their start, center or end at that of the view:
