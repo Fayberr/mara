@@ -4,7 +4,7 @@ mod combobox;
 mod list;
 mod view;
 
-pub use combobox::{Combobox, combobox};
+pub use combobox::{Combobox, ComboboxState, combobox};
 
 use crate::menu::TypeAhead;
 use crate::part::part;

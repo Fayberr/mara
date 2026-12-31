@@ -1,17 +1,40 @@
 //! A text field with a list of suggestions that narrows as you type.
 
 use super::list::{self, Parts, VISIBLE};
-use super::{Changed, list_of, overlay_options};
-use crate::field::{TextInput, text_input};
+use super::{Changed, SelectOption, list_of, overlay_options};
+use crate::field::{TextInput, edit_with, text_input};
 use crate::icons;
+use crate::part::{Part, part};
 use crate::style::{glyph, token};
 use crate::surface::probe;
 use crate::theme::use_theme;
 use mara_reactive::{Scope, Signal, effect, memo, signal, untrack};
 use mara_types::{CursorIcon, Key, SharedStr};
-use mara_ui::{Element, FocusExt, Interactive, IntoElement, StyleParts, Styled, column, overlay};
+use mara_ui::{
+    Element, FocusExt, FocusHandle, Interactive, IntoElement, Role, StyleParts, Styled, column,
+    overlay,
+};
 use std::cell::Cell;
 use std::rc::Rc;
+
+/// The state of a combobox, for the views of its field and button. Reactive.
+#[derive(Clone, Copy, Debug)]
+pub struct ComboboxState {
+    open: Signal<bool>,
+    focused: Signal<bool>,
+}
+
+impl ComboboxState {
+    /// Whether the list is showing.
+    pub fn open(&self) -> bool {
+        self.open.get()
+    }
+
+    /// Whether the text has the keyboard.
+    pub fn focused(&self) -> bool {
+        self.focused.get()
+    }
+}
 
 /// A text field with suggestions. Built by [`combobox`].
 pub struct Combobox {
@@ -21,7 +44,13 @@ pub struct Combobox {
     changed: Changed,
     /// Whether the text was typed since the list opened, so that it filters.
     typed: Signal<bool>,
-    open: Signal<bool>,
+    state: ComboboxState,
+    /// The app's own box in place of the themed field.
+    frame: Option<Element>,
+    button_view: Option<Part<ComboboxState>>,
+    placeholder: SharedStr,
+    parts: Parts,
+    row_height: f32,
 }
 
 impl std::fmt::Debug for Combobox {
@@ -60,14 +89,101 @@ pub fn combobox<S: Into<SharedStr>>(
         options: options.into_iter().map(Into::into).collect(),
         changed: Changed::default(),
         typed,
-        open,
+        state: ComboboxState {
+            open,
+            focused: signal(false),
+        },
+        frame: None,
+        button_view: None,
+        placeholder: SharedStr::default(),
+        parts: Parts::default(),
+        row_height: list::ROW,
     }
 }
 
 impl Combobox {
     /// Shown while the field is empty.
     pub fn placeholder(mut self, placeholder: impl Into<SharedStr>) -> Self {
-        self.field = self.field.placeholder(placeholder);
+        self.placeholder = placeholder.into();
+        self.field = self.field.placeholder(self.placeholder.clone());
+        self
+    }
+
+    /// Replaces the box of the field. The combobox gives your element the
+    /// focus, the keys and the text, and puts the text and the button into it,
+    /// so it has to be a container, usually a row. Set styles for it after
+    /// this call.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::{Align, Color, Styled, row};
+    /// use mara_widgets::combobox;
+    /// let cx = Scope::new_root();
+    /// # mara_reactive::with_owner(cx, || {
+    /// let city = cx.signal(String::new());
+    /// let pick = combobox(city, ["Berlin", "Lisbon"]).frame_view(|field| {
+    ///     row()
+    ///         .align(Align::Center)
+    ///         .height(32.0)
+    ///         .border_bottom_rx(move || {
+    ///             let width = if field.focused() { 2.0 } else { 1.0 };
+    ///             (width, Color::hex(0x888888))
+    ///         })
+    /// });
+    /// # });
+    /// ```
+    pub fn frame_view<E: IntoElement>(mut self, view: impl FnOnce(ComboboxState) -> E) -> Self {
+        self.frame = Some(view(self.state).into_element());
+        self
+    }
+
+    /// Replaces the button that opens the list. The combobox gives it its
+    /// click and name and keeps the focus in the text.
+    pub fn button_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(ComboboxState) -> E + 'static,
+    ) -> Self {
+        self.button_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the row of each option, as
+    /// [`Select::option_view`](crate::Select::option_view) does.
+    pub fn option_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(SelectOption) -> E + 'static,
+    ) -> Self {
+        self.parts.option = Some(part(view));
+        self
+    }
+
+    /// The height of every option row, 30 by default. A height that is not a
+    /// positive number is ignored.
+    pub fn option_height(mut self, height: f32) -> Self {
+        if height > 0.0 && (height * VISIBLE as f32).is_finite() {
+            self.row_height = height;
+        }
+        self
+    }
+
+    /// The popup's width, the field's width by default.
+    pub fn popup_width(mut self, width: f32) -> Self {
+        if width > 0.0 && width.is_finite() {
+            self.parts.width = Some(width);
+        }
+        self
+    }
+
+    /// Replaces the popup, as
+    /// [`Select::popup_view`](crate::Select::popup_view) does.
+    pub fn popup_view<E: IntoElement>(mut self, view: impl Fn(Element) -> E + 'static) -> Self {
+        self.parts.popup = Some(part(view));
+        self
+    }
+
+    /// Replaces what the popup says when nothing matches.
+    pub fn empty_view<E: IntoElement>(mut self, view: impl Fn() -> E + 'static) -> Self {
+        self.parts.empty = Some(part(move |()| view()));
         self
     }
 
@@ -82,13 +198,19 @@ impl Combobox {
 
 impl Styled for Combobox {
     fn style_parts(&mut self) -> &mut StyleParts {
-        self.field.style_parts()
+        match &mut self.frame {
+            Some(frame) => frame.style_parts(),
+            None => self.field.style_parts(),
+        }
     }
 }
 
 impl Interactive for Combobox {
     fn element_mut(&mut self) -> &mut Element {
-        self.field.element_mut()
+        match &mut self.frame {
+            Some(frame) => frame,
+            None => self.field.element_mut(),
+        }
     }
 }
 
@@ -105,8 +227,14 @@ impl IntoElement for Combobox {
             options,
             changed,
             typed,
-            open,
+            state,
+            frame,
+            button_view,
+            placeholder,
+            parts,
+            row_height,
         } = self;
+        let open = state.open;
         let theme = use_theme();
         let options = Rc::new(options);
         let names = options.clone();
@@ -125,9 +253,10 @@ impl IntoElement for Combobox {
         let names = options.clone();
         let chosen: Rc<dyn Fn() -> Option<usize>> =
             Rc::new(move || value.with(|text| names.iter().position(|n| n.as_str() == text)));
-        let Some(list) = list_of(options.clone(), shown, chosen) else {
+        let Some(mut list) = list_of(options.clone(), shown, chosen) else {
             return field.into_element();
         };
+        list.row_height = row_height;
 
         let names = options.clone();
         let choose: Rc<dyn Fn(usize)> = Rc::new(move |index| {
@@ -166,31 +295,59 @@ impl IntoElement for Combobox {
             }
         });
 
-        let input = Scope::current()
+        let themed_input = Scope::current()
             .expect("combobox requires an active scope")
             .focus_handle();
-        let arrow = column()
-            .size(24.0)
-            .center()
-            .shrink(0.0)
-            .radius(4.0)
+        // Where a click on the button sends the keyboard.
+        let target: Rc<Cell<Option<FocusHandle>>> = Rc::new(Cell::new(Some(themed_input)));
+        let button = match &button_view {
+            Some(view) => view(state),
+            None => column()
+                .size(24.0)
+                .center()
+                .shrink(0.0)
+                .radius(4.0)
+                .cursor(CursorIcon::Pointer)
+                .color_rx(token(theme, |t| t.colors.text_muted))
+                .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
+                .child(glyph(icons::CHEVRON_DOWN, 14.0)),
+        };
+        let pressed = target.clone();
+        let button = button
             .focusable(false)
-            .cursor(CursorIcon::Pointer)
-            .role(mara_ui::Role::Button)
+            .role(Role::Button)
             .aria_label("Show options")
-            .color_rx(token(theme, |t| t.colors.text_muted))
-            .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
             // Pressing it must not take the focus from the text.
             .on_pointer_down(|e| e.prevent_default())
             .on_click_event(move |e| {
-                e.focus(input);
+                if let Some(input) = pressed.get() {
+                    e.focus(input);
+                }
                 open.update(|o| *o = !*o);
-            })
-            .child(glyph(icons::CHEVRON_DOWN, 14.0));
-        let field = field
-            .suffix(arrow)
-            .focus_handle(input)
-            .on_blur(move || open.set(false));
+            });
+        let field = match frame {
+            None => field
+                .suffix(button)
+                .focus_handle(themed_input)
+                .on_blur(move || open.set(false))
+                .into_element(),
+            Some(frame) => {
+                let (frame, input, focus) = edit_with(frame, value, placeholder, move || {
+                    typed.set(true);
+                    open.set(true);
+                });
+                target.set(focus);
+                let focused = state.focused;
+                frame
+                    .on_focus(move || focused.set(true))
+                    .on_blur(move || {
+                        focused.set(false);
+                        open.set(false);
+                    })
+                    .child(column().grow(1.0).min_width(0.0).child(input))
+                    .child(button)
+            }
+        };
 
         let anchor = Rc::new(Cell::new(None));
         let measured = anchor.clone();
@@ -198,13 +355,7 @@ impl IntoElement for Combobox {
         let view_choose = choose.clone();
         let drop = overlay(open, overlay_options().take_focus(false), move |_| {
             let theme = use_theme();
-            list::panel(
-                theme,
-                &view_list,
-                view_choose.clone(),
-                anchor.get(),
-                &Parts::default(),
-            )
+            list::panel(theme, &view_list, view_choose.clone(), anchor.get(), &parts)
         });
 
         let keys = list;

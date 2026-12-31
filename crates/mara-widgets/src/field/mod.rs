@@ -144,6 +144,20 @@ pub(crate) fn edit_on(
     (root, clip(text), link.focus)
 }
 
+/// [`edit_on`] with a placeholder, telling `changed` about what the user did.
+pub(crate) fn edit_with(
+    root: Element,
+    text: Signal<String>,
+    placeholder: SharedStr,
+    mut changed: impl FnMut() + 'static,
+) -> (Element, Element, Option<FocusHandle>) {
+    let mut parts = bare(Bound::Text(text), root, false);
+    parts.placeholder = placeholder;
+    *parts.on_change.borrow_mut() = Some(Box::new(move |_| changed()));
+    let (root, text, link) = parts.build();
+    (root, clip(text), link.focus)
+}
+
 /// Everything a handler needs to act on the field.
 #[derive(Clone)]
 struct Link {
