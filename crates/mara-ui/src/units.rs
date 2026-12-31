@@ -1,5 +1,6 @@
 //! Lengths, alignment and grid placement: the small values styles are made of.
 
+use std::sync::Arc;
 use taffy::style as ts;
 use taffy::style_helpers::{FromFr, FromLength, FromPercent, TaffyAuto, TaffyGridLine};
 
@@ -450,5 +451,76 @@ impl GridSpan {
             start: line(self.start),
             end,
         }
+    }
+}
+
+/// The named places of a grid, see [`grid_areas`](crate::Styled::grid_areas): one text for each
+/// row, one word for each column.
+///
+/// Rows that are too short end with empty places. A name whose places are no rectangle gets the
+/// rectangle around all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GridAreas(Option<Arc<ts::GridTemplateAreas<String>>>);
+
+impl GridAreas {
+    fn new<'a>(rows: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut areas: Vec<ts::GridTemplateArea<String>> = Vec::new();
+        let (mut row_count, mut column_count) = (0_u16, 0_u16);
+        // Lines count from 1.
+        for (row, words) in (1..u16::MAX).zip(rows) {
+            row_count = row;
+            for (column, name) in (1..u16::MAX).zip(words.split_whitespace()) {
+                column_count = column_count.max(column);
+                if name.chars().all(|c| c == '.') {
+                    continue;
+                }
+                match areas.iter_mut().find(|area| area.name == name) {
+                    Some(area) => {
+                        area.row_end = row + 1;
+                        area.column_start = area.column_start.min(column);
+                        area.column_end = area.column_end.max(column + 1);
+                    }
+                    None => areas.push(ts::GridTemplateArea {
+                        name: name.to_owned(),
+                        row_start: row,
+                        row_end: row + 1,
+                        column_start: column,
+                        column_end: column + 1,
+                    }),
+                }
+            }
+        }
+        Self((row_count > 0).then(|| {
+            Arc::new(ts::GridTemplateAreas {
+                areas,
+                row_count,
+                column_count,
+            })
+        }))
+    }
+
+    pub(crate) fn taffy(&self) -> Option<ts::GridTemplateAreas<String>> {
+        self.0.as_deref().cloned()
+    }
+}
+
+impl<const N: usize> From<[&str; N]> for GridAreas {
+    fn from(rows: [&str; N]) -> Self {
+        Self::new(rows)
+    }
+}
+
+impl From<&[&str]> for GridAreas {
+    fn from(rows: &[&str]) -> Self {
+        Self::new(rows.iter().copied())
+    }
+}
+
+/// From the start to the end of the place with this name.
+pub(crate) fn named_area(name: &str) -> taffy::geometry::Line<ts::GridPlacement> {
+    let line = || ts::GridPlacement::NamedLine(name.to_owned(), 0);
+    taffy::geometry::Line {
+        start: line(),
+        end: line(),
     }
 }

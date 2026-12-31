@@ -15,7 +15,9 @@ use crate::anim::{Route, Transition};
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Sizing;
 use crate::text::{Direction, LineHeight, TextAlign, WrapStyle};
-use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
+use crate::units::{
+    Align, Edges, GridAreas, GridSpan, Justify, Length, Overflow, Position, Tracks,
+};
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
@@ -514,6 +516,38 @@ style_table! {
     GridColumn: into grid_column / grid_column_rx GridSpan => |s, v| s.layout.grid_column = v.taffy();
     /// Rows this item covers.
     GridRow: into grid_row / grid_row_rx GridSpan => |s, v| s.layout.grid_row = v.taffy();
+    /// Names the places of a grid, one text for each row and one word for each column. The same
+    /// word beside or below itself is one larger place, and a dot leaves a place empty. Children
+    /// go to their place with [`grid_area`](Self::grid_area); with `grid_areas_rx` they move to
+    /// other places without being built again.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let page = grid()
+    ///     .grid_areas(["head head", "side main"])
+    ///     .grid_columns([160.0.into(), fr(1.0)])
+    ///     .child(row().grid_area("main").child("Text"))
+    ///     .child(row().grid_area("side").child("Links"))
+    ///     .child(row().grid_area("head").child("Title"));
+    /// ```
+    GridAreas: into grid_areas / grid_areas_rx GridAreas => |s, v| s.layout.grid_template_areas = v.taffy();
+    /// The place this item takes in a grid with [`grid_areas`](Self::grid_areas).
+    GridArea: into grid_area / grid_area_rx SharedStr => |s, v| { let line = crate::units::named_area(&v); s.layout.grid_column = line.clone(); s.layout.grid_row = line };
+    /// Lets the items of a grid keep their own heights (masonry): each one goes to the column
+    /// that ends highest so far; between equals it goes on after the last item. The columns are
+    /// those of [`grid_columns`](Self::grid_columns), and an item can span some of them. A grid that only
+    /// has [`grid_rows`](Self::grid_rows) fills rows to the side instead. Focus and reading order
+    /// stay those of the code.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let wall = grid()
+    ///     .masonry(true)
+    ///     .grid_columns(3)
+    ///     .gap(8.0)
+    ///     .children([80.0, 140.0, 60.0, 110.0].map(|height| row().height(height)));
+    /// ```
+    Masonry: val masonry / masonry_rx bool => |s, v| s.layout.display = if v { ts::Display::GridLanes } else { ts::Display::Grid };
 
     /// Lines of this width and color between the cells of a [`cell_table`](crate::cell_table)
     /// and around it. Two neighbours share one line. A border of a cell's own replaces it, and

@@ -14,8 +14,8 @@ use taffy::style::{AvailableSpace, Display};
 use taffy::{
     Baselines, CacheTree, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer,
     LayoutInput, LayoutOutput, LayoutPartialTree, RunMode, TraversePartialTree,
-    compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
-    compute_leaf_layout, compute_oof_layout, compute_root_layout,
+    compute_cached_layout, compute_flexbox_layout, compute_grid_lanes_layout, compute_grid_layout,
+    compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
 };
 use taffy::{RequestedAxis, SizingMode};
 
@@ -587,6 +587,7 @@ impl LayoutPartialTree for LayoutTree<'_> {
                 (Display::None, _) => compute_hidden_layout(tree, id),
                 (Display::Flex, false) => compute_flexbox_layout(tree, id, inputs),
                 (Display::Grid, false) => compute_grid_layout(tree, id, inputs),
+                (Display::GridLanes, false) => compute_grid_lanes_layout(tree, id, inputs),
                 _ => tree.leaf(id, inputs),
             };
             if inputs.run_mode == RunMode::PerformLayout {

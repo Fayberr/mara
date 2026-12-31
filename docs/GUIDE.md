@@ -899,6 +899,12 @@ The themed controls inherit the direction of their area. Text field prefixes and
 
 For custom parts, use start and end for spacing and placement, and `in_rtl` for sideways arrows. `translate_inline` moves toward the reading end, including in an exit animation. With `Overlay::at(point)`, set `direction_from(node_ref)` when the overlay should read like an element at that point.
 
+### Named places and masonry
+
+- `grid_areas(["head head", "side main"])` names the places of a grid, one text for each row and one word for each column; a dot leaves a place empty. A child goes to its place with `.grid_area("main")`, whatever its position in the code. With `grid_areas_rx` the same children take other places when a window gets narrow, and keep their state.
+- `grid().masonry(true).grid_columns(3)` lets every item keep its own height: each one goes to the column that ends highest so far. `Tracks::auto_fill` makes as many columns as fit, `grid_column(grid_span(2))` covers two of them, and `grid_dense(true)` goes back to holes above such an item. With `grid_rows` alone it fills rows to the side.
+- Focus and screen readers follow the order of the code in both, so keep that a sensible one.
+
 ### Tables sized by their content
 
 `cell_table()` holds rows of cells, and each column is as wide as its widest cell needs. Every child of a `cell_row()` or `header_row()` is a cell, whatever element it is.

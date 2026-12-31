@@ -416,3 +416,118 @@ fn a_grid_row_is_as_high_as_a_padded_text_that_wraps() {
     // Within the padding there is the same room, so there are the same lines.
     assert_eq!(height(12.0), plain);
 }
+
+fn wall(direction: Direction) -> Harness {
+    Harness::new(move |_| {
+        column().direction(direction).child(
+            grid()
+                .test_id("wall")
+                .masonry(true)
+                .width(320.0)
+                .grid_columns(3)
+                .gap(10.0)
+                .child(cell("a").height(50.0))
+                .child(cell("b").height(20.0))
+                .child(cell("c").height(80.0))
+                .child(cell("d").height(30.0))
+                .child(cell("wide").height(10.0).grid_column(grid_span(2)))
+                .child(cell("e").height(5.0)),
+        )
+    })
+}
+
+#[test]
+fn masonry_puts_each_item_into_the_column_that_ends_highest() {
+    let ui = wall(Direction::LeftToRight);
+    assert_rect(&ui, "a", (0.0, 0.0, 100.0, 50.0));
+    assert_rect(&ui, "b", (110.0, 0.0, 100.0, 20.0));
+    assert_rect(&ui, "c", (220.0, 0.0, 100.0, 80.0));
+    assert_rect(&ui, "d", (110.0, 30.0, 100.0, 30.0));
+    // Below the lower one of its two columns.
+    assert_rect(&ui, "wide", (0.0, 70.0, 210.0, 10.0));
+    // All three end at the same height: it goes on after the last item.
+    assert_rect(&ui, "e", (220.0, 90.0, 100.0, 5.0));
+    assert_rect(&ui, "wall", (0.0, 0.0, 320.0, 95.0));
+    // Dense packing goes back to holes.
+    let filled = Harness::new(|_| {
+        grid()
+            .masonry(true)
+            .grid_dense(true)
+            .width(210.0)
+            .grid_columns(2)
+            .child(cell("a").height(50.0))
+            .child(cell("b").height(20.0))
+            .child(cell("wide").height(10.0).grid_column(grid_span(2)))
+            .child(cell("e").height(5.0))
+    });
+    assert_rect(&filled, "e", (105.0, 20.0, 105.0, 5.0));
+}
+
+#[test]
+fn masonry_starts_at_the_right_and_can_fill_rows() {
+    let ui = wall(Direction::RightToLeft);
+    let right = ui.bounds("wall").right();
+    assert_rect(&ui, "a", (right - 100.0, 0.0, 100.0, 50.0));
+    assert_rect(&ui, "d", (right - 210.0, 30.0, 100.0, 30.0));
+    let rows = Harness::new(|_| {
+        row().align(Align::Start).child(
+            grid()
+                .masonry(true)
+                .grid_rows([20.0, 20.0])
+                .child(cell("a").width(50.0))
+                .child(cell("b").width(30.0))
+                .child(cell("c").width(40.0)),
+        )
+    });
+    assert_rect(&rows, "c", (30.0, 20.0, 40.0, 20.0));
+}
+
+#[test]
+fn focus_follows_the_code_in_masonry() {
+    let mut ui = Harness::new(|_| {
+        grid().masonry(true).grid_columns(2).children(
+            [("a", 50.0), ("b", 10.0), ("c", 10.0), ("d", 90.0)].map(|(id, height)| {
+                cell(id)
+                    .height(height)
+                    .focusable(true)
+                    .focus(|s| s.opacity(0.5))
+            }),
+        )
+    });
+    for id in ["a", "b", "c", "d"] {
+        ui.key(Key::Tab, Modifiers::default());
+        let tree = ui.ui.access_tree();
+        let focused = tree.iter().find(|node| node.state.focused).expect("focus");
+        assert_eq!(focused.test_id.as_deref(), Some(id));
+    }
+}
+
+#[test]
+fn named_areas_place_items_and_can_change() {
+    let handle = Rc::new(Cell::new(None));
+    let out = handle.clone();
+    let mut ui = Harness::new(move |cx| {
+        let narrow = cx.signal(false);
+        out.set(Some(narrow));
+        grid()
+            .width(300.0)
+            .height(100.0)
+            .grid_columns([100.0.into(), fr(1.0)])
+            .grid_rows([20.0.into(), fr(1.0), 10.0.into()])
+            .grid_areas_rx(move || match narrow.get() {
+                false => GridAreas::from(["head head", "side main", ".    main"]),
+                true => GridAreas::from(["main main", "head side"]),
+            })
+            .child(cell("main").grid_area("main"))
+            .child(cell("side").grid_area("side"))
+            .child(cell("head").grid_area("head"))
+    });
+    assert_rect(&ui, "head", (0.0, 0.0, 300.0, 20.0));
+    assert_rect(&ui, "side", (0.0, 20.0, 100.0, 70.0));
+    assert_rect(&ui, "main", (100.0, 20.0, 200.0, 80.0));
+    handle.get().expect("mounted").set(true);
+    ui.frame();
+    assert_rect(&ui, "main", (0.0, 0.0, 300.0, 20.0));
+    assert_rect(&ui, "head", (0.0, 20.0, 100.0, 70.0));
+    assert_rect(&ui, "side", (100.0, 20.0, 200.0, 70.0));
+}

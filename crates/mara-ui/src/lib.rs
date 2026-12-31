@@ -105,8 +105,8 @@ pub use text::{
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
 pub use units::{
-    Align, Edges, GridSpan, Justify, Length, Overflow, Position, TrackSize, Tracks, track_between,
-    track_up_to,
+    Align, Edges, GridAreas, GridSpan, Justify, Length, Overflow, Position, TrackSize, Tracks,
+    track_between, track_up_to,
 };
 pub use units::{auto, fr, grid_span, pct, px};
 pub use views::*;
@@ -154,6 +154,7 @@ pub mod prelude {
         WrapStyle,
     };
     pub use crate::{Filters, RgbaMatrix};
+    pub use crate::{GridAreas, cell_row, cell_table, header_row, track_between, track_up_to};
     pub use crate::{
         InlineAlign, LineBreaks, TextColumns, TextEnding, TextTrim, fade_out, find_in_text,
     };
@@ -168,7 +169,6 @@ pub mod prelude {
     pub use crate::{Sizing, fit_content, max_content, min_content};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
     pub use crate::{by_size, by_width};
-    pub use crate::{cell_row, cell_table, header_row, track_between, track_up_to};
     pub use mara_reactive::{
         Memo, Reactive, Scope, Signal, SignalSender, TimerHandle, batch, channel, effect, memo,
         on_cleanup, oneshot, provide_context, signal, sleep, spawn, untrack, use_context,

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 259, missing 38, not tested 8, together 305.**
+**Works 261, missing 37, not tested 8, together 306.**
 
 ## Text
 
@@ -260,8 +260,9 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`, `direction.rs` and `tables.rs`
 | Growing, shrinking, wrapping | works | `layout-flex-flow` |
 | Alignment on both axes and on the baseline | works | `layout-baseline-axes`, `flex-row` |
 | Grid with tracks, spans, auto fill | works | `layout-grid-resize` |
-| Named grid areas, subgrid | missing | place by number instead |
-| Masonry | missing | no call |
+| Named grid areas | works | `layout-named-areas`, `layout-named-areas-125`, `crates/mara-ui/tests/layout.rs::named_areas_place_items_and_can_change` |
+| Subgrid | missing | taffy, the layout engine, has none; rows that share columns by content can be a `cell_table` |
+| Masonry | works | `layout-masonry`, `layout-masonry-125`, `layout-masonry-rtl`, `crates/mara-ui/tests/layout.rs::masonry_puts_each_item_into_the_column_that_ends_highest`; compared with places worked out by hand, because this Chromium has no masonry |
 | Free placement over other content | works | `layout-overlap-order` |
 | Stays at a screen edge while scrolling (`fixed`) | works | `layout-fixed-edge`; placed outside the scrolled part |
 | Sticks to the edge of a scrolled area (`sticky`) | works | `scroll-sticky-sections`, `scroll-sticky-table`, `crates/mara-ui/tests/sticky.rs::a_header_is_held_until_the_end_of_its_section_pushes_it_out`; the padding of the scrolled area is not taken off the view as in Chromium; a row of a virtual list cannot itself be held |

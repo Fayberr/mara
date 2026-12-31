@@ -209,7 +209,54 @@ pub const CASES: &[Case] = &[case(
   <div style="width:200px;max-width:min-content"><i></i><i></i></div>
 </div>
 "#).scale(1.25),
+    case("layout-masonry", masonry, MASONRY),
+    case("layout-masonry-125", masonry, MASONRY).scale(1.25),
+    case("layout-masonry-rtl", masonry_rtl, MASONRY_RTL),
+    case("layout-named-areas", named_areas, AREAS),
+    case("layout-named-areas-125", named_areas, AREAS).scale(1.25),
 ];
+
+/// The places worked out by hand: this Chromium has no masonry yet. Columns of 68 with gaps of
+/// 8, the second item over the last two.
+const MASONRY: &str = r#"
+<style> .m { position:absolute; left:10px; top:10px } .m i { position:absolute } </style>
+<div class="m">
+  <i style="left:0;top:0;width:68px;height:52px;background:#b74546"></i>
+  <i style="left:76px;top:0;width:144px;height:24px;background:#2f6091"></i>
+  <i style="left:76px;top:32px;width:68px;height:60px;background:#55834d"></i>
+  <i style="left:152px;top:32px;width:68px;height:32px;background:#bc9f57"></i>
+  <i style="left:0;top:60px;width:68px;height:68px;background:#78629c"></i>
+  <i style="left:152px;top:72px;width:68px;height:40px;background:#b74546"></i>
+  <i style="left:76px;top:100px;width:68px;height:28px;background:#2f6091"></i>
+</div>
+"#;
+
+const MASONRY_RTL: &str = r#"
+<style> .m { position:absolute; left:10px; top:10px; width:220px } .m i { position:absolute } </style>
+<div class="m">
+  <i style="right:0;top:0;width:68px;height:52px;background:#b74546"></i>
+  <i style="right:76px;top:0;width:144px;height:24px;background:#2f6091"></i>
+  <i style="right:76px;top:32px;width:68px;height:60px;background:#55834d"></i>
+  <i style="right:152px;top:32px;width:68px;height:32px;background:#bc9f57"></i>
+  <i style="right:0;top:60px;width:68px;height:68px;background:#78629c"></i>
+  <i style="right:152px;top:72px;width:68px;height:40px;background:#b74546"></i>
+  <i style="right:76px;top:100px;width:68px;height:28px;background:#2f6091"></i>
+</div>
+"#;
+
+const AREAS: &str = r#"
+<style>
+  .a { display:grid; margin:10px; width:220px; height:140px; gap:6px; background:#ebeff2;
+    grid-template-columns:60px 1fr 40px; grid-template-rows:24px 1fr 20px;
+    grid-template-areas:"head head head" "side main main" "side foot ." }
+</style>
+<div class="a">
+  <i style="grid-area:main;background:#55834d"></i>
+  <i style="grid-area:foot;background:#bc9f57"></i>
+  <i style="grid-area:side;background:#2f6091"></i>
+  <i style="grid-area:head;background:#b74546"></i>
+</div>
+"#;
 
 fn tile(width: f32, height: f32, color: u32) -> Element {
     row().width(width).height(height).bg(Color::hex(color))
@@ -563,5 +610,52 @@ fn view(_: Scope) -> Element {
             .child(row().width(24.0).height(30.0).bg(Color::hex(0xb74546)))
             .child(row().width(40.0).height(46.0).bg(Color::hex(0x2f6091)))
             .child(row().width(18.0).height(20.0).bg(Color::hex(0x55834d))),
+    )
+}
+
+fn masonry(_: Scope) -> Element {
+    column().padding(10.0).child(
+        grid()
+            .masonry(true)
+            .grid_columns(3)
+            .gap(8.0)
+            .child(tile(0.0, 52.0, 0xb74546).width(auto()))
+            .child(
+                tile(0.0, 24.0, 0x2f6091)
+                    .width(auto())
+                    .grid_column(grid_span(2)),
+            )
+            .children(
+                [
+                    (60.0, 0x55834d),
+                    (32.0, 0xbc9f57),
+                    (68.0, 0x78629c),
+                    (40.0, 0xb74546),
+                    (28.0, 0x2f6091),
+                ]
+                .map(|(height, color)| tile(0.0, height, color).width(auto())),
+            ),
+    )
+}
+
+fn masonry_rtl(cx: Scope) -> Element {
+    masonry(cx).direction(Direction::RightToLeft)
+}
+
+fn named_areas(_: Scope) -> Element {
+    let place = |name: &'static str, color| row().grid_area(name).bg(Color::hex(color));
+    column().padding(10.0).child(
+        grid()
+            .width(220.0)
+            .height(140.0)
+            .gap(6.0)
+            .bg(Color::hex(0xebeff2))
+            .grid_columns([60.0.into(), fr(1.0), 40.0.into()])
+            .grid_rows([24.0.into(), fr(1.0), 20.0.into()])
+            .grid_areas(["head head head", "side main main", "side foot ."])
+            .child(place("main", 0x55834d))
+            .child(place("foot", 0xbc9f57))
+            .child(place("side", 0x2f6091))
+            .child(place("head", 0xb74546)),
     )
 }
