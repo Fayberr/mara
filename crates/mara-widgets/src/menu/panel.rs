@@ -61,8 +61,6 @@ struct Panel {
 pub(super) struct BarKeys {
     /// Goes to the next (`true`) or previous menu; `None` where there is none.
     pub go: Option<Box<dyn Fn(bool)>>,
-    /// Sees every key on its way in.
-    pub watch: Box<dyn Fn(&Event)>,
     /// Gets the keys the menu has no use for.
     pub unused: Box<dyn Fn(&mut Event)>,
     pub released: Box<dyn Fn(&mut Event)>,
@@ -485,11 +483,8 @@ pub(super) fn panel(
             }
         });
 
-    if let Some(bar) = bar {
-        let up = bar.clone();
-        root = root
-            .on_key_down_capture(move |e| (bar.watch)(e))
-            .on_key_up(move |e| (up.released)(e));
+    if let Some(up) = bar {
+        root = root.on_key_up(move |e| (up.released)(e));
     }
     if submenu {
         root = root.translate(0.0, -PANEL_EDGE);

@@ -3,10 +3,12 @@
 
 mod common;
 
-use common::{Settled, looks, mount_with, settle, sheet};
+use common::{Settled, looks, mount_with, mouse, settle, sheet};
 use mara_reactive::Signal;
 use mara_testing::{Role, TestApp, role, role_name, test_id};
-use mara_types::{Key, KeyCode, KeyEvent, KeyState, Modifiers, WindowEvent};
+use mara_types::{
+    Key, KeyCode, KeyEvent, KeyState, Modifiers, PointerButton, PointerEventKind, WindowEvent,
+};
 use mara_ui::{AccessRole, Element, IntoElement, Rect, Styled, column, text_rx};
 use mara_widgets::{menu_bar, menu_item, menu_items, text_input};
 
@@ -147,6 +149,7 @@ fn arrows_go_from_menu_to_menu_and_in_and_out_of_submenus() {
     let mut m = app();
     m.app.click(test_id("field"));
     press(&mut m.app, "F10");
+    press(&mut m.app, "Down");
     assert_eq!(showing(&m.app), "File");
     press(&mut m.app, "Right");
     assert_eq!(showing(&m.app), "Edit");
@@ -163,40 +166,245 @@ fn arrows_go_from_menu_to_menu_and_in_and_out_of_submenus() {
     assert_eq!(showing(&m.app), "File", "wraps");
     press(&mut m.app, "Left");
     assert_eq!(showing(&m.app), "Help");
+    // Closes the menu, then gives the keyboard back to where it was.
     press(&mut m.app, "Escape");
     assert_eq!(showing(&m.app), "");
-    // The focus is back where it came from.
+    press(&mut m.app, "Escape");
+    m.app.type_text("x");
+    assert_eq!(m.state.typed.get(), "x");
+}
+
+fn key(app: &mut TestApp, key: Key, code: KeyCode, state: KeyState, modifiers: Modifiers) {
+    app.window_event(WindowEvent::Key(KeyEvent::new(key, code, state, modifiers)));
+}
+
+fn alt_down(app: &mut TestApp) {
+    let held = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    key(app, Key::Alt, KeyCode::AltLeft, KeyState::Pressed, held);
+}
+
+fn alt_up(app: &mut TestApp) {
+    let none = Modifiers::default();
+    key(app, Key::Alt, KeyCode::AltLeft, KeyState::Released, none);
+    settle(app);
+}
+
+fn in_field(m: &mut common::Mounted<State>) {
+    m.app.click(test_id("field"));
+    settle(&mut m.app);
+}
+
+#[test]
+fn alt_alone_and_f10_move_the_focus_and_give_it_back() {
+    let mut m = app();
+    in_field(&mut m);
+    for enter in [alt, |app: &mut TestApp| press(app, "F10")] {
+        enter(&mut m.app);
+        assert_eq!(focused(&m.app), "File");
+        assert_eq!(showing(&m.app), "", "nothing opens by itself");
+        press(&mut m.app, "Right");
+        assert_eq!(focused(&m.app), "Edit");
+        assert_eq!(showing(&m.app), "");
+        enter(&mut m.app);
+        m.app.type_text("a");
+        enter(&mut m.app);
+        press(&mut m.app, "Escape");
+        m.app.type_text("b");
+    }
+    assert_eq!(m.state.typed.get(), "abab");
+}
+
+#[test]
+fn with_nothing_focused_before_nothing_is_focused_after() {
+    let mut app = TestApp::new(|_| menu_bar().menu("File", menu_items().item(menu_item("New"))));
+    alt(&mut app);
+    assert_eq!(focused(&app), "File");
+    alt(&mut app);
+    assert_eq!(focused(&app), "");
+}
+
+#[test]
+fn down_enter_and_space_open_the_focused_menu() {
+    for open in ["Down", "Enter", "Space"] {
+        let mut m = app();
+        in_field(&mut m);
+        alt(&mut m.app);
+        press(&mut m.app, "Right");
+        press(&mut m.app, open);
+        assert_eq!(showing(&m.app), "Edit", "{open}");
+        // Alt closes an open menu and goes back, too.
+        alt(&mut m.app);
+        assert_eq!(showing(&m.app), "");
+        m.app.type_text("x");
+        assert_eq!(m.state.typed.get(), "x", "{open}");
+    }
+}
+
+#[test]
+fn alt_with_anything_in_between_is_not_alt_alone() {
+    let ctrl_alt = Modifiers {
+        control: true,
+        alt: true,
+        ..Modifiers::default()
+    };
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    type Between = Box<dyn Fn(&mut TestApp)>;
+    let between: Vec<(&str, Between)> = vec![
+        ("another key", Box::new(|app| app.key("Alt+Left"))),
+        (
+            "window left and back",
+            Box::new(|app| {
+                app.focus_window(false);
+                app.focus_window(true);
+            }),
+        ),
+        ("press", Box::new(|app| app.click_at(200.0, 260.0))),
+        (
+            "right press",
+            Box::new(|app| {
+                mouse_button(app, PointerButton::Secondary);
+            }),
+        ),
+        ("wheel", Box::new(|app| app.scroll(test_id("field"), -40.0))),
+        (
+            "Control",
+            Box::new(move |app| {
+                key(
+                    app,
+                    Key::Control,
+                    KeyCode::ControlLeft,
+                    KeyState::Pressed,
+                    control,
+                );
+            }),
+        ),
+        (
+            "AltGraph",
+            Box::new(|app| {
+                let none = Modifiers::default();
+                key(
+                    app,
+                    Key::AltGraph,
+                    KeyCode::AltRight,
+                    KeyState::Pressed,
+                    none,
+                );
+                key(
+                    app,
+                    Key::AltGraph,
+                    KeyCode::AltRight,
+                    KeyState::Released,
+                    none,
+                );
+            }),
+        ),
+    ];
+    for (name, run) in between {
+        let mut m = app();
+        in_field(&mut m);
+        alt_down(&mut m.app);
+        run(&mut m.app);
+        alt_up(&mut m.app);
+        assert_ne!(focused(&m.app), "File", "{name}");
+        // The next lone Alt counts again.
+        press(&mut m.app, "Escape");
+        in_field(&mut m);
+        alt(&mut m.app);
+        assert_eq!(focused(&m.app), "File", "after {name}");
+    }
+    // Windows sends AltGr as Control, then Alt with Control held.
+    let mut m = app();
+    in_field(&mut m);
+    key(
+        &mut m.app,
+        Key::Control,
+        KeyCode::ControlLeft,
+        KeyState::Pressed,
+        control,
+    );
+    key(
+        &mut m.app,
+        Key::Alt,
+        KeyCode::AltRight,
+        KeyState::Pressed,
+        ctrl_alt,
+    );
+    key(
+        &mut m.app,
+        Key::Alt,
+        KeyCode::AltRight,
+        KeyState::Released,
+        control,
+    );
+    settle(&mut m.app);
+    assert_ne!(focused(&m.app), "File");
+    // The release never arrived after Alt+Tab, then another one does.
+    alt_down(&mut m.app);
+    m.app.focus_window(false);
+    m.app.focus_window(true);
+    alt_up(&mut m.app);
+    assert_ne!(focused(&m.app), "File");
+}
+
+#[test]
+fn a_button_held_through_alt_is_not_alt_alone_and_moving_is() {
+    let mut m = app();
+    in_field(&mut m);
+    mouse(
+        &mut m.app,
+        PointerEventKind::Down(PointerButton::Primary),
+        200.0,
+        260.0,
+    );
+    alt(&mut m.app);
+    mouse(
+        &mut m.app,
+        PointerEventKind::Up(PointerButton::Primary),
+        200.0,
+        260.0,
+    );
+    assert_ne!(focused(&m.app), "File");
+    in_field(&mut m);
+    alt_down(&mut m.app);
+    m.app.move_to(100.0, 200.0);
+    alt_up(&mut m.app);
+    assert_eq!(focused(&m.app), "File");
+}
+
+fn mouse_button(app: &mut TestApp, button: PointerButton) {
+    mouse(app, PointerEventKind::Down(button), 200.0, 260.0);
+    mouse(app, PointerEventKind::Up(button), 200.0, 260.0);
+}
+
+#[test]
+fn a_chosen_item_gives_the_focus_back_to_where_it_was() {
+    let mut m = app();
+    in_field(&mut m);
+    alt(&mut m.app);
+    press(&mut m.app, "Down");
+    press(&mut m.app, "Enter");
+    assert_eq!(m.state.done.get(), ["New"]);
     m.app.type_text("x");
     assert_eq!(m.state.typed.get(), "x");
 }
 
 #[test]
-fn alt_alone_and_f10_open_and_close() {
+fn a_menu_item_or_tab_ends_the_visit_to_the_bar() {
     let mut m = app();
-    m.app.click(test_id("field"));
+    in_field(&mut m);
     alt(&mut m.app);
-    assert_eq!(showing(&m.app), "File");
-    alt(&mut m.app);
-    assert_eq!(showing(&m.app), "");
-    press(&mut m.app, "F10");
-    press(&mut m.app, "F10");
-    assert_eq!(showing(&m.app), "");
-    // Alt with another key is not Alt alone.
-    m.app.window_event(WindowEvent::Key(KeyEvent::new(
-        Key::Alt,
-        KeyCode::AltLeft,
-        KeyState::Pressed,
-        Modifiers::default(),
-    )));
-    press(&mut m.app, "Alt+Left");
-    m.app.window_event(WindowEvent::Key(KeyEvent::new(
-        Key::Alt,
-        KeyCode::AltLeft,
-        KeyState::Released,
-        Modifiers::default(),
-    )));
-    settle(&mut m.app);
-    assert_eq!(showing(&m.app), "");
+    press(&mut m.app, "Tab");
+    press(&mut m.app, "Shift+Tab");
+    assert_eq!(focused(&m.app), "File");
+    // It came by Tab now: Escape is not the bar's.
+    press(&mut m.app, "Escape");
+    assert_eq!(focused(&m.app), "File");
 }
 
 #[test]
@@ -252,18 +460,28 @@ fn a_narrow_bar_becomes_one_button_with_all_menus_in_it() {
     click(&mut m.app, "Menu");
     assert!(m.app.find(role_name(Role::MenuItem, "Edit")).is_some());
     press(&mut m.app, "Escape");
+    press(&mut m.app, "Escape");
+    // The focus is on the button already, so F10 takes it off and back on.
     press(&mut m.app, "F10");
+    assert_eq!(focused(&m.app), "");
+    in_field(&mut m);
+    press(&mut m.app, "F10");
+    assert_eq!(focused(&m.app), "Menu");
+    press(&mut m.app, "Down");
     press(&mut m.app, "Right");
     assert!(m.app.find(role_name(Role::MenuItem, "New")).is_some());
     press(&mut m.app, "Enter");
     assert_eq!(m.state.done.get(), ["New"]);
+    in_field(&mut m);
     // Shortcuts and F10 reach the bar from a submenu, too.
     press(&mut m.app, "F10");
+    press(&mut m.app, "Down");
     press(&mut m.app, "Right");
     press(&mut m.app, "Ctrl+S");
     assert_eq!(m.state.done.get(), ["New", "Save"]);
     assert!(m.app.find(role_name(Role::MenuItem, "File")).is_none());
     press(&mut m.app, "F10");
+    press(&mut m.app, "Down");
     press(&mut m.app, "Right");
     press(&mut m.app, "F10");
     assert!(m.app.find(role_name(Role::MenuItem, "New")).is_none());

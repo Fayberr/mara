@@ -102,7 +102,7 @@ Click/Pointer: .on_click(|| R) .on_click_event(|&mut Event| R) .on_double_click 
   .on_pointer_{down,down_capture,up,move,enter,leave} .on_wheel
 Keys/Focus/IME: .on_key_down .on_key_down_capture .on_key_up .on_focus .on_blur .on_ime .on_paste
   .focus_handle(FocusHandle) .autofocus() .node_ref(NodeRef) .scroll_handle(ScrollHandle) .tooltip(|cx| E) .tooltip_after(Duration, |cx| E)
-Event: .position() .local_position() .button() .pointer_type() .modifiers() .click_count() .delta() .size()
+Event: .alt_alone() (key up of a lone Alt) .remember_focus(handle) .blur() .position() .local_position() .button() .pointer_type() .modifiers() .click_count() .delta() .size()
   .key() -> Option<&KeyEvent> | .link() -> Option<u64> | .ime() -> Option<&ImeEvent> | .pasted() -> Option<&str>
   .stop_propagation() | .prevent_default() | .capture_pointer()
   .copy_to_clipboard(impl Into<SharedStr>) | .request_paste() | .focus(FocusHandle)
@@ -140,7 +140,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   table(ListSignal<T>, key)               // .column(table_column(title, |cx, Signal<T>| el).width|.share|.content().sortable()) .frozen(n) .select_mode .selection .sorting .order .widths .on_sort .on_activate .row_view .header_view .header_bar_view .grip_view .empty_view
   tree(TreeData<T,K>, |&T| name)          // data = tree_data(cx, key): .add .extend .add_later .load .remove .update .move_to .open .reveal; .item_view .guides .select_mode .selection .on_load .on_move(|k, target, DropPlace|) .can_drop .on_activate .row_view .toggle_view .guide_view .waiting_view
   section(title, |cx| E)                  // .open(Signal<bool>) | .grouped(Signal<Option<usize>>, n) .on_toggle .header_view; animated height
-  menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt/F10; item shortcuts work from the content
+  menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)

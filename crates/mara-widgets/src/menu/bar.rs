@@ -64,8 +64,9 @@ impl std::fmt::Debug for MenuBar {
 }
 
 /// A row of menus. A click opens one; with one open, the pointer and the Left
-/// and Right arrows go to its neighbours. Alt or F10 opens the first and
-/// closes again. Shortcuts given to items with
+/// and Right arrows go to its neighbours. Alt on its own or F10 puts the
+/// keyboard on the first title, and a second time or Escape gives it back;
+/// Down, Enter or Space open a menu. Shortcuts given to items with
 /// [`MenuItem::shortcut`] work wherever the focus is inside
 /// [`content`](MenuBar::content). A bar too narrow for its titles shows one
 /// button that holds them all.
@@ -146,12 +147,16 @@ struct Bar {
     /// How many menus there are, without the collapsed button.
     count: usize,
     collapsed: Signal<bool>,
+    /// Whether each title has the keyboard.
+    focused: Vec<Signal<bool>>,
     /// The title Tab stops at.
     stop: Signal<usize>,
     /// Whether the open menu starts on its first item.
     by_key: Cell<bool>,
-    /// Alt is down and nothing else happened since.
-    alt: Cell<bool>,
+    /// Where the keyboard was when Alt or F10 brought it here.
+    before: FocusHandle,
+    /// Whether it did, so that Escape and a second Alt give it back.
+    entered: Cell<bool>,
     /// The entries of every menu, for their shortcuts.
     menus: Vec<Rc<Vec<Entry>>>,
 }
@@ -180,27 +185,54 @@ impl Bar {
         (from + step) % self.count.max(1)
     }
 
-    /// Alt or F10: the first menu, or none.
-    fn toggle(&self) {
-        if self.showing().is_some() {
-            self.close();
+    /// Whether the keyboard is in the bar or one of its menus.
+    fn inside(&self) -> bool {
+        self.showing().is_some() || untrack(|| self.focused.iter().any(|f| f.get()))
+    }
+
+    /// Alt or F10: onto the first title, or back to where the keyboard was.
+    fn toggle(&self, e: &mut Event) {
+        if self.inside() {
+            self.leave(e);
         } else if self.count > 0 {
             let first = if untrack(|| self.collapsed.get()) {
                 self.count
             } else {
                 0
             };
-            self.show(first, true);
+            e.remember_focus(self.before);
+            self.entered.set(true);
+            e.focus(self.handles[first]);
         }
     }
 
-    /// Sees every key on its way in, to tell Alt alone from Alt with
-    /// another: whoever gets the key may keep it to itself.
-    fn watch(&self, e: &Event) {
-        if let Some(event) = e.key() {
-            let alone = event.key == Key::Alt && (!event.repeat || self.alt.get());
-            self.alt.set(alone);
+    /// Closes what is open and gives the keyboard back.
+    fn leave(&self, e: &mut Event) {
+        let open = self.showing().is_some();
+        self.close();
+        if self.entered.take() {
+            match self.before.get() {
+                Some(_) => e.focus(self.before),
+                None => e.blur(),
+            }
+        } else if !open {
+            // It came by Tab or a click, so there is no place to go back to.
+            e.blur();
         }
+    }
+
+    /// An item was chosen: the keyboard goes back before the item's action
+    /// runs, so that it acts where the user was and may move the focus on.
+    fn done(&self) {
+        if self.entered.take() && self.before.get().is_some() {
+            mara_ui::focus(self.before);
+        }
+        self.close();
+    }
+
+    /// The keyboard went on by other means: forget where it came from.
+    fn forget(&self) {
+        self.entered.set(false);
     }
 
     /// F10, wherever it arrives. Returns whether the event was it.
@@ -212,7 +244,7 @@ impl Bar {
         if event.key != Key::Function(10) || m.shift || m.control || m.alt || m.super_key {
             return false;
         }
-        self.toggle();
+        self.toggle(e);
         e.prevent_default();
         e.stop_propagation();
         true
@@ -238,8 +270,8 @@ impl Bar {
     }
 
     fn released(&self, e: &mut Event) {
-        if e.key().is_some_and(|k| k.key == Key::Alt) && self.alt.take() {
-            self.toggle();
+        if e.alt_alone() {
+            self.toggle(e);
             e.prevent_default();
             e.stop_propagation();
         }
@@ -326,7 +358,7 @@ fn title(
     let state = MenuTitle {
         title: name.clone(),
         open,
-        focused: cx.signal(false),
+        focused: bar.focused[index],
         hovered: cx.signal(false),
     };
     let (focused, hovered) = (state.focused, state.hovered);
@@ -346,8 +378,8 @@ fn title(
         .gap(4.0);
     let inside = bar.clone();
     let closing = bar.clone();
-    let close: Rc<dyn Fn()> = Rc::new(move || closing.close());
-    let (going, watched, unused, released) = (bar.clone(), bar.clone(), bar.clone(), bar.clone());
+    let close: Rc<dyn Fn()> = Rc::new(move || closing.done());
+    let (going, unused, released) = (bar.clone(), bar.clone(), bar.clone());
     let go: Box<dyn Fn(bool)> = Box::new(move |forward| {
         let next = going.beside(index, forward);
         going.stop.set(next);
@@ -355,7 +387,6 @@ fn title(
     });
     let hooks = Rc::new(panel::BarKeys {
         go: (!collapsed_button).then_some(go),
-        watch: Box::new(move |e| watched.watch(e)),
         unused: Box::new(move |e| unused.key(e)),
         released: Box::new(move |e| released.released(e)),
     });
@@ -410,6 +441,15 @@ fn title(
                 return;
             };
             let to = match key {
+                // With a menu open, Escape closes that first.
+                Key::Escape if keys.entered.get() && keys.showing().is_none() => {
+                    keys.leave(e);
+                    None
+                }
+                Key::Tab => {
+                    keys.forget();
+                    return;
+                }
                 Key::ArrowDown => {
                     keys.show(index, true);
                     None
@@ -460,9 +500,11 @@ impl IntoElement for MenuBar {
             handles: (0..=count).map(|_| cx.focus_handle()).collect(),
             count,
             collapsed,
+            focused: (0..=count).map(|_| cx.signal(false)).collect(),
             stop: cx.signal(0),
             by_key: Cell::new(false),
-            alt: Cell::new(false),
+            before: cx.focus_handle(),
+            entered: Cell::new(false),
             menus: menus.iter().map(|(_, entries)| entries.clone()).collect(),
         });
         // What is open belongs to the other layout.
@@ -532,13 +574,15 @@ impl IntoElement for MenuBar {
         };
 
         let (commands, released, pressing) = (bar.clone(), bar.clone(), bar.clone());
-        let watched = bar.clone();
         root.child(bar_element.shrink(0.0))
-            .child(content.map(|content| content.grow(1.0).min_height(0.0)))
-            .on_key_down_capture(move |e| watched.watch(e))
+            .child(content.map(|content| {
+                content
+                    .grow(1.0)
+                    .min_height(0.0)
+                    // A press out there takes the keyboard elsewhere.
+                    .on_pointer_down_capture(move |_| pressing.forget())
+            }))
             .on_key_down(move |e| commands.key(e))
             .on_key_up(move |e| released.released(e))
-            // Alt held for a drag or a click is not Alt alone.
-            .on_pointer_down_capture(move |_| pressing.alt.set(false))
     }
 }

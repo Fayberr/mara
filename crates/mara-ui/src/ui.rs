@@ -368,8 +368,12 @@ impl Ui {
         // style has to be current before judging it.
         // A rebuilt element needs its style before it can take the focus back,
         // and the next key must find it there.
-        if self.input.requested_focus.is_some() || self.lost_focus.is_some() {
+        let blur = std::mem::take(&mut self.input.requested_blur);
+        if self.input.requested_focus.is_some() || self.lost_focus.is_some() || blur {
             self.update(None);
+        }
+        if blur {
+            self.set_focus(None, false);
         }
         self.apply_requested_focus(from_keyboard);
         self.settle();
@@ -687,7 +691,12 @@ impl WindowContent for Ui {
                 self.update(None);
                 handled = self.key(key);
             }
-            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers,
+            WindowEvent::ModifiersChanged(modifiers) => {
+                if modifiers.control {
+                    self.input.alt.disarm();
+                }
+                self.modifiers = modifiers;
+            }
             WindowEvent::ReducedMotionChanged(still) => self.system_motion = still,
             WindowEvent::HighContrastChanged(on) => {
                 if self.port.high_contrast.get_untracked() != on {
@@ -695,6 +704,7 @@ impl WindowContent for Ui {
                 }
             }
             WindowEvent::Focused(false) => {
+                self.input.alt.reset();
                 self.cancel_touch();
                 self.scrollbar_release(None);
                 self.select_release(None);
@@ -711,6 +721,11 @@ impl WindowContent for Ui {
                 self.popup_window_occluded(occluded);
             }
             WindowEvent::Ime(ime) => {
+                if matches!(&ime, mara_types::ImeEvent::Commit(_))
+                    || matches!(&ime, mara_types::ImeEvent::Preedit(text, _) if !text.is_empty())
+                {
+                    self.input.alt.disarm();
+                }
                 self.update(None);
                 handled = self.ime(ime);
             }

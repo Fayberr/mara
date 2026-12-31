@@ -137,6 +137,9 @@ pub struct Event {
     pub(crate) image_requested: bool,
     pub(crate) pasted_image: Option<ClipboardImage>,
     pub(crate) focus_requested: Option<NodeId>,
+    pub(crate) focus_kept: Option<FocusHandle>,
+    pub(crate) blur_requested: bool,
+    pub(crate) alt_alone: bool,
     pub(crate) time: Option<std::time::Instant>,
     pub(crate) copy_selection: bool,
     pub(crate) pressure: Option<f32>,
@@ -298,6 +301,27 @@ impl Event {
     /// Moves keyboard focus to the element holding `handle`, after the event.
     pub fn focus(&mut self, handle: FocusHandle) {
         self.focus_requested = handle.get();
+        self.blur_requested = false;
+    }
+
+    /// Puts whatever has the keyboard now into `handle`, so that
+    /// [`focus`](Self::focus) can bring it back there later. An empty handle
+    /// if nothing has it. `handle` should not be attached to an element.
+    pub fn remember_focus(&mut self, handle: FocusHandle) {
+        self.focus_kept = Some(handle);
+    }
+
+    /// Takes the keyboard from whatever has it, after the event.
+    pub fn blur(&mut self) {
+        self.focus_requested = None;
+        self.blur_requested = true;
+    }
+
+    /// True for the key up of Alt that was pressed and released with nothing
+    /// in between: no other key or modifier, no mouse button or wheel, and the
+    /// window kept the keyboard. It is what opens a menu bar.
+    pub fn alt_alone(&self) -> bool {
+        self.alt_alone
     }
 
     /// The key, for key events.

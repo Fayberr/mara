@@ -20,8 +20,10 @@ impl Ui {
             KeyState::Pressed => EventKind::KeyDown,
             KeyState::Released => EventKind::KeyUp,
         };
+        let alt_alone = self.input.alt.key(&key);
         let mut event = Event {
             modifiers: key.modifiers,
+            alt_alone,
             key: Some(key.clone()),
             ..Event::default()
         };

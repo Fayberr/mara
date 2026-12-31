@@ -37,6 +37,7 @@ fn event_from(pointer: &PointerEvent) -> Event {
 impl Ui {
     /// Returns whether a handler or a default action used the event.
     pub(crate) fn pointer(&mut self, pointer: PointerEvent) -> bool {
+        self.input.alt.pointer(pointer.kind);
         if pointer.pointer_type != PointerType::Mouse
             && let Some(handled) = self.finger(&pointer)
         {

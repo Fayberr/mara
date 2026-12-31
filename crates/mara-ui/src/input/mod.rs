@@ -1,5 +1,6 @@
 //! Hit testing, event dispatch, focus and scrolling.
 
+mod alt;
 mod guard;
 mod keyboard;
 mod pointer;
@@ -73,6 +74,9 @@ pub(crate) struct InputState {
     pub(crate) composing: Option<NodeId>,
     /// Focus asked for by a handler, applied after the event.
     pub(crate) requested_focus: Option<NodeId>,
+    /// A handler asked for no element to have the keyboard.
+    pub(crate) requested_blur: bool,
+    pub(crate) alt: alt::AltTap,
     /// Where a handler asked for the context menu.
     pub(crate) requested_context: Option<mara_types::Point>,
 }
@@ -216,8 +220,16 @@ impl Ui {
         if std::mem::take(&mut event.context_requested) {
             self.input.requested_context = Some(event.position);
         }
+        if let Some(handle) = event.focus_kept.take() {
+            handle.0.set(self.input.focus);
+        }
         if let Some(target) = event.focus_requested.take() {
             self.input.requested_focus = Some(target);
+            self.input.requested_blur = false;
+        }
+        if std::mem::take(&mut event.blur_requested) {
+            self.input.requested_focus = None;
+            self.input.requested_blur = true;
         }
         if let Some(drag) = event.drag_request.take() {
             self.input.drag_source = Some(node);
