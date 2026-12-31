@@ -689,13 +689,18 @@ impl Band {
             let start = (self.start + row) * self.width;
             let offset = row * self.width;
             let mut total = 0.0;
-            for (dst, delta) in alpha[start + lo..start + hi]
-                .iter_mut()
-                .zip(&mut self.delta[offset + lo..offset + hi])
-            {
-                total += *delta;
-                *dst = (total * 255.0 + 0.5) as u8;
-                *delta = 0.0;
+            let out = alpha[start + lo..start + hi].chunks_mut(16);
+            for (out, deltas) in out.zip(self.delta[offset + lo..offset + hi].chunks_mut(16)) {
+                // Between edges nothing changes, so a run has one coverage.
+                if deltas.iter().fold(0, |bits, d| bits | d.to_bits()) == 0 {
+                    out.fill((total * 255.0 + 0.5) as u8);
+                    continue;
+                }
+                for (dst, delta) in out.iter_mut().zip(deltas) {
+                    total += *delta;
+                    *dst = (total * 255.0 + 0.5) as u8;
+                    *delta = 0.0;
+                }
             }
             // The closing transition can lie on or beyond the right edge
             // of the requested mask. In that case the last run continues

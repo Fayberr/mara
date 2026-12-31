@@ -77,6 +77,15 @@ pub(crate) struct MaskRun {
     pub full_end: i32,
 }
 
+/// The first place from `at` on where `row` holds something else than `value`.
+fn skip(row: &[u8], at: usize, value: u8) -> usize {
+    let (blocks, _) = row[at..].as_chunks::<16>();
+    let same = blocks.iter().take_while(|b| **b == [value; 16]).count();
+    let at = at + same * 16;
+    let rest = row[at..].iter().take_while(|&&a| a == value).count();
+    at + rest
+}
+
 pub(crate) type MaskIdentity = (IntRect, *const u8, usize);
 
 #[derive(Debug)]
@@ -97,7 +106,8 @@ impl AlphaMask {
         let mut has_rim = false;
         for y in 0..h {
             let row = &alpha[y * w..(y + 1) * w];
-            let Some(start) = row.iter().position(|&a| a != 0) else {
+            let start = skip(row, 0, 0);
+            if start == w {
                 runs.push(MaskRun {
                     start: 0,
                     end: 0,
@@ -105,29 +115,31 @@ impl AlphaMask {
                     full_end: 0,
                 });
                 continue;
-            };
-            let end = row[start..]
-                .iter()
-                .rposition(|&a| a != 0)
-                .map_or(start, |i| start + i + 1);
+            }
+            let (head, blocks) = row.as_rchunks::<16>();
+            let empty = blocks.iter().rev().take_while(|b| **b == [0; 16]).count();
+            let mut end = head.len() + (blocks.len() - empty) * 16;
+            while row[end - 1] == 0 {
+                end -= 1;
+            }
             // Longest contiguous run of 255 inside [start, end).
             let (mut best_s, mut best_e) = (0usize, 0usize);
             let mut cur = start;
             while cur < end {
-                if row[cur] == 255 {
-                    let run_s = cur;
-                    while cur < end && row[cur] == 255 {
+                match row[cur] {
+                    255 => {
+                        let run_s = cur;
+                        cur = skip(&row[..end], cur, 255);
+                        if cur - run_s > best_e - best_s {
+                            best_s = run_s;
+                            best_e = cur;
+                        }
+                    }
+                    0 => cur = skip(&row[..end], cur, 0),
+                    _ => {
+                        has_rim = true;
                         cur += 1;
                     }
-                    if cur - run_s > best_e - best_s {
-                        best_s = run_s;
-                        best_e = cur;
-                    }
-                } else {
-                    if row[cur] != 0 {
-                        has_rim = true;
-                    }
-                    cur += 1;
                 }
             }
             runs.push(MaskRun {
