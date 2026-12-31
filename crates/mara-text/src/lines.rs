@@ -365,8 +365,10 @@ fn break_beside(
 /// ```
 /// assert_eq!(mara_text::without_soft_hyphens("hy\u{AD}phen"), "hyphen");
 /// ```
+#[inline]
 pub fn without_soft_hyphens(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.contains(SOFT_HYPHEN) {
+    // Asked about every text there is, and most have nothing but ASCII.
+    if !text.is_ascii() && text.contains(SOFT_HYPHEN) {
         text.replace(SOFT_HYPHEN, "").into()
     } else {
         text.into()

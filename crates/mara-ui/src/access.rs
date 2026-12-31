@@ -342,14 +342,13 @@ impl Ui {
         let name = match (&meta.label, &node.kind) {
             (Some(label), _) => label.clone(),
             _ if here.secret => SharedStr::default(),
-            (None, NodeKind::Text(text)) => {
-                let read = self.with_big_letters(node, &text.content);
-                let read = read.map_or_else(|| text.content.text.clone(), SharedStr::from);
-                match without_soft_hyphens(&read) {
-                    std::borrow::Cow::Borrowed(_) => read,
-                    std::borrow::Cow::Owned(plain) => plain.into(),
-                }
+            // Most texts are read as they are.
+            (None, NodeKind::Text(text))
+                if node.children.is_empty() && text.content.text.is_ascii() =>
+            {
+                text.content.text.clone()
             }
+            (None, NodeKind::Text(text)) => self.read_text(node, &text.content),
             (None, _) if meta.role.is_some_and(named_by_content) => self.shown_text(id),
             _ => SharedStr::default(),
         };
@@ -426,19 +425,41 @@ impl Ui {
         (plain && joins).then_some(letter.content.text.as_str())
     }
 
+    #[inline]
     fn is_big_letter(&self, id: NodeId, node: &Node) -> bool {
+        // Only text has a place in text.
+        if !matches!(node.kind, NodeKind::Text(_)) {
+            return false;
+        }
         let parent = node.parent.and_then(|p| self.tree.nodes.get(p));
-        parent.is_some_and(|parent| {
-            let NodeKind::Text(text) = &parent.kind else {
-                return false;
-            };
-            let nth = parent.children.iter().position(|&c| c == id);
-            nth.is_some_and(|nth| self.big_letter(&text.content, nth, id).is_some())
+        parent.is_some_and(|parent| match &parent.kind {
+            NodeKind::Text(text) => self.is_big_letter_of(id, parent, &text.content),
+            _ => false,
         })
+    }
+
+    #[inline(never)]
+    fn is_big_letter_of(&self, id: NodeId, parent: &Node, content: &RichText) -> bool {
+        let nth = parent.children.iter().position(|&c| c == id);
+        nth.is_some_and(|nth| self.big_letter(content, nth, id).is_some())
+    }
+
+    /// A text as it is read aloud: big letters in their words, no soft hyphens.
+    #[inline(never)]
+    fn read_text(&self, node: &Node, content: &RichText) -> SharedStr {
+        let read = self.with_big_letters(node, content);
+        let read = read.map_or_else(|| content.text.clone(), SharedStr::from);
+        match without_soft_hyphens(&read) {
+            std::borrow::Cow::Borrowed(_) => read,
+            std::borrow::Cow::Owned(plain) => plain.into(),
+        }
     }
 
     /// The text of a paragraph with its big letters in their words, if it has any.
     fn with_big_letters(&self, node: &Node, content: &RichText) -> Option<String> {
+        if node.children.is_empty() {
+            return None;
+        }
         let mut out: Option<String> = None;
         let mut added = 0;
         for (nth, &child) in node.children.iter().enumerate() {
