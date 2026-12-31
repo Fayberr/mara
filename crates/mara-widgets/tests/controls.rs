@@ -671,3 +671,84 @@ fn small_widgets_follow_a_row_and_do_not_stretch_in_a_column() {
     let list = at(&m.app, role(Role::TabList));
     assert!(list.width < 120.0 && list.x == 20.0, "{list:?}");
 }
+
+#[test]
+fn horizontal_sliders_follow_the_rendered_axis_in_both_directions() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount(move |cx| {
+            let single = cx.signal(25.0);
+            let low = cx.signal(25.0);
+            let high = cx.signal(75.0);
+            let view = column()
+                .direction(if rtl {
+                    Direction::RightToLeft
+                } else {
+                    Direction::LeftToRight
+                })
+                .gap(16.0)
+                .child(slider(single).range(0.0, 100.0).step(5.0).width(216.0))
+                .child(
+                    range_slider(low, high)
+                        .range(0.0, 100.0)
+                        .step(5.0)
+                        .width(216.0),
+                );
+            ((single, low, high), view)
+        });
+        let (single, low, high) = m.state;
+        let [one, from, to] = m
+            .app
+            .find_all(role(Role::Slider))
+            .try_into()
+            .expect("three knobs");
+        let center = |app: &TestApp, id| app.ui().bounds(id).expect("knob bounds").center();
+        let lower = center(&m.app, from);
+        let upper = center(&m.app, to);
+        assert_eq!(lower.x > upper.x, rtl);
+        let first = center(&m.app, one);
+        assert_eq!(first.x, lower.x);
+        m.app.click_at(first.x, first.y);
+        m.app.key("Left");
+        assert_eq!(single.get_untracked(), if rtl { 30.0 } else { 20.0 });
+        m.app.key("Right");
+        assert_eq!(single.get_untracked(), 25.0);
+        let step = if rtl { -1.0 } else { 1.0 };
+        m.app.drag(
+            lower,
+            mara_testing::Point::new(lower.x + step * 40.0, lower.y),
+        );
+        assert_eq!(low.get_untracked(), 45.0);
+        assert_eq!(high.get_untracked(), 75.0);
+        m.app.key("Right");
+        assert_eq!(low.get_untracked(), if rtl { 40.0 } else { 50.0 });
+    }
+}
+
+#[test]
+fn segmented_keys_follow_the_positions_of_the_segments() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount(move |cx| {
+            let pick = cx.signal(1);
+            let direction = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (
+                pick,
+                column()
+                    .direction(direction)
+                    .child(segmented(pick, ["א", "ב", "ג"])),
+            )
+        });
+        m.app.click(role_name(Role::Tab, "ב"));
+        m.app.key("Left");
+        assert_eq!(m.state.get_untracked(), if rtl { 2 } else { 0 });
+        m.app.key("Right");
+        assert_eq!(m.state.get_untracked(), 1);
+    }
+}

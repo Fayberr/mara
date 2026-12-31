@@ -324,11 +324,12 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
             let place = move || pct(range.fraction(value.get()) * 100.0);
             let knob = input.knob(
                 0,
+                false,
                 knob_look(theme)
                     .absolute()
                     .top(-6.0)
-                    .margin_left(-KNOB / 2.0)
-                    .left_rx(place),
+                    .margin_start(-KNOB / 2.0)
+                    .start_rx(place),
             );
             return root.child(themed_track(theme, knob, place));
         }
@@ -348,7 +349,7 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
                 Some(view) => view(state),
                 None => focus_ring(knob_look(theme).size(thumb), theme),
             };
-            let element = input.knob(index, watch.keyboard(element));
+            let element = input.knob(index, vertical, watch.keyboard(element));
             if TWO { watch.pointer(element) } else { element }
         };
         let upper = to.map(|upper| {
@@ -380,7 +381,7 @@ fn themed_track(
     let travel = column()
         .height(4.0)
         .margin_x(KNOB / 2.0)
-        .child(accent().left(0.0).width_rx(place))
+        .child(accent().start(0.0).width_rx(place))
         .child(focus_ring(knob, theme));
     column()
         .height(4.0)
@@ -389,9 +390,9 @@ fn themed_track(
         .bg_rx(token(theme, |t| t.colors.border_strong))
         .child(
             accent()
-                .left(0.0)
+                .start(0.0)
                 .width(KNOB / 2.0 + 1.0)
-                .radius(mara_ui::Corners::new(2.0, 0.0, 0.0, 2.0)),
+                .radius_start(2.0),
         )
         .child(travel)
 }

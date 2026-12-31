@@ -348,7 +348,7 @@ impl IntoElement for Switch {
 }
 
 /// Which item of `count` the keys move to from `current`. Arrows wrap around.
-pub(crate) fn roving(key: &Key, current: usize, count: usize) -> Option<usize> {
+fn roving(key: &Key, current: usize, count: usize) -> Option<usize> {
     if count == 0 {
         return None;
     }
@@ -373,7 +373,11 @@ pub(crate) fn arrow_select(
     if key.modifiers.control || key.modifiers.alt || key.modifiers.super_key {
         return None;
     }
-    let next = roving(&key.key, selected.get_untracked(), handles.len())?;
+    let next = roving(
+        crate::style::reading_key(&key.key, event.is_rtl()),
+        selected.get_untracked(),
+        handles.len(),
+    )?;
     event.prevent_default();
     event.stop_propagation();
     selected.set(next);

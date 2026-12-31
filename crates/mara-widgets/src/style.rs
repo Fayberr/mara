@@ -67,10 +67,26 @@ pub(crate) fn lift(theme: Signal<Theme>) -> impl Fn() -> [Shadow; 2] {
 
 /// A 16 by 16 icon from filled path data, in the inherited text color.
 pub(crate) fn glyph(data: &str, size: f32) -> Element {
-    svg_path(data)
+    let icon = svg_path(data)
         .view_box(0.0, 0.0, 16.0, 16.0)
         .size(size)
-        .shrink(0.0)
+        .shrink(0.0);
+    match data {
+        crate::icons::ARROW_RIGHT | crate::icons::CHEVRON_LEFT | crate::icons::CHEVRON_RIGHT => {
+            icon.in_rtl(|s| s.scale_xy(-1.0, 1.0))
+        }
+        _ => icon,
+    }
+}
+
+/// Turns the physical horizontal arrows into reading-order arrows.
+pub(crate) fn reading_key(key: &mara_types::Key, rtl: bool) -> &mara_types::Key {
+    use mara_types::Key;
+    match (key, rtl) {
+        (Key::ArrowLeft, true) => &Key::ArrowRight,
+        (Key::ArrowRight, true) => &Key::ArrowLeft,
+        _ => key,
+    }
 }
 
 /// Keeps a widget at its own width inside a column while it still follows the

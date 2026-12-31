@@ -129,7 +129,7 @@ pub(super) fn thumb(theme: Signal<Theme>, on: Signal<bool>) -> Element {
         .top(2.0)
         .size(14.0)
         .rounded_full()
-        .left_rx(move || if on.get() { 16.0 } else { 2.0 })
+        .start_rx(move || if on.get() { 16.0 } else { 2.0 })
         .transition(Transition::new(
             [Prop::Inset],
             theme.with_untracked(|t| t.motion.normal),

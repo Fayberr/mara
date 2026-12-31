@@ -155,7 +155,7 @@ impl Layers<'_> {
                 .left(pct(50.0))
                 .top_rx(move || pct((1.0 - at()) * 100.0))
         } else {
-            point.top(pct(50.0)).left_rx(move || pct(at() * 100.0))
+            point.top(pct(50.0)).start_rx(move || pct(at() * 100.0))
         };
         point.child(content)
     }
@@ -213,7 +213,7 @@ impl Layers<'_> {
         let theme = self.theme;
         let holder = if self.state.vertical() {
             row()
-                .right(away)
+                .end(away)
                 .top(-BUBBLE / 2.0)
                 .height(BUBBLE)
                 .align(Align::Center)
@@ -245,7 +245,7 @@ impl Layers<'_> {
         let holder = if state.vertical() {
             row()
                 .absolute()
-                .left(away)
+                .start(away)
                 .top(-BUBBLE / 2.0)
                 .height(BUBBLE)
                 .width(BUBBLE)

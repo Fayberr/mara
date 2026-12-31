@@ -108,7 +108,7 @@ impl Input {
         }
     }
 
-    pub fn knob(&self, index: usize, element: Element) -> Element {
+    pub fn knob(&self, index: usize, vertical: bool, element: Element) -> Element {
         let value = self.values[index];
         let details = self.clone();
         let keys = self.clone();
@@ -125,7 +125,7 @@ impl Input {
                 detail.now = Some(f64::from(value.get()));
                 Arc::new(detail)
             })
-            .on_key_down(move |e| keys.key(index, e));
+            .on_key_down(move |e| keys.key(index, vertical, e));
         if self.paired {
             knob = knob.aria_label(if index == 0 {
                 "Lower value"
@@ -136,7 +136,7 @@ impl Input {
         knob
     }
 
-    fn key(&self, index: usize, e: &mut Event) {
+    fn key(&self, index: usize, vertical: bool, e: &mut Event) {
         let Some(event) = e.key() else {
             return;
         };
@@ -145,7 +145,7 @@ impl Input {
         }
         let now = self.values[index].get_untracked();
         let step = self.range.key_step() * (self.range.max - self.range.min).signum();
-        let next = match event.key {
+        let next = match crate::style::reading_key(&event.key, e.is_rtl() && !vertical) {
             Key::ArrowRight | Key::ArrowUp => now + step,
             Key::ArrowLeft | Key::ArrowDown => now - step,
             Key::PageUp => now + step * 10.0,
@@ -210,6 +210,8 @@ impl Input {
         let at = move |e: &Event| {
             let (length, along) = if vertical {
                 (e.size().height, e.size().height - e.local_position().y)
+            } else if e.is_rtl() {
+                (e.size().width, e.size().width - e.local_position().x)
             } else {
                 (e.size().width, e.local_position().x)
             };
