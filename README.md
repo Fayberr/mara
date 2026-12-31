@@ -75,15 +75,15 @@ cargo run -p mara --example frameless
 
 ## What you get
 
-- Rows, columns, stacks and grids, with styling that will feel familiar if you know CSS.
-- Gradients, shadows, squircle corners, blend modes, masks, blur, refracting glass and 3D tilts.
-- Text with gradients, outlines and shadows.
-- Real text handling: styled spans, wrapping, right-to-left scripts, color emoji, input methods, selection and undo.
-- Transitions, springs and keyframes.
-- Lists that stay quick with 100,000 rows, including drag to reorder.
-- Ready-made buttons, fields, menus, dialogs and more. They are there for convenience, and you can restyle them or ignore them.
-- Several windows, custom title bars, transparent and always-on-top windows, popups that reach past the window edge (Windows and X11).
-- Headless testing with a fake clock and PNG snapshots, and live reload while you work.
+- **Layout:** rows, columns, stacks and grids with styling that will feel familiar if you know CSS, calculated sizes, masonry, tables that fit their content, content that adapts to the size of its container, and right to left as well as left to right.
+- **Looks:** gradients, several backgrounds and masks on one box, borders in many styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D tilts and flipping cards. Any element can be cut to a free shape, and clicks follow it.
+- **Text:** styled spans, wrapping, columns, text that flows around pictures, right-to-left scripts, color emoji, font features, gradients, outlines, input methods, selection and undo.
+- **Movement:** transitions, springs, scripts you can pause and reverse, and movement along a path.
+- **Drawing:** a canvas for your own shapes, lines, text and pictures, which knows what was clicked.
+- **Lists:** they stay quick with 100,000 rows, including drag to reorder, scrolling that rests on items, and headings that stick.
+- **Ready-made controls:** buttons, fields, sliders, menus, dialogs, a large table, a tree, split areas, date and time fields, a color picker and more. They are there for convenience, and you can restyle them or ignore them.
+- **Windows:** several of them, custom title bars, see-through and always-on-top windows, popups that reach past the window edge (Windows and X11), and windows that are not normal apps, such as overlays, taskbars and desktop widgets.
+- **Tools:** headless testing with a fake clock and PNG snapshots, and live reload while you work.
 
 Drawing happens on the CPU by default, so a small app never loads a graphics driver. For heavier scenes, turn on the `gpu` feature, which uses Direct3D 11 on Windows and Vulkan on Linux.
 
@@ -98,23 +98,27 @@ Other things sit behind features too, so you only compile what you use:
 | `access` | screen reader support |
 | `clipboard-image` | copying and pasting pictures |
 | `lottie` | Lottie animations (part of the format) |
+| `export` | saving a view or a window as a picture |
 | `webview` | an embedded system web view (WebView2 on Windows, opens the browser on Linux) |
 | `dev` | live reload |
+| `dynamic` | faster rebuilds: Mara as a shared library, in debug builds only |
+| `headless` | running an app without a window from the command line, for tests and coding agents |
 
 ## What is missing
 
-The goal is that anything a web page can show, Mara can show too. It is not there yet. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item. The gaps you are most likely to run into:
+The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 261 of 306 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
-- no way to clip an element to a free shape
-- no table, tree, split view, date picker or menu bar
-- app windows cannot yet ask to be an overlay, a taskbar or a desktop widget
-- no 3D scenes, and custom shaders have no convenient API
+- no 3D scenes, and custom shaders have no convenient API (both are next on the [roadmap](docs/ROADMAP.md))
+- no playing of video files and no sound: an app decodes the video and hands over the frames
+- no printing
+- no vertical text and no automatic hyphenation
+- colors are limited to sRGB, without wide color or HDR
 
 Some things exist but have never been tried on real hardware: touch and pen input, Wayland, moving windows between monitors. [docs/STATE.md](docs/STATE.md) keeps the honest list. macOS is not supported.
 
 ## Size and speed
 
-A counter app like the one above, on an ARM64 Linux server, uses 8.7 MB of private memory, opens its window in 34 ms, needs no CPU while idle and is 7.2 MB as a release binary. Iced is close on memory and slower to start. egui and Tauri used far more memory in the same test, though part of that comes from software graphics drivers on a machine without a graphics card. A lean egui setup is still ahead on program size and rebuild work. The full table and how it was measured are in [docs/ROADMAP.md](docs/ROADMAP.md).
+A counter app like the one above, on an ARM64 Linux server, uses 7.9 MB of private memory, opens its window in 32 ms, needs no CPU while idle and is 7.8 MB as a release binary (measured on December 31, 2026). In an earlier comparison Iced was close on memory and slower to start. egui and Tauri used far more memory in that test, though part of that comes from software graphics drivers on a machine without a graphics card. A lean egui setup was ahead on program size and rebuild work. The full table and how it was measured are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 

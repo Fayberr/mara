@@ -35,7 +35,8 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - The Snap Layouts flyout, taskbar badges, a real installer run, and code signing.
 
 ## Missing
-- Everything under "Next steps" in [ROADMAP.md](ROADMAP.md), plus game controllers and locking the mouse.
+- Convenient custom effects, 3D scenes, and playing video files with sound: the next steps in [ROADMAP.md](ROADMAP.md).
+- Printing, game controllers and locking the mouse.
 - For a comparison with what a web page can show, see [VISUALS.md](VISUALS.md), which has the full list.
 
 ## Known weak spots

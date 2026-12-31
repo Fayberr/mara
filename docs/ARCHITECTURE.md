@@ -111,8 +111,9 @@ pub struct Layer {
     pub bounds: Rect,                 // device space, content outside is clipped away
     pub clip: Option<Clip>,           // Shape or Path, antialiased
     pub opacity: f32,                 // applied to the group as a whole
-    pub blend: BlendMode,             // CSS separable and non-separable modes
-    pub filters: Arc<[Filter]>,       // Blur(f32), Brightness, Contrast, Saturate, HueRotate, Grayscale, Invert, DropShadow
+    pub blend: BlendMode,             // the CSS modes, adding light, and modes that cut (In, Out, Atop, Xor, Erase, Keep)
+    pub isolated: bool,               // drawn against transparent pixels first, so that blending stays inside
+    pub filters: Arc<[Filter]>,       // Blur(f32), Brightness, Contrast, Saturate, HueRotate, Grayscale, Sepia, Invert, DropShadow, Matrix
     pub backdrop: Option<Arc<Backdrop>>,
     pub mask: Option<Mask>,           // brush (gradient) or image, alpha or luminance
     pub projection: Option<Homography>,
@@ -120,6 +121,7 @@ pub struct Layer {
 
 pub struct Backdrop {
     pub shape: Shape,
+    pub radii_down: Option<Corners>,  // for oval corners
     pub filters: Arc<[Filter]>,       // usually Blur + Saturate
     pub glass: Option<Glass>,         // edge refraction, thickness, dispersion, rim light, noise
     pub shader: Option<ShaderEffect>, // reads the filtered backdrop
@@ -235,9 +237,10 @@ impl TextSystem {
     pub fn layout(&mut self, text: &RichText, style: &TextStyle, c: Constraints) -> TextLayout;
 }
 pub struct RichText { pub text: SharedStr, pub spans: Vec<Span>, pub boxes: Vec<InlineBox> } // From<&'static str>, From<String>, From<SharedStr>
-pub struct Span { pub range: Range<usize>, pub style: SpanStyle }    // every field Option: color, background, weight, italic, size, family, underline, strikethrough, letter_spacing, link id
+pub struct Span { pub range: Range<usize>, pub style: SpanStyle }    // every field Option: color, background, weight, italic, size, family, underline, strikethrough, letter_spacing, link id, options
 pub struct InlineBox { pub index: usize, pub id: u64, pub width: f32, pub height: f32 }
-pub struct TextStyle { pub family: SharedStr, pub size: f32, pub weight: u16, pub italic: bool, pub line_height: LineHeight, pub letter_spacing: f32, pub color: Color, pub align: TextAlign, pub wrap: TextWrap, pub max_lines: Option<u32>, pub ellipsis: bool }
+pub struct TextStyle { pub family: SharedStr, pub size: f32, pub weight: u16, pub italic: bool, pub line_height: LineHeight, pub letter_spacing: f32, pub color: Color, pub align: TextAlign, pub wrap: TextWrap, pub max_lines: Option<u32>, pub ellipsis: bool, pub options: Option<Arc<TextOptions>>, .. }
+// TextOptions holds what few texts need (lines under and through, raised text, font features, tabs, indents, columns, endings), so that plain text does not carry it.
 pub struct Constraints { pub max_width: Option<f32>, pub scale: f32 } // sizes in and out are logical, shaping happens at size * scale
 
 impl TextLayout {   // cheap Clone (Arc inside)
@@ -318,7 +321,18 @@ show(cond, |cx| ..)  show_else(..)  each(items, key, |cx, item| ..)  dynamic(|cx
 **Tree.** Generational arena of nodes: style, computed style, layout, paint cache, handlers, scope.
 Dirty flags (style, layout, paint) go up the tree, so an unchanged subtree costs nothing.
 
-**Layout.** Taffy: flex, grid, block, absolute, scroll containers. Text measures through `mara-text`.
+**Layout.** Taffy: flex, grid, block, absolute, scroll containers. Text measures through `mara-text`. What
+taffy does not know is worked out around it: calculated sizes and sizes by content get a second style
+(`layout/sized.rs`), tables hand it the cells of all rows as one grid (`cells.rs`), and containers tell
+their size to their content before anything is painted (`container.rs`). Elements that use none of it
+never enter that code.
+
+**Direction.** `Direction` is inherited like the text style. Setters that say start or end are resolved
+when the style is computed, so layout and painting only see left and right.
+
+**Shapes the renderers do not know.** `Shape` has round and squircle corners. Oval corners, carved
+borders, layered backgrounds and picture frames are put together in `paint/` from paths, clips and
+strokes that both renderers have, which keeps the operations of a scene small.
 
 **Input.** Hit testing respects transforms, clips, rounded corners and `z_index`. Events capture down and
 bubble up, with `stop_propagation()` and pointer capture. Focus: Tab order, focus trap, `focus_visible`

@@ -3,12 +3,15 @@
 The [vision](VISION.md) says where Mara is going. This page is about how it gets there. Every number here was measured with the tools in this repository, and a step is only finished once its result has been looked at on a real screen.
 
 ## Next steps
-Steps 1 and 2 are settled, in this order. Steps 3 and 4 are proposals, and each will start with a written plan.
+In this order. Large steps start with a written plan.
 
-1. **The web as the baseline** (in progress). Write down everything a web page can show, and therefore everything Tauri can show, then test each item in Mara and mark it "works", "missing" or "not tested" in [VISUALS.md](VISUALS.md). It is a checklist, not a plan to rebuild a browser: a few building blocks that combine freely should cover most of it. After that, close the gaps: first the things other toolkits struggle with (gradient text, outlined text, clipping to free shapes), then what most programs need.
-2. **Windows that are not normal apps** (built, not finished). Overlays, a taskbar, desktop widgets: windows that let clicks through, never take the keyboard, stay out of the taskbar, reserve a screen edge, sit behind other windows, or pick a monitor. See `crates/mara/examples/desk.rs`. Still to do: watch them on real desktops.
-3. **Custom effects on the graphics card** (proposed). The engine runs app shaders (`ShaderEffect`), but there is no simple call, example, or guide for it, and an app cannot draw with the graphics card itself.
-4. **Real 3D inside a window** (proposed), with ordinary content around it and on top of it.
+1. **The web as the baseline** (in progress, 261 of 306 items work). [VISUALS.md](VISUALS.md) lists everything a web page can show, and therefore everything Tauri can show, and marks each item as "works", "missing" or "not tested". It is a checklist, not a plan to rebuild a browser: a few building blocks that combine freely should cover most of it. What is left are mostly small things, and a few large ones such as printing, vertical text and wide color.
+2. **Custom effects on the graphics card** (next). The engine already runs app shaders (`ShaderEffect`). What is missing is a simple call to put one on an element, behind it, or over what is behind it, with parameters that signals and transitions move, pictures as input, reloading while the program runs, clear error messages, and an answer for machines without a graphics card.
+3. **Real 3D inside a window** (planned), with ordinary content around it, on top of it and attached to it: models, materials, lights and shadows, loading glTF files, and clicks that tell which object was hit. An optional part on the same graphics device. Mara stays no game engine: no physics and no levels.
+4. **Playing video files with sound** (planned), as an optional part that uses what Windows and Linux bring along.
+5. **Windows that are not normal apps** (built, not finished). Overlays, a taskbar, desktop widgets: windows that let clicks through, never take the keyboard, stay out of the taskbar, reserve a screen edge, sit behind other windows, or pick a monitor. See `crates/mara/examples/desk.rs`. Still to do: watch them on real desktops.
+
+VR is not planned.
 
 Alongside each step: measure, so Mara never gets heavier for programs that do not use the new ability.
 
@@ -28,7 +31,9 @@ The same small counter app in each toolkit, built with the same settings, on a s
 | Build folder, debug and release | 1205 MB | 1404 MB | **1141 MB** | 2237 MB | 2010 MB |
 | Packages | 174 | 205 | **141** | 282 | 254 |
 
-The goal is the best value in every row. Today Mara leads on memory, start time, and clean debug builds. The lean egui setup needs less work for a rebuild and a release build, and it has the smaller program, build folder, and package list. Tauri ships the smallest program, because the browser engine comes from the system.
+Mara alone, measured again on December 31, 2026 after everything below: 7.9 MB private memory, 32 ms from start to window (29 to 38 in 7 runs), a program of 7.8 MB, and 1163 billion instructions for a clean release build. The others were not measured again, so the table keeps the older numbers for all.
+
+The goal is the best value in every row. In this table Mara leads on memory, start time, and clean debug builds. The lean egui setup needs less work for a rebuild and a release build, and it has the smaller program, build folder, and package list. Tauri ships the smallest program, because the browser engine comes from the system.
 
 How to read the numbers:
 
@@ -80,8 +85,10 @@ A fourth round added a tree, a menu bar, sections, a date field and a color pick
 
 A fifth round made the parts of the older controls replaceable, added sticky elements and a [showcase app](../crates/mara/examples/showcase/README.md) with nine pages. At rest and with constant changes the test programs need as many instructions as in the fourth round; scrolling and GIFs were not measured again.
 
+A sixth round closed gaps with the web: text styling and text in layouts, the canvas, animation control, calculated sizes, scrolling that rests on items, backgrounds, borders and ovals, masks, color filters and cutting modes, right to left, tables that fit their content, a time field and ranges of days. It also made heavy pages quicker to scroll on the processor (43 to 10 ms per frame in one demo, 21 to 8 in another) and has the graphics card move scrolled pixels instead of drawing them again. The two test programs became about 0.5 MB larger. At rest they need up to 1.8 percent more private memory, most of it program code, and no more work than before.
+
 ## Built so far
-CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a basic widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
+CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
 
 Direct3D 11 was chosen over wgpu on Windows after it measured much lower on memory. See
 [probes/RESULTS.md](../probes/RESULTS.md).
