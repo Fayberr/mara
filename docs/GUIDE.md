@@ -1517,7 +1517,7 @@ pub fn view(cx: Scope) -> Element {
                 ))
         });
 
-    // Messages as a dark strip at the top.
+    // Messages as a dark strip in the middle of the bottom edge.
     let messages = toast_layer(toasts)
         .toast_view(|message, action, close| {
             row()
@@ -1537,6 +1537,7 @@ pub fn view(cx: Scope) -> Element {
             column()
                 .full()
                 .padding(8.0)
+                .justify(Justify::End)
                 .align(Align::Center)
                 .child(stack.width(240.0))
         });
