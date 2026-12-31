@@ -8,8 +8,8 @@ use mara_reactive::{Scope, Signal};
 use mara_testing::{Role, TestApp, role_name};
 use mara_ui::{Element, Interactive, IntoElement, Styled, column, row, text};
 use mara_widgets::{
-    Date, button, checkbox, combobox, confirm, context_menu, date_field, icon_button, icons,
-    menu, menu_item, menu_items, popover, radio_group, segmented, slider, switch, tabs, text_input,
+    Date, button, checkbox, combobox, confirm, context_menu, date_field, icon_button, icons, menu,
+    menu_item, menu_items, popover, radio_group, segmented, slider, switch, tabs, text_input,
     toast, toaster, tooltip_with_keys,
 };
 
@@ -185,10 +185,15 @@ fn popovers_and_tooltips() {
             );
         (open, view)
     };
-    pictures("popover", (320.0, 240.0), view, |app, open: Signal<bool>| {
-        open.set(true);
-        app.advance(1000);
-    });
+    pictures(
+        "popover",
+        (320.0, 240.0),
+        view,
+        |app, open: Signal<bool>| {
+            open.set(true);
+            app.advance(1000);
+        },
+    );
     pictures("tooltip", (320.0, 240.0), view, |app, _| {
         app.hover(role_name(Role::Button, "Delete"));
         app.advance(1000);
@@ -232,10 +237,7 @@ fn menus() {
                     .item(menu_item("Print").disabled(true))
                     .separator()
                     .item(menu_item("Show hidden").checked(hidden))
-                    .item(
-                        menu_item("Share")
-                            .submenu(menu_items().item(menu_item("Copy link"))),
-                    )
+                    .item(menu_item("Share").submenu(menu_items().item(menu_item("Copy link"))))
                     .separator()
                     .item(menu_item("Delete").icon(icons::TRASH).danger()),
             );

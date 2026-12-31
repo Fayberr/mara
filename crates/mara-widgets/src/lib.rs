@@ -31,6 +31,7 @@ mod toast;
 mod toggle;
 mod tooltip;
 mod tree;
+mod watch;
 
 pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
 pub use color::{
@@ -63,7 +64,7 @@ pub use popover::{Popover, popover};
 pub use reorder::{Move, Reorder};
 pub use section::{Section, SectionHeader, section};
 pub use select::{Combobox, Select, SelectButton, SelectOption, combobox, select};
-pub use slider::{Slider, slider};
+pub use slider::{Slider, SliderMark, SliderState, slider};
 pub use split::{Pane, PaneSize, Split, SplitAxis, SplitDivider, pane, split_column, split_row};
 pub use table::{
     Column, ColumnWidth, SelectMode, SortDirection, Table, TableGrip, TableHeader, TableRow, table,

@@ -1,0 +1,251 @@
+//! A slider made of separate layers: track, filled part, marks, thumb and
+//! value bubble. The slider places them; their views give them their look.
+
+use super::{SliderMark, SliderState};
+use crate::part::Part;
+use crate::style::{motion, token};
+use crate::theme::Theme;
+use mara_reactive::Signal;
+use mara_types::SharedStr;
+use mara_ui::{Align, Element, Justify, Prop, Shadow, Styled, column, pct, row, text_rx};
+
+/// The views an app replaced; `None` is the themed look.
+#[derive(Default)]
+pub(super) struct Looks {
+    pub track: Option<Part<SliderState>>,
+    pub fill: Option<Part<SliderState>>,
+    pub thumb: Option<Part<SliderState>>,
+    pub mark: Option<Part<SliderMark>>,
+    pub bubble: Option<Part<SliderState>>,
+    pub themed_bubble: bool,
+}
+
+impl Looks {
+    pub fn any(&self) -> bool {
+        self.themed_bubble
+            || self.track.is_some()
+            || self.fill.is_some()
+            || self.thumb.is_some()
+            || self.mark.is_some()
+            || self.bubble.is_some()
+    }
+}
+
+/// How thick the themed track is.
+const THICK: f32 = 4.0;
+/// How wide the box of a bubble may get.
+const BUBBLE: f32 = 200.0;
+
+pub(super) struct Layers<'a> {
+    pub theme: Signal<Theme>,
+    pub state: SliderState,
+    pub looks: &'a Looks,
+    pub marks: &'a [f32],
+    pub thumb: f32,
+}
+
+impl Layers<'_> {
+    pub fn build(&self, knob: Element) -> Vec<Element> {
+        let mut layers = vec![self.state.watch().probe(), self.track(), self.fill()];
+        layers.extend(self.marks());
+        let state = self.state;
+        layers.push(self.at_thumb(knob));
+        if let Some(bubble) = self.bubble(state) {
+            layers.push(bubble);
+        }
+        layers
+    }
+
+    /// A bar across the slider with `content` in the middle of its thickness.
+    fn across(&self, content: Element) -> Element {
+        let bar = if self.state.vertical() {
+            row().justify(Justify::Center)
+        } else {
+            column().justify(Justify::Center)
+        };
+        bar.absolute().inset(0.0).child(content)
+    }
+
+    fn themed_bar(&self) -> Element {
+        let bar = column().rounded_full();
+        if self.state.vertical() {
+            bar.width(THICK)
+        } else {
+            bar.height(THICK)
+        }
+    }
+
+    fn track(&self) -> Element {
+        let theme = self.theme;
+        let track = match &self.looks.track {
+            Some(view) => view(self.state),
+            None => self
+                .themed_bar()
+                .bg_rx(token(theme, |t| t.colors.border_strong)),
+        };
+        self.across(track)
+    }
+
+    /// From the start to the thumb's middle: the two boxes share the travel
+    /// after half a thumb each.
+    fn fill(&self) -> Element {
+        let theme = self.theme;
+        let state = self.state;
+        let vertical = state.vertical();
+        let fill = match &self.looks.fill {
+            Some(view) => view(state),
+            None => self.themed_bar().bg_rx(token(theme, |t| t.colors.accent)),
+        };
+        let half = self.thumb / 2.0;
+        let filled = self.across_box(fill).grow_rx(move || state.share());
+        let rest = column().grow_rx(move || 1.0 - state.share()).basis(half);
+        let both = if vertical {
+            column().children([rest, filled.basis(half)])
+        } else {
+            row().children([filled.basis(half), rest])
+        };
+        both.absolute().inset(0.0).pointer_events(false)
+    }
+
+    /// Like [`across`](Self::across), for a box that shares a length.
+    fn across_box(&self, content: Element) -> Element {
+        let bar = if self.state.vertical() {
+            row().justify(Justify::Center)
+        } else {
+            column().justify(Justify::Center)
+        };
+        bar.min_width(0.0).min_height(0.0).child(content)
+    }
+
+    /// The length the thumb's middle travels.
+    fn travel(&self) -> Element {
+        let half = self.thumb / 2.0;
+        let travel = column().absolute().pointer_events(false);
+        if self.state.vertical() {
+            travel.left(0.0).right(0.0).top(half).bottom(half)
+        } else {
+            travel.left(half).right(half).top(0.0).bottom(0.0)
+        }
+    }
+
+    /// A point on the travel at the share `at` gives, with `content` around it.
+    fn point(&self, at: impl Fn() -> f32 + 'static, content: Element) -> Element {
+        let point = column().absolute().size(0.0);
+        let point = if self.state.vertical() {
+            point
+                .left(pct(50.0))
+                .top_rx(move || pct((1.0 - at()) * 100.0))
+        } else {
+            point.top(pct(50.0)).left_rx(move || pct(at() * 100.0))
+        };
+        point.child(content)
+    }
+
+    /// A box centered on a point, so that what is in it is placed by its middle.
+    fn centered(&self, content: Element) -> Element {
+        let side = self.thumb.max(THICK);
+        column()
+            .absolute()
+            .left(-side / 2.0)
+            .top(-side / 2.0)
+            .size(side)
+            .center()
+            .child(content)
+    }
+
+    fn marks(&self) -> Option<Element> {
+        if self.marks.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let state = self.state;
+        let marks = self.marks.iter().filter_map(|&value| {
+            let inside = state.share_of(value);
+            let mark = SliderMark::new(value, state);
+            // A value outside the range would sit on an end it is not at.
+            if !(value.is_finite() && state.in_range(value)) {
+                return None;
+            }
+            let element = match &self.looks.mark {
+                Some(view) => view(mark),
+                None => column().size(THICK).rounded_full().bg_rx(move || {
+                    let filled = mark.filled();
+                    theme.with(|t| {
+                        if filled {
+                            t.colors.on_accent
+                        } else {
+                            t.colors.text_muted
+                        }
+                    })
+                }),
+            };
+            Some(self.point(move || inside, self.centered(element)))
+        });
+        Some(self.travel().children(marks.collect::<Vec<_>>()))
+    }
+
+    fn at_thumb(&self, knob: Element) -> Element {
+        let state = self.state;
+        self.travel()
+            .child(self.point(move || state.share(), self.centered(knob)))
+    }
+
+    fn bubble(&self, state: SliderState) -> Option<Element> {
+        let theme = self.theme;
+        let bubble = match &self.looks.bubble {
+            Some(view) => view(state),
+            None if self.looks.themed_bubble => themed_bubble(theme, state),
+            None => return None,
+        };
+        let away = self.thumb / 2.0 + 6.0;
+        let holder = if state.vertical() {
+            row()
+                .absolute()
+                .left(away)
+                .top(-BUBBLE / 2.0)
+                .height(BUBBLE)
+                .width(BUBBLE)
+                .align(Align::Center)
+        } else {
+            column()
+                .absolute()
+                .bottom(away)
+                .left(-BUBBLE / 2.0)
+                .width(BUBBLE)
+                .align(Align::Center)
+        };
+        let holder = holder.pointer_events(false).child(bubble);
+        Some(
+            self.travel()
+                .child(self.point(move || state.share(), holder)),
+        )
+    }
+}
+
+/// The value with at most two decimals.
+fn written(value: f32) -> String {
+    let text = format!("{value:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0" } else { text }.to_owned()
+}
+
+fn themed_bubble(theme: Signal<Theme>, state: SliderState) -> Element {
+    column()
+        .padding((3.0, 8.0))
+        .border_width(1.0)
+        .radius_rx(token(theme, |t| t.radius.md))
+        .bg_rx(token(theme, |t| t.colors.raised))
+        .border_color_rx(token(theme, |t| t.colors.border))
+        // Small, so that it does not darken the thumb below it.
+        .shadow_rx(token(theme, |t| {
+            Shadow::new(0.0, 1.0, 4.0, t.colors.shadow)
+        }))
+        .color_rx(token(theme, |t| t.colors.text))
+        .font_size_rx(token(theme, |t| t.text.small))
+        .transition(motion(theme, [Prop::Opacity]))
+        .opacity_rx(move || {
+            let shown = state.dragging() || state.hovered() || state.focused();
+            if shown { 1.0 } else { 0.0 }
+        })
+        .child(text_rx(move || SharedStr::from(written(state.value()))).text_wrap(false))
+}
