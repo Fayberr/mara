@@ -34,7 +34,7 @@ impl Ui {
             self.tree.nodes.get(id).is_some_and(|n| {
                 let o = n.computed.layout.overflow;
                 // One that keeps scrolling to itself takes the drag either way.
-                let held = n.computed.paint.contain_scroll;
+                let held = n.computed.paint.scroll().contain;
                 let room = if horizontal {
                     o.x == Overflow::Scroll && (held || n.scroll_max.x > 0.0)
                 } else {

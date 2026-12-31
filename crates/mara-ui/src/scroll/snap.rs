@@ -143,7 +143,7 @@ struct View {
 
 impl Tree {
     fn snap_of(&self, id: NodeId) -> Option<Snap> {
-        self.nodes.get(id)?.computed.paint.snap
+        self.nodes.get(id)?.computed.paint.scroll().snap
     }
 
     /// A container with a snap style was seen.
@@ -183,7 +183,7 @@ impl Tree {
         let boxes = self.nodes.get(list)?.layout_children.iter();
         boxes
             .filter_map(|&row| self.nodes.get(row)?.layout_children.first())
-            .find_map(|&row| self.nodes.get(row)?.computed.paint.snap_to)
+            .find_map(|&row| self.nodes.get(row)?.computed.paint.scroll().snap_to)
     }
 
     /// Row `index` of a virtual list as an item.
@@ -257,7 +257,7 @@ impl Tree {
             };
             let l = &node.layout;
             let at = Point::new(origin.x + l.location.x, origin.y + l.location.y);
-            if let Some(align) = node.computed.paint.snap_to {
+            if let Some(align) = node.computed.paint.scroll().snap_to {
                 out.push(self.item(id, at, align, view));
             }
             let overflow = node.computed.layout.overflow;
@@ -290,7 +290,7 @@ impl Tree {
                 self.row_item(container, index, self.row_snap(container)?, view)
             }
             On::Node(id) => {
-                let align = self.nodes.get(id)?.computed.paint.snap_to?;
+                let align = self.nodes.get(id)?.computed.paint.scroll().snap_to?;
                 let mut at = Point::ZERO;
                 let mut next = Some(id);
                 while let Some(id) = next.filter(|&id| id != container) {

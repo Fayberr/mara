@@ -114,10 +114,10 @@ impl Ui {
                 scrolls == Overflow::Scroll && by != 0.0 && (at + by).clamp(0.0, max) != at
             };
             if room(overflow.x, travel.x, at.x, max.x) || room(overflow.y, travel.y, at.y, max.y) {
-                return node.computed.paint.snap.is_some().then_some(id);
+                return node.computed.paint.scroll().snap.is_some().then_some(id);
             }
             let along = |scrolls: Overflow, by: f32| scrolls == Overflow::Scroll && by != 0.0;
-            if node.computed.paint.contain_scroll
+            if node.computed.paint.scroll().contain
                 && (along(overflow.x, travel.x) || along(overflow.y, travel.y))
             {
                 return None;

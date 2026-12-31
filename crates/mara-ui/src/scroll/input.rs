@@ -39,9 +39,9 @@ impl Ui {
             next = node.parent;
             let max = node.scroll_max;
             // A step goes to an item. What follows a hand settles later.
-            let snaps = smooth && node.computed.paint.snap.is_some();
+            let snaps = smooth && node.computed.paint.scroll().snap.is_some();
             let (sx, sy) = self.scrolls(id);
-            let contained = node.computed.paint.contain_scroll;
+            let contained = node.computed.paint.scroll().contain;
             let at = self.tree.scroll_target(id);
             let mut to = at;
             let (mut stepped_x, mut stepped_y) = (0.0, 0.0);
@@ -338,7 +338,7 @@ impl Ui {
                 continue;
             }
             let to = Point::new(current.x + dx, current.y + dy);
-            if node.computed.paint.snap.is_some() {
+            if node.computed.paint.scroll().snap.is_some() {
                 // The offsets at which all of the element shows.
                 let first = Point::new(current.x + rect.x - view.x, current.y + rect.y - view.y);
                 let last = Point::new(

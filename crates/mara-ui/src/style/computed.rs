@@ -71,7 +71,31 @@ pub(crate) struct RarePaint {
     pub added: Option<Added>,
     /// Sizes held between two others, which the layout style has no room for.
     pub ranges: Option<Box<Ranges>>,
-    pub scrollbar: Option<Rc<ScrollbarStyle>>,
+    pub scroll: Option<Box<ScrollPaint>>,
+}
+
+/// What only some scroll containers and their items say about themselves.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ScrollPaint {
+    /// How the scrollbars look, unless as usual.
+    pub bar: Option<Rc<ScrollbarStyle>>,
+    /// Room is kept free for the scrollbars.
+    pub gutter: bool,
+    /// Scrolling that has reached its end here does not go on outside.
+    pub contain: bool,
+    pub snap: Option<Snap>,
+    /// This one is about an item of a container that snaps.
+    pub snap_to: Option<SnapAlign>,
+}
+
+impl ScrollPaint {
+    const DEFAULT: Self = Self {
+        bar: None,
+        gutter: false,
+        contain: false,
+        snap: None,
+        snap_to: None,
+    };
 }
 
 /// What the `add_*` setters have put on top of the element's own transform.
@@ -121,13 +145,7 @@ pub(crate) struct PaintStyle {
     pub origin: (f32, f32),
     pub z_index: Option<i32>,
     pub scrollbar: bool,
-    /// Room is kept free for the scrollbars.
-    pub scrollbar_gutter: bool,
-    /// Scrolling that has reached its end here does not go on outside.
-    pub contain_scroll: bool,
     pub stick_to_end: bool,
-    pub snap: Option<Snap>,
-    pub snap_to: Option<SnapAlign>,
 }
 
 impl Default for PaintStyle {
@@ -156,25 +174,30 @@ impl Default for PaintStyle {
             origin: (0.5, 0.5),
             z_index: None,
             scrollbar: true,
-            scrollbar_gutter: false,
-            contain_scroll: false,
             stick_to_end: false,
-            snap: None,
-            snap_to: None,
         }
     }
 }
 
 impl Computed {
-    pub fn set_scrollbar_style(&mut self, style: Rc<ScrollbarStyle>) {
-        self.paint.rare.get_or_insert_with(Box::default).scrollbar = Some(style);
+    pub fn set_scroll(&mut self, set: impl FnOnce(&mut ScrollPaint)) {
+        let before = self.paint.scroll();
+        let mut scroll = before.clone();
+        set(&mut scroll);
+        if scroll == *before {
+            return;
+        }
+        let scroll = (scroll != ScrollPaint::DEFAULT).then(|| Box::new(scroll));
+        let paint = &mut *self.paint;
+        paint.rare.get_or_insert_with(Box::default).scroll = scroll;
+        paint.drop_unused_rare();
         self.keep_scrollbar_room();
     }
 
     /// Tells layout how much room to leave beside the content.
     pub fn keep_scrollbar_room(&mut self) {
         let paint = &self.paint;
-        let room = match paint.scrollbar && paint.scrollbar_gutter {
+        let room = match paint.scrollbar && paint.scroll().gutter {
             true => paint.scrollbar_style().room(),
             false => 0.0,
         };
@@ -231,8 +254,13 @@ impl PaintStyle {
     }
 
     pub fn scrollbar_style(&self) -> &ScrollbarStyle {
-        let own = self.rare.as_ref().and_then(|r| r.scrollbar.as_deref());
+        let own = self.scroll().bar.as_deref();
         own.unwrap_or(&ScrollbarStyle::DEFAULT)
+    }
+
+    pub fn scroll(&self) -> &ScrollPaint {
+        let own = self.rare.as_ref().and_then(|r| r.scroll.as_deref());
+        own.unwrap_or(&ScrollPaint::DEFAULT)
     }
 
     /// The ranges of the width, the height and their bounds.

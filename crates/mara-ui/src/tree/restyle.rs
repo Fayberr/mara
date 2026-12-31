@@ -336,10 +336,10 @@ impl Tree {
                 self.clip_cache.remove(&id);
             }
             force_children = inherited != node.inherited;
-            let snaps = computed.paint.snap.is_some();
+            let (scroll, old) = (computed.paint.scroll(), node.computed.paint.scroll());
+            let snaps = scroll.snap.is_some();
             // Containers find their items after a layout, which has nothing else to do.
-            self.layout_dirty |= computed.paint.snap != node.computed.paint.snap
-                || computed.paint.snap_to != node.computed.paint.snap_to;
+            self.layout_dirty |= scroll.snap != old.snap || scroll.snap_to != old.snap_to;
             self.sticky |= computed.paint.sticky().is_some();
             node.computed = computed;
             node.inherited = inherited;

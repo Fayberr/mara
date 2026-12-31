@@ -471,16 +471,16 @@ style_table! {
     ///     .overflow_y(Overflow::Scroll)
     ///     .scrollbar_style(ScrollbarStyle::new().thickness(4.0).always(true));
     /// ```
-    ScrollbarStyle: into scrollbar_style / scrollbar_style_rx SharedBar => |s, v| s.set_scrollbar_style(v);
+    ScrollbarStyle: into scrollbar_style / scrollbar_style_rx SharedBar => |s, v| s.set_scroll(|scroll| scroll.bar = Some(v));
     /// Keeps room beside the content for the scrollbars, so that they never lie
     /// over it. The room is there whether or not there is anything to scroll, so
     /// nothing moves when content grows. It belongs to the axes that scroll.
-    ScrollbarGutter: val scrollbar_gutter / scrollbar_gutter_rx bool => |s, v| { s.paint.scrollbar_gutter = v; s.keep_scrollbar_room() };
+    ScrollbarGutter: val scrollbar_gutter / scrollbar_gutter_rx bool => |s, v| s.set_scroll(|scroll| scroll.gutter = v);
     /// Keeps scrolling to itself: a wheel, touchpad, finger or key that has
     /// reached the end here does not go on to the scroll containers around it,
     /// as CSS `overscroll-behavior: contain` does. It holds for the directions
     /// this element scrolls in, also while there is nothing to scroll.
-    ContainScroll: val contain_scroll / contain_scroll_rx bool => |s, v| s.paint.contain_scroll = v;
+    ContainScroll: val contain_scroll / contain_scroll_rx bool => |s, v| s.set_scroll(|scroll| scroll.contain = v);
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;
@@ -511,14 +511,14 @@ style_table! {
     ///             .child(format!("Page {n}"))
     ///     }));
     /// ```
-    ScrollSnap: into scroll_snap / scroll_snap_rx OptSnap => |s, v| s.paint.snap = v;
+    ScrollSnap: into scroll_snap / scroll_snap_rx OptSnap => |s, v| s.set_scroll(|scroll| scroll.snap = v);
     /// Makes the element an item its scroll container snaps to, with its start,
     /// center or end at that of the view, inside the container's padding. See
     /// [`scroll_snap`](Self::scroll_snap).
     ///
     /// The rows of a [`virtual_list`](crate::virtual_list) are made alike: set
     /// it on the element each row returns, and it counts for all of them.
-    SnapTo: into snap_to / snap_to_rx OptSnapAlign => |s, v| s.paint.snap_to = v;
+    SnapTo: into snap_to / snap_to_rx OptSnapAlign => |s, v| s.set_scroll(|scroll| scroll.snap_to = v);
     /// Holds the element at least this many logical pixels below the top edge of
     /// its scrolled view, as CSS `position: sticky` with `top` does.
     ///
