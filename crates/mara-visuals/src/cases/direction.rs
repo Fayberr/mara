@@ -214,12 +214,12 @@ fn texts(_: Scope) -> Element {
 
 const SCROLLED: &str = r#"
 <style>
-  .s { direction:rtl; width:164px; box-sizing:border-box; display:flex; gap:6px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding:6px; scrollbar-width:none; padding:6px;
+  .s { direction:rtl; width:164px; box-sizing:border-box; display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding:8px; scrollbar-width:none; padding:8px;
        border:1px solid #202632; background:#ebeff2 }
-  .s i { flex:none; width:66px; height:24px; background:#b74546 }
+  .s i { flex:none; width:64px; height:24px; background:#b74546 }
   .s i:nth-child(2) { background:#2f6091 } .s i:nth-child(3) { background:#55834d } .s i:nth-child(4) { background:#bc9f57 }
 </style>
-<div style="margin:10px;display:flex;flex-direction:column;gap:8px">
+<div style="margin:12px;display:flex;flex-direction:column;gap:8px">
   <div class="s"><i></i><i></i><i></i><i></i></div>
   <div class="s"><i></i><i style="scroll-snap-align:start"></i><i></i><i></i></div>
   <div class="s"><i></i><i></i><i></i><i style="scroll-snap-align:end"></i></div>
@@ -233,8 +233,8 @@ fn scrolled(_: Scope) -> Element {
         row()
             .direction(Direction::RightToLeft)
             .width(164.0)
-            .gap(6.0)
-            .padding(6.0)
+            .gap(8.0)
+            .padding(8.0)
             .border(1.0, Color::hex(0x202632))
             .bg(Color::hex(0xebeff2))
             .overflow_x(Overflow::Scroll)
@@ -242,11 +242,11 @@ fn scrolled(_: Scope) -> Element {
             .scroll_snap(Snap::Always)
             .children(colors.into_iter().enumerate().map(|(at, color)| {
                 let align = on.filter(|on| on.0 == at).map(|on| on.1);
-                tile(66.0, 24.0, color).shrink(0.0).snap_to(align)
+                tile(64.0, 24.0, color).shrink(0.0).snap_to(align)
             }))
     };
     column()
-        .padding(10.0)
+        .padding(12.0)
         .gap(8.0)
         .align(Align::Start)
         .child(scroller(None))

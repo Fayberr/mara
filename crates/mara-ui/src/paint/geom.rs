@@ -4,11 +4,13 @@ use crate::style::PaintStyle;
 use mara_types::{Affine, Homography, Insets, Point, Rect, Transform3d};
 
 /// The whole pixel an edge falls on.
-fn pixel(edge: f32) -> f32 {
+pub(super) fn pixel(edge: f32) -> f32 {
     // The same edge reached over two sums, a box's own place or its parent's
     // plus a border, can miss half a pixel by a hair on one of them. Rounded
     // to 1/256 first, both count as the half and land together.
-    ((edge * 256.0).round() / 256.0).round()
+    // Halves go up on both sides of zero, or a box that right to left puts left
+    // of it would be wider or narrower than the same box on the right.
+    ((edge * 256.0).round() / 256.0 + 0.5).floor()
 }
 
 /// Snaps the edges, not the size, so that neighbors never leave a gap.
@@ -148,4 +150,19 @@ pub(crate) fn project_rect(matrix: Homography, rect: Rect, fallback: Rect) -> Re
         *b = (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y));
     }
     bounds.map_or(fallback, |b| Rect::from_ltrb(b.0, b.1, b.2, b.3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_box_is_as_wide_left_of_zero_as_right_of_it() {
+        for at in [-45.5, -0.5, 0.5, 45.5] {
+            let snapped = snap_rect(Rect::new(at, 0.0, 80.0, 1.0), 1.0);
+            assert_eq!((snapped.x, snapped.width), (at + 0.5, 80.0));
+        }
+        // One edge on either side of zero.
+        assert_eq!(snap_rect(Rect::new(-10.5, 0.0, 21.0, 1.0), 1.0).width, 21.0);
+    }
 }

@@ -1183,12 +1183,21 @@ impl Walker<'_> {
 /// right edge.
 fn scrolled((start, end): (f32, f32), offset: f32, max: f32, scale: f32) -> f32 {
     if offset < 0.0 {
-        -scrolled((-end, -start), -offset, max, scale)
+        turned(start, end, offset, max, scale)
     } else if offset == 0.0 {
         0.0
     } else if offset >= max - 0.5 / scale {
         ((end + max) * scale).round() - (end * scale).round()
     } else {
         ((start + offset) * scale).round() - (start * scale).round()
+    }
+}
+
+#[cold]
+fn turned(start: f32, end: f32, offset: f32, max: f32, scale: f32) -> f32 {
+    if -offset >= max - 0.5 / scale {
+        geom::pixel((start - max) * scale) - geom::pixel(start * scale)
+    } else {
+        geom::pixel((end + offset) * scale) - geom::pixel(end * scale)
     }
 }

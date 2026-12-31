@@ -309,9 +309,11 @@ impl Node {
 
     /// The offsets between which this node scrolls. They count from where layout put the
     /// content, so sideways in right to left they are negative.
+    #[inline]
     pub fn scroll_range(&self) -> (Point, Point) {
         let max = self.scroll_max;
-        match self.is_rtl() {
+        // Hardly any node scrolls sideways, and this is asked of every one.
+        match max.x != 0.0 && self.is_rtl() {
             true => (Point::new(-max.x, 0.0), Point::new(0.0, max.y)),
             false => (Point::ZERO, max),
         }
