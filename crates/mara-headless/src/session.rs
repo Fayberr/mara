@@ -622,7 +622,7 @@ impl HeadlessSession {
         if width == 0 || height == 0 {
             return Ok(Pixels::empty());
         }
-        gpu.render(canvas, frame.scene, &Damage::Full, frame.glyphs)
+        gpu.render(canvas, frame.scene, Damage::Full, frame.glyphs)
             .map_err(|e| crate::HeadlessError::Gpu(e.to_string()))?;
         let data = gpu
             .read(canvas)

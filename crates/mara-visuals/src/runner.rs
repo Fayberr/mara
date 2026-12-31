@@ -143,7 +143,7 @@ pub fn capture_gpu(case: &Case, gpu: &mut mara_gpu::Gpu) -> Result<(Picture, Pic
     let now = app.now();
     let frame = app.ui_mut().frame(now);
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, frame.scene, &Damage::Full, frame.glyphs)?;
+    gpu.render(&mut canvas, frame.scene, Damage::Full, frame.glyphs)?;
     let pixels = gpu.read(&canvas);
     gpu.release(canvas);
     let errors = gpu.take_shader_errors();
