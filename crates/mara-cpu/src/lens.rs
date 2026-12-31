@@ -1,7 +1,7 @@
 use crate::pixel::{Pixel, byte, mul255, scale};
 use crate::shape::Round;
 use crate::storage::{Cache, View, bounds, point};
-use mara_scene::{Glass, Shape};
+use mara_scene::Glass;
 use mara_types::{Affine, IntRect, Point, Rect};
 
 const LIMIT: usize = 6 * 1024 * 1024;
@@ -12,7 +12,7 @@ pub(crate) fn cache() -> LensCache {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct LensKey([u32; 14]);
+pub(crate) struct LensKey([u32; 18]);
 
 /// The optics of one glass shape, for the shape moved to the origin by whole
 /// pixels. A panel that is scrolled keeps its lens.
@@ -39,22 +39,26 @@ impl Lens {
         Point::new(rect.x.floor(), rect.y.floor())
     }
 
-    pub fn get(cache: &mut LensCache, mut shape: Shape, glass: Glass) -> &Self {
+    pub fn get(cache: &mut LensCache, mut shape: Round, glass: Glass) -> &Self {
         let origin = Self::origin(shape.rect);
         shape.rect = shape.rect.translate(Point::new(-origin.x, -origin.y));
         let r = shape.rect;
-        let c = shape.radii;
+        let ([a, b, c, d], [e, f, g, h]) = (shape.rx, shape.ry);
         let key = LensKey(
             [
                 r.x,
                 r.y,
                 r.width,
                 r.height,
-                c.top_left,
-                c.top_right,
-                c.bottom_right,
-                c.bottom_left,
-                shape.smoothing,
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                g,
+                h,
+                shape.smoothing(),
                 glass.thickness,
                 glass.refraction,
                 glass.dispersion,
@@ -64,7 +68,7 @@ impl Lens {
             .map(f32::to_bits),
         );
         if cache.get(&key).is_none() {
-            let lens = Self::new(Round::new(shape), glass);
+            let lens = Self::new(shape, glass);
             let bytes = lens.cells.capacity() * size_of::<Cell>()
                 + lens.field.samples.capacity() * size_of::<f32>();
             cache.insert(key, lens, bytes);
@@ -461,6 +465,7 @@ fn sample_bgra(view: View<'_>, x: f32, y: f32) -> Pixel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mara_scene::Shape;
     use mara_types::Corners;
 
     #[test]
@@ -525,7 +530,7 @@ mod tests {
             .collect();
         let mut cache = cache();
         let mut picture = |y: f32| {
-            let lens = Lens::get(&mut cache, shape(y), glass);
+            let lens = Lens::get(&mut cache, Round::new(shape(y)), glass);
             let view = View {
                 rect: IntRect::new(-10, y.floor() as i32 - 20, 160, 120),
                 pixels: &pixels,
@@ -550,7 +555,7 @@ mod tests {
             }
         }
         let bytes = cache.bytes();
-        Lens::get(&mut cache, shape(500.5), glass);
+        Lens::get(&mut cache, Round::new(shape(500.5)), glass);
         assert_eq!(bytes, cache.bytes(), "the lens was built again");
     }
 }

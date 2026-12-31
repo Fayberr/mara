@@ -16,6 +16,7 @@ mod gradients;
 mod images;
 mod layout;
 mod media;
+mod ovals;
 mod pointer;
 mod scrolling;
 mod shadows;
@@ -70,6 +71,7 @@ pub fn all() -> Result<Vec<&'static Case>, String> {
         images::CASES,
         layout::CASES,
         media::CASES,
+        ovals::CASES,
         pointer::CASES,
         scrolling::CASES,
         shadows::CASES,

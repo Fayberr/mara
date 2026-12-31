@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 228, missing 64, not tested 8, together 300.**
+**Works 230, missing 62, not tested 8, together 300.**
 
 ## Text
 
@@ -115,14 +115,14 @@ Cases: `crates/mara-visuals/src/cases/color.rs`
 
 ## Boxes and backgrounds
 
-Cases: `crates/mara-visuals/src/cases/boxes.rs` and `backgrounds.rs`
+Cases: `crates/mara-visuals/src/cases/boxes.rs`, `ovals.rs` and `backgrounds.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | Filled box | works | `boxes-filled` |
 | Same and different round corners | works | `boxes-corners` |
-| Oval corners (different radius across and down) | missing | one radius per corner |
-| Pill, circle, ellipse | missing | flawed: pill and circle are right, but there is no ellipse box; an ellipse can only be drawn as a path (`boxes-pill-circle`, `boxes-ellipse-path`) |
+| Oval corners (different radius across and down) | works | `boxes-oval`, `boxes-oval-125`, `crates/mara-ui/tests/ovals.rs::a_radius_and_oval_corners_replace_each_other_and_move_between`; pixels or percent |
+| Pill, circle, ellipse | works | `boxes-pill-circle`, `boxes-ellipse-path`, `boxes-oval`, `boxes-oval-glass`, `crates/mara-ui/tests/ovals.rs::clicks_and_hover_follow_the_ellipse_also_for_what_it_cuts`; clipping, shadows, borders and glass follow the ellipse too |
 | Squircle corners | works | `boxes-squircle` |
 | Cut, scooped and notched corners (`corner-shape`) | missing | no call |
 | Picture as background, filling the box | works | `boxes-picture-background` |

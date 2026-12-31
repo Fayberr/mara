@@ -466,7 +466,7 @@ impl CpuRenderer {
             && backdrop.glass.is_none()
             && backdrop.shader.is_none()
             && backdrop.shape.rect == layer.bounds
-            && Round::new(backdrop.shape).is_rect()
+            && Round::backdrop(backdrop).is_rect()
         {
             let len = crate::storage::area(dst.rect);
             filters(
@@ -569,7 +569,9 @@ impl CpuRenderer {
         // Compositing opacity or a blend mode must not reapply the same edge.
         let source_shape = if layer.filters.is_empty() && projection.is_none() {
             match (layer.backdrop.as_ref(), ops) {
-                (Some(backdrop), []) => Some(Round::new(backdrop.shape)),
+                (Some(backdrop), []) => {
+                    (backdrop.radii_down.is_none()).then(|| Round::new(backdrop.shape))
+                }
                 (None, [Op::Rect(fill), Op::Border(rim)])
                     if crate::border::shares_box(fill, rim) =>
                 {

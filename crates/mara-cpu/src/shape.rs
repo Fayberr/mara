@@ -26,6 +26,16 @@ impl Round {
         }
     }
 
+    /// The shape of a backdrop, whose corners can be oval.
+    pub fn backdrop(backdrop: &mara_scene::Backdrop) -> Self {
+        let (rx, ry) = backdrop.normalized_radii();
+        Self {
+            rx,
+            ry,
+            ..Self::new(backdrop.shape)
+        }
+    }
+
     pub fn smoothing(self) -> f32 {
         self.smooth
     }

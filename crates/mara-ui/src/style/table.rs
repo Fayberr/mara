@@ -7,7 +7,7 @@
 use super::ClipShape;
 use super::backgrounds::Backgrounds;
 use super::computed::Computed;
-use super::edges::{BorderStyle, Outline};
+use super::edges::{BorderStyle, Outline, OvalCorners};
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
@@ -201,6 +201,11 @@ macro_rules! style_table {
                 self.radius(Corners::from(1.0e6))
             }
 
+            /// Round into an ellipse that touches all four sides.
+            fn ellipse(self) -> Self {
+                self.radius_xy((Length::Pct(50.0), Length::Pct(50.0)))
+            }
+
             /// Balance wrapped line lengths without adding lines.
             fn wrap_balance(self) -> Self {
                 self.wrap_style(WrapStyle::Balance)
@@ -242,7 +247,14 @@ fn clear_fill(style: &mut Computed) {
     }
 }
 
-/// So does a border color set after the fill of a border.
+/// A radius takes oval corners away.
+fn clear_oval(style: &mut Computed) {
+    if style.paint.oval().is_some() {
+        style.paint.set_decor(|decor| decor.oval = None);
+    }
+}
+
+/// A border color set after the fill of a border wins over it.
 fn clear_border_fill(style: &mut Computed) {
     if style.paint.border_fill().is_some() {
         style.paint.set_decor(|decor| decor.border_fill = None);
@@ -569,7 +581,17 @@ style_table! {
     /// sizes and places, the first one on top.
     Bg: into bg / bg_rx Backgrounds => |s, v| s.paint.set_background(v);
     /// Corner radius: one value or `Corners`.
-    Radius: into radius / radius_rx Corners => |s, v| s.paint.radius = v;
+    Radius: into radius / radius_rx Corners => |s, v| { clear_oval(s); s.paint.radius = v };
+    /// Oval corners: how far they reach across, then down, in pixels or percent of the box.
+    /// Clicks, clipping, shadows, borders and glass follow. A [`radius`](Self::radius) set
+    /// later wins again.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let leaf = row().width(120.0).height(60.0).radius_xy((pct(50.0), 24.0.into()));
+    /// let ellipse = row().width(120.0).height(60.0).ellipse();
+    /// ```
+    RadiusXy: into radius_xy / radius_xy_rx OvalCorners => |s, v| s.paint.set_decor(|d| d.oval = Some(v));
     /// Corner smoothing: 0 is a circular arc, 1 a squircle.
     Smoothing: val smoothing / smoothing_rx f32 => |s, v| s.paint.smoothing = v;
     /// A border on all sides.

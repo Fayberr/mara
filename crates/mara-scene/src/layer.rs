@@ -1,5 +1,5 @@
 use crate::{Brush, FillRule, Path, Shape};
-use mara_types::{Color, Homography, Point, Rect, SharedStr};
+use mara_types::{Color, Corners, Homography, Point, Rect, SharedStr};
 use std::fmt;
 use std::sync::Arc;
 
@@ -127,6 +127,9 @@ pub enum MaskMode {
 #[derive(Clone, Debug)]
 pub struct Backdrop {
     pub shape: Shape,
+    /// For oval corners: how far each one reaches down, where the radii of `shape` say how
+    /// far it reaches across.
+    pub radii_down: Option<Corners>,
     pub filters: Arc<[Filter]>,
     pub glass: Option<Glass>,
     pub shader: Option<ShaderEffect>,
@@ -136,10 +139,37 @@ impl Backdrop {
     pub fn new(shape: impl Into<Shape>) -> Self {
         Self {
             shape: shape.into(),
+            radii_down: None,
             filters: Arc::default(),
             glass: None,
             shader: None,
         }
+    }
+
+    /// The radii across and down, top left, top right, bottom right, bottom left, scaled by
+    /// one factor where neighbors would overlap.
+    pub fn normalized_radii(&self) -> ([f32; 4], [f32; 4]) {
+        let list = |c: Corners| [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
+        let Some(down) = self.radii_down else {
+            let round = list(self.shape.normalized_radii());
+            return (round, round);
+        };
+        let clean = |r: f32| if r.is_finite() { r.max(0.0) } else { 0.0 };
+        let (across, down) = (list(self.shape.radii).map(clean), list(down).map(clean));
+        let (width, height) = (self.shape.rect.width, self.shape.rect.height);
+        let ([a, b, c, d], [e, f, g, h]) = (across, down);
+        let factor = [
+            (width, a + b),
+            (width, c + d),
+            (height, e + h),
+            (height, f + g),
+        ]
+        .into_iter()
+        .filter(|&(room, wanted)| wanted > room)
+        .fold(1.0_f32, |least, (room, wanted)| {
+            least.min(room.max(0.0) / wanted)
+        });
+        (across.map(|r| r * factor), down.map(|r| r * factor))
     }
 }
 

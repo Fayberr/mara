@@ -15,7 +15,7 @@ use crate::shader::Builtin;
 const BUDGET: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct FieldKey([u32; 8]);
+struct FieldKey([u32; 12]);
 
 #[derive(Debug)]
 struct Field {
@@ -90,31 +90,28 @@ fn thickness(shape: Shape, requested: f32) -> f32 {
         .min(shape.rect.width.min(shape.rect.height) * 0.46)
 }
 
+/// The radii of a shape across and down, scaled to fit.
+type Radii = ([f32; 4], [f32; 4]);
+
 /// Signed depth inside the rounded rect, as mara-cpu's `Round::edge` for a
 /// shape at the origin.
-fn depth(size: (f32, f32), radii: [f32; 4], smooth: f32, p: Point) -> f32 {
+fn depth(size: (f32, f32), radii: Radii, smooth: f32, p: Point) -> f32 {
     let (w, h) = size;
-    let [tl, tr, br, bl] = radii;
+    let (rx, ry) = radii;
     let (l, t, r, b) = (p.x, p.y, w - p.x, h - p.y);
-    let corner = if l < tl && t < tl && tl > 0.0 {
-        Some((tl, tl - l, tl - t))
-    } else if r < tr && t < tr && tr > 0.0 {
-        Some((tr, tr - r, tr - t))
-    } else if r < br && b < br && br > 0.0 {
-        Some((br, br - r, br - b))
-    } else if l < bl && b < bl && bl > 0.0 {
-        Some((bl, bl - l, bl - b))
-    } else {
-        None
-    };
-    let Some((radius, x, y)) = corner else {
+    let corner = [(l, t), (r, t), (r, b), (l, b)]
+        .into_iter()
+        .enumerate()
+        .find(|&(i, (x, y))| x < rx[i] && y < ry[i])
+        .map(|(i, (x, y))| (rx[i], ry[i], rx[i] - x, ry[i] - y));
+    let Some((rx, ry, x, y)) = corner else {
         // The distance to the nearest side, positive inside.
         return t.min(r).min(b).min(l);
     };
-    if smooth == 0.0 {
-        return radius - (x * x + y * y).sqrt();
+    if smooth == 0.0 && rx == ry {
+        return rx - (x * x + y * y).sqrt();
     }
-    let (u, v) = (x / radius, y / radius);
+    let (u, v) = (x / rx, y / ry);
     let k = 0.552_284_8 + (0.909_057_1 - 0.552_284_8) * smooth;
     let axis = |t: f32| 1.0 + (3.0 * k - 3.0) * t * t + (2.0 - 3.0 * k) * t * t * t;
     let tangent = |t: f32| t * ((6.0 * k - 6.0) + (6.0 - 9.0 * k) * t);
@@ -124,10 +121,10 @@ fn depth(size: (f32, f32), radii: [f32; 4], smooth: f32, p: Point) -> f32 {
         let derivative = -tangent(1.0 - t) * u - tangent(t) * v;
         t = (t - f / derivative).clamp(0.0, 1.0);
     }
-    let (dx, dy) = (-tangent(t) * radius, -tangent(1.0 - t) * radius);
+    let (dx, dy) = (-tangent(t) * rx, -tangent(1.0 - t) * ry);
     let length = (dx * dx + dy * dy).sqrt().max(f32::MIN_POSITIVE);
     let (nx, ny) = (dy / length, dx / length);
-    -((x - axis(t) * radius) * nx + (y - axis(1.0 - t) * radius) * ny)
+    -((x - axis(t) * rx) * nx + (y - axis(1.0 - t) * ry) * ny)
 }
 
 fn box_pass(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, vertical: bool) {
@@ -171,9 +168,7 @@ fn layout(shape: Shape, width: f32) -> Layout {
 }
 
 /// The blurred signed distance samples of `shape`, row major.
-fn samples(shape: Shape, layout: &Layout) -> Vec<f32> {
-    let c = shape.normalized_radii();
-    let radii = [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
+fn samples(shape: Shape, radii: Radii, layout: &Layout) -> Vec<f32> {
     let smooth = if shape.smoothing.is_nan() {
         0.0
     } else {
@@ -198,17 +193,21 @@ fn samples(shape: Shape, layout: &Layout) -> Vec<f32> {
 }
 
 impl<D: Device> Renderer<D> {
-    fn field(&mut self, shape: Shape, width: f32) -> Result<FieldKey, GpuError> {
+    fn field(&mut self, shape: Shape, radii: Radii, width: f32) -> Result<FieldKey, GpuError> {
         let r = shape.rect;
-        let c = shape.radii;
+        let ([a, b, c, d], [e, f, g, h]) = radii;
         let key = FieldKey(
             [
                 r.width,
                 r.height,
-                c.top_left,
-                c.top_right,
-                c.bottom_right,
-                c.bottom_left,
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                g,
+                h,
                 shape.smoothing,
                 width,
             ]
@@ -225,7 +224,7 @@ impl<D: Device> Renderer<D> {
             if layout.size.0 > max || layout.size.1 > max {
                 return Err(GpuError::new("glass shape larger than the device allows"));
             }
-            let data: Vec<u8> = samples(shape, &layout)
+            let data: Vec<u8> = samples(shape, radii, &layout)
                 .into_iter()
                 .flat_map(f32::to_le_bytes)
                 .collect();
@@ -266,21 +265,21 @@ impl<D: Device> Renderer<D> {
     pub(super) fn glass(
         &mut self,
         target: Surface,
-        shape: Shape,
+        (shape, radii): (Shape, Radii),
         glass: Glass,
         view: (TexId, IntRect),
         visible: IntRect,
         full_coverage: bool,
     ) -> Result<(), GpuError> {
         let width = thickness(shape, glass.thickness);
-        let key = self.field(shape, width)?;
+        let key = self.field(shape, radii, width)?;
         let Some(field) = self.lenses.fields.get(&key) else {
             return Ok(());
         };
         let r = shape.rect;
-        let c = shape.normalized_radii();
-        let radii = [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
-        let margin = radii.into_iter().fold(0.0, f32::max) + field.width + field.support;
+        let (across, down) = radii;
+        let largest = across.into_iter().chain(down).fold(0.0, f32::max);
+        let margin = largest + field.width + field.support;
         let core = [
             (r.x + margin).ceil(),
             (r.y + margin).ceil(),
@@ -297,8 +296,8 @@ impl<D: Device> Renderer<D> {
             corners(visible),
             xywh(view.1),
             [r.x, r.y, r.width, r.height],
-            radii,
-            radii,
+            across,
+            down,
             [origin.x, origin.y, field.step, field.width],
             [
                 field.size.0 as f32,

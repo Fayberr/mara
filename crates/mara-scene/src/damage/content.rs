@@ -417,12 +417,22 @@ impl Content<'_> {
         &mut self,
         Backdrop {
             shape,
+            radii_down,
             filters,
             glass,
             shader,
         }: &Backdrop,
     ) {
         self.shape(*shape);
+        self.optional(*radii_down, |this, down| {
+            let Corners {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            } = down;
+            this.floats([top_left, top_right, bottom_right, bottom_left]);
+        });
         self.filters(filters);
         self.optional(
             *glass,

@@ -71,7 +71,9 @@ struct Composite<'a> {
 fn source_shape(layer: &Layer, ops: &[Op]) -> Option<DeviceShape> {
     let surface = |shape, transform| Geometry::new(shape, transform)?.device_shape();
     match (layer.backdrop.as_ref(), ops) {
-        (Some(backdrop), []) => surface(backdrop.shape, Affine::IDENTITY),
+        (Some(backdrop), []) if backdrop.radii_down.is_none() => {
+            surface(backdrop.shape, Affine::IDENTITY)
+        }
         (None, [Op::Rect(fill), Op::Border(rim)])
             if shares_box(fill.shape, fill.transform, rim) =>
         {

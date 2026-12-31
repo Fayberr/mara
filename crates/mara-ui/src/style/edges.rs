@@ -2,7 +2,9 @@
 
 use super::backgrounds::BgLayer;
 use super::types::Background;
-use mara_types::Color;
+use crate::paint::Contour;
+use crate::units::Length;
+use mara_types::{Color, Corners, Rect};
 use std::sync::Arc;
 
 /// How a border or an outline is drawn.
@@ -113,6 +115,64 @@ pub(crate) struct Decor {
     /// What the border is painted with instead of its colors.
     pub border_fill: Option<Background>,
     pub dash_offset: Option<f32>,
+    /// In place of the circular radii.
+    pub oval: Option<OvalCorners>,
     /// Several backgrounds, or one that does not simply fill the box.
     pub layers: Option<Arc<[BgLayer]>>,
+}
+
+/// Corners that reach a different distance across than down, for
+/// [`radius_xy`](crate::Styled::radius_xy): pixels or percent of the width and the height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OvalCorners {
+    /// Top left, top right, bottom right, bottom left.
+    pub(crate) across: [Length; 4],
+    pub(crate) down: [Length; 4],
+}
+
+impl From<(f32, f32)> for OvalCorners {
+    fn from((across, down): (f32, f32)) -> Self {
+        Self::from((Length::Px(across), Length::Px(down)))
+    }
+}
+
+impl From<(Length, Length)> for OvalCorners {
+    fn from((across, down): (Length, Length)) -> Self {
+        Self {
+            across: [across; 4],
+            down: [down; 4],
+        }
+    }
+}
+
+impl From<(Corners, Corners)> for OvalCorners {
+    /// The radii across, then the radii down.
+    fn from((across, down): (Corners, Corners)) -> Self {
+        let list =
+            |c: Corners| [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(Length::Px);
+        Self {
+            across: list(across),
+            down: list(down),
+        }
+    }
+}
+
+impl OvalCorners {
+    /// The outline of a box given in pixels `scale` times as fine as logical ones.
+    pub(crate) fn contour(&self, rect: Rect, smoothing: f32, scale: f32) -> Contour {
+        let resolved = |radii: [Length; 4], side: f32| {
+            radii.map(|radius| match radius {
+                Length::Px(v) => v * scale,
+                Length::Pct(v) => v / 100.0 * side,
+                Length::Auto | Length::Fr(_) => 0.0,
+            })
+        };
+        Contour {
+            rect,
+            rx: resolved(self.across, rect.width),
+            ry: resolved(self.down, rect.height),
+            smoothing,
+        }
+        .fitted()
+    }
 }

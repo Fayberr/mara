@@ -2,7 +2,8 @@
 
 use super::Prop;
 use super::value::{Shape, Unit, Value, color_from};
-use crate::style::{Computed, Inherited, Outline, PaintStyle, Shadows, TextStroke};
+use crate::style::{Computed, Inherited, Outline, OvalCorners, PaintStyle, Shadows, TextStroke};
+use crate::units::Length;
 use mara_scene::Glass;
 use mara_types::{Color, Corners, Point};
 use taffy::style as ts;
@@ -65,7 +66,8 @@ fields!(
     OutlineLine,
     OutlinePaint,
     BorderFill,
-    BorderDash
+    BorderDash,
+    Oval
 );
 
 /// The bit of [`Prop::Position`], which is not a style field.
@@ -84,7 +86,7 @@ pub(crate) fn mask(prop: Prop) -> u64 {
             F::TextStrokePaint,
         ],
         Prop::Border => &[F::BorderColor, F::BorderWidth, F::BorderFill, F::BorderDash],
-        Prop::Radius => &[F::Radius, F::Smoothing],
+        Prop::Radius => &[F::Radius, F::Smoothing, F::Oval],
         Prop::Shadow => &[F::Shadow, F::TextShadow],
         Prop::Outline => &[F::OutlineLine, F::OutlinePaint],
         Prop::Opacity => &[F::Opacity],
@@ -203,6 +205,26 @@ fn stroke_of(c: &mut Computed) -> &mut TextStroke {
         .get_or_insert_with(|| TextStroke::new(0.0, Color::TRANSPARENT))
 }
 
+/// The radii across, then down. Circular corners have the same both ways.
+fn oval(p: &PaintStyle) -> Value {
+    let r = p.radius;
+    let round = [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(Length::Px);
+    let (across, down) = p.oval().map_or((round, round), |o| (o.across, o.down));
+    let (units, n) = across
+        .into_iter()
+        .chain(down)
+        .map(|radius| match radius {
+            Length::Pct(v) => (Unit::Pct, v),
+            Length::Px(v) => (Unit::Px, v),
+            Length::Auto | Length::Fr(_) => (Unit::Px, 0.0),
+        })
+        .unzip();
+    Value {
+        shape: Shape::Lengths(units),
+        n,
+    }
+}
+
 /// Width, distance and the way of the dashes. No outline has none of it.
 fn outline_line(p: &PaintStyle) -> [f32; 3] {
     p.outline().map_or([0.0; 3], |o| {
@@ -283,6 +305,7 @@ impl Field {
             Self::BorderWidth => l.border != m.border,
             Self::Radius => p.radius != q.radius,
             Self::Smoothing => p.smoothing != q.smoothing,
+            Self::Oval => p.oval() != q.oval(),
             Self::Shadow => p.shadows != q.shadows,
             Self::Opacity => p.opacity != q.opacity,
             Self::Translate => p.translate != q.translate,
@@ -353,6 +376,7 @@ impl Field {
                 p.radius.bottom_left,
             ]),
             Self::Smoothing => Value::sizes([p.smoothing]),
+            Self::Oval => oval(p),
             Self::Shadow => Value::shadows(&p.shadows),
             Self::Opacity => Value {
                 shape: Shape::Opacity,
@@ -470,6 +494,17 @@ impl Field {
             Self::BorderWidth => c.layout.border = rect(|i| lp(v, i)),
             Self::Radius => c.paint.radius = Corners::new(at(0), at(1), at(2), at(3)),
             Self::Smoothing => c.paint.smoothing = at(0),
+            Self::Oval => {
+                let radius = |i: usize| match length(v, i) {
+                    (Unit::Pct, v) => Length::Pct(v.max(0.0)),
+                    (_, v) => Length::Px(v.max(0.0)),
+                };
+                let oval = OvalCorners {
+                    across: std::array::from_fn(radius),
+                    down: std::array::from_fn(|i| radius(i + 4)),
+                };
+                c.paint.set_decor(|d| d.oval = Some(oval));
+            }
             Self::Shadow => {
                 if let Some(shadows) = v.to_shadows() {
                     c.paint.shadows = shadows;

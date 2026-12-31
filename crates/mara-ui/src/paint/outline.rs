@@ -1,8 +1,7 @@
 //! The line around a box that no layout knows of.
 
 use super::brush::brush_for;
-use super::contour::Contour;
-use super::fragment::{Geometry, scale_corners};
+use super::fragment::Geometry;
 use super::geom::{physical_affine, snap_width};
 use super::rim::Rim;
 use super::{Place, Walker, ops};
@@ -28,8 +27,7 @@ impl Walker<'_> {
         // Whole pixels toward the box, as browsers have it.
         let offset = outline.offset * s;
         let offset = (offset + 1e-3_f32.copysign(offset)).trunc();
-        let outer = Contour::round(rect, scale_corners(style.radius, s), style.smoothing)
-            .outset(offset + width);
+        let outer = style.contour(rect, s).outset(offset + width);
         let room = outer.rect.width.min(outer.rect.height);
         if room <= 0.0 {
             return;

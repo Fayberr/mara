@@ -35,9 +35,11 @@ impl<D: Device> Renderer<D> {
         work: IntRect,
         parent: Surface,
     ) -> Result<(), GpuError> {
-        let Some(geometry) = Geometry::new(effect.shape, Affine::IDENTITY) else {
+        let Some(mut geometry) = Geometry::new(effect.shape, Affine::IDENTITY) else {
             return Ok(());
         };
+        let radii = effect.normalized_radii();
+        (geometry.radii, geometry.radii_down) = radii;
         let visible = intersect(bounds(effect.shape.rect), work);
         if visible.is_empty() {
             return Ok(());
@@ -70,14 +72,14 @@ impl<D: Device> Renderer<D> {
             (None, None) => self.stamp(dst, &geometry, NONE, filtered, read)?,
             (None, Some(glass)) => {
                 let view = (filtered.texture, read);
-                self.glass(dst, effect.shape, glass, view, visible, false)?;
+                self.glass(dst, (effect.shape, radii), glass, view, visible, false)?;
             }
             (Some((source, compiled)), glass) => {
                 let lensed = match glass {
                     Some(glass) => {
                         let lensed = self.offscreen(read)?;
                         let view = (filtered.texture, read);
-                        self.glass(lensed, effect.shape, glass, view, read, true)?;
+                        self.glass(lensed, (effect.shape, radii), glass, view, read, true)?;
                         Some(lensed)
                     }
                     None => None,

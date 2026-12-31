@@ -207,6 +207,9 @@ pub(crate) fn build(
         radii.bottom_right,
         radii.bottom_left,
     ];
+    let oval = style
+        .oval()
+        .map(|oval| oval.contour(rect, style.smoothing, s));
     let mut ops = Vec::new();
     let colors: [Color; 4] =
         std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color));
@@ -232,16 +235,23 @@ pub(crate) fn build(
             op.inset = sh.inset;
             Op::Shadow(op)
         };
-        ops.extend(
-            style
-                .shadows
-                .0
-                .iter()
-                .rev()
-                .filter(|sh| !sh.inset)
-                .map(|sh| shadow(outer, sh)),
-        );
+        let around = style.shadows.0.iter().rev().filter(|sh| !sh.inset);
+        match oval {
+            Some(oval) => {
+                let opaque = matches!(&style.bg, Some(Background::Color(c)) if c.a >= 1.0);
+                for sh in around {
+                    super::oval::shadow(oval, sh, opaque || rimmed, s, &mut ops);
+                }
+            }
+            None => ops.extend(around.map(|sh| shadow(outer, sh))),
+        }
 
+        let half =
+            |w: Insets| Insets::new(w.top * 0.5, w.right * 0.5, w.bottom * 0.5, w.left * 0.5);
+        let under = oval.map(|oval| match rimmed {
+            true => oval.inset(half(border)),
+            false => oval,
+        });
         let background_shape = if rimmed {
             let inset = Insets::new(
                 border.top * 0.5,
@@ -262,11 +272,11 @@ pub(crate) fn build(
         let layers = style.layers().filter(|_| !rect.is_empty());
         if let Some(layers) = layers {
             let round = |shape: Shape| Contour::round(shape.rect, shape.radii, shape.smoothing);
-            let border = round(outer);
+            let border = oval.unwrap_or_else(|| round(outer));
             let c = snap_rect(geometry.content, s);
             let areas = Areas {
                 border,
-                under: round(background_shape),
+                under: under.unwrap_or_else(|| round(background_shape)),
                 padding: border.inset(geometry.border),
                 content: border.inset(Insets::new(
                     c.y - rect.y,
@@ -288,10 +298,13 @@ pub(crate) fn build(
         if !rect.is_empty() {
             match background {
                 Some(Background::Color(color)) if color.a <= 0.0 => {}
-                Some(bg) => ops.push(Op::Rect(RectOp::new(
-                    background_shape,
-                    brush_for(&bg, rect, s),
-                ))),
+                Some(bg) => {
+                    let brush = brush_for(&bg, rect, s);
+                    ops.push(match &under {
+                        Some(under) => under.fill(brush),
+                        None => Op::Rect(RectOp::new(background_shape, brush)),
+                    });
+                }
                 None => {}
             }
         }
@@ -301,15 +314,15 @@ pub(crate) fn build(
             inner_radii(radii, geometry.border),
             style.smoothing,
         );
-        ops.extend(
-            style
-                .shadows
-                .0
-                .iter()
-                .rev()
-                .filter(|sh| sh.inset)
-                .map(|sh| shadow(padding_box, sh)),
-        );
+        let inside = style.shadows.0.iter().rev().filter(|sh| sh.inset);
+        match oval {
+            Some(oval) => {
+                for sh in inside {
+                    super::oval::inset_shadow(oval.inset(border), sh, s, &mut ops);
+                }
+            }
+            None => ops.extend(inside.map(|sh| shadow(padding_box, sh))),
+        }
     }
 
     // Under the border, so the border covers the edge of the picture. A picture
@@ -317,7 +330,29 @@ pub(crate) fn build(
     if let NodeKind::Video(video) = kind
         && !rect.is_empty()
     {
+        let from = ops.len();
         super::video::build(video, geometry, radii, style.smoothing, rimmed, &mut ops);
+        if let Some(oval) = oval {
+            let content = snap_rect(geometry.content, s);
+            let gap = Insets::new(
+                content.y - rect.y,
+                rect.right() - content.right(),
+                rect.bottom() - content.bottom(),
+                content.x - rect.x,
+            );
+            // Without padding the picture goes on beneath the border.
+            let shown = match gap == border {
+                true if rimmed => oval.inset(Insets::new(
+                    border.top * 0.5,
+                    border.right * 0.5,
+                    border.bottom * 0.5,
+                    border.left * 0.5,
+                )),
+                true => oval,
+                false => oval.inset(gap),
+            };
+            super::oval::cut(&shown, from, &mut ops);
+        }
     }
 
     if !geometry.suppress_chrome
@@ -326,12 +361,12 @@ pub(crate) fn build(
         && (border_fill.is_some() || colors.iter().any(|c| c.a > 0.0))
     {
         Rim {
-            outer: Contour {
+            outer: oval.unwrap_or(Contour {
                 rect,
                 rx: corners,
                 ry: corners,
                 smoothing: style.smoothing,
-            },
+            }),
             widths: border,
             brushes: match border_fill {
                 Some(fill) => {
@@ -374,7 +409,13 @@ pub(crate) fn build(
                 );
                 let mut op = ImageOp::new(image.clone(), shape);
                 op.src = src;
+                let from = ops.len();
                 ops.push(Op::Image(op));
+                if let Some(oval) = oval {
+                    let mut corners = oval.inset(border);
+                    corners.rect = dest.translate(area.origin());
+                    super::oval::cut(&corners.fitted(), from, &mut ops);
+                }
             }
         }
         NodeKind::Path(data) => {

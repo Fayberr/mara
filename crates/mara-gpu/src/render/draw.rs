@@ -83,6 +83,8 @@ impl PlacedImage {
 pub(super) struct Geometry {
     pub(super) rect: [f32; 4],
     pub(super) radii: [f32; 4],
+    /// Differs from `radii` for oval corners.
+    pub(super) radii_down: [f32; 4],
     pub(super) smoothing: f32,
     pub(super) inverse: Affine,
     pub(super) bounds: IntRect,
@@ -98,6 +100,7 @@ impl Geometry {
         Some(Self {
             rect: xywh(shape.rect),
             radii: radii(shape),
+            radii_down: radii(shape),
             smoothing: smoothing(shape),
             inverse,
             bounds,
@@ -124,7 +127,7 @@ impl Geometry {
         Instance {
             rect: self.rect,
             rx: self.radii,
-            ry: self.radii,
+            ry: self.radii_down,
             m: [a, b, c, d],
             t: [e, f, self.smoothing, 0.0],
             ids: [kind, NONE, node, 0],

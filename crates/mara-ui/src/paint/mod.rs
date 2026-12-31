@@ -12,6 +12,7 @@ mod layers;
 mod moved_brush;
 mod ops;
 mod outline;
+mod oval;
 mod popup;
 mod ramp;
 mod rim;
@@ -23,7 +24,8 @@ mod video;
 
 pub(crate) use canvas::Drawing;
 pub use canvas::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
-pub(crate) use fragment::Fragment;
+pub(crate) use contour::Contour;
+pub(crate) use fragment::{Fragment, scale_corners};
 pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
 
@@ -36,7 +38,7 @@ use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
 use geom::{physical_affine, physical_homography};
 use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer};
-use mara_scene::{Clip, FillRule, Layer, Op, Path, RectOp, Scene, Shape};
+use mara_scene::{Brush, Clip, FillRule, Layer, Op, Path, RectOp, Scene, Shape};
 use mara_types::{Affine, Color, Corners, Homography, Insets, Point, Rect, Size};
 use popup::PopupRoot;
 use std::sync::Arc;
@@ -414,7 +416,7 @@ impl Walker<'_> {
     ) -> (usize, Rect) {
         if let Some(inverse) = place.hit.inverse() {
             self.display.clips.push(HitClip {
-                geom: HitClipGeom::Shape(Shape::new(shape.rect, shape.radii, shape.smoothing)),
+                geom: shape.hit(),
                 inverse,
                 parent: inside.clip,
             });
@@ -559,13 +561,13 @@ impl Walker<'_> {
         let overflow = node.computed.layout.overflow;
         let clipping = overflow.x != Overflow::Visible || overflow.y != Overflow::Visible;
         let clip_children = clipping
-            || (!node.layout_children.is_empty()
-                && video::clips_placeholder(&node.kind, style.radius));
+            || (!node.layout_children.is_empty() && video::clips_placeholder(&node.kind, style));
         let opacity = style.opacity;
         let z_index = style.z_index;
         // A stacking context of its own, as in CSS.
         let sticks = self.view.is_some() && style.sticky().is_some();
         let radius = style.radius;
+        let oval = style.oval().copied();
         let smoothing = style.smoothing;
         let visible = node.inherited.visible;
         let hittable = visible && node.inherited.pointer_events;
@@ -749,7 +751,7 @@ impl Walker<'_> {
             && !has_own_clip
             && clip_shape.is_some()
             && frame == Insets::ZERO
-            && radius != Corners::ZERO
+            && (radius != Corners::ZERO || oval.is_some())
             && !self
                 .tree
                 .nodes
@@ -809,13 +811,32 @@ impl Walker<'_> {
                         {
                             Some(k)
                         }
+                        // The same for an ellipse, whose background is a path.
+                        Some(0)
+                            if fragment.ops.len() == 1
+                                && oval.is_some()
+                                && matches!(
+                                    &fragment.ops[0],
+                                    Op::Path(p) if p.transform == Affine::IDENTITY
+                                ) =>
+                        {
+                            Some(0)
+                        }
                         _ => None,
                     }
                 } else {
                     None
                 };
                 if let (Some(k), Some(shape)) = (wrap_idx, clip_shape) {
-                    let mut bg_op = fragment.ops[k].clone();
+                    let mut bg_op = match &fragment.ops[k] {
+                        Op::Path(path) => {
+                            let area = geometry.rect;
+                            let shift = Point::new(-place.shift.x, -place.shift.y);
+                            let brush = path.brush.clone();
+                            Op::Rect(RectOp::new(Shape::rect(area.translate(shift)), brush))
+                        }
+                        op => op.clone(),
+                    };
                     let shadows = (k > 0).then(|| fragment.ops[..k].to_vec());
                     if let Some(shadows) = shadows {
                         for mut op in shadows {
@@ -879,12 +900,24 @@ impl Walker<'_> {
             && let Some(inverse) = place.hit.inverse()
         {
             let shape = Shape::new(rect, radius, smoothing);
+            let mut clip = place.clip;
+            if let Some(oval) = &oval {
+                // Items are kept for every box, so an oval one is cut to its shape instead
+                // of having a larger one.
+                let path = oval.contour(rect, smoothing, 1.0).path();
+                self.display.clips.push(HitClip {
+                    geom: HitClipGeom::Path(Arc::new(path), FillRule::NonZero),
+                    inverse,
+                    parent: place.clip,
+                });
+                clip = Some(self.display.clips.len() as u32 - 1);
+            }
             self.display.items.push(HitItem {
                 node: id,
                 shape,
                 forward: place.hit,
                 inverse,
-                clip: place.clip,
+                clip,
                 part: None,
             });
         }
@@ -926,11 +959,7 @@ impl Walker<'_> {
             if let Some((at, area, shape, outer)) = early_clip {
                 if let Some(inverse) = place.hit.inverse() {
                     self.display.clips.push(HitClip {
-                        geom: HitClipGeom::Shape(Shape::new(
-                            shape.rect,
-                            shape.radii,
-                            shape.smoothing,
-                        )),
+                        geom: shape.hit(),
                         inverse,
                         parent: place.clip,
                     });
@@ -1004,7 +1033,7 @@ impl Walker<'_> {
             let covered = geometry
                 .rect
                 .translate(Point::new(-place.shift.x, -place.shift.y));
-            self.cover_selected(id, covered, radius, smoothing, place);
+            self.cover_selected(id, covered, place);
         }
 
         if visible && clipping {
@@ -1107,27 +1136,19 @@ impl Walker<'_> {
     }
 
     /// Tints an element that is selected as a whole.
-    fn cover_selected(
-        &mut self,
-        id: NodeId,
-        rect: Rect,
-        radius: Corners,
-        smoothing: f32,
-        place: Place,
-    ) {
+    fn cover_selected(&mut self, id: NodeId, rect: Rect, place: Place) {
         let Some(node) = self.tree.nodes.get(id) else {
             return;
         };
         if node.selected.is_none() || node.computed.meta.copy_text.is_none() {
             return;
         }
-        let radii = fragment::scale_corners(radius, self.scale);
-        let mut op = RectOp::new(
-            Shape::new(rect, radii, smoothing),
-            node.inherited.look.selection_color(),
-        );
-        op.transform = physical_affine(place.affine, self.scale, !place.moving);
-        self.ops.push(Op::Rect(op));
+        let color = node.inherited.look.selection_color();
+        let contour = node.computed.paint.contour(rect, self.scale);
+        let mut op = contour.fill(Brush::Solid(color));
+        let matrix = physical_affine(place.affine, self.scale, !place.moving);
+        ops::transform(&mut op, matrix);
+        self.ops.push(op);
     }
 
     /// Stores what a subtree reaches, relative to the node.

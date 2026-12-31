@@ -45,6 +45,8 @@ boxes-ellipse-path 4423e1c28b5d3177
 boxes-filled b0f98959b17aa3f9
 boxes-fixed-background 94ff7e45c09e00e1
 boxes-half-pixels a5439d0a489335e6
+boxes-oval f577717f927910e4
+boxes-oval-125 bcd60b2ac056aef5
 boxes-picture-background 6e6058e96afabdaf
 boxes-pill-circle 06278f543779bae6
 clipping-box aa613982ba87de0e

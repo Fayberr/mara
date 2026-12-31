@@ -2,11 +2,12 @@
 
 use super::backgrounds::{Backgrounds, BgLayer, Paints};
 use super::clip::ClipShape;
-use super::edges::{BorderStyle, Decor, Outline};
+use super::edges::{BorderStyle, Decor, Outline, OvalCorners};
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
 use crate::layout::Ranges;
+use crate::paint::Contour;
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Held;
 use crate::sticky::Sticky;
@@ -14,7 +15,7 @@ use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
 use mara_scene::{BlendMode, Glass};
 use mara_text::TextOptions;
-use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use mara_types::{Color, Corners, CursorIcon, Point, Rect, SharedStr, Transform3d};
 use std::rc::Rc;
 
 /// Properties of one node after states are applied.
@@ -289,6 +290,22 @@ impl PaintStyle {
 
     pub fn outline(&self) -> Option<&Outline> {
         self.decor()?.outline.as_ref()
+    }
+
+    pub fn oval(&self) -> Option<&OvalCorners> {
+        self.decor()?.oval.as_ref()
+    }
+
+    /// The outline of the box, given in pixels `scale` times as fine as logical ones.
+    pub fn contour(&self, rect: Rect, scale: f32) -> Contour {
+        match self.oval() {
+            Some(oval) => oval.contour(rect, self.smoothing, scale),
+            None => Contour::round(
+                rect,
+                crate::paint::scale_corners(self.radius, scale),
+                self.smoothing,
+            ),
+        }
     }
 
     pub fn border_fill(&self) -> Option<&Background> {

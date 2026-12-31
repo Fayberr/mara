@@ -15,7 +15,7 @@ pub(crate) use backgrounds::{TileSize, is_auto};
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
-pub use edges::{BorderStyle, Outline};
+pub use edges::{BorderStyle, Outline, OvalCorners};
 pub use parts::StyleParts;
 pub(crate) use shared::Shared;
 pub(crate) use table::Setting;

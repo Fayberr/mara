@@ -56,7 +56,7 @@ impl crate::CpuRenderer {
         background: &Background<'_>,
         viewport: IntRect,
     ) {
-        let round = Round::new(effect.shape);
+        let round = Round::backdrop(effect);
         let visible = intersect(bounds(round.rect), dst.rect);
         if visible.is_empty() {
             return;
@@ -101,7 +101,7 @@ impl crate::CpuRenderer {
         }
         let lens = effect
             .glass
-            .map(|glass| (Lens::get(&mut self.lenses, effect.shape, glass), glass));
+            .map(|glass| (Lens::get(&mut self.lenses, round, glass), glass));
         if let Some((lens, glass)) = lens.filter(|_| shader.is_none()) {
             for y in visible.y..visible.bottom() {
                 lens.draw(

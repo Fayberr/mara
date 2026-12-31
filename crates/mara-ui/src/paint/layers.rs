@@ -1,6 +1,8 @@
 //! Compositing layers for effects and clips.
 
+use super::HitClipGeom;
 use super::brush::brush_for;
+use super::contour::Contour;
 use super::fragment::{inner_radii, scale_corners};
 use super::geom::{physical_affine, snap_rect, snap_width};
 use crate::style::{PaintStyle, ResolvedClip};
@@ -67,6 +69,11 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
             scale_corners(style.radius, s),
             style.smoothing,
         ));
+        if let Some(oval) = style.oval() {
+            let oval = oval.contour(area, style.smoothing, s);
+            backdrop.shape.radii = corners(oval.rx);
+            backdrop.radii_down = Some(corners(oval.ry));
+        }
         let blur = (style.backdrop_blur > 0.0).then_some(Filter::Blur(style.backdrop_blur * s));
         backdrop.filters = blur
             .into_iter()
@@ -101,23 +108,63 @@ pub(crate) fn transform_path(path: &Path, m: Affine) -> Path {
     out
 }
 
+fn corners([a, b, c, d]: [f32; 4]) -> Corners {
+    Corners::new(a, b, c, d)
+}
+
 /// The shape content of an overflow container is cut to, in logical pixels.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PaddingClip {
     pub rect: Rect,
     pub radii: Corners,
+    /// How far oval corners reach down. The same as `radii` for circular ones.
+    pub down: Corners,
     pub smoothing: f32,
 }
 
 impl PaddingClip {
     /// The padding box of a node, following its rounded corners.
     pub fn padding_box(rect: Rect, border: Insets, style: &PaintStyle) -> Self {
+        if let Some(oval) = style.oval() {
+            let inner = oval.contour(rect, style.smoothing, 1.0).inset(border);
+            return Self {
+                rect: inner.rect,
+                radii: corners(inner.rx),
+                down: corners(inner.ry),
+                smoothing: style.smoothing,
+            };
+        }
         let radii = Shape::new(rect, style.radius, style.smoothing).normalized_radii();
+        let radii = inner_radii(radii, border);
         Self {
             rect: rect.inset(border),
-            radii: inner_radii(radii, border),
+            radii,
+            down: radii,
             smoothing: style.smoothing,
         }
+    }
+
+    /// The outline at `rect`, with radii `x` and `y` times as large.
+    fn contour(&self, rect: Rect, x: f32, y: f32) -> Contour {
+        let list = |c: Corners, by: f32| {
+            [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(|r| r * by)
+        };
+        Contour {
+            rect,
+            rx: list(self.radii, x),
+            ry: list(self.down, y),
+            smoothing: self.smoothing,
+        }
+        .fitted()
+    }
+
+    /// What pointers are cut to.
+    pub fn hit(&self) -> HitClipGeom {
+        if self.radii == self.down {
+            return HitClipGeom::Shape(Shape::new(self.rect, self.radii, self.smoothing));
+        }
+        let path = self.contour(self.rect, 1.0, 1.0).path();
+        HitClipGeom::Path(Arc::new(path), FillRule::NonZero)
     }
 
     /// The clip of a box at `outer` before scrolling, which `shift` device
@@ -142,15 +189,18 @@ impl PaddingClip {
         let m = physical_affine(affine, s, snap);
         let mut layer = Layer::new(m.transform_rect(snapped));
         let [a, b, c, d, _, _] = m.0;
+        let round = self.radii == self.down;
         if b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0 {
             // A plain rectangle needs only the bounds.
-            if self.radii != Corners::ZERO {
+            if self.radii != Corners::ZERO && round {
                 let radii = scale_corners(self.radii, s * a.min(d));
                 layer.clip = Some(Clip::Shape(Shape::new(layer.bounds, radii, self.smoothing)));
+            } else if !round {
+                let path = self.contour(layer.bounds, s * a, s * d).path();
+                layer.clip = Some(Clip::Path(Arc::new(path), FillRule::NonZero));
             }
         } else {
-            let shape = Shape::new(snapped, scale_corners(self.radii, s), self.smoothing);
-            let path = transform_path(&shape.to_path(), m);
+            let path = transform_path(&self.contour(snapped, s, s).path(), m);
             layer.clip = Some(Clip::Path(Arc::new(path), FillRule::NonZero));
         }
         layer
