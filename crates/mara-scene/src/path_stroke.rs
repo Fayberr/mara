@@ -202,14 +202,14 @@ impl Pen<'_> {
                 0.0
             }
         };
-        for i in 0..segments {
+        for (i, &corner) in points.iter().enumerate().take(segments) {
             let (a, b) = ends(i);
             if self.on_segment(a, b, (square(i == 0), square(i + 1 == segments))) {
                 return true;
             }
             if (closed || i > 0)
                 && self.on_join(
-                    points[i],
+                    corner,
                     direction((i + segments - 1) % segments),
                     direction(i),
                 )
