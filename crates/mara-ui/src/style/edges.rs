@@ -110,6 +110,9 @@ impl From<(f32, Color)> for Outline {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Decor {
     pub outline: Option<Outline>,
+    /// What the border is painted with instead of its colors.
+    pub border_fill: Option<Background>,
+    pub dash_offset: Option<f32>,
     /// Several backgrounds, or one that does not simply fill the box.
     pub layers: Option<Arc<[BgLayer]>>,
 }

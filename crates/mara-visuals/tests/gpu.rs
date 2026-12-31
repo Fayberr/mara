@@ -26,6 +26,11 @@ fn tolerance(case: &Case) -> (u8, f32) {
         // colors: the CPU divides the painted ring between them, the shader
         // the whole pixel.
         "borders-per-side" => (22, 0.012),
+        // The same on one or two pixels each, where an inner curve crosses a joint
+        // or lies in a corner between two unequal widths.
+        "borders-carved" => (3, 0.005),
+        "borders-carved-125" => (6, 0.002),
+        "borders-fill-125" => (3, 0.004),
         // Thousands of translucent dots over each other add up the one level
         // each blend may round differently.
         "animation-particles" => (3, 0.021),

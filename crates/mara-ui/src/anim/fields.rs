@@ -63,7 +63,9 @@ fields!(
     TextStrokePaint,
     TextShadow,
     OutlineLine,
-    OutlinePaint
+    OutlinePaint,
+    BorderFill,
+    BorderDash
 );
 
 /// The bit of [`Prop::Position`], which is not a style field.
@@ -81,7 +83,7 @@ pub(crate) fn mask(prop: Prop) -> u64 {
             F::TextStrokeWidth,
             F::TextStrokePaint,
         ],
-        Prop::Border => &[F::BorderColor, F::BorderWidth],
+        Prop::Border => &[F::BorderColor, F::BorderWidth, F::BorderFill, F::BorderDash],
         Prop::Radius => &[F::Radius, F::Smoothing],
         Prop::Shadow => &[F::Shadow, F::TextShadow],
         Prop::Outline => &[F::OutlineLine, F::OutlinePaint],
@@ -261,7 +263,7 @@ impl Field {
     pub fn rest(self) -> f32 {
         match self {
             Self::Bg | Self::TextColor | Self::BorderColor | Self::Mask => 0.002,
-            Self::TextFill | Self::TextStrokePaint | Self::OutlinePaint => 0.002,
+            Self::TextFill | Self::TextStrokePaint | Self::OutlinePaint | Self::BorderFill => 0.002,
             Self::Opacity | Self::Smoothing | Self::Origin => 0.002,
             Self::Scale => 0.001,
             Self::Perspective => 1e-6,
@@ -320,6 +322,8 @@ impl Field {
                 a.look.stroke.as_ref().map(|s| &s.paint) != b.look.stroke.as_ref().map(|s| &s.paint)
             }
             Self::TextShadow => a.look.shadows != b.look.shadows,
+            Self::BorderFill => p.border_fill() != q.border_fill(),
+            Self::BorderDash => p.dash_offset() != q.dash_offset(),
             Self::OutlineLine => outline_line(p) != outline_line(q),
             Self::OutlinePaint => p.outline().map(|o| &o.paint) != q.outline().map(|o| &o.paint),
         }
@@ -431,6 +435,15 @@ impl Field {
                     .or(parent.look.shadows.as_ref())
                     .unwrap_or(&Shadows::default()),
             ),
+            // A border without a fill looks like one filled with its color.
+            Self::BorderFill => match p.border_fill() {
+                Some(fill) => Value::background(fill),
+                None => {
+                    let text = c.text.color.unwrap_or(parent.text.color);
+                    Value::colors([p.border_colors[0].unwrap_or(text)])
+                }
+            },
+            Self::BorderDash => Value::numbers([p.dash_offset().unwrap_or(0.0)]),
             Self::OutlineLine => Value::numbers(outline_line(p)),
             Self::OutlinePaint => p.outline().map_or_else(
                 || Value::colors([Color::TRANSPARENT]),
@@ -537,6 +550,12 @@ impl Field {
                     c.look.shadows = Some(shadows);
                 }
             }
+            Self::BorderFill => {
+                if let Some(fill) = v.to_background() {
+                    c.paint.set_decor(|d| d.border_fill = Some(fill));
+                }
+            }
+            Self::BorderDash => c.paint.set_decor(|d| d.dash_offset = Some(at(0))),
             Self::OutlineLine => c.paint.set_decor(|d| {
                 let outline = d.outline.get_or_insert_with(no_outline);
                 (outline.width, outline.offset) = (at(0).max(0.0), at(1));

@@ -138,3 +138,116 @@ fn an_outline_shows_while_its_box_is_scrolled_out() {
     app.settle();
     assert!(!shown(&app));
 }
+
+fn frame(border: impl Fn(Element) -> Element + 'static) -> Harness {
+    ui(1.0, move |_| {
+        stack().full().bg(Color::WHITE).child(border(boxed()))
+    })
+}
+
+#[test]
+fn dashes_run_around_the_box_and_come_back() {
+    let dashed = |by: f32| {
+        let mut ui = frame(move |el| {
+            el.border(4.0, LINE)
+                .border_style(BorderStyle::Dashed)
+                .border_dash_offset(by)
+        });
+        let pixels = ui.render();
+        (0..200 * 160)
+            .map(|i| pixels.at(i % 200, i / 200))
+            .collect::<Vec<_>>()
+    };
+    // The middle of the line is 184 px long, which makes 15 dashes.
+    let period = 184.0 / 15.0;
+    let rest = dashed(0.0);
+    assert_ne!(rest, dashed(period / 2.0));
+    // To a level, because the offset is not a whole number.
+    let same = |a: &[[u8; 3]], b: &[[u8; 3]]| {
+        let near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 2;
+        a.iter().zip(b).all(|(a, b)| a.iter().zip(b).all(near))
+    };
+    assert!(same(&rest, &dashed(period)));
+    assert!(same(&rest, &dashed(-3.0 * period)));
+    // Forward is clockwise: the first dash starts at the corner and moves right.
+    let row = |all: &[[u8; 3]], x: usize| all[42 * 200 + x] == [0x25, 0x63, 0xeb];
+    assert!(row(&rest, 43) && !row(&rest, 52));
+    let moved = dashed(4.0);
+    assert!(row(&moved, 47) && row(&moved, 52) && !row(&moved, 44));
+}
+
+#[test]
+fn a_border_fill_blends_with_a_color_and_gives_way_to_a_later_one() {
+    let brush = |ui: &mut Harness| -> Option<Brush> {
+        ui.frame().ops().iter().find_map(|op| match op {
+            Op::Border(op) => Some(op.brushes[0].clone()),
+            _ => None,
+        })
+    };
+    let fill = || linear_gradient(0.0, [Color::BLACK, Color::WHITE]);
+    let mut ui = frame(move |el| el.border(3.0, LINE).border_fill(fill()));
+    assert!(matches!(brush(&mut ui), Some(Brush::Linear(_))));
+    let mut ui = frame(move |el| el.border_fill(fill()).border(3.0, LINE));
+    assert_eq!(brush(&mut ui), Some(Brush::Solid(LINE)));
+
+    let on = Rc::new(Cell::new(None));
+    let out = on.clone();
+    let mut app = TestApp::builder().size(200.0, 160.0).build(move |cx| {
+        let lit = cx.signal(false);
+        out.set(Some(lit));
+        boxed()
+            .border_width(3.0)
+            .transition(Transition::new([Prop::Border], ms(100), Ease::LINEAR))
+            .border_fill_rx(move || {
+                let end = if lit.get() {
+                    Color::WHITE
+                } else {
+                    Color::BLACK
+                };
+                linear_gradient(0.0, [Color::BLACK, end])
+            })
+    });
+    on.get().expect("mounted").set(true);
+    app.advance(0);
+    app.advance(50);
+    let end = app.scene().ops().iter().find_map(|op| match op {
+        Op::Border(op) => match &op.brushes[0] {
+            Brush::Linear(g) => Some(g.stops[1].color.r),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert!(end.is_some_and(|r| (0.3..0.7).contains(&r)), "{end:?}");
+}
+
+#[test]
+fn every_style_paints_inside_its_own_border_and_nowhere_else() {
+    use BorderStyle as S;
+    let styles = [S::Double, S::Groove, S::Ridge, S::Inset, S::Outset];
+    for (style, widths, radius) in styles.iter().flat_map(|s| {
+        [
+            (*s, (1.0, 9.0, 4.0, 0.0), 0.0),
+            (*s, (2.0, 7.0, 3.0, 5.0), 15.0),
+        ]
+    }) {
+        let mut ui = frame(move |el| {
+            el.border_width(widths)
+                .border_color(LINE)
+                .border_style(style)
+                .radius(radius)
+        });
+        let pixels = ui.render();
+        let painted = |x: f32, y: f32| pixels.at(x as u32, y as u32) != [255; 3];
+        for (x, y) in [
+            (39.0, 60.0),
+            (100.0, 60.0),
+            (70.0, 39.0),
+            (70.0, 80.0),
+            (70.0, 60.0),
+        ] {
+            assert!(!painted(x, y), "{style:?} {widths:?} at {x}, {y}");
+        }
+        assert!(painted(99.0, 60.0) && painted(70.0, 40.0) && painted(70.0, 79.0));
+        assert_eq!(painted(40.0, 60.0), widths.3 > 0.0);
+    }
+}

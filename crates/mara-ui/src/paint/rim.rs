@@ -54,13 +54,21 @@ impl Rim {
             BorderStyle::Inset => self.shaded(none, widths, true, ops),
             BorderStyle::Outset => self.shaded(none, widths, false, ops),
             BorderStyle::Groove | BorderStyle::Ridge => {
+                // An odd pixel goes where browsers put it.
+                let sharp = self.outer.rx == [0.0; 4];
                 let half = |i: usize| match i {
-                    0 | 3 => (widths[i] * 0.5).ceil(),
+                    0 | 3 if sharp => (widths[i] * 0.5).ceil(),
                     _ => (widths[i] * 0.5).floor(),
                 };
                 let middle: [f32; 4] = std::array::from_fn(half);
                 let sunk = self.style == BorderStyle::Groove;
-                self.shaded(none, middle, sunk, ops);
+                // The outer tone goes on under the inner one, or what is behind both would
+                // show through the soft edges where they meet.
+                let under = match self.opaque() {
+                    true => std::array::from_fn(|i| ((middle[i] + widths[i]) * 0.5).ceil()),
+                    false => middle,
+                };
+                self.shaded(none, under, sunk, ops);
                 self.shaded(middle, widths, !sunk, ops);
             }
         }
@@ -110,44 +118,54 @@ impl Rim {
         self.outer.inset(insets(to)).add_to(&mut path);
         let path = Arc::new(path);
         let fill = PathPaint::Fill(FillRule::EvenOdd);
-        self.by_side(widths, brushes, ops, |_, brush| {
-            PathOp::new(path.clone(), fill.clone(), brush)
-        });
+        let draw = |brush| PathOp::new(path.clone(), fill.clone(), brush);
+        self.by_side(widths, brushes, ops, |_, _| true, |_, brush| draw(brush));
     }
 
-    /// Draws something that goes all the way around, in the brush and by the rules of
-    /// each side.
+    fn opaque(&self) -> bool {
+        let solid = |brush: &Brush| matches!(brush, Brush::Solid(color) if color.a >= 1.0);
+        self.brushes.iter().all(solid)
+    }
+
+    /// Draws something that goes all the way around, in the brush of each side. Sides that
+    /// are `alike` are drawn as one.
     fn by_side(
         &self,
         widths: [f32; 4],
         brushes: &[Brush; 4],
         ops: &mut Vec<Op>,
+        alike: impl Fn(usize, usize) -> bool,
         draw: impl Fn(usize, Brush) -> PathOp,
     ) {
-        let seen = |i: &usize| widths[*i] > 0.0;
-        let Some(first) = (0..4).find(seen) else {
-            return;
-        };
-        let alike = |i: usize| brushes[i] == brushes[first] && widths[i] == widths[first];
-        if (0..4).filter(seen).all(alike) {
-            ops.push(Op::Path(draw(first, brushes[first].clone())));
-            return;
-        }
-        for side in (0..4).filter(seen) {
-            let Some((clip, bounds)) = self.sector(side) else {
+        let mut left: Vec<usize> = (0..4).filter(|&i| widths[i] > 0.0).collect();
+        while let Some(&first) = left.first() {
+            let same = |&i: &usize| brushes[i] == brushes[first] && alike(first, i);
+            let sides: Vec<usize> = left.iter().copied().filter(same).collect();
+            let whole = sides.len() == left.len()
+                && sides.len() == widths.iter().filter(|w| **w > 0.0).count();
+            left.retain(|i| !sides.contains(i));
+            let op = Op::Path(draw(first, brushes[first].clone()));
+            if whole {
+                ops.push(op);
+                return;
+            }
+            let mut clip = Path::new();
+            for &side in &sides {
+                self.add_sector(side, &mut clip);
+            }
+            let bounds = clip.bounds().map_or(Rect::ZERO, super::layers::round_out);
+            if bounds.is_empty() {
                 continue;
-            };
+            }
             let mut layer = Layer::new(bounds);
             layer.clip = Some(Clip::Path(Arc::new(clip), FillRule::NonZero));
-            ops.push(Op::PushLayer(layer));
-            ops.push(Op::Path(draw(side, brushes[side].clone())));
-            ops.push(Op::PopLayer);
+            ops.extend([Op::PushLayer(layer), op, Op::PopLayer]);
         }
     }
 
     /// The part of the box that belongs to one side: up to the lines from its corners
     /// inward, where the two borders that meet there are equally deep.
-    fn sector(&self, side: usize) -> Option<(Path, Rect)> {
+    fn add_sector(&self, side: usize, path: &mut Path) {
         let r = self.outer.rect;
         let [top, right, bottom, left] = sides(self.widths);
         let room = |length: f32, a: f32, b: f32| match a + b > 0.0 {
@@ -164,14 +182,11 @@ impl Rim {
         ];
         let ((x1, y1), (dx1, dy1)) = corners[side];
         let ((x2, y2), (dx2, dy2)) = corners[(side + 1) % 4];
-        let mut path = Path::new();
         path.move_to(Point::new(x1, y1))
             .line_to(Point::new(x2, y2))
             .line_to(Point::new(x2 + dx2 * t, y2 + dy2 * t))
             .line_to(Point::new(x1 + dx1 * t, y1 + dy1 * t))
             .close();
-        let bounds = super::layers::round_out(path.bounds()?);
-        (!bounds.is_empty()).then_some((path, bounds))
     }
 
     fn dashes(&self, widths: [f32; 4], ops: &mut Vec<Op>) {
@@ -189,7 +204,8 @@ impl Rim {
         let path = Arc::new(middle.path());
         let length = length(&path);
         let dotted = self.style == BorderStyle::Dotted;
-        self.by_side(widths, &self.brushes, ops, |side, brush| {
+        let alike = |a: usize, b: usize| widths[a] == widths[b];
+        self.by_side(widths, &self.brushes, ops, alike, |side, brush| {
             let width = widths[side];
             let mut stroke = Stroke::new(width);
             // The proportions browsers use, with a whole number of dashes around.

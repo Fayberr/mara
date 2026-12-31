@@ -242,7 +242,15 @@ fn clear_fill(style: &mut Computed) {
     }
 }
 
+/// So does a border color set after the fill of a border.
+fn clear_border_fill(style: &mut Computed) {
+    if style.paint.border_fill().is_some() {
+        style.paint.set_decor(|decor| decor.border_fill = None);
+    }
+}
+
 fn border_side(style: &mut Computed, side: usize, (width, color): (f32, Color)) {
+    clear_border_fill(style);
     let width = ts::LengthPercentage::length(width);
     let border = &mut style.layout.border;
     match side {
@@ -577,9 +585,41 @@ style_table! {
     /// Border widths without touching colors.
     BorderWidth: into border_width / border_width_rx Edges => |s, v| s.layout.border = taffy::geometry::Rect { left: v.left.lp(), right: v.right.lp(), top: v.top.lp(), bottom: v.bottom.lp() };
     /// Border colors: one, or top, right, bottom, left.
-    BorderColor: into border_color / border_color_rx BorderColors => |s, v| s.paint.border_colors = v.0.map(Some);
+    BorderColor: into border_color / border_color_rx BorderColors => |s, v| { clear_border_fill(s); s.paint.border_colors = v.0.map(Some) };
+    /// Paints the border with a gradient or picture that runs over all four sides as one
+    /// and follows round corners. The widths stay those of [`border_width`](Self::border_width)
+    /// or [`border`](Self::border); a border color set later wins again.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let card = column()
+    ///     .radius(16.0)
+    ///     .border_width(2.0)
+    ///     .border_fill(linear_gradient(135.0, [Color::hex(0x22d3ee), Color::hex(0xa855f7)]));
+    /// ```
+    BorderFill: into border_fill / border_fill_rx Background => |s, v| s.paint.set_decor(|d| d.border_fill = Some(v));
     /// Solid, dashed, dotted, double, or one of the styles that look carved.
     BorderStyle: into border_style / border_style_rx BorderStyle => |s, v| s.paint.border_style = v;
+    /// Moves the dashes or dots of a border clockwise by logical pixels, for example from
+    /// [`Keyframes`](crate::Keyframes). With it, even with 0, they run around the box as one
+    /// line from its top left corner. Without it every side has its own, so that dashes meet
+    /// in the corners. A value that is not finite goes back to that.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::prelude::*;
+    ///
+    /// fn drop_zone(_: Scope) -> Element {
+    ///     let way = Keyframes::new(ms(600), [(0.0, 0.0), (1.0, 12.0)]).forever().play();
+    ///     column()
+    ///         .size(120.0)
+    ///         .border(4.0, Color::hex(0x2563eb))
+    ///         .border_style(BorderStyle::Dashed)
+    ///         .border_dash_offset_rx(way)
+    /// }
+    /// # let ui = Ui::new(drop_zone, UiConfig::default());
+    /// ```
+    BorderDashOffset: val border_dash_offset / border_dash_offset_rx f32 => |s, v| s.paint.set_decor(|d| d.dash_offset = v.is_finite().then_some(v));
     /// A line around the outside of the box that takes no room: `(width, color)` or an
     /// [`Outline`] with a distance, a style and any paint. A width of 0 takes it away.
     ///

@@ -291,6 +291,14 @@ impl PaintStyle {
         self.decor()?.outline.as_ref()
     }
 
+    pub fn border_fill(&self) -> Option<&Background> {
+        self.decor()?.border_fill.as_ref()
+    }
+
+    pub fn dash_offset(&self) -> Option<f32> {
+        self.decor()?.dash_offset
+    }
+
     pub fn layers(&self) -> Option<&[BgLayer]> {
         self.decor()?.layers.as_deref()
     }

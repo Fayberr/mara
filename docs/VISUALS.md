@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 225, missing 67, not tested 8, together 300.**
+**Works 228, missing 64, not tested 8, together 300.**
 
 ## Text
 
@@ -144,8 +144,8 @@ Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 | Border on all or single sides | works | `borders-single-sides`, `rounded-border` |
 | Different color and width per side | works | `borders-per-side` |
 | Dashed and dotted | works | `borders-dashed-corner`, `borders-dashed-dotted`; spacing around curves differs slightly |
-| Double, groove, ridge, inset, outset | missing | no call |
-| Gradient border | missing | by hand with `leaf`, no simple call |
+| Double, groove, ridge, inset, outset | works | `borders-carved`, `borders-carved-125`; the same shades as the browser, also for the outline |
+| Gradient border | works | `borders-fill`, `borders-fill-125`, `crates/mara-ui/tests/edges.rs::a_border_fill_blends_with_a_color_and_gives_way_to_a_later_one`; follows round corners |
 | Picture border | missing | no call |
 | Outline outside the box with distance | works | `borders-outline`, `borders-outline-125`, `crates/mara-ui/tests/edges.rs::an_outline_lies_over_the_content_and_fades_in_and_out`; takes no room, follows round corners, any border style, color or gradient |
 | Hairline of one real pixel | works | `borders-hairline` |
@@ -153,7 +153,7 @@ Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 | See-through border over a background | works | `borders-see-through` |
 | Lines between rows and columns | missing | no call, extra elements help |
 | Border with a caption in a gap | missing | no call |
-| Moving dashes on a border | missing | no offset |
+| Moving dashes on a border | works | `borders-moved-dashes`, `crates/mara-ui/tests/edges.rs::dashes_run_around_the_box_and_come_back`; also for the outline |
 
 ## Shadows and glows
 

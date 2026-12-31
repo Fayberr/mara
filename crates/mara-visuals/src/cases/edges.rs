@@ -9,6 +9,11 @@ pub(super) const CURVES: Limits = Limits {
     off_pixels: 0.0028,
     mean: 0.3,
 };
+/// For several curves of strong contrast inside each other.
+const NESTED: Limits = Limits {
+    off_pixels: 0.0038,
+    mean: 0.3,
+};
 
 const OUTLINES: &str = r#"
     <style>.b { position: absolute; box-sizing: border-box; width: 44px; height: 36px; background: #fde68a }</style>
@@ -22,7 +27,62 @@ const OUTLINES: &str = r#"
     </div>
 "#;
 
+const FILLS: &str = r#"
+    <style>.b { position: absolute; box-sizing: border-box; width: 64px; height: 56px }</style>
+    <div style="position: relative; width: 240px; height: 76px; background: #0f172a">
+      <div class="b" style="left: 12px; top: 10px; border: 4px solid #0000; border-radius: 16px;
+        background: linear-gradient(#1e293b, #1e293b) padding-box, linear-gradient(135deg, #22d3ee, #a855f7) border-box"></div>
+      <div class="b" style="left: 88px; top: 10px; border: solid #0000; border-width: 2px 8px 10px 4px; border-radius: 24px;
+        background: linear-gradient(#1e293b, #1e293b) padding-box, linear-gradient(90deg, #facc15, #ef4444) border-box"></div>
+      <div class="b" style="left: 164px; top: 10px; border: 6px solid #0000;
+        background: linear-gradient(#1e293b, #1e293b) padding-box, conic-gradient(#22c55e, #3b82f6, #22c55e) border-box"></div>
+    </div>
+"#;
+
+const CARVED: &str = r#"
+    <style>.b { position: absolute; box-sizing: border-box; width: 64px; height: 48px; background: #f1f5f9 }</style>
+    <div style="position: relative; width: 240px; height: 172px; background: #ffffff">
+      <div class="b" style="left: 12px; top: 8px; border: 6px double #1d4ed8"></div>
+      <div class="b" style="left: 88px; top: 8px; border: 9px double #1d4ed8; border-radius: 20px"></div>
+      <div class="b" style="left: 164px; top: 8px; border: double #1d4ed8; border-width: 3px 12px 6px 9px; border-radius: 20px"></div>
+      <div class="b" style="left: 12px; top: 64px; border: 8px groove #0891b2"></div>
+      <div class="b" style="left: 88px; top: 64px; border: 8px ridge #0891b2; border-radius: 16px"></div>
+      <div class="b" style="left: 164px; top: 64px; border: groove #0891b2; border-width: 4px 12px 8px 6px; border-radius: 20px"></div>
+      <div class="b" style="left: 12px; top: 120px; border: 5px inset #94a3b8"></div>
+      <div class="b" style="left: 88px; top: 120px; border: 5px outset #94a3b8; border-radius: 14px"></div>
+      <div class="b" style="left: 164px; top: 120px; border: 5px outset #000000"></div>
+    </div>
+"#;
+
+/// The browser cannot move the dashes of a border, so it draws them as lines around a
+/// rectangle.
+const DASHES: &str = r##"
+    <svg width="240" height="76" viewBox="0 0 240 76" fill="none" style="display: block">
+      <rect x="14" y="12" width="96" height="52" stroke="#2563eb" stroke-width="4" pathLength="300"
+        stroke-dasharray="8 4" stroke-dashoffset="-5.068"/>
+      <rect x="132" y="12" width="96" height="52" rx="12" stroke="#2563eb" stroke-width="4" pathLength="276"
+        stroke-dasharray="8 4" stroke-dashoffset="-5.011"/>
+    </svg>
+"##;
+
 pub const CASES: &[Case] = &[
+    case("borders-fill", fills, FILLS)
+        .size(240, 76)
+        .loosen(CURVES, EDGE),
+    case("borders-fill-125", fills, FILLS)
+        .size(240, 76)
+        .scale(1.25)
+        .loosen(CURVES, EDGE),
+    case("borders-carved", carved, CARVED)
+        .size(240, 172)
+        .loosen(NESTED, EDGE),
+    case("borders-carved-125", carved, CARVED)
+        .size(240, 172)
+        .scale(1.25)
+        .loosen(NESTED, EDGE),
+    case("borders-moved-dashes", moved_dashes, DASHES)
+        .size(240, 76)
+        .loosen(CURVES, EDGE),
     case("borders-outline", outlines, OUTLINES)
         .size(240, 140)
         .loosen(CURVES, EDGE),
@@ -81,4 +141,86 @@ fn outlines(_: Scope) -> Element {
                     .style(BorderStyle::Dashed),
             ),
         )
+}
+
+fn fills(_: Scope) -> Element {
+    let tile = |left| at(left, 10.0, 64.0, 56.0).bg(Color::hex(0x1e293b));
+    let two = |angle, from, to| linear_gradient(angle, [Color::hex(from), Color::hex(to)]);
+    let green = Color::hex(0x22c55e);
+    stack()
+        .width(240.0)
+        .height(76.0)
+        .bg(Color::hex(0x0f172a))
+        .child(
+            tile(12.0)
+                .radius(16.0)
+                .border_width(4.0)
+                .border_fill(two(135.0, 0x22d3ee, 0xa855f7)),
+        )
+        .child(
+            tile(88.0)
+                .radius(24.0)
+                .border_width((2.0, 8.0, 10.0, 4.0))
+                .border_fill(two(90.0, 0xfacc15, 0xef4444)),
+        )
+        .child(
+            tile(164.0)
+                .border_width(6.0)
+                .border_fill(conic_gradient(0.0, [green, Color::hex(0x3b82f6), green])),
+        )
+}
+
+fn carved(_: Scope) -> Element {
+    use BorderStyle as S;
+    let tile = |left, top, widths: Edges, color, style: BorderStyle, radius: f32| {
+        at(left, top, 64.0, 48.0)
+            .bg(Color::hex(0xf1f5f9))
+            .border_width(widths)
+            .border_color(Color::hex(color))
+            .border_style(style)
+            .radius(radius)
+    };
+    let (blue, teal) = (0x1d4ed8, 0x0891b2);
+    stack()
+        .width(240.0)
+        .height(172.0)
+        .bg(Color::WHITE)
+        .child(tile(12.0, 8.0, 6.0.into(), blue, S::Double, 0.0))
+        .child(tile(88.0, 8.0, 9.0.into(), blue, S::Double, 20.0))
+        .child(tile(
+            164.0,
+            8.0,
+            (3.0, 12.0, 6.0, 9.0).into(),
+            blue,
+            S::Double,
+            20.0,
+        ))
+        .child(tile(12.0, 64.0, 8.0.into(), teal, S::Groove, 0.0))
+        .child(tile(88.0, 64.0, 8.0.into(), teal, S::Ridge, 16.0))
+        .child(tile(
+            164.0,
+            64.0,
+            (4.0, 12.0, 8.0, 6.0).into(),
+            teal,
+            S::Groove,
+            20.0,
+        ))
+        .child(tile(12.0, 120.0, 5.0.into(), 0x94a3b8, S::Inset, 0.0))
+        .child(tile(88.0, 120.0, 5.0.into(), 0x94a3b8, S::Outset, 14.0))
+        .child(tile(164.0, 120.0, 5.0.into(), 0, S::Outset, 0.0))
+}
+
+fn moved_dashes(_: Scope) -> Element {
+    let tile = |left, radius: f32| {
+        at(left, 10.0, 100.0, 56.0)
+            .border(4.0, Color::hex(0x2563eb))
+            .border_style(BorderStyle::Dashed)
+            .border_dash_offset(5.0)
+            .radius(radius)
+    };
+    stack()
+        .width(240.0)
+        .height(76.0)
+        .child(tile(12.0, 0.0))
+        .child(tile(130.0, 14.0))
 }

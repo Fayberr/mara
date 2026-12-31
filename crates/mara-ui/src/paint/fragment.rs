@@ -211,8 +211,10 @@ pub(crate) fn build(
     let colors: [Color; 4] =
         std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color));
     let border = geometry.border;
+    let border_fill = style.border_fill();
     // An opaque solid rim hides whatever stops at its middle.
-    let rimmed = style.border_style == BorderStyle::Solid
+    let rimmed = border_fill.is_none()
+        && style.border_style == BorderStyle::Solid
         && [border.top, border.right, border.bottom, border.left]
             .into_iter()
             .all(|w| w >= 1.0)
@@ -321,7 +323,7 @@ pub(crate) fn build(
     if !geometry.suppress_chrome
         && border != Insets::ZERO
         && !rect.is_empty()
-        && colors.iter().any(|c| c.a > 0.0)
+        && (border_fill.is_some() || colors.iter().any(|c| c.a > 0.0))
     {
         Rim {
             outer: Contour {
@@ -331,9 +333,15 @@ pub(crate) fn build(
                 smoothing: style.smoothing,
             },
             widths: border,
-            brushes: colors.map(Brush::Solid),
+            brushes: match border_fill {
+                Some(fill) => {
+                    let brush = brush_for(fill, rect, s);
+                    std::array::from_fn(|_| brush.clone())
+                }
+                None => colors.map(Brush::Solid),
+            },
             style: style.border_style,
-            dash_offset: None,
+            dash_offset: style.dash_offset().map(|by| by * s),
         }
         .draw(&mut ops);
     }
