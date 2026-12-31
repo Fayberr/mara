@@ -1,25 +1,18 @@
 //! Short messages in the bottom right corner that leave by themselves.
 
-use crate::button::{button, icon_button};
-use crate::icons;
-use crate::style::{glyph, motion, token};
-use crate::surface::{countdown, surface};
-use crate::theme::use_theme;
+mod view;
+
+pub use view::{ToastState, Toaster, toast_layer};
+
 use mara_reactive::{Scope, Signal, untrack};
 use mara_types::SharedStr;
-use mara_ui::{
-    Align, Element, Interactive, Justify, Overlay, Prop, Role, Styled, column, each, overlay, pct,
-    row, text, weight,
-};
+use mara_ui::{Element, IntoElement};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
 /// Older messages make room beyond this many.
 const MOST: usize = 4;
-const BRIEF: Duration = Duration::from_secs(5);
-/// Long enough to reach a button.
-const WITH_ACTION: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tone {
@@ -192,98 +185,7 @@ impl Toasts {
 }
 
 /// Where the messages of `toasts` appear. It takes no room where it is put.
+/// [`toast_layer`] is the same with parts to replace.
 pub fn toaster(toasts: Toasts) -> Element {
-    overlay(toasts.open, Overlay::layer(), move |_| {
-        let hovered = toasts.hovered;
-        hovered.set(false);
-        let stack = column()
-            .width(360.0)
-            .max_width(pct(100.0))
-            .gap(8.0)
-            .on_pointer_enter(move |_| hovered.set(true))
-            .on_pointer_leave(move |_| hovered.set(false))
-            .child(each(
-                move || toasts.list.get(),
-                |t| t.id,
-                move |_, shown| card(toasts, &shown.get_untracked()),
-            ));
-        column()
-            .width(pct(100.0))
-            .height(pct(100.0))
-            .padding(16.0)
-            .justify(Justify::End)
-            .align(Align::End)
-            .child(stack)
-    })
-}
-
-fn card(toasts: Toasts, shown: &Shown) -> Element {
-    let theme = use_theme();
-    let id = ToastId(shown.id);
-    let toast = shown.toast.clone();
-    let mut words = column()
-        .grow(1.0)
-        .min_width(0.0)
-        .gap(2.0)
-        .child(text(toast.title.clone()).font_weight(weight::MEDIUM));
-    if let Some(description) = toast.description.clone() {
-        words = words.child(
-            text(description)
-                .color_rx(token(theme, |t| t.colors.text_secondary))
-                .font_size_rx(token(theme, |t| t.text.small)),
-        );
-    }
-    let mut card = surface(row(), theme)
-        .align(Align::Center)
-        .gap(10.0)
-        .padding_x(14.0)
-        .padding_y(10.0)
-        .pointer_events(true)
-        .role(Role::Status)
-        .aria_label(toast.title.clone())
-        .enter(|s| s.opacity(0.0).translate(0.0, 12.0))
-        .exit(|s| s.opacity(0.0).translate(24.0, 0.0))
-        .transition(motion(
-            theme,
-            [Prop::Opacity, Prop::Transform, Prop::Position],
-        ));
-    if let Some(description) = toast.description.clone() {
-        card = card.aria_value(description);
-    }
-    card = match toast.tone {
-        Tone::Plain => card,
-        Tone::Success => card
-            .child(glyph(icons::SUCCESS, 18.0).color_rx(token(theme, |t| t.colors.success_text))),
-        Tone::Danger => {
-            card.child(glyph(icons::WARNING, 18.0).color_rx(token(theme, |t| t.colors.danger_text)))
-        }
-    };
-    card = card.child(words);
-    if let Some((label, run)) = toast.action.clone() {
-        card = card.child(button(label).small().on_click(move || {
-            (run.borrow_mut())();
-            toasts.dismiss(id);
-        }));
-    }
-    card = card.child(
-        icon_button(icons::CLOSE, "Dismiss")
-            .small()
-            .on_click(move || toasts.dismiss(id)),
-    );
-    if !toast.persistent {
-        let time = toast.duration.unwrap_or(if toast.action.is_some() {
-            WITH_ACTION
-        } else {
-            BRIEF
-        });
-        card = card.child(countdown(
-            time,
-            // Still painted on the way out, when the handle may be gone.
-            move || toasts.hovered.try_get().unwrap_or(true),
-            move || {
-                toasts.dismiss(id);
-            },
-        ));
-    }
-    card
+    toast_layer(toasts).into_element()
 }
