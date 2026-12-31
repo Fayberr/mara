@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 231, missing 61, not tested 8, together 300.**
+**Works 232, missing 60, not tested 8, together 300.**
 
 ## Text
 
@@ -319,7 +319,7 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | Turned by camera data (EXIF) | works | `images-exif-turn` |
 | Placeholder and fade in | works | `images-placeholder-fade`, `crates/mara-visuals/tests/images.rs::decode_fades_from_the_placeholder_then_goes_idle` |
 | Pictures made by the program, changing live | works | `images-live-pixels`, `crates/mara-visuals/tests/images.rs::live_image_revision_repaints_without_replacing_the_view` |
-| Stretchable frame (nine parts) | missing | no call |
+| Stretchable frame (nine parts) | works | `borders-frame`, `borders-frame-125` |
 | Sharper file for sharper screens | works | `images-higher-density`, `images-standard-density`; chosen by the program; fine stripes come out a little paler at 1.25 |
 | Show only a part of a picture | works | `images-part-and-sharp`; in a `canvas` |
 
