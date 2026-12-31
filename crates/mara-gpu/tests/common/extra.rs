@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mara_scene::*;
-use mara_types::{Affine, Color, Corners, Point};
+use mara_types::{Affine, Color, Corners, Homography, Point, Transform3d};
 
 use super::art::*;
 
@@ -96,6 +96,115 @@ fn groups() -> Scene {
     s
 }
 
+/// The modes that go by coverage, each in a group of its own: plain, cut and faded, inside a
+/// round clip, and tilted.
+fn cover_modes() -> Scene {
+    let mut s = Scene::new((560, 340), Color::hex(0xdfe4ea));
+    let modes = [
+        BlendMode::PlusLighter,
+        BlendMode::In,
+        BlendMode::Out,
+        BlendMode::Atop,
+        BlendMode::Xor,
+        BlendMode::Erase,
+        BlendMode::Keep,
+    ];
+    for (i, mode) in modes.into_iter().enumerate() {
+        for kind in 0..4 {
+            let (x, y) = (4.0 + i as f32 * 79.0, 4.0 + kind as f32 * 84.0);
+            let area = rect(x, y, 74.0, 78.0);
+            let mut group = Layer::new(area);
+            group.isolated = true;
+            s.push_layer(group);
+            fill(
+                &mut s,
+                round(x + 4.0, y + 4.0, 44.0, 60.0, 14.0),
+                Color::hex(0x3a6ea5),
+            );
+            fill(
+                &mut s,
+                rect(x + 10.5, y + 40.0, 50.0, 20.0),
+                Color::hex(0xf0a060).with_alpha(0.6),
+            );
+            if kind == 2 {
+                let mut clip = Layer::new(area);
+                let shape = round(x + 2.0, y + 2.0, 60.0, 66.0, 30.0);
+                clip.clip = Some(Clip::Shape(shape));
+                s.push_layer(clip);
+                let color = Color::hex(0x16a34a).with_alpha(0.7);
+                fill(&mut s, rect(x, y, 74.0, 30.0), color);
+            }
+            let mut layer = Layer::new(area);
+            layer.blend = mode;
+            let on_top = round(x + 24.0, y + 16.0, 44.0, 52.0, 20.0);
+            match kind {
+                1 => {
+                    layer.opacity = 0.7;
+                    let cut = rect(x + 30.0, y + 10.0, 30.0, 50.0);
+                    layer.clip = Some(Clip::Shape(Shape::rounded(cut, 9.0)));
+                }
+                3 => {
+                    let (cx, cy) = (x + 37.0, y + 39.0);
+                    let tilt = Transform3d::new()
+                        .perspective(300.0)
+                        .rotate_y(0.5)
+                        .rotate_z(0.2)
+                        .to_homography();
+                    let there = Homography::from(Affine::translate(cx, cy));
+                    let back = Homography::from(Affine::translate(-cx, -cy));
+                    layer.projection = Some(there * tilt * back);
+                    layer.bounds = on_top.rect;
+                }
+                _ => {}
+            }
+            s.push_layer(layer);
+            fill(&mut s, on_top, Color::hex(0xe11d48).with_alpha(0.8));
+            s.pop_layer();
+            if kind == 2 {
+                s.pop_layer();
+            }
+            s.pop_layer();
+        }
+    }
+    s
+}
+
+/// Two layers that mix with what is below, inside round clips: right on the window and in a
+/// group that is see-through.
+fn blends_in_clips() -> Scene {
+    let mut s = Scene::new((330, 110), Color::hex(0xe8d8a0));
+    fill(&mut s, rect(0.0, 60.0, 330.0, 50.0), Color::hex(0x5084bc));
+    for (i, mode) in [BlendMode::Multiply, BlendMode::Difference, BlendMode::Erase]
+        .into_iter()
+        .enumerate()
+    {
+        let area = rect(5.0 + i as f32 * 110.0, 5.0, 100.0, 100.0);
+        let mut group = Layer::new(area);
+        group.isolated = i > 0;
+        s.push_layer(group);
+        if i > 0 {
+            fill(
+                &mut s,
+                round(area.x, area.y, 100.0, 60.0, 20.0),
+                Color::hex(0xf0a060),
+            );
+        }
+        let mut clip = Layer::new(area);
+        clip.clip = Some(Clip::Shape(Shape::rounded(area, 50.0)));
+        s.push_layer(clip);
+        for (k, color) in [0x62a365, 0xe11d48].into_iter().enumerate() {
+            let mut layer = Layer::new(area);
+            layer.blend = mode;
+            s.push_layer(layer);
+            let part = rect(area.x + 30.0 * k as f32, area.y, 70.0, 100.0);
+            fill(&mut s, part, Color::hex(color).with_alpha(0.8));
+            s.pop_layer();
+        }
+        s.pop_layer().pop_layer();
+    }
+    s
+}
+
 /// Thousands of small overlapping primitives of several kinds, so that batching
 /// reorders whatever it can.
 fn many() -> Scene {
@@ -136,10 +245,12 @@ fn many() -> Scene {
     s
 }
 
-pub(super) fn scenes() -> [(&'static str, Scene); 3] {
+pub(super) fn scenes() -> [(&'static str, Scene); 5] {
     [
         ("transforms", transformed()),
         ("groups", groups()),
+        ("cover-modes", cover_modes()),
+        ("blends-in-clips", blends_in_clips()),
         ("many", many()),
     ]
 }

@@ -20,7 +20,7 @@ use super::draw::{byte, shares_hard_ring};
 use super::encode::Surface;
 use super::filter::halo as blur_halo;
 use super::geom::{EMPTY, bounds, corners, intersect, outset, union, xywh};
-use super::layers::push_vec4;
+use super::layers::{COVER_MODES, push_vec4};
 use super::records::NONE;
 use super::{Context, Renderer, path};
 use crate::device::{Blend, Device, Draw, GpuError, Pipeline};
@@ -551,7 +551,8 @@ impl<D: Device> Renderer<D> {
                             width: tex_w,
                             height: tex_h,
                         };
-                        if context.opaque {
+                        let blends = self.plans[start - 1].descendants.blends;
+                        if context.opaque || blends {
                             self.enc.copy(
                                 context.surface.texture,
                                 rim_tex,
@@ -574,7 +575,8 @@ impl<D: Device> Renderer<D> {
                             self_node,
                             layer.bounds,
                             context.surface,
-                        );
+                            blends,
+                        )?;
                     }
                 }
             }
@@ -596,11 +598,22 @@ impl<D: Device> Renderer<D> {
         self_node: u32,
         layer_bounds: Rect,
         parent: Surface,
-    ) {
-        let mut params = Vec::with_capacity(12 * 16);
+        blends: bool,
+    ) -> Result<(), GpuError> {
+        // Drawn on a copy of what is below, the tile takes its place as far as the clip lets
+        // it. That needs another copy to mix with.
+        let below = if blends {
+            let copy = self.offscreen(tile)?;
+            let from = parent.scissor(tile);
+            self.enc.copy(parent.texture, copy.texture, from, [0, 0]);
+            Some(copy.texture)
+        } else {
+            None
+        };
+        let mut params = Vec::with_capacity(16 * 16);
         push_vec4(&mut params, corners(tile));
         push_vec4(&mut params, xywh(tile));
-        push_vec4(&mut params, [0.0; 4]);
+        push_vec4(&mut params, [tile.x as f32, tile.y as f32, 0.0, 0.0]);
         for _ in 0..3 {
             push_vec4(&mut params, [0.0; 4]);
         }
@@ -616,29 +629,42 @@ impl<D: Device> Renderer<D> {
                 layer_bounds.height,
             ],
         );
-        for id in [0u32, self_node, NONE, NONE] {
+        let ids = match blends {
+            true => [COVER_MODES, NONE, self_node, NONE],
+            false => [0, self_node, NONE, NONE],
+        };
+        for id in ids {
             params.extend_from_slice(&id.to_le_bytes());
         }
         push_vec4(&mut params, [1.0, 0.0, 0.0, 0.0]);
         push_vec4(&mut params, [0.0; 4]);
         push_vec4(&mut params, [0.0; 4]);
+        // Only the tile, nothing of what was there.
+        push_vec4(&mut params, [1.0, 0.0, 0.0, 0.0]);
 
         self.enc.target(parent);
         let params = self.enc.frame.block(&params);
         self.enc.draw(Draw {
             pipeline: Pipeline::Builtin(Builtin::Composite),
-            blend: Blend::Over,
+            blend: match blends {
+                true => Blend::Replace,
+                false => Blend::Over,
+            },
             textures: [
                 None,
                 Some(self.atlases.mask.texture),
                 None,
                 Some(rim_tex),
-                None,
+                below,
             ],
             params: Some(params),
             app: None,
             instances: 0..1,
             scissor: parent.scissor(tile),
         });
+        if let Some(below) = below {
+            self.pool.give(below);
+        }
+        Ok(())
     }
 }

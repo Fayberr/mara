@@ -92,6 +92,10 @@ pub(crate) fn bilinear(x: f32, y: f32, mut fetch: impl FnMut(i32, i32) -> Pixel)
 
 #[inline]
 pub(crate) fn composite(src: Pixel, dst: Pixel, mode: BlendMode) -> Pixel {
+    debug_assert!(
+        mode.shares().is_none(),
+        "these go through `cover_composite`"
+    );
     if mode == BlendMode::Normal || src >> 24 == 0 || dst >> 24 == 0 {
         return over(src, dst);
     }
@@ -114,6 +118,29 @@ pub(crate) fn composite(src: Pixel, dst: Pixel, mode: BlendMode) -> Pixel {
         (1.0 - da) * sr + (1.0 - sa) * dr + both * r,
         sa + (1.0 - sa) * da,
     ])
+}
+
+/// The modes that go by coverage, see [`BlendMode::shares`]. `outer` is how far the clips
+/// around the layer let the change through. In whole numbers, as in `composite.wgsl`.
+#[inline]
+pub(crate) fn cover_composite(src: Pixel, dst: Pixel, shares: [[i32; 2]; 2], outer: u8) -> Pixel {
+    let share = |[fixed, of]: [i32; 2], other: Pixel| {
+        (fixed * 255 + of * (other >> 24) as i32).clamp(0, 255) as u8
+    };
+    let sum = |a: Pixel, b: Pixel| {
+        let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
+        let alpha = a[3].saturating_add(b[3]);
+        let mut both: [u8; 4] = std::array::from_fn(|i| a[i].saturating_add(b[i]).min(alpha));
+        both[3] = alpha;
+        u32::from_le_bytes(both)
+    };
+    let [above, below] = shares;
+    let mixed = sum(scale(src, share(above, dst)), scale(dst, share(below, src)));
+    if outer == 255 {
+        mixed
+    } else {
+        sum(scale(mixed, outer), scale(dst, 255 - outer))
+    }
 }
 
 fn separable(s: f32, d: f32, mode: BlendMode) -> f32 {

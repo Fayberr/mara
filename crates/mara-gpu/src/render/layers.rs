@@ -21,12 +21,15 @@ use crate::shader::Builtin;
 pub(super) struct ReadRegion {
     pub(super) halo: i32,
     pub(super) unlimited: bool,
+    /// A layer in it mixes with the same pixels of what it is drawn on.
+    pub(super) blends: bool,
 }
 
 impl ReadRegion {
     fn add(&mut self, other: Self) {
         self.halo = self.halo.saturating_add(other.halo);
         self.unlimited |= other.unlimited;
+        self.blends |= other.blends;
     }
 
     pub(super) fn apply(self, dirty: IntRect, limit: IntRect) -> IntRect {
@@ -95,6 +98,9 @@ const PROJECTED: u32 = 1;
 const HAS_QUAD: u32 = 2;
 const LUMINANCE: u32 = 4;
 
+/// The mode of `composite.wgsl` that goes by [`BlendMode::shares`].
+pub(super) const COVER_MODES: u32 = 16;
+
 fn blend_index(mode: BlendMode) -> u32 {
     match mode {
         BlendMode::Normal => 0,
@@ -113,6 +119,13 @@ fn blend_index(mode: BlendMode) -> u32 {
         BlendMode::Saturation => 13,
         BlendMode::Color => 14,
         BlendMode::Luminosity => 15,
+        BlendMode::PlusLighter
+        | BlendMode::In
+        | BlendMode::Out
+        | BlendMode::Atop
+        | BlendMode::Xor
+        | BlendMode::Erase
+        | BlendMode::Keep => COVER_MODES,
     }
 }
 
@@ -140,11 +153,14 @@ impl<D: Device> Renderer<D> {
                     let plan = &mut self.plans[start];
                     plan.end = i;
                     let mut read = plan.descendants;
+                    read.blends &= !layer.requires_offscreen();
+                    read.blends |= layer.blend != BlendMode::Normal;
                     if let Some(backdrop) = &layer.backdrop {
                         read.add(ReadRegion {
                             halo: reach(backdrop),
                             // Application shaders may sample anywhere.
                             unlimited: backdrop.shader.is_some(),
+                            blends: false,
                         });
                     }
                     if read.halo > 0 || read.unlimited {
@@ -242,7 +258,7 @@ impl<D: Device> Renderer<D> {
         glyphs: &mut dyn GlyphSource,
     ) -> Result<(), GpuError> {
         let layer_bounds = bounds(layer.bounds);
-        if layer_bounds.is_empty() || byte(layer.opacity) == 0 {
+        if layer_bounds.is_empty() || (byte(layer.opacity) == 0 && !layer.blend.clears_outside()) {
             return Ok(());
         }
         let fractional = Rect::from(layer_bounds) != layer.bounds;
@@ -370,11 +386,12 @@ impl<D: Device> Renderer<D> {
         } = composite;
         let edges = (projection.is_none() && Rect::from(bounds(layer.bounds)) != layer.bounds)
             .then_some(layer.bounds);
+        let shares = layer.blend.shares();
         // The parent's clips are part of the layer's own chain, unless it is
-        // projected: then they apply to its output.
-        let (parent_node, outer_node) = match projection {
-            None => (context.node, NONE),
-            Some(_) => (NONE, context.node),
+        // projected or cuts what is below: then they apply to its output.
+        let (parent_node, outer_node) = match projection.is_some() || shares.is_some() {
+            false => (context.node, NONE),
+            true => (NONE, context.node),
         };
         let node = self.clip_record(parent_node, layer.clip.as_ref(), work, edges)?;
         let (mask_record, image) = match &layer.mask {
@@ -445,6 +462,9 @@ impl<D: Device> Renderer<D> {
         );
         push_vec4(&mut params, rect);
         push_vec4(&mut params, radii);
+        let shares = shares.unwrap_or_default();
+        let [[a, b], [c, d]] = shares.map(|share| share.map(|v| v as f32));
+        push_vec4(&mut params, [a, b, c, d]);
 
         self.enc.target(parent);
         let params = self.enc.frame.block(&params);

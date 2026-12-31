@@ -9,7 +9,7 @@
 
 use crate::CpuRenderer;
 use crate::layers::{ClipContext, ClipNode, Coverage, Frame, Pass};
-use crate::pixel::{byte, composite, scale};
+use crate::pixel::{byte, composite, cover_composite, scale};
 use crate::round_cache::Edges;
 use crate::shape::Round;
 use crate::storage::{Surface, area, bounds, intersect, outset};
@@ -17,6 +17,9 @@ use mara_scene::{BlendMode, Brush, Op, PathPaint};
 use mara_types::{Affine, Corners, IntRect, Rect};
 
 const TILE: i32 = 16;
+
+/// The new pixel in place of the one below, as far as it is let through.
+const INSTEAD: [[i32; 2]; 2] = [[1, 0], [0, 0]];
 
 /// Visits every pixel `(x, y)` in `tile` where `node`'s own coverage is
 /// strictly partial (`0 < cov < 1`), in row-major order.
@@ -511,13 +514,15 @@ impl CpuRenderer {
         self.draw_ops(ops, start, dst, Pass { clip, ..pass }, frame);
 
         // 2. Replay each multi-hit rim tile unclipped and composite rim pixels once.
+        // What mixes with the pixels below needs them there, also if they are see-through.
+        let blends = self.plans[start - 1].descendants.blends;
         let mut scratch = self.pool.take(max_area);
         let mut saved_idx = saved_base;
         for idx in tile_base..tile_end {
             let tile = self.rim_tiles[idx].0;
             let tile_len = area(tile);
             scratch[..tile_len].fill(0);
-            if pass.opaque {
+            if pass.opaque || blends {
                 let mut si = saved_idx;
                 for_each_rim_pixel(tile, node, |x, y| {
                     let off = (y - tile.y) as usize * tile.width as usize + (x - tile.x) as usize;
@@ -542,7 +547,11 @@ impl CpuRenderer {
                 let s = scratch_view.get(x, y);
                 let q = byte(clip.cover(x, y));
                 let off = (y - dst_rect.y) as usize * dst_stride + (x - dst_rect.x) as usize;
-                dst_pixels[off] = composite(scale(s, q), bg, BlendMode::Normal);
+                dst_pixels[off] = if blends {
+                    cover_composite(s, bg, INSTEAD, q)
+                } else {
+                    composite(scale(s, q), bg, BlendMode::Normal)
+                };
             });
         }
         self.pool.give(scratch);

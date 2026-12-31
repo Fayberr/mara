@@ -28,6 +28,8 @@ struct Composite {
     // edge is not covered again by the clips.
     shape: vec4<f32>,
     radii: vec4<f32>,
+    // For mode 16, BlendMode::shares: of the layer, then of what is below.
+    shares: vec4<f32>,
 }
 
 @group(0) @binding(6) var<uniform> params: Composite;
@@ -318,6 +320,20 @@ fn blend(src: vec4<u32>, dst: vec4<u32>, mode: u32) -> vec4<u32> {
     return pack_premul(vec4<f32>(rgb, sc.w + (1.0 - sc.w) * dc.w));
 }
 
+// The sum of two pixels, no color above its alpha.
+fn sum_px(a: vec4<u32>, b: vec4<u32>) -> vec4<u32> {
+    let alpha = min(a.w + b.w, 255u);
+    return min(a + b, vec4<u32>(alpha));
+}
+
+// `cover_composite` of mara-cpu, in whole numbers.
+fn cover_blend(src: vec4<u32>, dst: vec4<u32>, outer: u32) -> vec4<u32> {
+    let k = params.shares;
+    let share = vec2<u32>(k.xz * 255.0 + k.yw * vec2<f32>(f32(dst.w), f32(src.w)));
+    let mixed = sum_px(scale_px(src, share.x), scale_px(dst, share.y));
+    return sum_px(scale_px(mixed, outer), scale_px(dst, 255u - outer));
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let device = position.xy + globals.origin;
@@ -336,11 +352,20 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     // Only a projected layer still has its parent's clips to apply: they are
     // part of the layer's own chain otherwise.
     let none = Shape(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
-    let q = byte(sampled.coverage * params.opacity.x * clip_coverage(params.ids.z, device, none, false));
-    let src = scale_px(sampled.color, q);
+    var outer = clip_coverage(params.ids.z, device, none, false);
+    var q = sampled.coverage * params.opacity.x;
+    let cuts = params.ids.x == 16u;
+    if (!cuts) {
+        q = q * outer;
+        outer = 1.0;
+    }
+    let src = scale_px(sampled.color, byte(q));
     if (params.ids.x == 0u) {
         return to_unorm(src);
     }
     let below = bytes(textureLoad(below_tex, pixel - vec2<i32>(params.below.xy), 0));
+    if (cuts) {
+        return to_unorm(cover_blend(src, below, byte(outer)));
+    }
     return to_unorm(blend(src, below, params.ids.x));
 }

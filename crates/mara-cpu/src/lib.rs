@@ -499,10 +499,13 @@ impl CpuRenderer {
                     let plan = &mut self.plans[start];
                     plan.end = i;
                     let mut read = plan.descendants;
+                    read.blends &= !layer.requires_offscreen();
+                    read.blends |= layer.blend != mara_scene::BlendMode::Normal;
                     if let Some(backdrop) = &layer.backdrop {
                         read.add(ReadRegion {
                             halo: backdrop::reach(backdrop),
                             unlimited: backdrop.shader.as_ref().is_some_and(|s| s.cpu.is_some()),
+                            blends: false,
                         });
                     }
                     if read.halo > 0 || read.unlimited {

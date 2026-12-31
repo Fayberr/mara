@@ -55,7 +55,13 @@ pub enum Clip {
     Path(Arc<Path>, FillRule),
 }
 
-/// The CSS separable and non-separable blend modes.
+/// How a layer goes on what is below it: the CSS blend modes, and ways to add, cut and
+/// swap that work with alpha instead of colors.
+///
+/// Those from [`In`](Self::In) to [`Keep`](Self::Keep) compare what the layer covers with
+/// what the group around it covers so far. They are meant for a group of its own
+/// ([`Layer::isolated`]): directly on an opaque window everything counts as covered, and
+/// cutting leaves a hole in the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendMode {
     #[default]
@@ -75,6 +81,43 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    /// Adds both, as two lights do.
+    PlusLighter,
+    /// The layer, only where something was below. The rest of the group is cleared.
+    In,
+    /// The layer, only where nothing was below. The rest of the group is cleared.
+    Out,
+    /// The layer over what is below, but only where that is.
+    Atop,
+    /// Both, but nothing where they overlap.
+    Xor,
+    /// Takes the layer out of what is below, as an eraser does.
+    Erase,
+    /// Keeps what is below only as far as the layer covers it, as a mask does.
+    Keep,
+}
+
+impl BlendMode {
+    /// For the modes that go by coverage: how much shows of the layer and of what is below.
+    /// Each is an amount and the share of the other one's alpha that is added to it.
+    pub fn shares(self) -> Option<[[i32; 2]; 2]> {
+        Some(match self {
+            Self::PlusLighter => [[1, 0], [1, 0]],
+            Self::In => [[0, 1], [0, 0]],
+            Self::Out => [[1, -1], [0, 0]],
+            Self::Atop => [[0, 1], [1, -1]],
+            Self::Xor => [[1, -1], [1, -1]],
+            Self::Erase => [[0, 0], [1, -1]],
+            Self::Keep => [[0, 0], [0, 1]],
+            _ => return None,
+        })
+    }
+
+    /// Whether what is below also changes where the layer is empty. It does so within the
+    /// bounds of the layer.
+    pub fn clears_outside(self) -> bool {
+        matches!(self, Self::In | Self::Out | Self::Keep)
+    }
 }
 
 /// Effects evaluated in order on a layer or backdrop.

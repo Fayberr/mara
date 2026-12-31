@@ -4,7 +4,7 @@ use crate::brush::{Paint, brush_coverage};
 use crate::draw::RUN;
 use crate::filter::{filter_halo, filters};
 use crate::path::{AlphaMask, MaskIdentity, path_mask};
-use crate::pixel::{byte, composite, scale};
+use crate::pixel::{byte, composite, cover_composite, scale};
 use crate::project::Projection;
 use crate::round_cache::Edges;
 use crate::shape::{Geometry, Round};
@@ -17,12 +17,15 @@ use std::sync::Arc;
 pub(crate) struct ReadRegion {
     pub halo: i32,
     pub unlimited: bool,
+    /// A layer in it mixes with the same pixels of what it is drawn on.
+    pub blends: bool,
 }
 
 impl ReadRegion {
     pub fn add(&mut self, other: Self) {
         self.halo = self.halo.saturating_add(other.halo);
         self.unlimited |= other.unlimited;
+        self.blends |= other.blends;
     }
 
     pub fn apply(self, dirty: IntRect, limit: IntRect) -> IntRect {
@@ -445,7 +448,7 @@ impl CpuRenderer {
         frame: &mut Frame<'_>,
     ) {
         let layer_bounds = bounds(layer.bounds);
-        if layer_bounds.is_empty() || byte(layer.opacity) == 0 {
+        if layer_bounds.is_empty() || (byte(layer.opacity) == 0 && !layer.blend.clears_outside()) {
             return;
         }
         if ops.is_empty()
@@ -629,6 +632,43 @@ impl CpuRenderer {
             }
         }
         let src = src.view();
+        if let Some(shares) = layer.blend.shares() {
+            // What cuts the layer itself takes from it. The clips around it do not: outside
+            // of them what is below stays.
+            let own = ClipContext {
+                rect: visible,
+                node: Some(&node),
+            };
+            for y in visible.y..visible.bottom() {
+                let row = dst.row_mut(visible.x, y, visible.width);
+                for (x, dst) in (visible.x..).zip(row) {
+                    let (color, cover) = if let Some(p) = &projection {
+                        p.sample(point(x, y))
+                            .map_or((0, 0.0), |(at, cover)| (src.sample(at, true), cover))
+                    } else {
+                        let color = src.get(x, y);
+                        let cover = match source_shape {
+                            _ if color == 0 => 0.0,
+                            None => own.cover(x, y),
+                            Some(shape) => {
+                                let area = shape.coverage(point(x, y), Affine::IDENTITY);
+                                let cut = own.intersect_cover(x, y, area, Some(shape));
+                                if area > 0.0 { cut / area } else { 0.0 }
+                            }
+                        };
+                        (color, cover * sample_mask(x, y))
+                    };
+                    if color == 0 && *dst == 0 {
+                        continue;
+                    }
+                    let color = scale(color, byte(layer.opacity * cover));
+                    let outer = byte(pass.clip.cover(x, y));
+                    *dst = cover_composite(color, *dst, shares, outer);
+                }
+            }
+            self.pool.give(pixels);
+            return;
+        }
         if projection.is_none()
             && pass.clip.node.is_none()
             && matches!(node.coverage, Coverage::Full)

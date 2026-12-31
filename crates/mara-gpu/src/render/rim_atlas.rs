@@ -269,7 +269,9 @@ impl<D: Device> Renderer<D> {
                         if !rect.is_empty() {
                             let edges =
                                 (Rect::from(layer_bounds) != layer.bounds).then_some(layer.bounds);
-                            let cells = if self.groupable(layer, inner, start) {
+                            // What mixes with the pixels below cannot be drawn ahead.
+                            let blends = self.plans[start - 1].descendants.blends;
+                            let cells = if self.groupable(layer, inner, start) && !blends {
                                 self.rim_cells(layer, inner, start, rect, edges)?
                             } else {
                                 None
