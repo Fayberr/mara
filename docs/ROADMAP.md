@@ -78,6 +78,8 @@ The plain list of 500 rows needs 0.9 MB less private memory than in the second r
 
 A fourth round added a tree, a menu bar, sections, a date field and a color picker, and made the first build of an app cheaper: a clean debug build of the counter app takes 1140 instead of 1717 billion instructions ([BUILD_COST.md](BUILD_COST.md)). Debug builds of apps scroll with 1.3 percent more work for it, release builds are the same. The other toolkits have not been measured with the same setting, so this does not change the comparison above. Memory and the processor's work in the test programs stayed the same or went down a little against the third round.
 
+A fifth round made the parts of the older controls replaceable, added sticky elements and a [showcase app](../crates/mara/examples/showcase/README.md) with nine pages. At rest and with constant changes the test programs need as many instructions as in the fourth round; scrolling and GIFs were not measured again.
+
 ## Built so far
 CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a basic widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
 

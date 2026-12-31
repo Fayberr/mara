@@ -6,7 +6,9 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
 - **Text:** styled text, wrapping, color glyphs, input methods, selection across elements, undo, and spelling marks (the app provides the checker).
 - **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
-- **Controls:** buttons, text fields, sliders, tabs, menus, dialogs and more; a table (100,000 rows, sorting, moving and resizing columns, columns that stay in place), split areas, a tree (100,000 nodes, children loaded when opened, dragging), a menu bar with shortcuts, sections that open and close, a number field, a date field with calendar, and a color picker. In the newer ones and in `select`, an app can replace every part's look and keep how it works.
+- **Controls:** buttons, text fields, sliders, tabs, menus, dialogs and more; a table (100,000 rows, sorting, moving and resizing columns, columns that stay in place), split areas, a tree (100,000 nodes, children loaded when opened, dragging), a menu bar with shortcuts, sections that open and close, a number field, a date field with calendar, and a color picker. An app can replace the look of their parts and keep how they work ("Your own look" in the [guide](GUIDE.md)).
+- **Sticky elements:** held at the edges of the area they scroll in, as `position: sticky` in a browser.
+- **Showcase:** `crates/mara/examples/showcase`, an app with nine pages. It was built for Windows but not tried there by its developers.
 - **Pictures:** PNG, JPEG, WebP, GIF, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Pictures out of view give up their memory beyond a budget. Video frames can be shown; Mara does not decode video.
 - **Windows:** several windows, custom title bar, see-through, always on top, and popups past the window edge (Windows and X11).
 - **Windows that are not normal apps:** let clicks through (all or outside chosen areas), never take the keyboard, stay out of the taskbar, stay behind or on top, reserve a screen edge, open on a chosen monitor. Tested under a virtual X11 display. On Windows a self-checking program confirmed the settings of the first four on a hidden desktop.
@@ -25,7 +27,6 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Missing
 - Everything under "Next steps" in [ROADMAP.md](ROADMAP.md), plus game controllers and locking the mouse.
 - For a comparison with what a web page can show, see [VISUALS.md](VISUALS.md), which has the full list.
-- In the older widgets, such as `combobox`, menus and tabs, how a widget works and how it looks are still one piece.
 
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
@@ -38,6 +39,8 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
 - At a scale such as 1.25, a border width given in percent can leave a 1 px gap beside the content, and a line drawn as a box 1 px wide can come out 2 px thick. Draw lines as borders or with `divider`.
 - A scrolled area cut to a circle is repainted as a whole.
+- On the processor renderer, pages full of large gradients, glass and rounded clips are too slow to scroll smoothly: 24 to 43 ms per frame on the ARM server in the showcase's Music and Visual Lab.
+- `scroll_into_view` can leave a row under a sticky heading, as in Chromium.
 - Alt alone, which reaches the menu bar, was tested with made-up key events, not under a real window manager or on Windows.
 - The roles for tables, trees, dividers and number fields were tested in the accessibility tree, not with a screen reader. Row and column numbers may not reach the system yet.
 - Text at scale 1.25 can show a 1 px seam between selected lines (`paint/fragment.rs`).
