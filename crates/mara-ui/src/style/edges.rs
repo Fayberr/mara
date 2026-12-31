@@ -6,7 +6,7 @@ use super::types::Background;
 use crate::cells::CellLines;
 use crate::paint::Contour;
 use crate::units::Length;
-use mara_types::{Color, Corners, Rect};
+use mara_types::{Color, Corners, Insets, Rect};
 use std::sync::Arc;
 
 /// How a border or an outline is drawn.
@@ -166,6 +166,8 @@ pub(crate) struct Decor {
     pub gap_lines: [Option<GapLine>; 2],
     /// In place of the circular radii.
     pub oval: Option<OvalCorners>,
+    /// How the corners bend, unless all are round.
+    pub bends: Option<[f32; 4]>,
     /// Several backgrounds, or one that does not simply fill the box.
     pub layers: Option<Arc<[BgLayer]>>,
 }
@@ -221,8 +223,60 @@ impl OvalCorners {
             rx: resolved(self.across, rect.width),
             ry: resolved(self.down, rect.height),
             smoothing,
+            bends: [1.0; 4],
+            moved: Insets::ZERO,
         }
         .fitted()
+    }
+}
+
+/// What a corner looks like within its radius, for
+/// [`corner_shape`](crate::Styled::corner_shape).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum CornerShape {
+    #[default]
+    Round,
+    /// Between round and square.
+    Squircle,
+    /// Cut off straight.
+    Cut,
+    /// Round toward the inside.
+    Scoop,
+    /// A rectangle taken out.
+    Notch,
+    /// Any curve between them, as `superellipse()` in CSS: 1 is round, 2 a squircle, 0 a
+    /// straight cut, -1 a scoop, and far below that a notch.
+    Superellipse(f32),
+}
+
+impl CornerShape {
+    pub(crate) fn bend(self) -> f32 {
+        match self {
+            Self::Round => 1.0,
+            Self::Squircle => 2.0,
+            Self::Cut => 0.0,
+            Self::Scoop => -1.0,
+            Self::Notch => f32::NEG_INFINITY,
+            Self::Superellipse(bend) if bend.is_nan() => 1.0,
+            Self::Superellipse(bend) => bend,
+        }
+    }
+}
+
+/// The shapes of all four corners: one for all, or top left, top right, bottom right, bottom
+/// left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerShapes(pub(crate) [f32; 4]);
+
+impl From<CornerShape> for CornerShapes {
+    fn from(all: CornerShape) -> Self {
+        Self([all.bend(); 4])
+    }
+}
+
+impl From<[CornerShape; 4]> for CornerShapes {
+    fn from(each: [CornerShape; 4]) -> Self {
+        Self(each.map(CornerShape::bend))
     }
 }
 

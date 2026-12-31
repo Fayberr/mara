@@ -86,7 +86,7 @@ Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scro
 Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one
 Snapping: scroll_snap(Snap::{Always,Near}) on the scroller, snap_to(SnapAlign::{Start,Center,End}) on the items (in a virtual_list: on the element each row returns)
 Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
-Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
+Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing corner_shape(CornerShape::{Round,Squircle,Cut,Scoop,Notch,Superellipse(k)} | [tl, tr, br, bl]: within the radius) border(w,Color) border_{top,right,bottom,left}(w,Color)
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle::{Solid,Dashed,Dotted,Double,Groove,Ridge,Inset,Outset}) border_fill(Background: over all four sides as one) border_dash_offset(n: clockwise by n dashes, a loop 0..1 is seamless) shadow(Shadows)
   BgLayer::new(paint) .size(w,h: px|pct|sum|auto()) .cover() .contain() .natural() .place(x,y: pct of the room beside it) .repeat(Repeat::{Once,Tile,Space,Round}) .repeat_xy(..) .area(BoxArea::{Border,Padding,Content}) .sharp() .blend(BlendMode: with the layers after it) .by_brightness() (masks)
   outline_with((w, Color) | Outline::new(w, paint) .offset(px) .style(BorderStyle) .dash_offset(n)): outside the box, takes no room, over its content

@@ -7,7 +7,7 @@
 use super::ClipShape;
 use super::backgrounds::Backgrounds;
 use super::computed::Computed;
-use super::edges::{BorderStyle, GapLine, Outline, OvalCorners, SideRadius};
+use super::edges::{BorderStyle, CornerShapes, GapLine, Outline, OvalCorners, SideRadius};
 use super::frame::Frame;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
@@ -737,6 +737,20 @@ style_table! {
     /// let ellipse = row().width(120.0).height(60.0).ellipse();
     /// ```
     RadiusXy: into radius_xy / radius_xy_rx OvalCorners => |s, v| s.paint.set_decor(|d| d.oval = Some(v));
+    /// What the corners look like within their radius: cut off, scooped out, notched, or any
+    /// curve between, one for all or `[top left, top right, bottom right, bottom left]`.
+    /// Background, border, outline, shadow, clipping and clicks follow, and so does
+    /// [`glass`](Self::glass) or a blur behind the box, which bends light as if the corners were
+    /// round. Without a radius there is nothing to see of it. It does not glide.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let ticket = row().radius(10.0).corner_shape(CornerShape::Scoop);
+    /// let tag = row()
+    ///     .radius(Corners::new(0.0, 14.0, 14.0, 0.0))
+    ///     .corner_shape(CornerShape::Cut);
+    /// ```
+    CornerShape: into corner_shape / corner_shape_rx CornerShapes => |s, v| s.paint.set_decor(|d| d.bends = (v.0 != [1.0; 4]).then_some(v.0));
     /// Corner smoothing: 0 is a circular arc, 1 a squircle.
     Smoothing: val smoothing / smoothing_rx f32 => |s, v| s.paint.smoothing = v;
     /// A border on all sides.

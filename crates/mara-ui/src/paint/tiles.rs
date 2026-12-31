@@ -429,7 +429,8 @@ pub(super) fn clipped(
         .into_iter()
         .enumerate()
         .all(|(i, (x, y))| {
-            area.rx[i] <= 0.0 || from_left[x] >= area.rx[i] || from_top[y] >= area.ry[i]
+            let (across, down) = area.corner(i);
+            area.rx[i] <= 0.0 || from_left[x] >= across || from_top[y] >= down
         });
     if inside && clear {
         return draw(ops);

@@ -411,14 +411,32 @@ impl PaintStyle {
 
     /// The outline of the box, given in pixels `scale` times as fine as logical ones.
     pub fn contour(&self, rect: Rect, scale: f32) -> Contour {
-        match self.oval() {
+        self.odd_contour(rect, scale).unwrap_or_else(|| {
+            let radii = crate::paint::scale_corners(self.radius, scale);
+            Contour::round(rect, radii, self.smoothing)
+        })
+    }
+
+    /// The same if the corners are others than the renderers know.
+    pub fn odd_contour(&self, rect: Rect, scale: f32) -> Option<Contour> {
+        let decor = self.decor()?;
+        let bends = decor
+            .bends
+            .filter(|_| decor.oval.is_some() || self.radius != Corners::ZERO);
+        let contour = match &decor.oval {
             Some(oval) => oval.contour(rect, self.smoothing, scale),
-            None => Contour::round(
-                rect,
-                crate::paint::scale_corners(self.radius, scale),
-                self.smoothing,
-            ),
-        }
+            None => {
+                bends?;
+                let radii = crate::paint::scale_corners(self.radius, scale);
+                Contour::round(rect, radii, self.smoothing)
+            }
+        };
+        Some(bends.map_or(contour, |bends| contour.bent(bends)))
+    }
+
+    /// Whether a corner has another shape than round, so that it cannot be told with radii.
+    pub fn is_bent(&self) -> bool {
+        self.decor().is_some_and(|decor| decor.bends.is_some())
     }
 
     pub fn border_fill(&self) -> Option<&Background> {

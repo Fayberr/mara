@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 /// Grown by a shadow's spread, with small corners kept from growing round, as in CSS.
 fn spread(contour: Contour, by: f32) -> Contour {
+    if contour.bends != [1.0; 4] {
+        return contour.outset(by);
+    }
     let grow = |r: f32| match by > 0.0 && r < by {
         true => r + by * (1.0 - (1.0 - r / by).powi(3)),
         false => (r + by).max(0.0),

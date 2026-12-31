@@ -77,7 +77,16 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
             scale_corners(style.radius, s),
             style.smoothing,
         ));
-        if let Some(oval) = style.oval() {
+        if style.is_bent() {
+            // What is round stays so here; the rest is cut off afterwards.
+            let contour = style.contour(area, s);
+            let round = |r: [f32; 4]| {
+                let kept = |i: usize| if contour.bends[i] >= 1.0 { r[i] } else { 0.0 };
+                corners(std::array::from_fn(kept))
+            };
+            backdrop.shape.radii = round(contour.rx);
+            backdrop.radii_down = Some(round(contour.ry));
+        } else if let Some(oval) = style.oval() {
             let oval = oval.contour(area, style.smoothing, s);
             backdrop.shape.radii = corners(oval.rx);
             backdrop.radii_down = Some(corners(oval.ry));
@@ -130,18 +139,21 @@ pub(crate) struct PaddingClip {
     /// How far oval corners reach down. The same as `radii` for circular ones.
     pub down: Corners,
     pub smoothing: f32,
+    /// In place of all the others, for corners that radii do not describe.
+    pub bent: Option<Contour>,
 }
 
 impl PaddingClip {
     /// The padding box of a node, following its rounded corners.
     pub fn padding_box(rect: Rect, border: Insets, style: &PaintStyle) -> Self {
-        if let Some(oval) = style.oval() {
-            let inner = oval.contour(rect, style.smoothing, 1.0).inset(border);
+        if let Some(oval) = style.odd_contour(rect, 1.0) {
+            let inner = oval.inset(border);
             return Self {
                 rect: inner.rect,
                 radii: corners(inner.rx),
                 down: corners(inner.ry),
                 smoothing: style.smoothing,
+                bent: style.is_bent().then_some(inner),
             };
         }
         let radii = Shape::new(rect, style.radius, style.smoothing).normalized_radii();
@@ -151,11 +163,15 @@ impl PaddingClip {
             radii,
             down: radii,
             smoothing: style.smoothing,
+            bent: None,
         }
     }
 
     /// The outline at `rect`, with radii `x` and `y` times as large.
     fn contour(&self, rect: Rect, x: f32, y: f32) -> Contour {
+        if let Some(bent) = self.bent {
+            return bent.scaled(rect, x, y);
+        }
         let list = |c: Corners, by: f32| {
             [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(|r| r * by)
         };
@@ -164,13 +180,20 @@ impl PaddingClip {
             rx: list(self.radii, x),
             ry: list(self.down, y),
             smoothing: self.smoothing,
+            bends: [1.0; 4],
+            moved: Insets::ZERO,
         }
         .fitted()
     }
 
+    /// Whether a shape of the scene can be it.
+    fn is_round(&self) -> bool {
+        self.radii == self.down && self.bent.is_none()
+    }
+
     /// What pointers are cut to.
     pub fn hit(&self) -> HitClipGeom {
-        if self.radii == self.down {
+        if self.is_round() {
             return HitClipGeom::Shape(Shape::new(self.rect, self.radii, self.smoothing));
         }
         let path = self.contour(self.rect, 1.0, 1.0).path();
@@ -199,7 +222,7 @@ impl PaddingClip {
         let m = physical_affine(affine, s, snap);
         let mut layer = Layer::new(m.transform_rect(snapped));
         let [a, b, c, d, _, _] = m.0;
-        let round = self.radii == self.down;
+        let round = self.is_round();
         if b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0 {
             // A plain rectangle needs only the bounds.
             if self.radii != Corners::ZERO && round {

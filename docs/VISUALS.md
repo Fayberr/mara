@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 263, missing 35, not tested 8, together 306.**
+**Works 264, missing 34, not tested 8, together 306.**
 
 ## Text
 
@@ -124,7 +124,7 @@ Cases: `crates/mara-visuals/src/cases/boxes.rs`, `ovals.rs` and `backgrounds.rs`
 | Oval corners (different radius across and down) | works | `boxes-oval`, `boxes-oval-125`, `crates/mara-ui/tests/ovals.rs::a_radius_and_oval_corners_replace_each_other_and_move_between`; pixels or percent |
 | Pill, circle, ellipse | works | `boxes-pill-circle`, `boxes-ellipse-path`, `boxes-oval`, `boxes-oval-glass`, `crates/mara-ui/tests/ovals.rs::clicks_and_hover_follow_the_ellipse_also_for_what_it_cuts`; clipping, shadows, borders and glass follow the ellipse too |
 | Squircle corners | works | `boxes-squircle` |
-| Cut, scooped and notched corners (`corner-shape`) | missing | no call |
+| Cut, scooped and notched corners (`corner-shape`) | works | `boxes-corner-shapes`, `boxes-corner-shapes-125`, `crates/mara-ui/tests/ovals.rs::clicks_and_children_stay_inside_corners_of_every_shape`; also per corner and any curve between; does not glide to another shape; glass bends light as with round corners, and a blur behind such a box that also fades or has a filter keeps square corners |
 | Picture as background, filling the box | works | `boxes-picture-background` |
 | Background picture with own size and place | works | `backgrounds-layers`, `backgrounds-layers-125`; pixels, percent, sums, cover, contain or its own size |
 | Repeating background pattern | works | `backgrounds-layers`, `backgrounds-repeats`, `backgrounds-repeats-125`; pictures and gradients, across and down on their own; at 1.25 thin lines all get the same weight, the browser draws them one and two pixels wide in turn |

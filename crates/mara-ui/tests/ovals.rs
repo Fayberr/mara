@@ -148,3 +148,43 @@ fn a_radius_and_oval_corners_replace_each_other_and_move_between() {
     });
     assert_eq!(shapes.collect::<Vec<_>>(), [Corners::from(5.0)]);
 }
+
+#[test]
+fn clicks_and_children_stay_inside_corners_of_every_shape() {
+    use CornerShape::*;
+    // Points in the top left corner, which reaches 20 pixels: on the diagonal, how far in.
+    for (shape, first) in [
+        (Squircle, 3.2),
+        (Round, 5.9),
+        (Cut, 10.0),
+        (Scoop, 14.1),
+        (Notch, 20.0),
+        (Superellipse(0.5), 7.75),
+    ] {
+        let clicks = Rc::new(Cell::new(0));
+        let count = clicks.clone();
+        let mut ui = Harness::new(move |_| {
+            stack().full().bg(Color::WHITE).child(
+                at(20.0, 20.0, 120.0, 60.0)
+                    .radius(20.0)
+                    .corner_shape(shape)
+                    .overflow(Overflow::Hidden)
+                    .on_click(move || count.set(count.get() + 1))
+                    .child(row().size(120.0).shrink(0.0).bg(Color::BLACK)),
+            )
+        });
+        for (by, expected) in [(-0.4, 0), (0.4, 1)] {
+            ui.advance(1000);
+            ui.click_at(20.0 + first + by, 20.0 + first + by);
+            assert_eq!(clicks.get(), expected, "{shape:?} {by}");
+        }
+        let pixels = ui.render();
+        let dark = (20..60)
+            .find(|&at| pixels.at(at, at)[0] < 128)
+            .expect("child");
+        assert!(
+            (dark as f32 - 20.0 - first).abs() <= 1.0,
+            "{shape:?} {dark}"
+        );
+    }
+}

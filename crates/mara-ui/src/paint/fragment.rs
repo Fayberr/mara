@@ -224,9 +224,7 @@ pub(crate) fn build(
         radii.bottom_right,
         radii.bottom_left,
     ];
-    let oval = style
-        .oval()
-        .map(|oval| oval.contour(rect, style.smoothing, s));
+    let oval = style.odd_contour(rect, s);
     let mut ops = Vec::new();
     let colors: [Color; 4] =
         std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color));
@@ -389,6 +387,8 @@ pub(crate) fn build(
                 rx: corners,
                 ry: corners,
                 smoothing: style.smoothing,
+                bends: [1.0; 4],
+                moved: Insets::ZERO,
             }),
             widths: border,
             brushes: match border_fill {

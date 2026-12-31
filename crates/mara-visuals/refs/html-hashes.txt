@@ -43,6 +43,8 @@ borders-per-side 1db763bb0f3611e1
 borders-see-through 1e41e1e00cec17e9
 borders-single-sides 8a99c1a974f15dda
 box-shadow a762b9aacc8c3d9f
+boxes-corner-shapes 3de5096af32bc91d
+boxes-corner-shapes-125 b8e55717c7e02634
 boxes-corners e361ed7934f1fed7
 boxes-crossfade 640067b5f6cdeefb
 boxes-ellipse-path 4423e1c28b5d3177

@@ -585,7 +585,8 @@ impl Walker<'_> {
         // A stacking context of its own, as in CSS.
         let sticks = self.view.is_some() && style.sticky().is_some();
         let radius = style.radius;
-        let oval = style.oval().copied();
+        let oval = style.odd_contour(rect, 1.0);
+        let bent = style.is_bent();
         let smoothing = style.smoothing;
         let visible = node.inherited.visible;
         let hittable = visible && node.inherited.pointer_events;
@@ -697,7 +698,7 @@ impl Walker<'_> {
             _ => bounds.outset(reach),
         });
 
-        let layer = (layered || has_own_clip).then(|| {
+        let mut layer = (layered || has_own_clip).then(|| {
             let area = if place.affine == Affine::IDENTITY {
                 geom::snap_rect(unscrolled, s).translate(Point::new(-place.shift.x, -place.shift.y))
             } else {
@@ -728,6 +729,8 @@ impl Walker<'_> {
             let mut clip = PaddingClip::padding_box(rect, frame, &node.computed.paint);
             if kept {
                 clip.radii = Corners::ZERO;
+                clip.down = Corners::ZERO;
+                clip.bent = None;
             }
             clip
         });
@@ -735,6 +738,31 @@ impl Walker<'_> {
         let corners = (clip_children && kept)
             .then(|| PaddingClip::padding_box(rect, border, &node.computed.paint))
             .filter(|clip| clip.radii != Corners::ZERO);
+        // Renderers know a backdrop only with round corners. Another outline has to cut it, but
+        // not what else is on the layer, so it gets one of its own below. With an effect on both
+        // of them it stays on the layer, with those corners square.
+        if bent
+            && visible
+            && on_screen
+            && projection.is_none()
+            && let Some(layer) = &mut layer
+            && layer.opacity >= 1.0
+            && layer.blend == mara_scene::BlendMode::Normal
+            && layer.filters.is_empty()
+            && layer.mask.is_none()
+            && !masked
+            && !has_own_clip
+            && layer.backdrop.is_some()
+        {
+            let backdrop = layer.backdrop.take();
+            let box_clip = PaddingClip::padding_box(rect, Insets::ZERO, &node.computed.paint);
+            let outer = (unscrolled, place.shift);
+            let mut below = box_clip.layer(place.affine, Insets::ZERO, outer, s, !place.moving);
+            below.backdrop = backdrop;
+            let area = place.affine.transform_rect(rect);
+            self.ops.extend([Op::PushLayer(below), Op::PopLayer]);
+            self.add(area);
+        }
         let layer_start = layer.map(|layer| self.open(layer));
         let videos_start = self.videos.len();
         let saved_clip = place.clip;
@@ -927,7 +955,7 @@ impl Walker<'_> {
             if let Some(oval) = &oval {
                 // Items are kept for every box, so an oval one is cut to its shape instead
                 // of having a larger one.
-                let path = oval.contour(rect, smoothing, 1.0).path();
+                let path = oval.path();
                 self.display.clips.push(HitClip {
                     geom: HitClipGeom::Path(Arc::new(path), FillRule::NonZero),
                     inverse,
