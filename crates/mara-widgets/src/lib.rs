@@ -77,5 +77,5 @@ pub use theme::{
 };
 pub use toast::{Toast, ToastId, ToastState, Toaster, Toasts, toast, toast_layer, toaster};
 pub use toggle::{Checkbox, RadioGroup, Switch, ToggleState, checkbox, radio_group, switch};
-pub use tooltip::{tooltip, tooltip_with_keys};
+pub use tooltip::{TooltipState, tooltip, tooltip_view, tooltip_view_with_keys, tooltip_with_keys};
 pub use tree::{DropPlace, Tree, TreeData, TreeRow, tree, tree_data};

@@ -5,7 +5,7 @@ use crate::surface::floating;
 use crate::theme::use_theme;
 use mara_reactive::Scope;
 use mara_types::{Color, SharedStr};
-use mara_ui::{Ease, Element, Interactive, Prop, Styled, Transition, row, text};
+use mara_ui::{Ease, Element, Interactive, IntoElement, Prop, Styled, Transition, row, text};
 
 fn tip(label: SharedStr, keys: Option<SharedStr>) -> Element {
     let theme = use_theme();
@@ -65,4 +65,66 @@ pub fn tooltip_with_keys(
 ) -> impl Fn(Scope) -> Element + 'static {
     let (label, keys) = (label.into(), keys.into());
     move |_| tip(label.clone(), Some(keys.clone()))
+}
+
+/// What a tooltip says, for a view of the app's own.
+#[derive(Clone, Debug)]
+pub struct TooltipState {
+    label: SharedStr,
+    keys: Option<SharedStr>,
+}
+
+impl TooltipState {
+    pub fn label(&self) -> SharedStr {
+        self.label.clone()
+    }
+
+    /// The keyboard shortcut, if one was given.
+    pub fn keys(&self) -> Option<SharedStr> {
+        self.keys.clone()
+    }
+}
+
+fn own<E: IntoElement>(
+    state: TooltipState,
+    view: impl Fn(TooltipState) -> E + 'static,
+) -> impl Fn(Scope) -> Element + 'static {
+    // `mara-ui` decides when and where; the element is all the app's.
+    move |_| view(state.clone()).into_element()
+}
+
+/// A tooltip that looks as `view` says. It is outside the themed part of the
+/// window, so set its text color and font; how it appears is its `enter` and
+/// `transition`.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_widgets::{icon_button, icons, tooltip_view};
+/// let tip = tooltip_view("Delete", |tip| {
+///     row().padding(6.0).bg(Color::BLACK).color(Color::WHITE).child(text(tip.label()))
+/// });
+/// let delete = icon_button(icons::TRASH, "Delete").tooltip(tip);
+/// ```
+pub fn tooltip_view<E: IntoElement>(
+    label: impl Into<SharedStr>,
+    view: impl Fn(TooltipState) -> E + 'static,
+) -> impl Fn(Scope) -> Element + 'static {
+    let state = TooltipState {
+        label: label.into(),
+        keys: None,
+    };
+    own(state, view)
+}
+
+/// [`tooltip_view`] for a tooltip that also names the keyboard shortcut.
+pub fn tooltip_view_with_keys<E: IntoElement>(
+    label: impl Into<SharedStr>,
+    keys: impl Into<SharedStr>,
+    view: impl Fn(TooltipState) -> E + 'static,
+) -> impl Fn(Scope) -> Element + 'static {
+    let state = TooltipState {
+        label: label.into(),
+        keys: Some(keys.into()),
+    };
+    own(state, view)
 }

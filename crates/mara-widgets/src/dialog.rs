@@ -2,6 +2,7 @@
 //! back afterwards and closes them on Escape.
 
 use crate::button::button;
+use crate::part::{Part, part};
 use crate::style::token;
 use crate::surface::surface;
 use crate::theme::use_theme;
@@ -27,6 +28,8 @@ pub struct Dialog {
     width: f32,
     dismissable: bool,
     role: Role,
+    popup: Option<Part<Element>>,
+    scrim: Option<Color>,
 }
 
 impl std::fmt::Debug for Dialog {
@@ -62,6 +65,8 @@ pub fn dialog(open: Signal<bool>, title: impl Into<SharedStr>) -> Dialog {
         width: 420.0,
         dismissable: true,
         role: Role::Dialog,
+        popup: None,
+        scrim: None,
     }
 }
 
@@ -90,6 +95,41 @@ impl Dialog {
         self
     }
 
+    /// Replaces the panel. The view gets the element holding title,
+    /// description, body and buttons and must place it inside what it returns.
+    /// The dialog gives that its role, name and width, and lets it scroll. It
+    /// is outside the themed part of the window, so set its text color and
+    /// font.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::{Color, Styled, column};
+    /// use mara_widgets::dialog;
+    /// let cx = Scope::new_root();
+    /// # mara_reactive::with_owner(cx, || {
+    /// let open = cx.signal(false);
+    /// let about = dialog(open, "About")
+    ///     .popup_view(|content| {
+    ///         column()
+    ///             .padding(24.0)
+    ///             .bg(Color::BLACK)
+    ///             .color(Color::WHITE)
+    ///             .child(content)
+    ///     })
+    ///     .scrim(Color::TRANSPARENT);
+    /// # });
+    /// ```
+    pub fn popup_view<E: IntoElement>(mut self, view: impl Fn(Element) -> E + 'static) -> Self {
+        self.popup = Some(part(view));
+        self
+    }
+
+    /// The color laid over the window behind the dialog.
+    pub fn scrim(mut self, color: Color) -> Self {
+        self.scrim = Some(color);
+        self
+    }
+
     /// Whether a press on the dimmed area closes it. Escape always does.
     pub fn dismissable(mut self, dismissable: bool) -> Self {
         self.dismissable = dismissable;
@@ -108,14 +148,18 @@ impl IntoElement for Dialog {
             width,
             dismissable,
             role,
+            popup,
+            scrim,
         } = self;
         let theme = use_theme();
-        let scrim = theme.with_untracked(|t| {
-            if t.dark {
-                Color::rgba8(0, 0, 0, 150)
-            } else {
-                Color::rgba8(20, 21, 28, 92)
-            }
+        let scrim = scrim.unwrap_or_else(|| {
+            theme.with_untracked(|t| {
+                if t.dark {
+                    Color::rgba8(0, 0, 0, 150)
+                } else {
+                    Color::rgba8(20, 21, 28, 92)
+                }
+            })
         });
         let options = Overlay::dialog()
             .scrim(scrim)
@@ -126,30 +170,28 @@ impl IntoElement for Dialog {
                 .role(Role::Heading)
                 .font_weight(weight::SEMIBOLD)
                 .font_size_rx(token(theme, |t| t.text.title));
-            let mut panel = surface(column(), theme)
-                .width(width)
-                .max_width(pct(92.0))
-                .max_height(pct(92.0))
-                .overflow_y(Overflow::Scroll)
-                .padding(20.0)
-                .gap(14.0)
-                .radius_rx(token(theme, |t| t.radius.xl))
-                .role(role)
-                .aria_label(title.clone())
-                .enter(|s| s.opacity(0.0).scale(0.97).translate(0.0, 4.0))
-                .transition(mara_ui::Transition::new(
-                    [Prop::Opacity, Prop::Transform],
-                    theme.with_untracked(|t| t.motion.normal),
-                    mara_ui::Ease::OUT,
-                ));
+            let mut panel = match &popup {
+                // The app's panel gets the content as one element.
+                Some(_) => column().gap(14.0),
+                None => surface(column(), theme)
+                    .padding(20.0)
+                    .gap(14.0)
+                    .radius_rx(token(theme, |t| t.radius.xl))
+                    .enter(|s| s.opacity(0.0).scale(0.97).translate(0.0, 4.0))
+                    .transition(mara_ui::Transition::new(
+                        [Prop::Opacity, Prop::Transform],
+                        theme.with_untracked(|t| t.motion.normal),
+                        mara_ui::Ease::OUT,
+                    )),
+            };
             let mut words = column().gap(6.0).child(heading);
             if let Some(description) = description.clone() {
-                panel = panel.aria_value(description.clone());
-                words = words.child(
-                    text(description)
-                        .line_height(1.45)
-                        .color_rx(token(theme, |t| t.colors.text_secondary)),
-                );
+                let mut line = text(description).line_height(1.45);
+                // In a panel of the app's own it takes that panel's color.
+                if popup.is_none() {
+                    line = line.color_rx(token(theme, |t| t.colors.text_secondary));
+                }
+                words = words.child(line);
             }
             panel = panel.child(words);
             if let Some(body) = &body {
@@ -164,7 +206,20 @@ impl IntoElement for Dialog {
                         .child(actions(cx)),
                 );
             }
+            let mut panel = match &popup {
+                Some(view) => view(panel),
+                None => panel,
+            };
+            if let Some(description) = description.clone() {
+                panel = panel.aria_value(description);
+            }
             panel
+                .width(width)
+                .max_width(pct(92.0))
+                .max_height(pct(92.0))
+                .overflow_y(Overflow::Scroll)
+                .role(role)
+                .aria_label(title.clone())
         })
     }
 }
@@ -231,6 +286,18 @@ impl Confirm {
 
     pub fn cancel_label(mut self, label: impl Into<SharedStr>) -> Self {
         self.cancel = label.into();
+        self
+    }
+
+    /// Replaces the panel, as [`Dialog::popup_view`] does.
+    pub fn popup_view<E: IntoElement>(mut self, view: impl Fn(Element) -> E + 'static) -> Self {
+        self.dialog = self.dialog.popup_view(view);
+        self
+    }
+
+    /// The color laid over the window behind the question.
+    pub fn scrim(mut self, color: Color) -> Self {
+        self.dialog = self.dialog.scrim(color);
         self
     }
 

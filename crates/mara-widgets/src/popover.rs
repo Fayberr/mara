@@ -1,5 +1,6 @@
 //! A panel of anything beside the element it is declared in.
 
+use crate::part::{Part, part};
 use crate::surface::surface;
 use crate::theme::use_theme;
 use mara_reactive::{Scope, Signal};
@@ -17,6 +18,7 @@ pub struct Popover {
     options: Overlay,
     name: Option<SharedStr>,
     panel: Option<Restyle>,
+    popup: Option<Part<Element>>,
 }
 
 impl std::fmt::Debug for Popover {
@@ -55,6 +57,7 @@ pub fn popover<E: IntoElement + 'static>(
             .gap(6.0),
         name: None,
         panel: None,
+        popup: None,
     }
 }
 
@@ -76,6 +79,15 @@ impl Popover {
         self
     }
 
+    /// Replaces the panel. The view gets the element holding the content and
+    /// must place it inside what it returns; the popover gives that its role
+    /// and name. It is outside the themed part of the window, so set its text
+    /// color and font. [`panel`](Self::panel) restyles only the themed one.
+    pub fn popup_view<E: IntoElement>(mut self, view: impl Fn(Element) -> E + 'static) -> Self {
+        self.popup = Some(part(view));
+        self
+    }
+
     /// Restyles the panel, such as its padding or width.
     pub fn panel(mut self, style: impl Fn(Element) -> Element + 'static) -> Self {
         self.panel = Some(Rc::new(style));
@@ -91,8 +103,17 @@ impl IntoElement for Popover {
             options,
             name,
             panel,
+            popup,
         } = self;
         overlay(open, options, move |cx| {
+            if let Some(popup) = &popup {
+                let content = column().gap(8.0).child(view(cx));
+                let mut base = popup(content).role(Role::Dialog);
+                if let Some(name) = name.clone() {
+                    base = base.aria_label(name);
+                }
+                return base;
+            }
             let theme = use_theme();
             let mut base = surface(column(), theme)
                 .padding(12.0)
