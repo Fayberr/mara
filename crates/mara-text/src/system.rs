@@ -553,7 +553,7 @@ impl TextSystem {
             layout: a.layout,
             text: a.input.text.clone(),
             input: (!a.input.spans.is_empty() || !a.input.boxes.is_empty())
-                .then(|| a.input.clone()),
+                .then(|| Box::new(a.input.clone())),
             style: a.style.clone(),
             boxes_map: a.boxes,
             cuts: a.cuts,

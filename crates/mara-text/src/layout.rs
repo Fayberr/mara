@@ -31,7 +31,8 @@ pub(crate) enum Repr {
 pub(crate) struct LayoutData {
     pub layout: ParleyLayout,
     pub text: SharedStr,
-    pub input: Option<RichText>,
+    /// The text with its spans and boxes, if it has any.
+    pub input: Option<Box<RichText>>,
     pub style: TextStyle,
     pub boxes_map: BoxMap,
     pub cuts: Cuts,

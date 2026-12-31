@@ -81,7 +81,7 @@ impl TextSystem {
                 .input
                 .as_ref()
                 .map_or(text.spans.is_empty() && text.boxes.is_empty(), |input| {
-                    input == text
+                    **input == *text
                 })
             && data.holds_at(style, max_width)
         {
