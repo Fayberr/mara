@@ -39,7 +39,14 @@ fn tolerance(case: &Case) -> (u8, f32) {
         "animation-particles" => (3, 0.021),
         // Six corner pixels of a focus ring: the shader multiplies the ring's
         // coverage by the box's, the CPU subtracts the areas.
-        "controls-tabs" => (10, 0.012),
+        "controls-tabs" | "controls-rtl-inputs" => (10, 0.012),
+        "controls-rtl-inputs-dark" => (6, 0.0051),
+        // Four pixels each, at the corners of menus that lie over each other.
+        "controls-rtl-navigation" => (8, 0.0018),
+        "controls-rtl-navigation-dark" => (6, 0.0012),
+        // Four and two pixels at the corners between two unequal borders.
+        "rtl-sides" => (3, 0.011),
+        "rtl-sides-125" => (3, 0.0034),
         _ => (2, 0.0),
     }
 }
