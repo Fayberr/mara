@@ -179,7 +179,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
     .item(cx, key, row, preview) -> Element | .area(list) -> Element
   menu(trigger) context_menu(area) | menu_item(label).icon(icons::..) | .icon_view(|| element); menus and menu_bar: .row_view(|MenuRow|) .popup_view .separator_view .heading_view .popup_inset | icons::{CHECK,MINUS,PLUS,CLOSE,SEARCH,TRASH,ARROW_RIGHT}
 With export feature: mara::export::element(view, UiConfig { size, scale, clear, .. }), png(&Image), clipboard_image(&Image), WindowHandle::export_picture(Options { scale, clear }, callback) for next content frame, Ui::export_picture(Options) for last painted frame
-Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .fill_path_rule(path, FillRule, fill) .stroke .stroke_fixed(path, Stroke, fill) .stroke_path .line .shadow .image
+Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .fill_path_rule(path, FillRule, fill) .stroke .stroke_fixed(path, Stroke, fill) .stroke_path .line .shadow .image .hard_edges(|p| ..)
   .translate(Point, |p| R) .rotate(degrees, around, |p| R) .scale(f32, |p| R) .transform(Affine, |p| R) .clip_rect(rect, |p| R) .clip_rounded(rect, radius, |p| R) .clip_path(path, FillRule, |p| R)
   .group(opacity | BlendMode | Filter | DrawGroup::new().opacity().blend().isolate().filter().mask(rect, fill), |p| R)
   .image_with(image, rect, DrawImage::new().part(rect).sharp().opacity().radius()) | Pattern::new(image).transform(Affine).sharp()

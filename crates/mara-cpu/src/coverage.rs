@@ -206,6 +206,9 @@ pub fn rasterize(path: &Path, rule: FillRule, transform: Affine, rect: IntRect) 
     }
     let edges = Edges::from_path(path, transform, rect)?;
     let (width, height) = (rect.width as usize, rect.height as usize);
+    if path.hard_edges() {
+        return Some(crate::hard::sample(edges.edges, rule, width, height));
+    }
     if height <= 256
         && let Some(alpha) = convex_coverage(&edges, rule, width, height)
     {

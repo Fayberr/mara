@@ -143,6 +143,7 @@ pub(crate) fn outline(path: &Path, stroke: &Stroke, transform: Affine) -> Option
     if walked {
         group.contour(&points, false, dash.as_ref());
     }
+    group.path.set_hard_edges(path.hard_edges());
     (!group.path.is_empty()).then_some(group.path)
 }
 

@@ -27,15 +27,32 @@ impl PathVerb {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
     verbs: Vec<PathVerb>,
+    hard: bool,
 }
 
 impl Path {
     pub const fn new() -> Self {
-        Self { verbs: Vec::new() }
+        Self {
+            verbs: Vec::new(),
+            hard: false,
+        }
     }
 
     pub fn verbs(&self) -> &[PathVerb] {
         &self.verbs
+    }
+
+    /// Whether the path is drawn without smoothing. See [`set_hard_edges`](Self::set_hard_edges).
+    pub fn hard_edges(&self) -> bool {
+        self.hard
+    }
+
+    /// Draws the path without smoothing, as a fill, a stroke and a clip: a pixel belongs to it
+    /// if its center does, and then all of it. For pixel art and technical drawings. Lines
+    /// thinner than a device pixel get gaps.
+    pub fn set_hard_edges(&mut self, hard: bool) -> &mut Self {
+        self.hard = hard;
+        self
     }
 
     pub fn is_empty(&self) -> bool {

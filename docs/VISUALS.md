@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 266, missing 32, not tested 8, together 306.**
+**Works 267, missing 31, not tested 8, together 306.**
 
 ## Text
 
@@ -348,7 +348,7 @@ Cases: `crates/mara-visuals/src/cases/vector.rs`
 | Click on a shape, not its box | works | `crates/mara/tests/docs.rs::guide_drawing_click_finds_the_shape`, `crates/mara-ui/tests/canvas.rs::a_point_is_on_a_stroke_where_the_stroke_is_drawn`; the program asks the path |
 | SVG symbols, markers, patterns | missing | skipped when reading an SVG |
 | Line width that stays when zoomed | works | `vector-fixed-line`, `crates/mara-ui/tests/canvas.rs::a_fixed_line_is_as_wide_at_every_zoom`; `stroke_fixed` in a `canvas` |
-| Hard edges without smoothing | missing | always smooth |
+| Hard edges without smoothing | works | `vector-hard-edges`, `crates/mara-ui/tests/canvas.rs::hard_edges_leave_no_pixel_between_two_colors`; `hard_edges` in a `canvas`, for shapes, lines, pictures and clips |
 | Raw pixels drawn by the program | works | `vector-program-pixels`; as a picture |
 | Pattern turned and scaled on its own | works | `vector-turned-pattern`; in a `canvas` |
 

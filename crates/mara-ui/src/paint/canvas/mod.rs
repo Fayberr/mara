@@ -2,6 +2,7 @@
 
 mod fill;
 mod group;
+mod hard;
 mod text;
 
 pub use fill::{Fill, Pattern};
@@ -54,8 +55,10 @@ pub struct Painter {
     area: Rect,
     /// From the current coordinates to those of the canvas.
     transform: Affine,
-    /// Whether `transform` does anything.
+    /// Whether anything has to be done to an operation: `transform` or `hard`.
     placed: bool,
+    /// Draw without smoothing.
+    hard: bool,
     /// Layers open around the current drawing.
     depth: u32,
     /// A group in the current layer takes away from what is below it.
@@ -127,6 +130,9 @@ impl Painter {
     #[inline]
     fn push(&mut self, mut op: Op, mut area: Rect) {
         if self.placed {
+            if self.hard {
+                op = hard::harden(op);
+            }
             ops::transform(&mut op, self.transform);
             area = self.transform.transform_rect(area);
         }
@@ -254,7 +260,11 @@ impl Painter {
             return;
         };
         let to = self.transform;
-        let path = Arc::new(transform_path(&path, to));
+        let mut path = transform_path(&path, to);
+        if self.hard {
+            path.set_hard_edges(true);
+        }
+        let path = Arc::new(path);
         let Some(placed) = path.bounds() else {
             return;
         };
@@ -312,6 +322,11 @@ impl Painter {
 
     /// A picture, or a part of it, stretched to `dest`.
     pub fn image_with(&mut self, image: Image, dest: Rect, options: DrawImage) {
+        if self.hard && options.opacity < 1.0 {
+            return self.group(options.opacity, |p| {
+                p.image_with(image, dest, options.opacity(1.0));
+            });
+        }
         let mut dest = dest;
         let mut src = None;
         if let Some(part) = options.part {
@@ -348,7 +363,33 @@ impl Painter {
 
     fn set_transform(&mut self, transform: Affine) {
         self.transform = transform;
-        self.placed = transform != Affine::IDENTITY;
+        self.placed = self.hard || transform != Affine::IDENTITY;
+    }
+
+    /// Draws without smoothing what the closure draws: each pixel gets all of a shape, a line or
+    /// a picture, or nothing of it. For pixel art and technical drawings. Clips cut the same
+    /// way. Text and shadows stay smooth, and so do the pixels inside an enlarged picture until
+    /// [`sharp`](DrawImage::sharp) is asked for.
+    ///
+    /// Lines thinner than a device pixel get gaps.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    ///
+    /// let plan = canvas(|p, size| {
+    ///     p.hard_edges(|p| {
+    ///         let far = Point::new(size.width, size.height);
+    ///         p.line(Point::new(0.0, 0.0), far, 1.0, Color::BLACK);
+    ///     });
+    /// });
+    /// ```
+    pub fn hard_edges<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.hard, true);
+        self.set_transform(self.transform);
+        let result = draw(self);
+        self.hard = outer;
+        self.set_transform(self.transform);
+        result
     }
 
     /// Draws with the origin at `to`.
@@ -386,7 +427,12 @@ impl Painter {
         radius: impl Into<Corners>,
         draw: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let clip = clip_shape(Shape::rounded(rect, radius), self.transform);
+        let shape = Shape::rounded(rect, radius);
+        let clip = if self.hard {
+            clip_path(&hard::path(shape), FillRule::NonZero, self.transform)
+        } else {
+            clip_shape(shape, self.transform)
+        };
         self.clip(clip, draw)
     }
 
@@ -397,7 +443,11 @@ impl Painter {
         rule: FillRule,
         draw: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let clip = clip_path(&path.into(), rule, self.transform);
+        let mut path = path.into();
+        if self.hard {
+            hard::set(&mut path);
+        }
+        let clip = clip_path(&path, rule, self.transform);
         self.clip(clip, draw)
     }
 

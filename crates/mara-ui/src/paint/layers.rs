@@ -115,6 +115,7 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
 pub(crate) fn transform_path(path: &Path, m: Affine) -> Path {
     let t = |p| m.transform_point(p);
     let mut out = Path::new();
+    out.set_hard_edges(path.hard_edges());
     for verb in path.verbs() {
         match *verb {
             PathVerb::MoveTo(p) => out.move_to(t(p)),

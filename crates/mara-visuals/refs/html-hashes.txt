@@ -293,6 +293,7 @@ transforms-tilt-3d 7e9cb6fa27d4803a
 vector-blend-filters af7f0d48f07863df
 vector-curves-gradient 197c541b9beb597a
 vector-fixed-line d60c90796d3db64f
+vector-hard-edges 2240ddc03fe8be2b
 vector-holes d220adf5b3d43e40
 vector-many-marks e3e83f67335747a3
 vector-moving-dashes-trace a9ded31971aff208

@@ -89,6 +89,19 @@ pub const CASES: &[Case] = &[
   </g>
 </svg>
 "##).scale(1.25),
+    case("vector-hard-edges", hard_edges, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9" shape-rendering="crispEdges">
+  <circle cx="34" cy="34" r="24.3" fill="#2f6091"/>
+  <g fill="none" stroke="#b74546">
+    <path d="M70 10L120 32" stroke-width="1"/><path d="M70 18L120 58" stroke-width="2.2"/>
+    <path d="M72 30C80 70 96 40 112 62" stroke-width="3" stroke-dasharray="9 5"/>
+  </g>
+  <path fill="#55834d" fill-rule="evenodd" d="M144 10H180A14 14 0 0 1 194 24V40A14 14 0 0 1 180 54H144A14 14 0 0 1 130 40V24A14 14 0 0 1 144 10ZM144 16A8 8 0 0 0 136 24V40A8 8 0 0 0 144 48H180A8 8 0 0 0 188 40V24A8 8 0 0 0 180 16Z"/>
+  <g transform="translate(24 72) rotate(17) scale(3)"><path fill="#b74546" d="M0 0H8V8H16V16H8V8H0Z"/><path fill="#2f6091" d="M8 0H16V8H8V16H0V8H8Z"/><path fill="#e7b44b" d="M2 2H6V6H2Z"/></g>
+  <g transform="translate(84 80) rotate(-9)"><rect width="42" height="34" rx="8" fill="#202632"/></g>
+  <g transform="translate(138 76)"><path fill="#2f6091" d="M0 40L30 0L60 40Z"/><path fill="#b74546" d="M15 20H45L51.75 29H8.25Z"/></g>
+</svg>
+"##).scale(1.25),
     case("vector-nested", nested, r##"
 <svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
   <defs><clipPath id="ring"><path clip-rule="evenodd" d="M0 0H60V60H0ZM18 18V42H42V18Z"/></clipPath>
@@ -417,6 +430,41 @@ fn fixed_line(_: Scope) -> Element {
                 p.stroke_fixed(shape.clone(), stroke.clone(), BLUE);
             });
         }
+    })
+}
+
+fn hard_edges(_: Scope) -> Element {
+    let tile = tile();
+    board(move |p| {
+        p.hard_edges(|p| {
+            p.circle(Point::new(34.0, 34.0), 24.3, BLUE);
+            let mut stroke = Stroke::new(1.0);
+            let path = parsed("M70 10L120 32");
+            p.stroke(path, stroke.clone(), RED);
+            stroke.width = 2.2;
+            p.stroke(parsed("M70 18L120 58"), stroke.clone(), RED);
+            stroke.width = 3.0;
+            stroke.dashes = [9.0, 5.0].into();
+            p.stroke(parsed("M72 30C80 70 96 40 112 62"), stroke, RED);
+            p.stroke_rect(Rect::new(130.0, 10.0, 64.0, 44.0), 14.0, 6.0, GREEN);
+            p.translate(Point::new(24.0, 72.0), |p| {
+                p.rotate(17.0, Point::ZERO, |p| {
+                    let look = DrawImage::new().sharp();
+                    p.image_with(tile.clone(), Rect::new(0.0, 0.0, 48.0, 48.0), look);
+                });
+            });
+            p.translate(Point::new(84.0, 80.0), |p| {
+                p.rotate(-9.0, Point::ZERO, |p| {
+                    p.fill_rounded(Rect::new(0.0, 0.0, 42.0, 34.0), 8.0, Color::hex(0x202632));
+                });
+            });
+            p.translate(Point::new(138.0, 76.0), |p| {
+                p.clip_path(parsed("M0 40L30 0L60 40Z"), FillRule::NonZero, |p| {
+                    p.fill_rect(Rect::new(0.0, 0.0, 60.0, 40.0), BLUE);
+                    p.fill_rect(Rect::new(0.0, 20.0, 60.0, 9.0), RED);
+                });
+            });
+        });
     })
 }
 

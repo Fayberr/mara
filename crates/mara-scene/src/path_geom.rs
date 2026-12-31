@@ -177,6 +177,10 @@ enum Seg {
 /// Returns a matching `Shape` when `path` is a single closed axis-aligned
 /// rectangle or rounded rectangle matching `Shape::to_path()` (CW or CCW).
 pub(crate) fn as_shape(path: &Path) -> Option<Shape> {
+    if path.hard_edges() {
+        // A shape always has smooth edges.
+        return None;
+    }
     let verbs = path.verbs();
     if verbs.len() < 4 {
         return None;

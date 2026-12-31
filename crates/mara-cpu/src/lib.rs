@@ -10,6 +10,7 @@ pub mod coverage;
 mod draw;
 mod filter;
 mod glyph;
+mod hard;
 mod layers;
 mod lens;
 mod patch;

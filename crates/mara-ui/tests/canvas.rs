@@ -55,6 +55,13 @@ fn busy(p: &mut Painter, t: f32) {
             DrawText::new().size(30.0),
         );
     });
+    p.hard_edges(|p| {
+        let from = Point::new(6.0 + t * 4.7, 6.0);
+        p.line(from, Point::new(from.x + 50.0, 21.3), 1.4, INK);
+        p.rotate(t * 13.0, Point::new(180.0, 100.0), |p| {
+            p.stroke_rect(Rect::new(165.0, 90.0, 30.0, 20.0), 5.0, 2.6, RED);
+        });
+    });
     let mask = DrawGroup::new().blend(BlendMode::Multiply).mask(
         Rect::new(140.0, 10.0, 50.0, 50.0),
         radial_gradient([Color::BLACK, Color::BLACK.with_alpha(0.0)]),
@@ -430,5 +437,59 @@ fn a_part_with_hard_pixels_shows_nothing_of_its_neighbors() {
             }
         }
         assert_eq!(blended == 0, sharp);
+    }
+}
+
+/// All that `hard_edges` promises to draw so, turned and at odd places.
+fn hard(p: &mut Painter, picture: &Image) {
+    p.hard_edges(|p| {
+        p.rotate(14.0, Point::new(50.0, 40.0), |p| {
+            p.circle(Point::new(20.3, 20.7), 12.4, INK);
+            p.stroke_rect(Rect::new(40.2, 8.1, 30.5, 22.3), 7.0, 3.3, INK);
+            p.line(Point::new(4.0, 44.0), Point::new(90.0, 51.0), 2.0, INK);
+            p.stroke_fixed(
+                Path::circle(Point::new(20.0, 66.0), 9.0),
+                Stroke::new(1.5),
+                INK,
+            );
+            p.clip_rounded(Rect::new(40.4, 58.3, 20.0, 16.0), 6.0, |p| {
+                p.fill_rect(Rect::new(0.0, 0.0, 100.0, 100.0), INK);
+            });
+            let look = DrawImage::new().sharp();
+            p.image_with(picture.clone(), Rect::new(68.3, 57.7, 21.0, 21.0), look);
+        });
+    });
+}
+
+#[test]
+fn hard_edges_leave_no_pixel_between_two_colors() {
+    let ink = INK.to_premul_bgra8();
+    let picture = Image::from_premul_bgra8(1, 1, [ink].into()).expect("a picture");
+    for scale in SCALES {
+        let picture = picture.clone();
+        let mut app = TestApp::builder()
+            .size(110.0, 100.0)
+            .scale(scale)
+            .build(move |_| {
+                let picture = picture.clone();
+                column()
+                    .full()
+                    .bg(Color::WHITE)
+                    .child(canvas(move |p, _| hard(p, &picture)).full())
+            });
+        let shot = app.render();
+        let mut inked = 0;
+        for y in 0..shot.height {
+            for x in 0..shot.width {
+                let [r, g, b] = shot.rgb_at(x, y);
+                let is_ink = [r, g, b] == [0x1e, 0x29, 0x3b];
+                assert!(
+                    is_ink || [r, g, b] == [255; 3],
+                    "{x} {y} at {scale}: {r} {g} {b}"
+                );
+                inked += u32::from(is_ink);
+            }
+        }
+        assert!(inked > 1500, "{inked} at {scale}");
     }
 }
