@@ -125,9 +125,8 @@ pub(crate) fn visual_bounds(
             });
     match kind {
         NodeKind::Text(text) => {
-            let size = text
-                .fit(system, &inherited.text, content.width, scale)
-                .size();
+            let layout = text.fit(system, &inherited.text, content.width, scale);
+            let size = layout.size();
             // Glyphs can overhang their advance boxes a little, and an outline more.
             let slack = inherited.text.size * 0.25
                 + inherited
@@ -137,7 +136,9 @@ pub(crate) fn visual_bounds(
                     .map_or(0.0, |stroke| stroke.width.max(0.0) * 0.5);
             // Aligned lines may sit anywhere across the content box.
             let width = size.width.max(content.width);
-            let block = Rect::new(content.x, content.y, width, size.height).outset(slack);
+            let block = Rect::new(content.x, content.y, width, size.height)
+                .outset(slack)
+                .union(layout.decoration_bounds().translate(content.origin()));
             bounds = bounds.union(block);
             for shadow in inherited.look.shadows.iter().flat_map(|list| list.0.iter()) {
                 // Three times sigma, which is half the radius.

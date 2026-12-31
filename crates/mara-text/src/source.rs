@@ -174,6 +174,7 @@ fn merge(base: &mut SpanStyle, over: &SpanStyle) {
     base.letter_spacing = over.letter_spacing.or(base.letter_spacing);
     base.link = over.link.or(base.link);
     base.paint_group = over.paint_group.or(base.paint_group);
+    base.options = crate::TextOptions::inherit(&base.options, &over.options);
 }
 
 impl Source {
@@ -223,12 +224,15 @@ impl Source {
     }
 
     pub(crate) fn style_at(&self, index: usize) -> SpanStyle {
+        self.style_at_ref(index).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn style_at_ref(&self, index: usize) -> Option<&SpanStyle> {
+        let n = self.segments.partition_point(|s| s.range.end <= index);
         self.segments
-            .iter()
-            .find(|s| s.range.contains(&index))
+            .get(n)
             .or(self.segments.last())
-            .map(|s| s.style.clone())
-            .unwrap_or_default()
+            .map(|s| &s.style)
     }
 
     /// Appends another source, keeping its styles and boxes.

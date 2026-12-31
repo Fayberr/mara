@@ -1,6 +1,8 @@
 //! Collects glyph runs, decorations, boxes and line boxes once, so painting is a cheap copy.
 
+use crate::decoration::{Decoration, DecorationSource, Kind};
 use crate::fonts::FontRegistry;
+use crate::outline::OutlineCache;
 use crate::shape::{Ink, OWN_COLOR, ParleyLayout};
 use mara_scene::{FontId, Glyph, GlyphRun, Op, RectOp, Scene};
 use mara_types::{Color, Point, Rect};
@@ -62,26 +64,6 @@ pub(crate) struct PaintRun {
     pub glyphs: Vec<Glyph>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum DecorKind {
-    Underline,
-    Strikethrough,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Decor {
-    pub group: u8,
-    pub kind: DecorKind,
-    pub x0: f32,
-    pub x1: f32,
-    pub baseline: f32,
-    /// Top edge below the baseline.
-    pub top: f32,
-    pub thickness: f32,
-    pub font_size: f32,
-    pub color: Color,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MissingBox {
     pub group: u8,
@@ -108,7 +90,7 @@ pub(crate) struct Tint {
 pub(crate) struct PaintList {
     pub tints: Vec<Tint>,
     pub runs: Vec<PaintRun>,
-    pub decorations: Vec<Decor>,
+    pub decorations: Vec<Decoration>,
     pub missing: Vec<MissingBox>,
     /// Inline boxes in physical pixels.
     pub boxes: Vec<(u64, Rect)>,
@@ -120,6 +102,8 @@ impl PaintList {
         visible: usize,
         text: &str,
         fonts: &mut FontRegistry,
+        decoration: Option<DecorationSource<'_>>,
+        outlines: &mut Option<Box<OutlineCache>>,
     ) -> Self {
         let mut list = Self::default();
         for line in layout.lines().take(visible) {
@@ -134,17 +118,29 @@ impl PaintList {
                 (left, left + m.advance - hanging)
             };
             let first_decoration = list.decorations.len();
+            let first_run = list.runs.len();
             let first_tint = list.tints.len();
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(run) => {
                         list.tint(&run, left, right, first_tint);
-                        list.decorate(&run, left, right, first_decoration);
                         list.push_run(&run, text, &line_range, fonts);
                     }
                     PositionedLayoutItem::InlineBox(b) => {
                         list.boxes
                             .push((b.id, Rect::new(b.x, b.y, b.width, b.height)));
+                    }
+                }
+            }
+            if let Some(source) = &decoration {
+                source.line(&line, left, right, &mut list.decorations);
+                for d in &mut list.decorations[first_decoration..] {
+                    if d.skips_ink() {
+                        d.avoid_ink(
+                            &list.runs[first_run..],
+                            outlines.get_or_insert_default(),
+                            fonts,
+                        );
                     }
                 }
             }
@@ -240,71 +236,6 @@ impl PaintList {
         }
     }
 
-    fn decorate(&mut self, glyph_run: &ParleyRun<'_, Ink>, left: f32, right: f32, first: usize) {
-        let style = glyph_run.style();
-        let metrics = glyph_run.run().font_metrics();
-        let size = glyph_run.run().font_size();
-        let x0 = glyph_run.offset().max(left);
-        let x1 = (glyph_run.offset() + glyph_run.advance()).min(right);
-        if x1 <= x0 {
-            return;
-        }
-        let decorations = [
-            (
-                DecorKind::Underline,
-                &style.underline,
-                metrics.underline_offset,
-                metrics.underline_size,
-            ),
-            (
-                DecorKind::Strikethrough,
-                &style.strikethrough,
-                metrics.strikethrough_offset,
-                metrics.strikethrough_size,
-            ),
-        ];
-        for (kind, decoration, offset, thickness) in decorations {
-            let Some(decoration) = decoration else {
-                continue;
-            };
-            // Parley measures offsets upwards from the baseline.
-            let offset = decoration.offset.unwrap_or(offset);
-            let thickness = decoration.size.unwrap_or(thickness);
-            // Fonts without the metrics still get a visible line.
-            let (top, thickness) = if thickness > 0.0 {
-                (-offset, thickness)
-            } else if kind == DecorKind::Underline {
-                (size * 0.1, size / 14.0)
-            } else {
-                (-size * 0.3, size / 14.0)
-            };
-            let color = decoration.brush.color;
-            let group = decoration.brush.group;
-            // A fallback font inside a decorated word must not make the line jump.
-            let joined = self.decorations.iter_mut().skip(first).find(|d| {
-                d.kind == kind
-                    && d.color == color
-                    && d.group == group
-                    && d.font_size == size
-                    && (d.x1 - x0).abs() < 0.5
-            });
-            match joined {
-                Some(previous) => previous.x1 = x1,
-                None => self.decorations.push(Decor {
-                    group,
-                    kind,
-                    x0,
-                    x1,
-                    baseline: glyph_run.baseline(),
-                    top,
-                    thickness,
-                    font_size: size,
-                    color,
-                }),
-            }
-        }
-    }
-
     /// The tints, which go under everything else. `corner` is their radius in pixels.
     pub fn paint_tints(
         &self,
@@ -340,7 +271,7 @@ impl PaintList {
         marks: Option<&mut Vec<SpanPaint>>,
     ) {
         let out = &mut Out { scene, marks };
-        self.decorate_scene(DecorKind::Underline, origin, snap, out);
+        self.decorate_scene(false, origin, snap, out);
         for run in &self.runs {
             let baseline = snapped(origin.y + run.baseline, snap);
             let glyphs: Arc<[Glyph]> = run
@@ -355,7 +286,7 @@ impl PaintList {
             out.push(Op::Glyphs(scene_run), SpanPaint::of(run.group));
         }
         self.paint_missing(origin, snap, out);
-        self.decorate_scene(DecorKind::Strikethrough, origin, snap, out);
+        self.decorate_scene(true, origin, snap, out);
     }
 
     fn paint_missing(&self, origin: Point, snap: bool, out: &mut Out<'_>) {
@@ -386,15 +317,13 @@ impl PaintList {
         }
     }
 
-    fn decorate_scene(&self, kind: DecorKind, origin: Point, snap: bool, out: &mut Out<'_>) {
-        for d in self.decorations.iter().filter(|d| d.kind == kind) {
-            let baseline = snapped(origin.y + d.baseline, snap);
-            let x0 = snapped(origin.x + d.x0, snap);
-            let x1 = snapped(origin.x + d.x1, snap);
-            let top = baseline + snapped(d.top, snap);
-            let rect = Rect::new(x0, top, x1 - x0, d.thickness.round().max(1.0));
-            let op = RectOp::new(mara_scene::Shape::rect(rect), d.color);
-            out.push(Op::Rect(op), SpanPaint::of(d.group));
+    fn decorate_scene(&self, strike: bool, origin: Point, snap: bool, out: &mut Out<'_>) {
+        for d in self
+            .decorations
+            .iter()
+            .filter(|d| (d.kind == Kind::Strikethrough) == strike)
+        {
+            d.draw(origin, snap, |op| out.push(op, SpanPaint::of(d.group)));
         }
     }
 }

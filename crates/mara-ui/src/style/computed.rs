@@ -8,6 +8,7 @@ use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
 use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_text::TextOptions;
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
 
@@ -207,6 +208,7 @@ pub(crate) struct TextProps {
     pub tabular_nums: Option<bool>,
     pub max_lines: Option<u32>,
     pub ellipsis: Option<bool>,
+    pub options: Option<std::sync::Arc<TextOptions>>,
 }
 
 /// Inherited properties that few elements set, kept apart so that the others share one.
@@ -323,6 +325,7 @@ impl Inherited {
             tabular_nums: t.tabular_nums.unwrap_or(parent.tabular_nums),
             max_lines: t.max_lines.or(parent.max_lines),
             ellipsis: t.ellipsis.unwrap_or(parent.ellipsis),
+            options: TextOptions::inherit(&parent.options, &t.options),
         };
         Rc::new(Inherited {
             text,

@@ -1,7 +1,7 @@
 //! Moving a laid out paragraph to another width. Shaping does not depend on the
 //! width, so only the lines are made again.
 
-use crate::cache::Part;
+use crate::cache::{Part, same_shaped_text};
 use crate::ellipsis::{FIT_EPSILON, line_width};
 use crate::layout::{LayoutData, Repr, TextLayout};
 use crate::source::{BoxMap, Source};
@@ -50,13 +50,14 @@ impl TextSystem {
                 if !data.cut
                     && data.fonts == self.fonts
                     && data.scale == scale
-                    && data.text == text.text =>
+                    && data.style.same_shaping(style)
+                    && same_shaped_text(&data.input, text) =>
             {
                 data
             }
             _ => return self.layout(text, style, c),
         };
-        if data.holds_at(style, max_width) {
+        if data.style == *style && data.input == *text && data.holds_at(style, max_width) {
             return TextLayout(Repr::One(data));
         }
         let part = Part::default();

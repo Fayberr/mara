@@ -4,7 +4,7 @@ use crate::paint::{PaintList, SpanPaint};
 use crate::paragraphs::Stack;
 use crate::shape::ParleyLayout;
 use crate::source::{BoxMap, Cuts};
-use crate::types::{Affinity, LineInfo, PlacedBox, TextPosition};
+use crate::types::{Affinity, LineInfo, PlacedBox, RichText, TextPosition, TextStyle};
 use mara_scene::Scene;
 use mara_types::{Point, Rect, SharedStr, Size};
 use parley::{Cluster, Cursor, Selection};
@@ -31,6 +31,8 @@ pub(crate) enum Repr {
 pub(crate) struct LayoutData {
     pub layout: ParleyLayout,
     pub text: SharedStr,
+    pub input: RichText,
+    pub style: TextStyle,
     pub boxes_map: BoxMap,
     pub cuts: Cuts,
     /// Lines shown; the rest is cut off.
@@ -68,6 +70,34 @@ pub enum PaintLayer {
 }
 
 impl TextLayout {
+    /// Bounds of decorations, in logical pixels relative to the layout origin.
+    pub fn decoration_bounds(&self) -> Rect {
+        match &self.0 {
+            Repr::One(data) => {
+                let r = data
+                    .paint
+                    .decorations
+                    .iter()
+                    .map(|d| d.bounds())
+                    .reduce(Rect::union)
+                    .unwrap_or_default();
+                Rect::new(
+                    r.x / data.scale,
+                    r.y / data.scale,
+                    r.width / data.scale,
+                    r.height / data.scale,
+                )
+            }
+            Repr::Stack(stack) => stack.parts.iter().fold(Rect::default(), |bounds, part| {
+                bounds.union(
+                    part.layout
+                        .decoration_bounds()
+                        .translate(Point::new(0.0, part.top)),
+                )
+            }),
+        }
+    }
+
     /// The extent of the content: the widest line without trailing whitespace, and the height
     /// of all shown lines. Passing the width back as `max_width` gives the same line breaks.
     pub fn size(&self) -> Size {

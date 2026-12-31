@@ -373,6 +373,7 @@ fn paint_with(op: &mut Op, brush: &Brush) {
     match op {
         Op::Glyphs(run) => run.brush = brush.clone(),
         Op::Rect(rect) => rect.brush = brush.clone(),
+        Op::Path(path) => path.brush = brush.clone(),
         _ => {}
     }
 }

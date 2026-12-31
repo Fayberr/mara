@@ -86,8 +86,8 @@ pub use style::{
     conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
-    BoxAlign, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign, TextStyle, TextWrap,
-    WrapStyle,
+    BoxAlign, DecorationStyle, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign,
+    TextDecoration, TextStyle, TextWrap, WrapStyle,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -132,11 +132,13 @@ pub mod prelude {
         Animated, Ease, FocusExt, FocusHandle, Keyframes, Prop, Spring, Timing, Transition,
         animated, ms,
     };
+    pub use crate::{
+        DecorationStyle, RichText, Span, SpanStyle, TextDecoration, TextStyle, TextWrap, WrapStyle,
+    };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
     pub use crate::{ListExt, ListSignal};
     pub use crate::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
-    pub use crate::{RichText, Span, SpanStyle, TextStyle, TextWrap, WrapStyle};
     pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
     pub use mara_reactive::{

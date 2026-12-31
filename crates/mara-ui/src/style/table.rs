@@ -14,6 +14,7 @@ use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, 
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_text::TextDecoration;
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::sync::Arc;
 use taffy::style as ts;
@@ -147,6 +148,21 @@ macro_rules! style_table {
             /// Take this element out of the flow and place it with insets.
             fn absolute(self) -> Self {
                 self.position(Position::Absolute)
+            }
+
+            /// Draws a line below the text.
+            fn underline(self) -> Self {
+                self.underline_with(TextDecoration::default())
+            }
+
+            /// Draws a line through the text.
+            fn strikethrough(self) -> Self {
+                self.strikethrough_with(TextDecoration::default())
+            }
+
+            /// Draws a line above the text.
+            fn overline(self) -> Self {
+                self.overline_with(TextDecoration::default())
             }
 
             /// Bold text.
@@ -448,6 +464,12 @@ style_table! {
     WrapStyle: val wrap_style / wrap_style_rx WrapStyle => |s, v| s.text.wrap_style = Some(v);
     /// Use tabular figures so digits share one advance width in columns and timers.
     TabularNums: val tabular_nums / tabular_nums_rx bool => |s, v| s.text.tabular_nums = Some(v);
+    /// Configures the line below text.
+    Underline: val underline_with / underline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).underline = Some(v);
+    /// Configures the line through text.
+    Strikethrough: val strikethrough_with / strikethrough_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).strikethrough = Some(v);
+    /// Configures the line above text.
+    Overline: val overline_with / overline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).overline = Some(v);
     /// Cut the text after this many lines.
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.

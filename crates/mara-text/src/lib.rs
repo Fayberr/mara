@@ -17,6 +17,7 @@
 
 mod boxes;
 mod cache;
+mod decoration;
 mod editor;
 mod ellipsis;
 mod families;
@@ -24,6 +25,7 @@ mod families;
 mod fontconfig;
 mod fonts;
 mod layout;
+mod options;
 mod outline;
 mod paint;
 mod paragraphs;
@@ -36,6 +38,7 @@ mod types;
 
 pub use editor::{Document, Motion, OBJECT, Piece, TextEditor, TextObject, word_at};
 pub use layout::{PaintLayer, TextLayout};
+pub use options::*;
 pub use outline::GlyphShape;
 pub use paint::SpanPaint;
 pub use system::TextSystem;

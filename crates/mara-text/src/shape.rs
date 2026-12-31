@@ -128,12 +128,6 @@ impl Shaper<'_> {
             if let Some(px) = s.letter_spacing {
                 builder.push(StyleProperty::LetterSpacing(spacing(px)), range.clone());
             }
-            if let Some(on) = s.underline {
-                builder.push(StyleProperty::Underline(on), range.clone());
-            }
-            if let Some(on) = s.strikethrough {
-                builder.push(StyleProperty::Strikethrough(on), range.clone());
-            }
             let group = match s.paint_group {
                 Some(group) => group.get(),
                 None if s.color.is_some() => OWN_COLOR,

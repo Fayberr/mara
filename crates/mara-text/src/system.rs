@@ -366,7 +366,8 @@ impl TextSystem {
         let visible = max_lines.map_or(shown, |n| n.min(shown));
         self.assemble(Assembly {
             layout,
-            text: text.text.clone(),
+            input: text,
+            style,
             boxes,
             cuts,
             visible,
@@ -380,12 +381,38 @@ impl TextSystem {
         })
     }
 
-    fn assemble(&mut self, a: Assembly) -> TextLayout {
+    fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
         let paint = if a.hidden || a.empty {
             PaintList::default()
         } else {
-            PaintList::collect(&a.layout, a.visible, &a.text, &mut self.registry)
+            let base = a.style.options.as_deref();
+            let decorated = base.is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
+                || a.input.spans.iter().any(|s| {
+                    let s = &s.style;
+                    s.underline.is_some()
+                        || s.strikethrough.is_some()
+                        || s.options
+                            .as_ref()
+                            .is_some_and(|o| o.decorations().into_iter().any(|d| d.is_some()))
+                });
+            let source = decorated.then(|| source::prepare(a.input).0);
+            let decoration = source
+                .as_ref()
+                .map(|source| crate::decoration::DecorationSource {
+                    source,
+                    base,
+                    cuts: &a.cuts,
+                    scale,
+                });
+            PaintList::collect(
+                &a.layout,
+                a.visible,
+                &a.input.text,
+                &mut self.registry,
+                decoration,
+                &mut self.outlines,
+            )
         };
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
@@ -418,7 +445,7 @@ impl TextSystem {
             let shown = line.text_range();
             let user = |i: usize, affinity| {
                 let full = a.cuts.to_full(crate::TextPosition::new(i, affinity));
-                a.boxes.to_user(full.index).min(a.text.len())
+                a.boxes.to_user(full.index).min(a.input.text.len())
             };
             let range = if a.empty {
                 0..0
@@ -454,7 +481,9 @@ impl TextSystem {
         let min_content_width = (a.min_content - FIT_EPSILON).max(0.0).ceil() / scale;
         TextLayout(Repr::One(Arc::new(LayoutData {
             layout: a.layout,
-            text: a.text,
+            text: a.input.text.clone(),
+            input: a.input.clone(),
+            style: a.style.clone(),
             boxes_map: a.boxes,
             cuts: a.cuts,
             visible: a.visible,
@@ -484,9 +513,10 @@ fn empty_context() -> FontContext {
     }
 }
 
-struct Assembly {
+struct Assembly<'a> {
     layout: ParleyLayout,
-    text: SharedStr,
+    input: &'a RichText,
+    style: &'a TextStyle,
     boxes: BoxMap,
     cuts: Cuts,
     visible: usize,

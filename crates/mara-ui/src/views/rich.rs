@@ -2,7 +2,7 @@
 
 use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
-use crate::text::{BoxAlign, InlineBox, RichText, Span, SpanStyle};
+use crate::text::{BoxAlign, InlineBox, RichText, Span, SpanStyle, TextDecoration};
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
 use mara_types::{Color, SharedStr};
@@ -163,11 +163,40 @@ impl TextRun {
     }
 
     pub fn underline(self) -> Self {
-        self.styled(|s| s.underline = Some(true))
+        self.underline_with(TextDecoration::default())
     }
 
     pub fn strikethrough(self) -> Self {
-        self.styled(|s| s.strikethrough = Some(true))
+        self.strikethrough_with(TextDecoration::default())
+    }
+
+    /// Draws a line above this span.
+    pub fn overline(self) -> Self {
+        self.overline_with(TextDecoration::default())
+    }
+
+    /// Configures the line below this span.
+    pub fn underline_with(self, decoration: TextDecoration) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).underline =
+                Some(decoration);
+        })
+    }
+
+    /// Configures the line through this span.
+    pub fn strikethrough_with(self, decoration: TextDecoration) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default))
+                .strikethrough = Some(decoration);
+        })
+    }
+
+    /// Configures the line above this span.
+    pub fn overline_with(self, decoration: TextDecoration) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).overline =
+                Some(decoration);
+        })
     }
 
     pub fn letter_spacing(self, spacing: f32) -> Self {

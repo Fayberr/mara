@@ -1,7 +1,9 @@
+use crate::TextOptions;
 use mara_types::{Color, Rect, SharedStr};
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU8;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Text with optional styled ranges and inline boxes.
 ///
@@ -101,6 +103,34 @@ pub struct SpanStyle {
     /// [`TextLayout::group_rect`](crate::TextLayout::group_rect) its box. 255 is taken by
     /// ranges with a color of their own, see [`SpanPaint`](crate::SpanPaint).
     pub paint_group: Option<NonZeroU8>,
+    /// Optional typography overrides.
+    pub options: Option<Arc<TextOptions>>,
+}
+
+impl SpanStyle {
+    pub(crate) fn has_shaping(&self) -> bool {
+        self.color.is_some()
+            || self.background.is_some()
+            || self.weight.is_some()
+            || self.italic.is_some()
+            || self.size.is_some()
+            || self.family.is_some()
+            || self.letter_spacing.is_some()
+            || self.link.is_some()
+            || self.paint_group.is_some()
+    }
+
+    pub(crate) fn same_shaping(&self, other: &Self) -> bool {
+        self.color == other.color
+            && self.background == other.background
+            && self.weight == other.weight
+            && self.italic == other.italic
+            && self.size == other.size
+            && self.family == other.family
+            && self.letter_spacing == other.letter_spacing
+            && self.link == other.link
+            && self.paint_group == other.paint_group
+    }
 }
 
 /// How an inline box stands in its line.
@@ -182,6 +212,8 @@ pub struct TextStyle {
     pub max_lines: Option<u32>,
     /// Ends cut off text with an ellipsis.
     pub ellipsis: bool,
+    /// Optional typography settings.
+    pub options: Option<Arc<TextOptions>>,
 }
 
 impl Default for TextStyle {
@@ -200,6 +232,7 @@ impl Default for TextStyle {
             tabular_nums: false,
             max_lines: None,
             ellipsis: false,
+            options: None,
         }
     }
 }

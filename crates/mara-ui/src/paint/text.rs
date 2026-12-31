@@ -134,6 +134,7 @@ impl TextPaint<'_> {
                 match &mut op {
                     Op::Glyphs(run) => run.brush = fill,
                     Op::Rect(rect) => rect.brush = fill,
+                    Op::Path(path) => path.brush = fill,
                     _ => {}
                 }
             }
@@ -170,7 +171,15 @@ impl TextPaint<'_> {
             items,
             behind: stroke.is_some_and(|stroke| stroke.behind),
             shadows: look.shadows.clone().map_or_else(Default::default, |l| l.0),
-            block: block.outset(largest * 0.5 + reach),
+            block: block.outset(largest * 0.5 + reach).union({
+                let r = self.layout.decoration_bounds();
+                Rect::new(
+                    origin.x + r.x * s,
+                    origin.y + r.y * s,
+                    r.width * s,
+                    r.height * s,
+                )
+            }),
             scale: s,
         }
     }
@@ -300,6 +309,7 @@ impl Readable {
         let brush = match &item.op {
             Op::Glyphs(run) => &run.brush,
             Op::Rect(rect) => &rect.brush,
+            Op::Path(path) => &path.brush,
             _ => return false,
         };
         let outlined = item.stroke.as_ref().is_some_and(|op| {
@@ -313,6 +323,7 @@ impl Readable {
         match op {
             Op::Glyphs(run) => run.brush = Brush::Solid(self.instead),
             Op::Rect(rect) => rect.brush = Brush::Solid(self.instead),
+            Op::Path(path) => path.brush = Brush::Solid(self.instead),
             _ => {}
         }
     }
@@ -385,6 +396,7 @@ impl Drawn {
             Drawn::Plain(scene) => scene.ops().iter().any(|op| match op {
                 Op::Glyphs(g) => readable.low(&g.brush),
                 Op::Rect(r) => readable.low(&r.brush),
+                Op::Path(p) => readable.low(&p.brush),
                 _ => false,
             }),
             Drawn::Styled(styled) => styled.items.iter().any(|item| readable.lost(item)),
@@ -400,6 +412,7 @@ impl Drawn {
                     let low = match &op {
                         Op::Glyphs(g) => readable.low(&g.brush),
                         Op::Rect(r) => readable.low(&r.brush),
+                        Op::Path(p) => readable.low(&p.brush),
                         _ => false,
                     };
                     if low {
@@ -502,6 +515,7 @@ impl Styled {
             match &mut op {
                 Op::Glyphs(run) => run.brush = Brush::Solid(paint),
                 Op::Rect(rect) => rect.brush = Brush::Solid(paint),
+                Op::Path(path) => path.brush = Brush::Solid(paint),
                 _ => {}
             }
             if item.color {

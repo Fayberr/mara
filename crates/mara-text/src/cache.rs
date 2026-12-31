@@ -50,6 +50,7 @@ struct Fit {
     max_lines: Option<u32>,
     ellipsis: bool,
     part: Part,
+    paint: bool,
 }
 
 impl Fit {
@@ -72,6 +73,7 @@ impl Fit {
             max_lines: style.max_lines,
             ellipsis: style.ellipsis,
             part,
+            paint: true,
         }
     }
 }
@@ -104,19 +106,59 @@ impl<T> Default for Lru<T> {
     }
 }
 
+pub(crate) fn same_shaped_text(a: &RichText, b: &RichText) -> bool {
+    fn spans(text: &RichText) -> impl Iterator<Item = &crate::Span> {
+        text.spans.iter().filter(|s| s.style.has_shaping())
+    }
+    a.text == b.text && a.boxes == b.boxes && {
+        let mut b = spans(b);
+        spans(a).all(|a| {
+            b.next()
+                .is_some_and(|b| a.range == b.range && a.style.same_shaping(&b.style))
+        }) && b.next().is_none()
+    }
+}
+
+fn hash_decorations(options: Option<&crate::TextOptions>, h: &mut impl Hasher) {
+    if let Some(options) = options {
+        for decoration in options.decorations() {
+            decoration.is_some().hash(h);
+            if let Some(d) = decoration {
+                (
+                    d.style,
+                    d.thickness.map(f32::to_bits),
+                    d.offset.map(f32::to_bits),
+                    d.skip_ink,
+                )
+                    .hash(h);
+                if let Some(color) = d.color {
+                    hash_color(color, h);
+                }
+            }
+        }
+    }
+}
+
 fn key(text: &RichText, style: &TextStyle, scale: u32, fit: Fit) -> u64 {
     let mut h = DefaultHasher::new();
     text.text.hash(&mut h);
     for span in &text.spans {
-        span.range.hash(&mut h);
         let s = &span.style;
+        if !fit.paint && !s.has_shaping() {
+            continue;
+        }
+        span.range.hash(&mut h);
+        if fit.paint {
+            (s.underline, s.strikethrough).hash(&mut h);
+            hash_decorations(s.options.as_deref(), &mut h);
+        }
         for color in [s.color, s.background] {
             color.is_some().hash(&mut h);
             if let Some(color) = color {
                 hash_color(color, &mut h);
             }
         }
-        (s.weight, s.italic, s.underline, s.strikethrough, s.link).hash(&mut h);
+        (s.weight, s.italic, s.link).hash(&mut h);
         s.paint_group.hash(&mut h);
         s.size.map(f32::to_bits).hash(&mut h);
         s.letter_spacing.map(f32::to_bits).hash(&mut h);
@@ -127,6 +169,9 @@ fn key(text: &RichText, style: &TextStyle, scale: u32, fit: Fit) -> u64 {
         b.align.hash(&mut h);
     }
     style.hash_shaping(&mut h);
+    if fit.paint {
+        hash_decorations(style.options.as_deref(), &mut h);
+    }
     (scale, fit).hash(&mut h);
     h.finish()
 }
@@ -143,8 +188,11 @@ impl<T: Clone> Lru<T> {
         let entry = self.entries.get_mut(&key(text, style, scale, fit))?;
         let same = entry.scale == scale
             && entry.fit == fit
-            && entry.style.same_shaping(style)
-            && entry.text == *text;
+            && if fit.paint {
+                entry.style == *style && entry.text == *text
+            } else {
+                entry.style.same_shaping(style) && same_shaped_text(&entry.text, text)
+            };
         same.then(|| {
             entry.used = now;
             entry.value.clone()
@@ -324,8 +372,11 @@ impl Cache {
         let entry = self.documents.iter().find_map(|d| d.get(&at))?;
         let same = entry.scale == scale
             && entry.fit == fit
-            && entry.style.same_shaping(style)
-            && entry.text == *text;
+            && if fit.paint {
+                entry.style == *style && entry.text == *text
+            } else {
+                entry.style.same_shaping(style) && same_shaped_text(&entry.text, text)
+            };
         same.then(|| entry.value.clone())
     }
 
