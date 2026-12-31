@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 250, missing 46, not tested 8, together 304.**
+**Works 251, missing 45, not tested 8, together 304.**
 
 ## Text
 
@@ -252,7 +252,7 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 
 ## Layout
 
-Cases: `crates/mara-visuals/src/cases/layout.rs`
+Cases: `crates/mara-visuals/src/cases/layout.rs` and `direction.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -271,7 +271,7 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`
 | Size by content, clamp and calculated sizes | works | `layout-calculated-sizes`, `layout-calculated-sizes-125`, `layout-content-sizes`, `layout-content-sizes-125`, `crates/mara-ui/tests/sizing.rs::bounds_by_content_follow_the_content`; widths, heights and their bounds; sums of pixels and percent only |
 | Change by window size | works | `layout-grid-resize`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program reads the window size |
 | Change by the size of a parent (container query) | works | `layout-container-width`, `layout-container-width-125`, `crates/mara-ui/tests/container.rs::nested_containers_settle_in_one_update_without_sizes_that_do_not_last`; the size of the container never comes from its content |
-| Right to left layout | missing | no call |
+| Right to left layout | works | `rtl-rows`, `rtl-rows-125`, `rtl-sides`, `rtl-sides-125`, `rtl-text`, `rtl-text-125`, `rtl-scrolled`, `rtl-scrolled-125`, `rtl-sticky`, `rtl-overlays`, `rtl-scrollbars`, `crates/mara-ui/tests/direction.rs::overlays_go_the_way_of_what_they_open_from`; set, or taken from the first letter |
 | Tables with column widths by content | missing | no table layout |
 | Overlap with negative margins | works | `layout-overlap-order` |
 | Lines that wrap upward (reversed wrapping) | works | `layout-reverse-dense`, `layout-reverse-dense-125` |

@@ -78,7 +78,7 @@ Container: by_width(|w: Memo<f32>| view) | by_size(|s: Memo<Size>| view): a colu
 Edges: From<f32> | From<Length> | From<(f32, f32)> (v,h) | From<(f32, f32, f32, f32)> (t,r,b,l)
 Tracks: From<u16> | From<[Length; N]> | From<[f32; N]> | From<Vec<Length>> | Tracks::auto_fill(min) | auto_fit(min)
 Size: width height size min_width min_height max_width max_height aspect_ratio
-Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,right,bottom,left} gap row_gap column_gap
+Direction (inherited): direction(Direction::{ByText,LeftToRight,RightToLeft}) | whole window: Window::direction(..), mara::ui::set_direction(..) at any time. start/end setters follow it, left/right never do: padding_start margin_start border_start(w,Color) radius_start(r | (top, bottom)) sticky_start start(inset), each with _end/end. .in_rtl(|s| s...) styles right to left only; Event::is_rtl(); ScrollHandle x counts from where content starts. Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,right,bottom,left} gap row_gap column_gap
 Flex: grow shrink basis wrap wrap_reverse reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
 Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row grid_dense(bool: fill holes; focus order stays that of the code)
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
@@ -140,7 +140,7 @@ Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier,ste
   Route::new(&Path) .turning() | .at(0..1) -> (x, y) .direction(0..1) -> degrees .length()
   mara::ui::{reduced_motion() -> bool, high_contrast() -> bool} (reactive, follow the system) | set_reduced_motion(Option<bool>) (None: system)
 Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle (follows opener visibility; closes if anchor unmounts)
-  Overlay::{popover(), dialog(), at(Point), tooltip()} .anchor(NodeRef) .placement(Placement) .gap(f32)
+  Overlay::{popover(), dialog(), at(Point), tooltip()} .anchor(NodeRef) .placement(Placement: Start/End lines and Before/After sides follow the direction) .gap(f32)
   .match_anchor_width(bool) .dismiss_on_outside_press(bool) .dismiss_on_escape(bool) .take_focus(bool) .trap_focus(bool) .modal(bool) .scrim(Color)
   overlay(Signal<bool>, Overlay, |cx| E) -> Element | popover(Signal<bool>, |cx| E) -> Element
   OverlayHandle: .close() | .is_open() -> bool

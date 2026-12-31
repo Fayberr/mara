@@ -27,6 +27,9 @@ mod guide_container;
 #[path = "../examples/guide_date.rs"]
 mod guide_date;
 #[allow(dead_code)]
+#[path = "../examples/guide_direction.rs"]
+mod guide_direction;
+#[allow(dead_code)]
 #[path = "../examples/guide_drawing.rs"]
 mod guide_drawing;
 #[cfg(feature = "export")]
@@ -298,6 +301,20 @@ fn chapter_examples_run_headless() {
     assert!(container.diagnostics().is_empty());
     assert_eq!(container.find_all("Updated today").len(), 1);
     container.assert_idle();
+
+    let mut direction = TestApp::builder()
+        .size(420.0, 220.0)
+        .build(guide_direction::view);
+    assert!(direction.diagnostics().is_empty());
+    let sender = |app: &TestApp| {
+        let id = app.find("Sam").expect("sender");
+        app.ui().bounds(id).expect("mounted").x
+    };
+    // The arrow is on the left, then the picture and the bar.
+    assert_eq!(sender(&direction), 52.0);
+    direction.click(role_name(Role::Switch, "עברית"));
+    direction.settle();
+    assert_eq!(sender(&direction), 76.0);
 
     let mut boxes = TestApp::builder()
         .size(520.0, 260.0)

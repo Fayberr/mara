@@ -824,6 +824,77 @@ fn main() -> mara::Result<()> {
 - Everything settles before a frame is painted, also with containers inside containers. Nobody sees the old arrangement at the new size.
 - A program that sets the width of a container from what the container told is stopped after a few turns, and `Ui::diagnostics` says so.
 
+### Right to left
+
+Say which way something reads with `direction`, and rows, grids, wrapped lines, text and scrolling start on that side, in it and in everything inside. Setters that say `start` or `end` follow the direction, and those that say `left` or `right` always mean that side.
+
+```rust
+//! One view that reads from the left and from the right.
+
+use mara::prelude::*;
+
+/// A message with a bar and more room where its text starts.
+fn message(sender: &'static str, words: &'static str) -> Element {
+    row()
+        .padding(10.0)
+        .padding_start(14.0)
+        .gap(10.0)
+        .bg(Color::hex(0xf1f5f9))
+        .border_start(4.0, Color::hex(0x2563eb))
+        .radius_end(8.0)
+        .child(
+            row()
+                .size(32.0)
+                .shrink(0.0)
+                .rounded_full()
+                .bg(Color::hex(0xcbd5e1)),
+        )
+        .child(
+            column()
+                .grow(1.0)
+                .child(text(sender).bold())
+                // Its own way, whatever the language of the program.
+                .child(text(words).direction(Direction::ByText)),
+        )
+        // An arrow has no start or end, so it is turned around by hand.
+        .child(
+            svg_path("M6 4l4 4-4 4")
+                .stroke(1.5, Color::hex(0x475569))
+                .size(16.0)
+                .align_self(Align::Center)
+                .in_rtl(|s| s.scale_xy(-1.0, 1.0)),
+        )
+}
+
+pub fn view(cx: Scope) -> Element {
+    let hebrew = cx.signal(true);
+    column()
+        .direction_rx(move || match hebrew.get() {
+            true => Direction::RightToLeft,
+            false => Direction::LeftToRight,
+        })
+        .full()
+        .padding(16.0)
+        .gap(10.0)
+        .child(message("דנה", "נתראה מחר בשמונה?"))
+        .child(message("Sam", "Yes, at the station."))
+        .child(switch(hebrew).label("עברית"))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Both ways").size(420.0, 220.0), view)
+        .run()
+}
+```
+
+- **For a whole window:** `Window::direction`, `set_direction` for a program that changes its language while it runs, or `direction` on the outermost element. Menus, dialogs and tooltips take the direction of what they open from.
+- `Direction::ByText` takes the direction of the first letter inside that has one: right to left for Hebrew and Arabic. Digits and signs have none, and without any letter the direction of the parent stays. Where nothing sets a direction at all, boxes go from left to right and every text goes its own way.
+- **One line for both directions:** `padding_start`, `margin_start`, `border_start`, `radius_start`, `sticky_start` and `start` (the distance from that edge), each with its `_end`. Overlays have `Placement::Before` and `After` beside `Left` and `Right`, and `BottomStart` is below, lined up where reading starts.
+- `in_rtl(|s| ..)` is a style for right to left only, for arrows and for movements to the side.
+- Vertical scrollbars stand on the left. A `ScrollHandle` counts from where the content starts, so `offset().x` is 0 at the right edge and grows to the left.
+- In a handler, `e.is_rtl()` tells which way the element goes. The left arrow key is still the left arrow key.
+
 ### Scrolling that rests on items
 
 `scroll_snap` has a scroll container come to rest on the elements inside that say `snap_to`, with their start, center or end at that of the view:
