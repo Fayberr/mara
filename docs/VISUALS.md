@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 247, missing 48, not tested 8, together 303.**
+**Works 248, missing 47, not tested 8, together 303.**
 
 ## Text
 
@@ -218,7 +218,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | See-through group as a whole | works | `group-opacity` |
 | All 16 blend modes | works | `compositing-blend-modes` |
 | Blend mode of a background with its own color | missing | stacking elements helps |
-| Keep blending inside a group (`isolation`) | missing | no switch, only a trick with a neutral filter |
+| Keep blending inside a group (`isolation`) | works | `compositing-isolation`, `compositing-isolation-125`; use `isolate(true)` |
 | Blur | works | `compositing-blur`; a few levels off |
 | Brightness, contrast, saturation | works | `compositing-adjust` |
 | Gray, inverted, turned hue | works | `compositing-recolor` |

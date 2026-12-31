@@ -46,3 +46,37 @@ fn noise_grains_the_pane_more_when_it_is_stronger() {
     assert!(weak > 4 && strong > weak * 2, "{weak} and {strong}");
     assert_eq!(pixel(&grain, 5, 50), pixel(&grain, 120, 50));
 }
+
+#[test]
+fn switching_isolation_repaints_the_pixels_that_change_blending() {
+    use mara_testing::TestApp;
+    use mara_ui::prelude::*;
+
+    for scale in [1.0, 1.25] {
+        let color = Color::hex(0x80c0e0);
+        let mut app = TestApp::builder()
+            .size(120.0, 80.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(|cx| {
+                let isolated = cx.signal(false);
+                column()
+                    .bg(Color::hex(0x804020))
+                    .child(
+                        row()
+                            .size(64.0)
+                            .isolate_rx(isolated)
+                            .child(row().size(40.0).bg(color).blend(BlendMode::Multiply)),
+                    )
+                    .on_click(move || isolated.update(|current| *current = !*current))
+            });
+        let at = (20.0 * scale) as u32;
+        let outside = (90.0 * scale) as u32;
+        assert_eq!(app.render().rgb_at(at, at), [64, 48, 28]);
+        app.click_at(90.0, 20.0);
+        assert_eq!(app.render().rgb_at(at, at), [128, 192, 224]);
+        assert_eq!(app.render().rgb_at(outside, at), [128, 64, 32]);
+        app.click_at(90.0, 20.0);
+        assert_eq!(app.render().rgb_at(at, at), [64, 48, 28]);
+    }
+}

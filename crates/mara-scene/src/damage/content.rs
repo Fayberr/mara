@@ -129,7 +129,8 @@ fn movable(op: &Op) -> bool {
         Op::PopLayer => true,
         Op::Shader(_) => false,
         Op::PushLayer(layer) => {
-            layer.backdrop.is_none()
+            !layer.isolated
+                && layer.backdrop.is_none()
                 && layer.filters.is_empty()
                 && layer.mask.is_none()
                 && layer.projection.is_none()
@@ -456,6 +457,7 @@ impl Content<'_> {
             clip,
             opacity,
             blend,
+            isolated,
             filters,
             backdrop,
             mask,
@@ -474,6 +476,7 @@ impl Content<'_> {
         });
         self.floats([*opacity]);
         blend.hash(self);
+        isolated.hash(self);
         self.filters(filters);
         self.optional(backdrop.as_deref(), Self::backdrop);
         self.optional(mask.as_ref(), |this, Mask { brush, mode }| {

@@ -391,7 +391,8 @@ impl LayerBounds {
         } else {
             output
         };
-        let plain = layer.backdrop.is_none()
+        let plain = !layer.isolated
+            && layer.backdrop.is_none()
             && layer.filters.is_empty()
             && layer.mask.is_none()
             && layer.projection.is_none()

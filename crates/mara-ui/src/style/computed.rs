@@ -174,6 +174,7 @@ pub(crate) struct PaintStyle {
     pub scrollbar: bool,
     pub stick_to_end: bool,
     pub hide_backface: bool,
+    pub isolate: bool,
 }
 
 impl Default for PaintStyle {
@@ -204,6 +205,7 @@ impl Default for PaintStyle {
             scrollbar: true,
             stick_to_end: false,
             hide_backface: false,
+            isolate: false,
         }
     }
 }

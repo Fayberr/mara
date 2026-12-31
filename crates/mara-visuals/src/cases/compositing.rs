@@ -3,7 +3,25 @@ use mara_ui::prelude::*;
 
 const BLUR: &str = "Chromium approximates the Gaussian blur differently; the falloff differs by a few levels and nothing is displaced";
 
+const ISOLATION: &str = r#"
+<style>
+  .ground { width:240px; height:100px; background:#829dba; position:relative }
+  .group { position:absolute; width:100px; height:64px; top:16px }
+  .group i { position:absolute; left:12px; top:8px; width:52px; height:40px; background:#efa878 }
+  .group b { position:absolute; left:36px; top:20px; width:52px; height:40px;
+             background:#8ccfa8; mix-blend-mode:multiply }
+</style>
+<div class="ground">
+  <div class="group" style="left:12px"><i></i><b></b></div>
+  <div class="group" style="left:128px;isolation:isolate"><i></i><b></b></div>
+</div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("compositing-isolation", isolation, ISOLATION).size(240, 100),
+    case("compositing-isolation-125", isolation, ISOLATION)
+        .size(240, 100)
+        .scale(1.25),
     case(
         "group-opacity",
         view,
@@ -398,4 +416,39 @@ fn noise(_: Scope) -> Element {
             noise: 0.25,
             ..Glass::default()
         }))
+}
+
+fn isolation(_: Scope) -> Element {
+    let group = |left, isolate| {
+        row()
+            .absolute()
+            .left(left)
+            .top(16.0)
+            .width(100.0)
+            .height(64.0)
+            .isolate(isolate)
+            .child(
+                row()
+                    .absolute()
+                    .left(12.0)
+                    .top(8.0)
+                    .width(52.0)
+                    .height(40.0)
+                    .bg(Color::hex(0xefa878)),
+            )
+            .child(
+                row()
+                    .absolute()
+                    .left(36.0)
+                    .top(20.0)
+                    .width(52.0)
+                    .height(40.0)
+                    .bg(Color::hex(0x8ccfa8))
+                    .blend(BlendMode::Multiply),
+            )
+    };
+    stack()
+        .bg(Color::hex(0x829dba))
+        .child(group(12.0, false))
+        .child(group(128.0, true))
 }

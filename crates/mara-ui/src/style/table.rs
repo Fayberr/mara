@@ -767,6 +767,9 @@ style_table! {
     Opacity: val opacity / opacity_rx f32 => |s, v| s.paint.opacity = v.clamp(0.0, 1.0);
     /// How the element mixes with what is behind it.
     Blend: val blend / blend_rx BlendMode => |s, v| s.paint.blend = v;
+    /// Gives descendants a transparent group to blend into before the group
+    /// itself is composited over what is behind it.
+    Isolate: val isolate / isolate_rx bool => |s, v| s.paint.isolate = v;
     /// Filters on the element and its children.
     Filter: into filter / filter_rx Filters => |s, v| s.paint.filters = v;
     /// Filters on what is behind the element.

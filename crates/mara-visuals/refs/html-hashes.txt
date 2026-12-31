@@ -69,6 +69,8 @@ compositing-backdrop-colors 664a84ae0317494f
 compositing-blend-modes e70b4f3a7ac3e0a0
 compositing-blur 2bbc86bb6b1c22c7
 compositing-filter-chain e196c9bb3c14b49a
+compositing-isolation c249ba79fdcb5d72
+compositing-isolation-125 0167b601b3264117
 compositing-recolor fd34846f58feb3fa
 controls-accordion 8a2489fb3242565a
 controls-file-field 332ec3cc84c096b7

@@ -2740,6 +2740,10 @@ Layout runs one extra time when such a glide starts and whenever its goal may ha
 
 `ease` sets the curve of every part between two stops. `ease_at(offset, curve)` gives the part around that offset its own. `Ease::steps(n)` and `Ease::steps_start(n)` jump in equal steps, as `steps()` does in CSS.
 
+### Blending inside a group
+
+`isolate(true)` makes descendant blend modes use a transparent group. The group's own background is part of the group, and its own blend mode still controls how the finished group goes over the scene. The reactive form is `isolate_rx`.
+
 ### A card with two faces
 
 Give the faces the same box and vanishing point. `perspective_origin(x, y)` uses fractions of the box and defaults to `transform_origin`. `backface_hidden(true)` removes a face and its children from drawing and pointer hits when it turns away. The value also has a reactive setter. The example offsets the rear face by 180 degrees so it appears as the front turns away.

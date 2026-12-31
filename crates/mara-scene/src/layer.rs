@@ -13,6 +13,8 @@ pub struct Layer {
     /// Group opacity applied after the enclosed operations are composited.
     pub opacity: f32,
     pub blend: BlendMode,
+    /// Draw enclosed operations against transparent pixels before compositing.
+    pub isolated: bool,
     pub filters: Arc<[Filter]>,
     pub backdrop: Option<Arc<Backdrop>>,
     pub mask: Option<Mask>,
@@ -26,6 +28,7 @@ impl Layer {
             clip: None,
             opacity: 1.0,
             blend: BlendMode::Normal,
+            isolated: false,
             filters: Arc::default(),
             backdrop: None,
             mask: None,
@@ -35,7 +38,8 @@ impl Layer {
 
     /// Whether this layer needs a separate compositing surface. A clip alone uses the current target.
     pub fn requires_offscreen(&self) -> bool {
-        self.opacity != 1.0
+        self.isolated
+            || self.opacity != 1.0
             || self.blend != BlendMode::Normal
             || !self.filters.is_empty()
             || self.backdrop.is_some()
