@@ -128,6 +128,7 @@ impl CalendarTitle {
 }
 
 type Label = Rc<dyn Fn(Date) -> String>;
+type Header = Rc<dyn Fn(Element, Element, Element) -> Element>;
 
 #[derive(Default)]
 struct Looks {
@@ -135,6 +136,7 @@ struct Looks {
     weekday: Option<Part<Weekday>>,
     title: Option<Part<CalendarTitle>>,
     nav: Option<Part<NavState>>,
+    header: Option<Header>,
 }
 
 /// A calendar. Built by [`calendar`] or [`calendar_range`].
@@ -317,6 +319,18 @@ impl Calendar {
         view: impl Fn(CalendarTitle) -> E + 'static,
     ) -> Self {
         self.looks.title = Some(part(view));
+        self
+    }
+
+    /// Replaces the line above the grid. The view gets the button to the month
+    /// before, the title and the button to the month after, and places them.
+    pub fn header_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(Element, Element, Element) -> E + 'static,
+    ) -> Self {
+        self.looks.header = Some(Rc::new(move |previous, title, next| {
+            view(previous, title, next).into_element()
+        }));
         self
     }
 
@@ -594,19 +608,21 @@ impl IntoElement for Calendar {
                     turned.model.go(day);
                 })
         };
-        let header = row()
-            .height(32.0)
-            .align(mara_ui::Align::Center)
-            .padding_x(4.0)
-            .child(nav(false))
-            .child(
-                row()
-                    .grow(1.0)
-                    .justify(Justify::Center)
-                    .role(Role::Status)
-                    .child(title_element),
-            )
-            .child(nav(true));
+        let heading_line = row()
+            .grow(1.0)
+            .justify(Justify::Center)
+            .role(Role::Status)
+            .child(title_element);
+        let header = match &looks.header {
+            Some(view) => view(nav(false), heading_line, nav(true)),
+            None => row()
+                .height(32.0)
+                .align(mara_ui::Align::Center)
+                .padding_x(4.0)
+                .child(nav(false))
+                .child(heading_line)
+                .child(nav(true)),
+        };
 
         let weekdays = row().role(Role::Row).children((0..7).map(|column_index| {
             let day = first.plus(column_index);

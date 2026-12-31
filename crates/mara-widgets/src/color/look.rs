@@ -44,6 +44,27 @@ fn outline(theme: Signal<Theme>) -> impl Fn() -> Shadows {
     }
 }
 
+/// The line around a shown color: the quiet one, or one that carries the edge
+/// alone when the color is that of what lies around it.
+fn edge(theme: &Theme, color: Color) -> Color {
+    let near = |other: Color| {
+        let over = |c: f32, under: f32| c * color.a + under * (1.0 - color.a);
+        [
+            over(color.r, other.r) - other.r,
+            over(color.g, other.g) - other.g,
+            over(color.b, other.b) - other.b,
+        ]
+        .iter()
+        .all(|d| d.abs() < 0.08)
+    };
+    let c = &theme.colors;
+    if near(c.surface) || near(c.canvas) || near(c.raised) {
+        c.border_control
+    } else {
+        c.border
+    }
+}
+
 fn hues() -> mara_ui::Gradient {
     linear_gradient(
         90.0,
@@ -133,7 +154,10 @@ pub(super) fn preview(theme: Signal<Theme>, color: Signal<Color>) -> Element {
         .size_rx(token(theme, |t| t.control.md))
         .shrink(0.0)
         .radius_rx(token(theme, |t| t.radius.md))
-        .shadow_rx(outline(theme))
+        .shadow_rx(move || {
+            let color = color.get();
+            theme.with(|t| Shadows::from(Shadow::new(0.0, 0.0, 0.0, edge(t, color)).spread(1.0)))
+        })
         .clip_rx(move || ClipShape::inset(0.0).radius(theme.with(|t| t.radius.md)))
         .child(checks())
         .child(column().absolute().inset(0.0).bg_rx(move || color.get()))
@@ -159,7 +183,7 @@ pub(super) fn swatch(theme: Signal<Theme>, state: SwatchState) -> Element {
                     ]
                     .into()
                 } else {
-                    Shadows::from(Shadow::new(0.0, 0.0, 0.0, t.colors.border).spread(1.0))
+                    Shadows::from(Shadow::new(0.0, 0.0, 0.0, edge(t, color)).spread(1.0))
                 }
             })
         })

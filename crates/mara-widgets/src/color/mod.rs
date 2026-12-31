@@ -15,6 +15,30 @@ use model::Hsv;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// The state of one text field of a picker, for its view. Reactive.
+#[derive(Clone, Debug)]
+pub struct ColorFieldState {
+    label: SharedStr,
+    focused: Signal<bool>,
+    invalid: Signal<bool>,
+}
+
+impl ColorFieldState {
+    /// What a screen reader calls the field.
+    pub fn label(&self) -> SharedStr {
+        self.label.clone()
+    }
+
+    pub fn focused(&self) -> bool {
+        self.focused.get()
+    }
+
+    /// Whether what is typed is no color or number.
+    pub fn invalid(&self) -> bool {
+        self.invalid.get()
+    }
+}
+
 /// What of a picker a track or thumb is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerPart {
@@ -131,6 +155,7 @@ struct Looks {
     thumb: Option<Part<ThumbState>>,
     swatch: Option<Part<SwatchState>>,
     preview: Option<Part<Signal<Color>>>,
+    field: Option<Part<ColorFieldState>>,
 }
 
 /// A color picker. Built by [`color_picker`].
@@ -233,6 +258,17 @@ impl ColorPicker {
         view: impl Fn(SwatchState) -> E + 'static,
     ) -> Self {
         self.looks.swatch = Some(part(view));
+        self
+    }
+
+    /// Replaces the box of the hex field and of the number fields. The picker
+    /// gives it its focus, keys and name and puts the text into it, so it has
+    /// to be a container, usually a row.
+    pub fn field_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(ColorFieldState) -> E + 'static,
+    ) -> Self {
+        self.looks.field = Some(part(view));
         self
     }
 
@@ -343,8 +379,8 @@ impl IntoElement for ColorPicker {
         let hex = row()
             .gap(8.0)
             .child(preview)
-            .child(fields::hex(&picker, theme, &names).grow(1.0));
-        let numbers = fields::channels(&picker, &names);
+            .child(fields::hex(&picker, theme, &names, &looks).grow(1.0));
+        let numbers = fields::channels(&picker, &names, &looks);
         let swatches = (!swatches.is_empty())
             .then(|| track::swatches(&picker, theme, &names, &looks, swatches));
         root.role(Role::Group)

@@ -9,7 +9,7 @@ mod parse;
 mod value;
 
 pub use calendar::{Calendar, CalendarTitle, DayState, NavState, calendar, calendar_range};
-pub use field::{DateField, date_field};
+pub use field::{DateField, DateFieldState, date_field};
 pub use names::CalendarNames;
 pub use parse::DateOrder;
 pub use value::{Date, DateRange, Weekday};

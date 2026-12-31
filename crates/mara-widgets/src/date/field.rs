@@ -1,16 +1,17 @@
 //! A field for typing a date, with a calendar behind a button.
 
-use super::calendar::calendar;
+use super::calendar::{Calendar, calendar};
 use super::model::Limits;
 use super::names::CalendarNames;
 use super::parse::{DateOrder, Typed, read};
 use super::value::{Date, Weekday};
 use crate::field::{edit_on, framed};
 use crate::icons;
+use crate::part::{Part, part};
 use crate::popover::popover;
 use crate::style::{STATE_PROPS, glyph, motion, token};
 use crate::theme::use_theme;
-use mara_reactive::{Scope, Signal, untrack};
+use mara_reactive::{Scope, Signal, signal, untrack};
 use mara_types::{CursorIcon, Key, SharedStr};
 use mara_ui::{
     Align, Element, Interactive, IntoElement, Placement, StyleParts, Styled, column, row, text,
@@ -19,6 +20,31 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 type Changed = Rc<RefCell<Option<Box<dyn FnMut(Option<Date>)>>>>;
+type Adjust = Rc<dyn Fn(Calendar) -> Calendar>;
+
+/// The state of a date field, for the views of its box and button. Reactive.
+#[derive(Clone, Copy, Debug)]
+pub struct DateFieldState {
+    focused: Signal<bool>,
+    invalid: Signal<bool>,
+    open: Signal<bool>,
+}
+
+impl DateFieldState {
+    pub fn focused(&self) -> bool {
+        self.focused.get()
+    }
+
+    /// Whether what is typed is not a date that can be chosen.
+    pub fn invalid(&self) -> bool {
+        self.invalid.get()
+    }
+
+    /// Whether the calendar is showing.
+    pub fn open(&self) -> bool {
+        self.open.get()
+    }
+}
 
 /// A date field. Built by [`date_field`].
 pub struct DateField {
@@ -31,6 +57,11 @@ pub struct DateField {
     first: Weekday,
     names: CalendarNames,
     changed: Changed,
+    state: DateFieldState,
+    custom_frame: bool,
+    button_view: Option<Part<DateFieldState>>,
+    popup_view: Option<Part<Element>>,
+    calendar_view: Option<Adjust>,
 }
 
 impl std::fmt::Debug for DateField {
@@ -78,6 +109,15 @@ pub fn date_field(value: Signal<Option<Date>>) -> DateField {
         first: Weekday::Monday,
         names: CalendarNames::default(),
         changed: Changed::default(),
+        state: DateFieldState {
+            focused: signal(false),
+            invalid: signal(false),
+            open: signal(false),
+        },
+        custom_frame: false,
+        button_view: None,
+        popup_view: None,
+        calendar_view: None,
     }
 }
 
@@ -130,6 +170,55 @@ impl DateField {
     /// The words of the button and the calendar.
     pub fn names(mut self, names: CalendarNames) -> Self {
         self.names = names;
+        self
+    }
+
+    /// Replaces the box. The field gives your element the focus, the keys and
+    /// the text, and puts text and button into it, so it has to be a
+    /// container, usually a row. Set styles for it after this call.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::{Align, Color, Styled, row};
+    /// use mara_widgets::date_field;
+    /// let cx = Scope::new_root();
+    /// # mara_reactive::with_owner(cx, || {
+    /// let day = cx.signal(None);
+    /// let field = date_field(day).frame_view(|field| {
+    ///     row().align(Align::Center).height(32.0).border_bottom_rx(move || {
+    ///         let color = if field.invalid() { 0xc92a2a } else { 0x888888 };
+    ///         (1.0, Color::hex(color))
+    ///     })
+    /// });
+    /// # });
+    /// ```
+    pub fn frame_view<E: IntoElement>(mut self, view: impl FnOnce(DateFieldState) -> E) -> Self {
+        self.root = view(self.state).into_element();
+        self.custom_frame = true;
+        self
+    }
+
+    /// Replaces the button that opens the calendar. The field gives it its
+    /// click and name and keeps the focus in the text.
+    pub fn button_view<E: IntoElement>(
+        mut self,
+        view: impl Fn(DateFieldState) -> E + 'static,
+    ) -> Self {
+        self.button_view = Some(part(view));
+        self
+    }
+
+    /// Replaces the panel around the calendar, as
+    /// [`Popover::popup_view`](crate::Popover::popup_view) does.
+    pub fn popup_view<E: IntoElement>(mut self, view: impl Fn(Element) -> E + 'static) -> Self {
+        self.popup_view = Some(part(view));
+        self
+    }
+
+    /// Changes the calendar in the popup, above all to give it parts of your
+    /// own with [`Calendar::day_view`] and its like.
+    pub fn calendar_view(mut self, view: impl Fn(Calendar) -> Calendar + 'static) -> Self {
+        self.calendar_view = Some(Rc::new(view));
         self
     }
 
@@ -227,6 +316,11 @@ impl IntoElement for DateField {
             first,
             names,
             changed,
+            state,
+            custom_frame,
+            button_view,
+            popup_view,
+            calendar_view,
         } = self;
         let cx = Scope::current().expect("date_field requires an active scope");
         let theme = use_theme();
@@ -252,7 +346,7 @@ impl IntoElement for DateField {
                 untrack(|| shown.show(now));
             }
         });
-        let focused = cx.signal(false);
+        let focused = state.focused;
         let checked = entry.clone();
         let invalid = cx.memo(move || {
             let typed = checked.text.with(|text| checked.read(text));
@@ -266,13 +360,21 @@ impl IntoElement for DateField {
             }
         });
 
-        let bad: Box<dyn Fn() -> bool> = Box::new(move || invalid.get());
-        let root = root.height_rx(token(theme, |t| t.control.md));
-        let root = framed(root, theme, Rc::new(RefCell::new(Some(bad))));
+        let shown_invalid = state.invalid;
+        cx.effect(move || {
+            shown_invalid.set(invalid.get());
+        });
+        let root = if custom_frame {
+            root
+        } else {
+            let bad: Box<dyn Fn() -> bool> = Box::new(move || invalid.get());
+            let root = root.height_rx(token(theme, |t| t.control.md));
+            framed(root, theme, Rc::new(RefCell::new(Some(bad))))
+        };
         let submitting = entry.clone();
         let (root, input, focus) = edit_on(root, entry.text, move || submitting.commit());
 
-        let open = cx.signal(false);
+        let open = state.open;
         let (leaving, keys) = (entry.clone(), entry.clone());
         let spoken = entry.clone();
         let root = root
@@ -309,7 +411,7 @@ impl IntoElement for DateField {
         });
         let picking = entry.clone();
         let shared_names = names.clone();
-        let panel = popover(open, move |_| {
+        let mut panel = popover(open, move |_| {
             let picked = picking.clone();
             // Choosing the day that is chosen clears unfinished typing, too.
             let chosen = picking.clone();
@@ -327,10 +429,16 @@ impl IntoElement for DateField {
             if let Some(today) = today {
                 view = view.today(today);
             }
-            view
+            match &calendar_view {
+                Some(adjust) => adjust(view),
+                None => view,
+            }
         })
         .placement(Placement::BottomEnd)
         .label(names.open.clone());
+        if let Some(view) = popup_view {
+            panel = panel.popup_view(move |content| view(content));
+        }
 
         let input = column()
             .grow(1.0)
@@ -345,16 +453,21 @@ impl IntoElement for DateField {
                     .visible_rx(move || entry.text.with(String::is_empty)),
             )
             .child(input);
-        let button = column()
-            .size_rx(token(theme, |t| t.control.md - 8.0))
-            .shrink(0.0)
-            .center()
-            .cursor(CursorIcon::Pointer)
-            .radius_rx(token(theme, |t| t.radius.sm + 1.0))
-            .color_rx(token(theme, |t| t.colors.text_secondary))
-            .transition(motion(theme, STATE_PROPS))
-            .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
-            .active(move |s| s.bg_rx(token(theme, |t| t.colors.active)))
+        let button = match &button_view {
+            Some(view) => view(state),
+            None => column()
+                .size_rx(token(theme, |t| t.control.md - 8.0))
+                .shrink(0.0)
+                .center()
+                .cursor(CursorIcon::Pointer)
+                .radius_rx(token(theme, |t| t.radius.sm + 1.0))
+                .color_rx(token(theme, |t| t.colors.text_secondary))
+                .transition(motion(theme, STATE_PROPS))
+                .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
+                .active(move |s| s.bg_rx(token(theme, |t| t.colors.active)))
+                .child(glyph(icons::CALENDAR, 14.0)),
+        };
+        let button = button
             .role(mara_ui::Role::Button)
             // Like a number field's buttons; Alt+Down is the key for it.
             .focusable(false)
@@ -369,8 +482,7 @@ impl IntoElement for DateField {
                     e.focus(handle);
                 }
             })
-            .on_click(move || open.update(|o| *o = !*o))
-            .child(glyph(icons::CALENDAR, 14.0));
+            .on_click(move || open.update(|o| *o = !*o));
         root.child(input).child(button).child(panel)
     }
 }

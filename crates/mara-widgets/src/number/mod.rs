@@ -42,6 +42,15 @@ pub struct NumberState {
 }
 
 impl NumberState {
+    /// For controls built of number fields, which hand the state on.
+    pub(crate) fn focused_signal(&self) -> Signal<bool> {
+        self.focused
+    }
+
+    pub(crate) fn invalid_signal(&self) -> Signal<bool> {
+        self.invalid
+    }
+
     pub fn focused(&self) -> bool {
         self.focused.get()
     }

@@ -35,11 +35,12 @@ mod watch;
 
 pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
 pub use color::{
-    ColorNames, ColorPicker, PickerPart, SwatchState, ThumbState, TrackState, color_picker,
+    ColorFieldState, ColorNames, ColorPicker, PickerPart, SwatchState, ThumbState, TrackState,
+    color_picker,
 };
 pub use date::{
-    Calendar, CalendarNames, CalendarTitle, Date, DateField, DateOrder, DateRange, DayState,
-    NavState, Weekday, calendar, calendar_range, date_field,
+    Calendar, CalendarNames, CalendarTitle, Date, DateField, DateFieldState, DateOrder, DateRange,
+    DayState, NavState, Weekday, calendar, calendar_range, date_field,
 };
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use display::{

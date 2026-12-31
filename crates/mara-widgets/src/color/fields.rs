@@ -1,7 +1,7 @@
 //! The hex field and the number fields of a picker.
 
 use super::model::{byte, hex as write_hex, read_hex};
-use super::{ColorNames, Picker};
+use super::{ColorFieldState, ColorNames, Looks, Picker};
 use crate::field::{edit_on, framed};
 use crate::number::{Steppers, number_field};
 use crate::theme::Theme;
@@ -13,7 +13,12 @@ use std::rc::Rc;
 
 /// The field for the hex form. Like a number field it takes an entry when it
 /// is finished, and gives the old color back for one that is none.
-pub(super) fn hex(picker: &Rc<Picker>, theme: Signal<Theme>, names: &ColorNames) -> Element {
+pub(super) fn hex(
+    picker: &Rc<Picker>,
+    theme: Signal<Theme>,
+    names: &ColorNames,
+    looks: &Looks,
+) -> Element {
     let cx = Scope::current().expect("color_picker requires an active scope");
     let value = picker.value;
     let alpha = picker.alpha;
@@ -49,12 +54,30 @@ pub(super) fn hex(picker: &Rc<Picker>, theme: Signal<Theme>, names: &ColorNames)
         text.set(write_hex(value.get_untracked(), taking.alpha));
     });
     let bad: Box<dyn Fn() -> bool> = Box::new(move || invalid.get());
-    let root = column()
-        .justify(mara_ui::Justify::Center)
-        .min_width(0.0)
-        .padding_x(9.0)
-        .height_rx(move || theme.with(|t| t.control.md));
-    let root = framed(root, theme, Rc::new(RefCell::new(Some(bad))));
+    let focused = cx.signal(false);
+    let root = match &looks.field {
+        Some(view) => {
+            let wrong = cx.signal(false);
+            cx.effect(move || {
+                wrong.set(invalid.get());
+            });
+            view(ColorFieldState {
+                label: names.hex.clone(),
+                focused,
+                invalid: wrong,
+            })
+            .on_focus(move || focused.set(true))
+            .on_blur(move || focused.set(false))
+        }
+        None => {
+            let root = column()
+                .justify(mara_ui::Justify::Center)
+                .min_width(0.0)
+                .padding_x(9.0)
+                .height_rx(move || theme.with(|t| t.control.md));
+            framed(root, theme, Rc::new(RefCell::new(Some(bad))))
+        }
+    };
     let submit = commit.clone();
     let (root, input, _) = edit_on(root, text, move || submit());
     let restore = picker.clone();
@@ -75,7 +98,7 @@ pub(super) fn hex(picker: &Rc<Picker>, theme: Signal<Theme>, names: &ColorNames)
 }
 
 /// Red, green and blue from 0 to 255, and alpha in percent.
-pub(super) fn channels(picker: &Rc<Picker>, names: &ColorNames) -> Element {
+pub(super) fn channels(picker: &Rc<Picker>, names: &ColorNames, looks: &Looks) -> Element {
     let cx = Scope::current().expect("color_picker requires an active scope");
     type Read = fn(Color) -> f64;
     type Write = fn(Color, f32) -> Color;
@@ -126,7 +149,18 @@ pub(super) fn channels(picker: &Rc<Picker>, names: &ColorNames) -> Element {
                 });
             });
             let taking = picker.clone();
-            let field = number_field(number)
+            let mut field = number_field(number);
+            if let Some(view) = &looks.field {
+                let label = name.clone();
+                field = field.frame_view(|state| {
+                    view(ColorFieldState {
+                        label,
+                        focused: state.focused_signal(),
+                        invalid: state.invalid_signal(),
+                    })
+                });
+            }
+            let field = field
                 .range(0.0, most)
                 .precision(0)
                 .steppers(Steppers::Hidden)
