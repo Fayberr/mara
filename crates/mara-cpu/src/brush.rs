@@ -694,7 +694,39 @@ fn gradient_value(
     }
     GradientValue::Dither(match space {
         ColorSpace::Srgb => lerp(premul(a.color), premul(b.color), u),
-        ColorSpace::Oklch => premul(a.color.mix_oklch(b.color, u)),
+        ColorSpace::Oklch => oklch_ramp(a.color, b.color, u),
+    })
+}
+
+const RAMP: usize = 1024;
+
+/// A finished Oklch mix of two colors: their premultiplied values at even steps.
+type Ramp = (Color, Color, Box<[[f32; 4]]>);
+
+thread_local! {
+    static RAMPS: std::cell::RefCell<Vec<Ramp>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// [`Color::mix_oklch`], premultiplied. Its powers and roots are far too slow to run for every
+/// pixel, so the last few pairs of colors are tabulated and read with linear interpolation,
+/// which stays well below one step of a byte.
+fn oklch_ramp(a: Color, b: Color, u: f32) -> [f32; 4] {
+    RAMPS.with_borrow_mut(|ramps| {
+        let found = ramps.iter().position(|r| r.0 == a && r.1 == b);
+        let index = found.unwrap_or_else(|| {
+            if ramps.len() == 8 {
+                ramps.remove(0);
+            }
+            let steps = (0..=RAMP)
+                .map(|i| premul(a.mix_oklch(b, i as f32 / RAMP as f32)))
+                .collect();
+            ramps.push((a, b, steps));
+            ramps.len() - 1
+        });
+        let at = u.clamp(0.0, 1.0) * RAMP as f32;
+        let low = (at as usize).min(RAMP - 1);
+        let steps = &ramps[index].2;
+        lerp(steps[low], steps[low + 1], at - low as f32)
     })
 }
 
@@ -748,7 +780,7 @@ fn gradient_value_pad(t: f32, stops: &[GradientStop], space: ColorSpace) -> Grad
     }
     GradientValue::Dither(match space {
         ColorSpace::Srgb => lerp(premul(a.color), premul(b.color), u),
-        ColorSpace::Oklch => premul(a.color.mix_oklch(b.color, u)),
+        ColorSpace::Oklch => oklch_ramp(a.color, b.color, u),
     })
 }
 
@@ -897,7 +929,27 @@ pub(crate) fn brush_coverage(pixel: Pixel, luminance: bool) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{between_levels, blend, lanes, rounded};
+    use super::{between_levels, blend, lanes, oklch_ramp, premul, rounded};
+
+    #[test]
+    fn tabulated_oklch_mix_matches_the_exact_one() {
+        use mara_types::Color;
+        let pairs = [
+            (Color::hex(0x1b2a6b), Color::hex(0xffc653)),
+            (Color::hex(0x00ff00), Color::hex(0xff00ff)),
+            (Color::hex(0x202020).with_alpha(0.0), Color::WHITE),
+        ];
+        for (a, b) in pairs {
+            for i in 0..=5000 {
+                let u = i as f32 / 5000.0;
+                let (got, exact) = (oklch_ramp(a, b, u), premul(a.mix_oklch(b, u)));
+                for c in 0..4 {
+                    // Under one byte step even at the kinks where a channel leaves the gamut.
+                    assert!((got[c] - exact[c]).abs() < 1.0 / 255.0, "{u}: {got:?} {exact:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn filtering_matches_exact_arithmetic_and_stays_premultiplied() {
