@@ -75,6 +75,38 @@ pub const CASES: &[Case] = &[
         .prepare(open_date_calendar)
         .text()
         .own(OWN),
+    case("controls-time-field", time_fields_light, "")
+        .size(392, 342)
+        .prepare(focus_and_hover_time)
+        .animation()
+        .text()
+        .own(OWN),
+    case("controls-time-field-pressed", time_fields_light, "")
+        .size(392, 342)
+        .prepare(press_time)
+        .text()
+        .own(OWN),
+    case("controls-time-picker", time_fields_light, "")
+        .size(392, 342)
+        .prepare(open_time_picker)
+        .text()
+        .own(OWN),
+    case("controls-time-picker-dark", time_fields_dark, "")
+        .size(392, 342)
+        .scale(1.25)
+        .prepare(open_time_picker)
+        .text()
+        .own(OWN),
+    case("controls-date-range", date_range_light, "")
+        .size(300, 324)
+        .text()
+        .own(OWN),
+    case("controls-date-range-preview-dark", date_range_dark, "")
+        .size(300, 324)
+        .scale(1.25)
+        .prepare(preview_date_range)
+        .text()
+        .own(OWN),
     case("controls-select", selects, "")
         .size(280, 220)
         .prepare(open_select)
@@ -430,6 +462,120 @@ fn open_date_calendar(app: &mut TestApp) {
     app.advance(600);
     app.key("Right");
     app.advance(600);
+}
+
+fn time_fields_light(cx: Scope) -> Element {
+    themed(cx.signal(Theme::light()), time_fields)
+}
+
+fn time_fields_dark(cx: Scope) -> Element {
+    themed(cx.signal(Theme::dark()), time_fields)
+}
+
+fn time_fields(cx: Scope) -> Element {
+    let palette = use_theme().with(|theme| theme.colors);
+    let labeled = |name, field: TimeField| {
+        column()
+            .gap(6.0)
+            .child(text(name))
+            .child(field.width(164.0).aria_label(name))
+    };
+    row()
+        .width(392.0)
+        .height(342.0)
+        .padding(24.0)
+        .gap(16.0)
+        .align(Align::Start)
+        .bg(palette.canvas)
+        .color(palette.text)
+        .child(labeled(
+            "Start",
+            time_field(cx.signal(Time::new(17, 15, 0))).step(15 * 60),
+        ))
+        .child(
+            column()
+                .gap(16.0)
+                .child(labeled(
+                    "End",
+                    time_field(cx.signal(Time::new(18, 30, 45)))
+                        .format(TimeFormat::Hour12)
+                        .seconds(true),
+                ))
+                .child(labeled(
+                    "Reminder",
+                    time_field(cx.signal(None)).disabled(true),
+                )),
+        )
+}
+
+fn focus_and_hover_time(app: &mut TestApp) {
+    app.key("Tab");
+    let buttons = app.find_all(role_name(Role::Button, "Open time picker"));
+    if let Some(bounds) = buttons.get(1).and_then(|id| app.ui().bounds(*id)) {
+        app.move_to(
+            bounds.x + bounds.width / 2.0,
+            bounds.y + bounds.height / 2.0,
+        );
+    }
+    settle(app);
+}
+
+fn press_time(app: &mut TestApp) {
+    let buttons = app.find_all(role_name(Role::Button, "Open time picker"));
+    if let Some(bounds) = buttons.first().and_then(|id| app.ui().bounds(*id)) {
+        press(
+            app,
+            bounds.x + bounds.width / 2.0,
+            bounds.y + bounds.height / 2.0,
+        );
+    }
+    settle(app);
+}
+
+fn open_time_picker(app: &mut TestApp) {
+    app.key("Tab");
+    app.key("Alt+Down");
+    settle(app);
+    app.key("Down");
+    settle(app);
+}
+
+fn december(day: u8) -> Date {
+    Date::new(2026, 12, day).expect("a valid day")
+}
+
+fn date_range_light(cx: Scope) -> Element {
+    themed(cx.signal(Theme::light()), move |cx| {
+        range_month(cx, Some(DateRange::new(december(6), december(13))))
+    })
+}
+
+fn date_range_dark(cx: Scope) -> Element {
+    themed(cx.signal(Theme::dark()), |cx| range_month(cx, None))
+}
+
+fn range_month(cx: Scope, initial: Option<DateRange>) -> Element {
+    column()
+        .width(300.0)
+        .height(324.0)
+        .padding(24.0)
+        .bg(use_theme().with(|theme| theme.colors.canvas))
+        .child(
+            date_range(cx.signal(initial))
+                .today(december(15))
+                .min_days(3)
+                .max_days(10)
+                .blocked(|day| day.weekday() == Weekday::Sunday),
+        )
+}
+
+fn preview_date_range(app: &mut TestApp) {
+    app.click(role_name(Role::Cell, "Friday, 11 December 2026"));
+    app.hover(role_name(
+        Role::Cell,
+        "Sunday, 20 December 2026, unavailable",
+    ));
+    settle(app);
 }
 
 fn sliders(cx: Scope) -> Element {

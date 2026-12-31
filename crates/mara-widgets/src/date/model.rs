@@ -72,6 +72,7 @@ pub(super) struct Info {
     pub anchor: bool,
     pub today: bool,
     pub available: bool,
+    pub day_allowed: bool,
     /// The day the keyboard is on.
     pub cursor: bool,
 }
@@ -139,12 +140,14 @@ impl Model {
                 anchor: false,
                 today: false,
                 available: false,
+                day_allowed: false,
                 cursor: false,
             };
         };
         let (mut selected, mut starts, mut ends, mut between) = (false, false, false, false);
         let first = self.pending.get();
-        let mut available = self.limits.allows(date);
+        let day_allowed = self.limits.allows(date);
+        let mut available = day_allowed;
         match self.pick {
             Pick::One(value) => selected = value.get() == Some(date),
             Pick::Range(_) => {
@@ -171,6 +174,7 @@ impl Model {
             anchor: first == Some(date),
             today: date == self.today,
             available,
+            day_allowed,
             cursor: date == self.cursor.get(),
         }
     }

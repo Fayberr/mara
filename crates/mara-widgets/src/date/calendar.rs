@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// The side of the square each day has.
-const SLOT: f32 = 36.0;
+pub(super) const SLOT: f32 = 36.0;
 /// Weeks a month can touch.
 const WEEKS: usize = 6;
 
@@ -64,6 +64,10 @@ impl DayState {
     /// Whether this day is part of the range the user is still choosing.
     pub fn preview(&self) -> bool {
         self.info.get().preview
+    }
+
+    pub(super) fn day_allowed(&self) -> bool {
+        self.info.get().day_allowed
     }
 
     pub(super) fn anchor(&self) -> bool {

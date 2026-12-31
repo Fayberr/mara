@@ -78,7 +78,11 @@ pub fn time_field(value: Signal<Option<Time>>) -> TimeField {
     TimeField {
         value,
         text,
-        input: text_input(text).min_width(140.0).padding_x(3.0).gap(6.0),
+        input: text_input(text)
+            .min_width(140.0)
+            .padding_right(3.0)
+            .gap(6.0)
+            .tabular_nums(true),
         frame: None,
         rules: Rules {
             min: Time::MIN,

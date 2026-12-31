@@ -98,6 +98,7 @@ pub(super) fn attach(
         let keys = list.clone();
         let named = list.clone();
         list::panel(use_theme(), &list, choose.clone(), anchor.get(), &parts)
+            .tabular_nums(true)
             .focusable(true)
             .aria_label("Times")
             .aria_value_rx(move || {

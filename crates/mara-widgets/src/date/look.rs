@@ -1,33 +1,53 @@
 //! The themed look of a calendar.
 
-use super::calendar::{DayState, NavState};
+use super::calendar::{DayState, NavState, SLOT};
 use crate::icons;
 use crate::style::{STATE_PROPS, glyph, motion, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
-use mara_types::{Color, CursorIcon, SharedStr};
-use mara_ui::{
-    Align, Background, Element, Interactive, Styled, column, linear_gradient, row, text, text_rx,
-    weight,
-};
+use mara_types::{Color, Corners, CursorIcon, SharedStr};
+use mara_ui::{Align, Element, Interactive, Styled, column, row, text, text_rx, weight};
 
 /// The side of the square a day is drawn in.
 pub(super) const PILL: f32 = 30.0;
 
-/// The band behind a range: whole, or the half toward the other end.
-fn band(theme: &Theme, state: (bool, bool, bool)) -> Background {
-    let (between, starts, ends) = state;
-    let tint = theme.colors.accent_subtle;
-    let none = tint.with_alpha(0.0);
-    if between {
-        tint.into()
-    } else if starts {
-        linear_gradient(90.0, [(0.5, none), (0.5, tint)]).into()
-    } else if ends {
-        linear_gradient(90.0, [(0.5, tint), (0.5, none)]).into()
-    } else {
-        Color::TRANSPARENT.into()
-    }
+/// Ends with an accent pill start under its center. Muted ends use the same
+/// background as the band, painted in one layer so there is no seam.
+fn band(theme: Signal<Theme>, state: DayState) -> Element {
+    let edge = move |end: bool| {
+        if !end {
+            0.0
+        } else if accent_end(state) {
+            SLOT / 2.0
+        } else {
+            (SLOT - PILL) / 2.0
+        }
+    };
+    let solid_end = move || state.selected() && !accent_end(state);
+    let point = move || solid_end() && !state.range_start() && !state.range_end();
+    row()
+        .absolute()
+        .top(0.0)
+        .bottom(0.0)
+        .left_rx(move || edge(state.range_start() || point()))
+        .right_rx(move || edge(state.range_end() || point()))
+        .radius_rx(move || {
+            let radius = theme.with(|t| t.radius.md);
+            let left = if solid_end() && (state.range_start() || point()) {
+                radius
+            } else {
+                0.0
+            };
+            let right = if solid_end() && (state.range_end() || point()) {
+                radius
+            } else {
+                0.0
+            };
+            Corners::new(left, right, right, left)
+        })
+        .bg_rx(token(theme, |t| t.colors.accent_subtle))
+        .visible_rx(move || state.in_range() || state.range_start() || state.range_end() || point())
+        .pointer_events(false)
 }
 
 fn accent_end(state: DayState) -> bool {
@@ -36,7 +56,13 @@ fn accent_end(state: DayState) -> bool {
 
 pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
     let (s, label) = (state, state);
-    let banded = state;
+    let available = move || {
+        if state.in_range() {
+            state.day_allowed()
+        } else {
+            state.available()
+        }
+    };
     let pill = column()
         .size(PILL)
         .shrink(0.0)
@@ -48,7 +74,6 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
                 (true, true) => t.colors.accent_hover,
                 (true, false) => t.colors.accent,
                 (false, true) => t.colors.hover,
-                (false, false) if s.selected() => t.colors.accent_subtle,
                 (false, false) => Color::TRANSPARENT,
             })
         })
@@ -78,7 +103,7 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         })
         .color_rx({
             move || {
-                let (selected, available) = (accent_end(state), state.available());
+                let (selected, available) = (accent_end(state), available());
                 let today = state.today();
                 theme.with(|t| {
                     if selected {
@@ -95,7 +120,7 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         })
         .opacity_rx({
             move || {
-                if state.available() || state.selected() {
+                if available() || state.selected() {
                     1.0
                 } else {
                     0.45
@@ -107,10 +132,6 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         .height(PILL)
         .align(Align::Center)
         .justify(mara_ui::Justify::Center)
-        .bg_rx(move || {
-            let shape = (banded.in_range(), banded.range_start(), banded.range_end());
-            theme.with(|t| band(t, shape))
-        })
         .cursor_rx({
             move || {
                 if state.available() {
@@ -120,6 +141,7 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
                 }
             }
         })
+        .child(state.ranged.then(|| band(theme, state)))
         .child(pill)
 }
 

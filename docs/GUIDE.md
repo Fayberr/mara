@@ -1525,20 +1525,27 @@ fn main() -> mara::Result<()> {
 }
 ```
 
-### Dates
+### Dates and times
 
-`calendar(signal)` shows a month and chooses one day into an `Option<Date>`; `calendar_range` chooses an `Option<DateRange>`, one end at a time. The keys are those of the ARIA date grid: arrows by day and week, Home and End to the ends of the week, Page Up and Down by month and with Shift by year, Enter or Space to choose. `min`, `max` and `blocked` say which days can be taken, `first_weekday` and `names` (`CalendarNames`, English by default) what it looks like to whom, and `shown` keeps the day the keyboard is on. `Date` is a year, month and day of the proleptic Gregorian calendar from year 1 to 9999, with checked arithmetic and no time zone. Without `today` the calendar marks the day in UTC by the system clock, which near midnight is not the user's day.
+`calendar(signal)` shows a month and chooses one day into an `Option<Date>`. The keys follow the ARIA date grid. Use arrows to move by day or week, Home and End to move to the ends of the week, Page Up and Down to move by month, and Shift with Page Up and Down to move by year. Enter or Space chooses. Use `min`, `max` and `blocked` to limit available days, `first_weekday` and `names` to change labels and week order, and `shown` to share the cursor date. `Date` represents the proleptic Gregorian calendar from year 1 to 9999. Set `today` to mark a date yourself. By default, the calendar marks the current UTC date.
 
-`date_field(signal)` is a field for typing a date, in the `order` day month year, year month day or month day year, with a calendar behind its button or Alt+Down. The value changes only when an entry is finished, by Enter or by leaving the field: unfinished and impossible text stays, marked, and changes nothing. The parts of a calendar are `day_view`, `weekday_view`, `title_view` and `nav_view`; the field has no parts of its own yet.
+`date_range(signal)` chooses an `Option<DateRange>`. Click or press Enter on one end, then move the pointer or use the calendar keys to preview the band. Choose the second end to commit, or press Escape to cancel the preview. The ends can be chosen in either order. Blocked days can be inside the band. An unavailable endpoint is shown in the preview and cannot be chosen. Set `min_days` and `max_days` to limit the length, counting both ends. `calendar_range` is another name for the range calendar. Both calendars have `day_view`, `weekday_view`, `title_view`, `nav_view` and `header_view`.
+
+`date_field(signal)` accepts dates in the configured `order`. The button or Alt+Down opens a calendar. Enter or leaving the text commits a valid value. Incomplete or invalid text stays visible, and Escape restores the previous value. The field has `frame_view`, `button_view`, `popup_view` and `calendar_view`.
+
+`time_field(signal)` edits an `Option<Time>`, a time of day with whole-second precision. It reads `930`, `9:30`, `9.30` and `9 pm`. Set `format(TimeFormat::Hour12)` for AM and PM, and `seconds(true)` to show seconds. Up and Down step the part at the caret and wrap at midnight. The wheel does the same while the field has focus. Enter or leaving the text commits a valid time or clears an empty field. Escape restores the previous value. Set `min` and `max` for inclusive limits. The button or Alt+Down opens a list spaced by `step` seconds from the minimum, with the current time or the nearest option in view. The default step is 30 minutes. Subminute steps or limits enable seconds. Use `frame_view`, `button_view`, `popup_view` and `option_view` to replace the look.
 
 ```rust
 use mara::prelude::*;
-use mara::widgets::{Date, DateOrder, Weekday, calendar_range, date_field};
+use mara::widgets::{
+    Date, DateOrder, Time, TimeFormat, Weekday, date_field, date_range, time_field,
+};
 
 pub fn view(cx: Scope) -> Element {
     let today = Date::new(2026, 12, 15).unwrap_or_else(Date::today_utc);
     let due = cx.signal(today.checked_add_days(9));
     let stay = cx.signal(None);
+    let arrival = cx.signal(Time::new(16, 30, 0));
     column()
         .gap(12.0)
         .padding(16.0)
@@ -1553,15 +1560,24 @@ pub fn view(cx: Scope) -> Element {
                 .aria_label("Due"),
         )
         .child(
-            calendar_range(stay)
+            time_field(arrival)
+                .format(TimeFormat::Hour12)
+                .step(15 * 60)
+                .width(200.0)
+                .aria_label("Arrival time"),
+        )
+        .child(
+            date_range(stay)
                 .today(today)
-                .first_weekday(Weekday::Sunday),
+                .first_weekday(Weekday::Sunday)
+                .min_days(2)
+                .max_days(14),
         )
 }
 
 fn main() -> mara::Result<()> {
     App::new()
-        .window(Window::new("Dates").size(320.0, 380.0), view)
+        .window(Window::new("Dates and times").size(320.0, 420.0), view)
         .run()
 }
 ```
@@ -1831,7 +1847,8 @@ A part of your own gets no look at all, so show where the keyboard is. How it mo
 | `select`, `combobox` | `option_view` `popup_view` `empty_view`, and `button_view`; a combobox also `frame_view` |
 | `menu`, `context_menu`, `menu_bar` | `row_view` `popup_view` `separator_view` `heading_view` |
 | `date_field` | `frame_view` `button_view` `popup_view` `calendar_view` |
-| `calendar` | `day_view` `weekday_view` `header_view` `title_view` `nav_view` |
+| `time_field` | `frame_view` `button_view` `popup_view` `option_view` |
+| `calendar`, `date_range` | `day_view` `weekday_view` `header_view` `title_view` `nav_view` |
 | `color_picker` | `track_view` `thumb_view` `swatch_view` `preview_view` `field_view` |
 | `button` | `prefix` `suffix`, or `custom_button` for the whole look |
 
