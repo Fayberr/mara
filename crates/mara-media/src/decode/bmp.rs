@@ -194,7 +194,7 @@ impl<'a> Dib<'a> {
         let mut stream = if self.compressed_size == 0 {
             self.data
         } else {
-            self.data.get(..self.compressed_size)?
+            &self.data[..self.compressed_size.min(self.data.len())]
         };
         let stream_len = stream.len();
         let (width, height) = (self.size.0 as usize, self.size.1 as usize);
@@ -214,7 +214,7 @@ impl<'a> Dib<'a> {
                     return Some(if self.compressed_size == 0 {
                         stream_len - stream.len()
                     } else {
-                        self.compressed_size
+                        stream_len
                     });
                 }
                 (0, 2) => {
@@ -222,16 +222,18 @@ impl<'a> Dib<'a> {
                     stream = rest;
                     x += usize::from(dx);
                     y += usize::from(dy);
-                    if x >= width || y >= height {
+                    if x > width || y > height {
                         return None;
                     }
                 }
                 _ => {
                     let length = usize::from(if count == 0 { value } else { count });
-                    if y >= height || x + length > width {
+                    if y >= height {
                         return None;
                     }
-                    let dst = &mut self.row(pixels, y)[x..][..length];
+                    // Some files have runs that go on past the right edge. They end there.
+                    let end = (x + length).min(width);
+                    let dst = &mut self.row(pixels, y)[x..end];
                     if count == 0 {
                         let packed = (length * self.depth).div_ceil(8);
                         let (literal, rest) =
@@ -247,7 +249,7 @@ impl<'a> Dib<'a> {
                                 self.color(index_at(&pattern, self.depth, i % (8 / self.depth)))?;
                         }
                     }
-                    x += length;
+                    x = end;
                 }
             }
         }
@@ -366,15 +368,7 @@ pub(crate) fn size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<DecodedImage, MediaError> {
     let format = ImageFormat::Bmp;
-    let declared_size =
-        le32(bytes, 2).ok_or_else(|| malformed(format, "truncated bitmap file header"))? as usize;
-    let bytes = if declared_size == 0 {
-        bytes
-    } else {
-        bytes
-            .get(..declared_size)
-            .ok_or_else(|| malformed(format, "truncated bitmap file"))?
-    };
+    // The file size in the header is often wrong, and browsers do not look at it.
     let dib = file_dib(bytes).ok_or_else(|| malformed(format, "invalid bitmap header"))?;
     dib.decode(format, options)
 }

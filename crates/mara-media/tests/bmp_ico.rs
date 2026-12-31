@@ -182,6 +182,22 @@ fn bmp_ico_rle_handles_runs_literals_deltas_and_padding() {
 }
 
 #[test]
+fn bmp_flaws_that_browsers_overlook_do_not_matter() {
+    // Runs and literals that go on past the right edge.
+    let stream = [3, 1, 4, 2, 0, 0, 2, 3, 0, 4, 1, 2, 3, 1, 0, 1];
+    let long = bmp(palette_dib(8, 4, 2, 1), &stream);
+    let pixels = [BLUE, BLUE, RED, GREEN, RED, RED, RED, GREEN];
+    check(&long, ImageFormat::Bmp, (4, 2), &pixels);
+    // A file size and a size of the compressed rows that are not true.
+    for size in [1u32, 60, 1 << 30] {
+        let mut wrong = long.clone();
+        wrong[2..6].copy_from_slice(&size.to_le_bytes());
+        wrong[34..38].copy_from_slice(&(1u32 << 30).to_le_bytes());
+        check(&wrong, ImageFormat::Bmp, (4, 2), &pixels);
+    }
+}
+
+#[test]
 fn bmp_ico_icons_apply_legacy_and_masks_or_use_real_alpha() {
     let mut indexed = palette_dib(1, 3, 4, 0);
     indexed.extend([0xa0, 0, 0, 0, 0xe0, 0, 0, 0, 0x20, 0, 0, 0, 0x80, 0, 0, 0]);
@@ -310,12 +326,7 @@ fn bmp_ico_honor_limits_and_reject_invalid_masks_and_runs() {
         fields.extend(mask.to_le_bytes());
     }
     assert!(decode_bytes(&bmp(fields, &[0; 4]), &DecodeOptions::default()).is_err());
-    for stream in [
-        &[5, 1, 0, 1][..],
-        &[0, 2, 0, 2, 0, 1],
-        &[1, 5, 0, 1],
-        &[1, 1],
-    ] {
+    for stream in [&[0, 2, 0, 2, 0, 1][..], &[1, 5, 0, 1], &[1, 1]] {
         assert!(
             decode_bytes(
                 &bmp(palette_dib(8, 4, 1, 1), stream),
