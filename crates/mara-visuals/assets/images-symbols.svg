@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 88">
+  <defs>
+    <symbol id="house" viewBox="0 0 20 20">
+      <path d="M2 10L10 2L18 10V22H2Z"/>
+      <rect x="8" y="12" width="4" height="8" fill="#edf0e9"/>
+    </symbol>
+    <g id="flag"><path d="M0 0V24" stroke="#202632" stroke-width="2"/><path d="M1 0H16L12 5L16 10H1Z"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="context-stroke"/>
+    </marker>
+    <marker id="dot" refX="2" refY="2" markerWidth="4" markerHeight="4"><circle cx="2" cy="2" r="1.5" fill="#e7b44b"/></marker>
+  </defs>
+  <use href="#house" x="6" y="6" width="40" height="40" fill="#2f6091"/>
+  <use href="#house" x="50" y="6" width="50" height="24" fill="#b74546" opacity=".6"/>
+  <use href="#flag" transform="translate(106 8) rotate(8) scale(1.4)" fill="#55834d"/>
+  <g fill="none" stroke-width="3">
+    <polyline points="146,40 160,12 180,36 206,14" stroke="#2f6091" marker-start="url(#dot)" marker-mid="url(#dot)" marker-end="url(#arrow)"/>
+    <path d="M12 70C40 40 70 100 100 66" stroke="#b74546" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <path d="M120 62L150 74L168 54L206 70" stroke="#55834d" stroke-width="2" marker-end="url(#arrow)"/>
+  </g>
+</svg>

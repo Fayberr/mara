@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 86 220 64">
+  <defs>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2.5" fill="#b74546"/></pattern>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <rect width="7" height="7" fill="#d3ddd4"/><path d="M0 0V7" stroke="#2f6091" stroke-width="5"/>
+    </pattern>
+    <pattern id="quarter" width=".25" height=".5" viewBox="0 0 10 10" preserveAspectRatio="none">
+      <path d="M0 10L5 0L10 10Z" fill="#55834d"/>
+    </pattern>
+  </defs>
+  <rect x="8" y="92" width="60" height="50" rx="10" fill="url(#dots)" stroke="#202632"/>
+  <circle cx="108" cy="117" r="26" fill="url(#hatch)"/>
+  <path d="M146 92H212V142H146Z" fill="url(#quarter)"/>
+</svg>

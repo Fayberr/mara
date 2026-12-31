@@ -23,7 +23,9 @@ pub use fit::{ObjectFit, ObjectPosition, compute_placement};
 pub use mara_media::{DEFAULT_CACHE_BYTES, DecodeLimits, ImageCache, ImageFormat, MediaError};
 pub use picture::{DEFAULT_FADE_IN, Picture, picture, picture_rx};
 pub use source::{IntoPictureSource, PictureSource};
-pub use svg_icon::{Icon, SvgGroup, SvgIcon, SvgIconError, SvgPaint, SvgShape, icon, svg_icon};
+pub use svg_icon::{
+    Icon, SvgClip, SvgGroup, SvgIcon, SvgIconError, SvgPaint, SvgShape, icon, svg_icon,
+};
 pub use viewer::{ImageViewer, image_viewer};
 
 /// Common imports for apps using `mara-picture`.

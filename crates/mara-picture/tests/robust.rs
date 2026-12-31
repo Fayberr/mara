@@ -7,7 +7,11 @@ const ICON: &str = r##"<?xml version="1.0"?><!-- c --><svg viewBox="0 0 24 24" w
 <g stroke="#f00" stroke-width="2" stroke-linejoin="round" fill="none">
 <path d="M2 2L10 10c1 1 2 2 3 3s4 4 5 5q1 1 2 2t3 3a5 5 30 0 1 4 4H8V9z"/>
 <circle cx="12" cy="12" r="5"/><rect x="1" y="2" width="10" height="8" rx="2"/>
-<line x1="0" y1="0" x2="24" y2="24"/><polygon points="12,2 22,22 2,22"/></g></svg>"##;
+<line x1="0" y1="0" x2="24" y2="24"/><polygon points="12,2 22,22 2,22"/></g>
+<symbol id="s" viewBox="0 0 9 9"><circle cx="4" cy="4" r="6"/></symbol><use href="#s" x="2" width="50%" height="8"/>
+<marker id="m" viewBox="0 0 9 9" refX="4" orient="auto"><path d="M0 0L9 4L0 9z" fill="context-stroke"/></marker>
+<pattern id="p" width=".25" height=".25" patternTransform="rotate(20) scale(2)"><path d="M-1 1l2-2"/></pattern>
+<path d="M2 2L9 9Q1 2 3 4z" fill="url(#p) red" stroke="#00f" marker-mid="url(#m)" marker-end="url(#m)"/></svg>"##;
 
 /// Pseudo-random, the same on every run.
 struct Rng(u64);

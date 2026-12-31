@@ -1,14 +1,21 @@
 //! Simple SVG icon parser and vector icon element.
 //!
-//! Supports `path`, `circle`, `rect`, `line`, `polyline`, `polygon`, `svg`, `g`,
-//! `viewBox`, `fill`, `fill-rule`, `stroke`, `stroke-width`, `stroke-linecap`,
-//! `stroke-linejoin`, `opacity`, `fill-opacity`, `stroke-opacity`, and
-//! `currentColor` with no external dependencies. Styles written as `style` or
-//! CSS classes are not read.
+//! Supports `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`, `svg`, `g`,
+//! `use`, `symbol`, `marker`, `pattern` as a fill, `transform`, `viewBox`, `fill`, `fill-rule`, `stroke`, `stroke-width`, `stroke-linecap`,
+//! `stroke-linejoin`, `opacity`, `fill-opacity`, `stroke-opacity`,
+//! `shape-rendering="crispEdges"` and `currentColor` with no external dependencies. Styles
+//! written as `style` or CSS classes are not read, and neither are gradients, text, clips and
+//! masks. A line that a `transform` stretches in one direction keeps an even width.
 
+mod cut;
 mod parse;
+mod repeat;
+mod style;
+mod xml;
 
-use mara_scene::{FillRule, Layer, LineCap, LineJoin, Op, Path, PathOp, PathPaint, Scene, Stroke};
+use mara_scene::{
+    Clip, FillRule, Layer, LineCap, LineJoin, Op, Path, PathOp, PathPaint, Scene, Stroke,
+};
 use mara_types::{Affine, Color, Rect, SharedStr, Size};
 use mara_ui::{Element, Interactive, IntoElement, Leaf, LeafCx, StyleParts, Styled, leaf};
 use std::fmt;
@@ -61,13 +68,21 @@ pub struct SvgShape {
     pub stroke_opacity: f32,
 }
 
+/// An outline that cuts shapes, as the edge of a `symbol` does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SvgClip {
+    pub path: Arc<Path>,
+    pub rule: FillRule,
+}
+
 /// Shapes that are composited together before `opacity` applies to the result,
-/// as for `<g opacity>` or a shape's own `opacity`.
+/// as for `<g opacity>` or a shape's own `opacity`, or that are cut together.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgGroup {
     /// Indexes into [`SvgIcon::shapes`].
     pub shapes: std::ops::Range<usize>,
     pub opacity: f32,
+    pub clip: Option<SvgClip>,
 }
 
 /// A parsed simple SVG icon.
@@ -75,7 +90,7 @@ pub struct SvgGroup {
 pub struct SvgIcon {
     pub view_box: Rect,
     pub shapes: Vec<SvgShape>,
-    /// Translucent groups, outer ones before the groups inside them.
+    /// Translucent and cut groups, outer ones before the groups inside them.
     pub groups: Vec<SvgGroup>,
 }
 
@@ -309,10 +324,19 @@ impl Leaf for IconLeaf {
                 let painted = inside.iter().flat_map(&ops_of).flatten().take(2).count();
                 // A single paint looks the same with the opacity in its color
                 // and needs no surface of its own.
-                let layered = painted > 1;
+                let layered = painted > 1 || group.clip.is_some();
                 open.push((group.shapes.end, layered, opacity));
                 if layered {
-                    let mut layer = Layer::new(painted_bounds(inside, transform));
+                    let mut bounds = painted_bounds(inside, transform);
+                    let clip = group
+                        .clip
+                        .as_ref()
+                        .map(|clip| (parse::moved(&clip.path, transform), clip.rule));
+                    if let Some(edge) = clip.as_ref().and_then(|(path, _)| path.bounds()) {
+                        bounds = bounds.intersect(edge.outset(1.0)).unwrap_or(Rect::ZERO);
+                    }
+                    let mut layer = Layer::new(bounds);
+                    layer.clip = clip.map(|(path, rule)| Clip::Path(Arc::new(path), rule));
                     layer.opacity = group.opacity * opacity;
                     out.push(Op::PushLayer(layer));
                     opacity = 1.0;
@@ -342,6 +366,15 @@ impl Leaf for IconLeaf {
     }
 }
 
+/// How far the line of `shape` can reach from its path.
+fn reach(shape: &SvgShape) -> f32 {
+    if shape.stroke == SvgPaint::None {
+        return 0.0;
+    }
+    // A miter reaches `miter_limit` half widths, a square cap less than two.
+    shape.stroke_props.width * shape.stroke_props.miter_limit.max(2.0) * 0.5
+}
+
 /// Where `shapes` can paint: their paths, widened by what a stroke can reach.
 fn painted_bounds(shapes: &[SvgShape], transform: Affine) -> Rect {
     let mut bounds: Option<Rect> = None;
@@ -349,8 +382,7 @@ fn painted_bounds(shapes: &[SvgShape], transform: Affine) -> Rect {
         let Some(path) = shape.path.bounds() else {
             continue;
         };
-        // A miter reaches `miter_limit` half widths, a square cap less than two.
-        let reach = shape.stroke_props.width * shape.stroke_props.miter_limit.max(2.0) * 0.5;
+        let reach = reach(shape);
         let path = Rect::new(
             path.x - reach,
             path.y - reach,

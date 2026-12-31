@@ -131,6 +131,10 @@ images-part-and-sharp fd19aa090e61069d
 images-rounded-crop 7f18ceaa4d0d844c
 images-standard-density c58f1326ab8b7ef3
 images-svg-icon 806b5eb8a24781c7
+images-svg-patterns 30fa1e8943065e1e
+images-svg-patterns-125 3265fafed087b8f1
+images-svg-symbols f3446252e6555086
+images-svg-symbols-125 7d4db5009b27e05b
 layout-anchors fa51b79b59825ad5
 layout-baseline-axes 7150f13f8ccd8858
 layout-calculated-sizes 9750f186341839e5

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 267, missing 31, not tested 8, together 306.**
+**Works 268, missing 30, not tested 8, together 306.**
 
 ## Text
 
@@ -312,7 +312,7 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | PNG, JPEG, WebP, GIF | works | `images-four-formats` |
 | BMP, ICO | works | `crates/mara-media/tests/bmp_ico.rs::bmp_ico_bitfields_support_external_and_v3_through_v5_masks`, `crates/mara-media/tests/bmp_ico.rs::bmp_ico_icons_apply_legacy_and_masks_or_use_real_alpha`, `crates/mara-media/tests/bmp_ico.rs::bmp_ico_target_picks_smallest_adequate_entry_and_prefers_depth_on_ties` |
 | AVIF, JPEG XL, HEIC | missing | no decoder |
-| SVG files | works | `images-svg-icon`; icons and simple drawings, no text, symbols or CSS |
+| SVG files | works | `images-svg-icon`; icons and simple drawings with `use`, `transform` and symbols; no text, gradients, clips, masks or CSS |
 | Animated pictures | works | `images-animated-gif`, `crates/mara-visuals/tests/images.rs::gif_advances_to_distinct_frames_and_pauses` |
 | Fill, fit, stretch, own position | works | `images-fit-position` |
 | Original size, not scaled | works | `images-native-size` |
@@ -346,7 +346,7 @@ Cases: `crates/mara-visuals/src/cases/vector.rs`
 | Blend and filters inside a drawing | works | `vector-blend-filters`; blends with the drawing and what lies behind the canvas |
 | Thousands of shapes (charts) | works | `vector-many-marks` |
 | Click on a shape, not its box | works | `crates/mara/tests/docs.rs::guide_drawing_click_finds_the_shape`, `crates/mara-ui/tests/canvas.rs::a_point_is_on_a_stroke_where_the_stroke_is_drawn`; the program asks the path |
-| SVG symbols, markers, patterns | missing | skipped when reading an SVG |
+| SVG symbols, markers, patterns | works | `images-svg-symbols`, `images-svg-symbols-125`, `images-svg-patterns`, `images-svg-patterns-125`; `svg_icon` reads them. Not read: a pattern on a line, `href` between patterns, `marker-mid` on a path with arcs |
 | Line width that stays when zoomed | works | `vector-fixed-line`, `crates/mara-ui/tests/canvas.rs::a_fixed_line_is_as_wide_at_every_zoom`; `stroke_fixed` in a `canvas` |
 | Hard edges without smoothing | works | `vector-hard-edges`, `crates/mara-ui/tests/canvas.rs::hard_edges_leave_no_pixel_between_two_colors`; `hard_edges` in a `canvas`, for shapes, lines, pictures and clips |
 | Raw pixels drawn by the program | works | `vector-program-pixels`; as a picture |

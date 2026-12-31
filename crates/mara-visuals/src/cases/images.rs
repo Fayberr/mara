@@ -25,6 +25,30 @@ const EXPORT: &str = r#"
 <div class="tile"><b></b><i></i></div>
 "#;
 
+const SYMBOLS: &str = r##"
+<img style="display:block;width:220px;height:88px;margin:8px;background:#edf0e9" src="assets/images-symbols.svg" alt="">
+"##;
+
+const CURVE: (Limits, &str) = (
+    Limits {
+        off_pixels: 0.0019,
+        mean: 0.36,
+    },
+    "only the edge of the curved line: against its area computed from the curve, Chromium is up to 54 levels off and Mara 7",
+);
+
+const TILES: (Limits, &str) = (
+    Limits {
+        off_pixels: 0.006,
+        mean: 0.6,
+    },
+    "Chromium draws one tile as a picture and scales and turns that, which blurs its edges; Mara repeats the outlines. Nothing is displaced",
+);
+
+const PATTERNS: &str = r##"
+<img style="display:block;width:220px;height:64px;margin:8px;background:#edf0e9" src="assets/images-patterns.svg" alt="">
+"##;
+
 pub const CASES: &[Case] = &[
     case("images-export", |_| exported(1.0), EXPORT).size(128, 96),
     case("images-export-125", |_| exported(1.25), EXPORT).size(128, 96).scale(1.25),
@@ -85,6 +109,10 @@ pub const CASES: &[Case] = &[
   <img style="width:96px;height:64px;background:#f4e3ba" src="assets/images-opacity.svg" alt="">
 </div>
 "##),
+    case("images-svg-symbols", symbol_file, SYMBOLS).loosen(CURVE.0, CURVE.1),
+    case("images-svg-symbols-125", symbol_file, SYMBOLS).scale(1.25).loosen(CURVE.0, CURVE.1),
+    case("images-svg-patterns", pattern_file, PATTERNS).loosen(TILES.0, TILES.1),
+    case("images-svg-patterns-125", pattern_file, PATTERNS).scale(1.25).loosen(TILES.0, TILES.1),
     case("images-fit-position", fits, r##"
 <style>
   .fits { margin:12px; display:grid; grid-template-columns:repeat(2,96px); gap:8px }
@@ -174,6 +202,22 @@ fn icon_file(_: Scope) -> Element {
         .align(Align::Start)
         .child(icon(include_str!("../../assets/images-icon.svg")))
         .child(icon(include_str!("../../assets/images-opacity.svg")))
+}
+
+fn symbol_file(_: Scope) -> Element {
+    drawing_file(include_str!("../../assets/images-symbols.svg"), 88.0)
+}
+
+fn pattern_file(_: Scope) -> Element {
+    drawing_file(include_str!("../../assets/images-patterns.svg"), 64.0)
+}
+
+fn drawing_file(source: &str, height: f32) -> Element {
+    let icon = svg_icon(source).width(220.0).height(height);
+    column()
+        .padding(8.0)
+        .align(Align::Start)
+        .child(icon.bg(Color::hex(0xedf0e9)))
 }
 
 fn motion(cx: Scope) -> Element {
