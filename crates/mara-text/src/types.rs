@@ -226,6 +226,8 @@ pub struct TextStyle {
     pub letter_spacing: f32,
     pub color: Color,
     pub align: TextAlign,
+    /// Which way the paragraph reads, and so where its lines start.
+    pub direction: Direction,
     pub wrap: TextWrap,
     /// Visual line-breaking preference when `wrap` is [`TextWrap::Wrap`].
     pub wrap_style: WrapStyle,
@@ -250,6 +252,7 @@ impl Default for TextStyle {
             letter_spacing: 0.0,
             color: Color::BLACK,
             align: TextAlign::Start,
+            direction: Direction::ByText,
             wrap: TextWrap::Wrap,
             wrap_style: WrapStyle::Normal,
             tabular_nums: false,
@@ -270,6 +273,9 @@ impl TextStyle {
         self.letter_spacing.to_bits().hash(state);
         hash_color(self.color, state);
         (self.wrap, self.tabular_nums).hash(state);
+        if self.direction != Direction::ByText {
+            self.direction.hash(state);
+        }
         if let Some(options) = &self.options {
             options.hash_shaping(state);
         }
@@ -298,6 +304,7 @@ impl TextStyle {
             && self.letter_spacing == other.letter_spacing
             && self.wrap == other.wrap
             && self.tabular_nums == other.tabular_nums
+            && self.direction == other.direction
             && TextOptions::same_shaping(self.options.as_deref(), other.options.as_deref())
     }
 }
@@ -334,6 +341,46 @@ impl LineHeight {
             Self::Factor(f) => (1, f.to_bits()),
             Self::Px(p) => (2, p.to_bits()),
         }
+    }
+}
+
+/// Which way something reads: where its lines, rows and columns start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Direction {
+    /// The way of the first letter that has one: right for Hebrew and Arabic, left for Latin.
+    /// Digits and punctuation have none.
+    #[default]
+    ByText,
+    LeftToRight,
+    RightToLeft,
+}
+
+impl Direction {
+    /// The way of the first letter in `text` that has one.
+    ///
+    /// ```
+    /// use mara_text::Direction;
+    /// assert_eq!(Direction::of("1. \u{5e9}\u{5dc}\u{5d5}\u{5dd} Mara"), Some(Direction::RightToLeft));
+    /// assert_eq!(Direction::of("+49 (0)"), None);
+    /// ```
+    pub fn of(text: &str) -> Option<Self> {
+        text.chars().find_map(|c| match c {
+            '\u{200e}' => Some(Self::LeftToRight),
+            '\u{200f}' | '\u{61c}' => Some(Self::RightToLeft),
+            _ if !c.is_alphabetic() => None,
+            // Hebrew, Arabic, Syriac, Thaana, NKo and their neighbors, the presentation
+            // forms, and the right to left blocks past the basic plane.
+            '\u{590}'..='\u{8ff}'
+            | '\u{fb1d}'..='\u{fdff}'
+            | '\u{fe70}'..='\u{feff}'
+            | '\u{10800}'..='\u{10fff}'
+            | '\u{1e800}'..='\u{1efff}' => Some(Self::RightToLeft),
+            _ => Some(Self::LeftToRight),
+        })
+    }
+
+    pub fn is_rtl(self) -> bool {
+        self == Self::RightToLeft
     }
 }
 

@@ -92,11 +92,12 @@ pub(crate) fn margins(node: &Node) -> Insets {
 pub(crate) fn content_box(node: &Node, origin: Point) -> Rect {
     let l = &node.layout;
     let frame = crate::layout::frame(l);
+    let (least, most) = node.scroll_range();
     Rect::from_ltrb(
-        origin.x + frame.left + l.padding.left,
+        origin.x + frame.left + l.padding.left + least.x,
         origin.y + frame.top + l.padding.top,
-        origin.x + l.size.width - frame.right - l.padding.right + node.scroll_max.x,
-        origin.y + l.size.height - frame.bottom - l.padding.bottom + node.scroll_max.y,
+        origin.x + l.size.width - frame.right - l.padding.right + most.x,
+        origin.y + l.size.height - frame.bottom - l.padding.bottom + most.y,
     )
 }
 

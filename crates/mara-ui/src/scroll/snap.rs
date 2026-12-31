@@ -94,8 +94,15 @@ struct Side {
 
 impl Side {
     /// `view` is the length of the view inside its padding, which starts at
-    /// `lead`. Offsets are clamped to `max`.
-    fn new(start: f32, end: f32, align: SnapAlign, lead: f32, view: f32, max: f32) -> Self {
+    /// `lead`. Offsets are clamped to `range`.
+    fn new(
+        start: f32,
+        end: f32,
+        align: SnapAlign,
+        lead: f32,
+        view: f32,
+        range: (f32, f32),
+    ) -> Self {
         let first = start - lead;
         let last = end - lead - view;
         let at = match align {
@@ -103,7 +110,7 @@ impl Side {
             SnapAlign::Center => (first + last) / 2.0,
             SnapAlign::End => last,
         };
-        let clamp = |v: f32| v.clamp(0.0, max);
+        let clamp = |v: f32| v.clamp(range.0, range.1);
         Self {
             at: clamp(at),
             free: (last > first + SAME).then(|| (clamp(first), clamp(last))),
@@ -136,7 +143,10 @@ impl Side {
 struct View {
     lead: Point,
     size: Point,
-    max: Point,
+    /// The offsets it can be at.
+    range: (Point, Point),
+    /// Sideways, items start on the right.
+    rtl: bool,
     /// The axes that scroll.
     axes: (bool, bool),
 }
@@ -166,9 +176,13 @@ impl Tree {
         let overflow = node.computed.layout.overflow;
         let (max, size) = (node.scroll_max, crate::layout::content_size(l));
         Some(View {
-            lead: Point::new(l.border.left + l.padding.left, l.border.top + l.padding.top),
+            lead: Point::new(
+                crate::layout::frame(l).left + l.padding.left,
+                l.border.top + l.padding.top,
+            ),
             size: Point::new(size.width, size.height),
-            max,
+            range: node.scroll_range(),
+            rtl: node.is_rtl(),
             axes: (
                 overflow.x == Overflow::Scroll && max.x > SAME,
                 overflow.y == Overflow::Scroll && max.y > SAME,
@@ -269,13 +283,30 @@ impl Tree {
 
     fn item(&self, id: NodeId, at: Point, align: SnapAlign, view: View) -> Item {
         let size = self.nodes[id].layout.size;
-        let side = |start, length, lead, view, max| {
-            Side::new(start, start + length, align, lead, view, max)
+        let across = match align {
+            SnapAlign::Start if view.rtl => SnapAlign::End,
+            SnapAlign::End if view.rtl => SnapAlign::Start,
+            align => align,
         };
+        let (least, most) = view.range;
         Item {
             on: On::Node(id),
-            x: side(at.x, size.width, view.lead.x, view.size.x, view.max.x),
-            y: side(at.y, size.height, view.lead.y, view.size.y, view.max.y),
+            x: Side::new(
+                at.x,
+                at.x + size.width,
+                across,
+                view.lead.x,
+                view.size.x,
+                (least.x, most.x),
+            ),
+            y: Side::new(
+                at.y,
+                at.y + size.height,
+                align,
+                view.lead.y,
+                view.size.y,
+                (least.y, most.y),
+            ),
         }
     }
 
@@ -343,8 +374,7 @@ impl Tree {
             return self.scroll_to(id, offset, smooth);
         };
         let from = self.scroll_target(id);
-        let max = self.nodes[id].scroll_max;
-        let to = Point::new(offset.x.clamp(0.0, max.x), offset.y.clamp(0.0, max.y));
+        let to = self.nodes[id].clamp_scroll(offset);
         match self.snap_place(id, from, to, step) {
             Some((on, place)) => self.scroll_onto(id, on, place, smooth, None),
             // Nothing lies that way.
@@ -409,11 +439,7 @@ impl Tree {
     /// container that snaps.
     pub(crate) fn flick_place(&self, id: NodeId, travel: Point) -> Option<Point> {
         let (from, node) = (self.scroll_target(id), self.nodes.get(id)?);
-        let max = node.scroll_max;
-        let to = Point::new(
-            (from.x + travel.x).clamp(0.0, max.x),
-            (from.y + travel.y).clamp(0.0, max.y),
-        );
+        let to = node.clamp_scroll(Point::new(from.x + travel.x, from.y + travel.y));
         self.snap_place(id, from, to, travel)
             .map(|(_, place)| place)
     }
@@ -557,7 +583,7 @@ mod tests {
     use super::*;
 
     fn side(start: f32, end: f32, align: SnapAlign) -> Side {
-        Side::new(start, end, align, 10.0, 100.0, 1000.0)
+        Side::new(start, end, align, 10.0, 100.0, (0.0, 1000.0))
     }
 
     #[test]

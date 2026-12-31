@@ -20,7 +20,8 @@ use mara_types::{Point, Size};
 /// Where a scroll container is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollInfo {
-    /// How far the content is scrolled.
+    /// How far the content is scrolled from its start, which is the right edge in
+    /// [right to left](crate::Styled::direction).
     pub offset: Point,
     /// The largest offset the content allows.
     pub max: Point,
@@ -97,7 +98,7 @@ impl ScrollHandle {
         self.info().offset
     }
 
-    /// Glide to an offset, clamped to the content.
+    /// Glide to an offset from the start, clamped to the content.
     pub fn scroll_to(self, offset: Point) {
         self.send(Command::To(offset));
     }

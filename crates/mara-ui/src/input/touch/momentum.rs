@@ -109,11 +109,11 @@ impl Ui {
         while let Some(id) = next {
             let node = self.tree.nodes.get(id)?;
             let overflow = node.computed.layout.overflow;
-            let (at, max) = (node.scroll, node.scroll_max);
-            let room = |scrolls: Overflow, by: f32, at: f32, max: f32| {
-                scrolls == Overflow::Scroll && by != 0.0 && (at + by).clamp(0.0, max) != at
-            };
-            if room(overflow.x, travel.x, at.x, max.x) || room(overflow.y, travel.y, at.y, max.y) {
+            let at = node.scroll;
+            let to = node.clamp_scroll(Point::new(at.x + travel.x, at.y + travel.y));
+            if (overflow.x == Overflow::Scroll && to.x != at.x)
+                || (overflow.y == Overflow::Scroll && to.y != at.y)
+            {
                 return node.computed.paint.scroll().snap.is_some().then_some(id);
             }
             let along = |scrolls: Overflow, by: f32| scrolls == Overflow::Scroll && by != 0.0;

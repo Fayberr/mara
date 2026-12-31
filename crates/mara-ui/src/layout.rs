@@ -420,11 +420,16 @@ pub(crate) fn edges(style: &taffy::Style, parent_width: Option<f32>) -> (Sides, 
 /// scrollbars.
 pub(crate) fn frame(layout: &taffy::Layout) -> mara_types::Insets {
     let (border, bars) = (layout.border, layout.scrollbar_size);
+    // The bar stands where lines end.
+    let (left, right) = match layout.scrollable_overflow_rect.is_reversed().x {
+        true => (bars.width, 0.0),
+        false => (0.0, bars.width),
+    };
     mara_types::Insets::new(
         border.top,
-        border.right + bars.width,
+        border.right + right,
         border.bottom + bars.height,
-        border.left,
+        border.left + left,
     )
 }
 
@@ -749,10 +754,11 @@ impl Tree {
                     0.0
                 },
             );
-            node.scroll = Point::new(
-                node.scroll.x.clamp(0.0, node.scroll_max.x),
-                node.scroll.y.clamp(0.0, node.scroll_max.y),
-            );
+            // Most nodes have nowhere to scroll, whichever way they read.
+            node.scroll = match node.scroll_max == Point::ZERO {
+                true => Point::ZERO,
+                false => node.clamp_scroll(node.scroll),
+            };
             if node.computed.paint.stick_to_end && scrollable(overflow.y) {
                 sticking.push((id, old_max.y));
             }

@@ -16,7 +16,7 @@ pub(crate) use backgrounds::{TileSize, is_auto};
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
-pub use edges::{BorderStyle, Outline, OvalCorners};
+pub use edges::{BorderStyle, Outline, OvalCorners, SideRadius};
 pub use frame::Frame;
 pub(crate) use frame::FrameParts;
 pub use parts::StyleParts;
@@ -31,6 +31,8 @@ pub(crate) use types::{
 /// Which interaction state a set of properties belongs to, in the order they apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StateKind {
+    /// The element is laid out right to left.
+    RightToLeft,
     Hover,
     Focus,
     FocusVisible,

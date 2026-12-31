@@ -78,6 +78,7 @@ pub struct AccessState {
 /// Where a scroll container is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessScroll {
+    /// From the top left of the content, whichever way it reads.
     pub offset: Point,
     pub max: Point,
 }
@@ -376,7 +377,7 @@ impl Ui {
             bounds,
             actions: self.access_actions(node, here),
             scroll: scrolls.then_some(AccessScroll {
-                offset: node.scroll,
+                offset: Point::new(node.scroll.x - node.scroll_range().0.x, node.scroll.y),
                 max: node.scroll_max,
             }),
             test_id: meta.test_id.clone(),

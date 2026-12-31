@@ -48,6 +48,8 @@ pub(crate) struct OverlayState {
     pub record: Option<Scope>,
     /// The anchor element, for anchors that are elements.
     pub anchor: Option<NodeId>,
+    /// The element it was declared in, or its anchor: what it takes its direction from.
+    pub opener: Option<NodeId>,
     /// Top left corner of the overlay in the window.
     pub position: Point,
     /// The content's size when only the window limits it.
@@ -94,6 +96,7 @@ impl Tree {
                     open: open.open,
                     record: open.record,
                     anchor,
+                    opener: anchor.or(open.containing),
                     position: Point::ZERO,
                     natural: Size::ZERO,
                     previous_focus: None,
@@ -312,7 +315,8 @@ impl Tree {
             let Some(state) = self.overlay_state(root) else {
                 continue;
             };
-            let options = state.options;
+            let mut options = state.options;
+            options.placement = options.placement.resolve(self.nodes[root].is_rtl());
             if options.anchor == Anchor::Window || state.vanished {
                 continue;
             }

@@ -7,14 +7,14 @@
 use super::ClipShape;
 use super::backgrounds::Backgrounds;
 use super::computed::Computed;
-use super::edges::{BorderStyle, Outline, OvalCorners};
+use super::edges::{BorderStyle, Outline, OvalCorners, SideRadius};
 use super::frame::Frame;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Sizing;
-use crate::text::{LineHeight, TextAlign, WrapStyle};
+use crate::text::{Direction, LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
@@ -276,6 +276,25 @@ fn border_side(style: &mut Computed, side: usize, (width, color): (f32, Color)) 
     style.paint.border_colors[side] = Some(color);
 }
 
+/// The side where reading starts, or ends with `rtl` turned around.
+fn start<T>(rtl: bool, sides: &mut taffy::geometry::Rect<T>) -> &mut T {
+    if rtl {
+        &mut sides.right
+    } else {
+        &mut sides.left
+    }
+}
+
+fn side_radius(style: &mut Computed, left: bool, SideRadius(top, bottom): SideRadius) {
+    clear_oval(style);
+    let radius = &mut style.paint.radius;
+    if left {
+        (radius.top_left, radius.bottom_left) = (top, bottom);
+    } else {
+        (radius.top_right, radius.bottom_right) = (top, bottom);
+    }
+}
+
 fn padding(style: &mut Computed, e: Edges) {
     style.layout.padding = taffy::geometry::Rect {
         left: e.left.lp(),
@@ -358,6 +377,28 @@ type ByteRanges = Vec<(usize, usize)>;
 type SharedDetail = Arc<AccessDetail>;
 
 style_table! {
+    // Direction
+
+    /// Which way the element and everything in it reads. Rows, grids, wrapped lines, text and
+    /// scrolling start on that side, and so do all setters that say `start` or `end`; those
+    /// that say `left` or `right` always mean that side. Children inherit it.
+    ///
+    /// [`Direction::ByText`] takes the direction of the first letter inside that has one, and
+    /// that of the parent if none has. Where nothing sets a direction, boxes go from left to
+    /// right and each text goes its own way.
+    ///
+    /// On the outermost element it holds for the whole window: overlays take the direction of
+    /// the element they open from, or else of the outermost one.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let row = row()
+    ///     .direction(Direction::RightToLeft)
+    ///     .padding_start(24.0)
+    ///     .child("\u{5e9}\u{5dc}\u{5d5}\u{5dd}");
+    /// ```
+    Direction: val direction / direction_rx Direction => |s, v| s.direction = Some(v);
+
     // Size
 
     /// Width. A number is logical pixels, also `pct(..)`, `auto()`, a sum such as
@@ -395,6 +436,11 @@ style_table! {
     PaddingBottom: into padding_bottom / padding_bottom_rx Length => |s, v| s.layout.padding.bottom = v.lp();
     /// Left padding.
     PaddingLeft: into padding_left / padding_left_rx Length => |s, v| s.layout.padding.left = v.lp();
+    /// Padding on the side where reading starts: left in left to right, right in
+    /// right to left. The setters for left and right are always those sides.
+    PaddingStart: into padding_start / padding_start_rx Length => |s, v| *start(s.rtl, &mut s.layout.padding) = v.lp();
+    /// Padding on the side where reading ends.
+    PaddingEnd: into padding_end / padding_end_rx Length => |s, v| *start(!s.rtl, &mut s.layout.padding) = v.lp();
     /// Space outside the border. `auto()` absorbs free space.
     Margin: into margin / margin_rx Edges => |s, v| margin(s, v);
     /// Left and right margin.
@@ -409,6 +455,10 @@ style_table! {
     MarginBottom: into margin_bottom / margin_bottom_rx Length => |s, v| s.layout.margin.bottom = v.lpa();
     /// Left margin.
     MarginLeft: into margin_left / margin_left_rx Length => |s, v| s.layout.margin.left = v.lpa();
+    /// Margin on the side where reading starts.
+    MarginStart: into margin_start / margin_start_rx Length => |s, v| *start(s.rtl, &mut s.layout.margin) = v.lpa();
+    /// Margin on the side where reading ends.
+    MarginEnd: into margin_end / margin_end_rx Length => |s, v| *start(!s.rtl, &mut s.layout.margin) = v.lpa();
     /// Space between children, both axes.
     Gap: into gap / gap_rx Length => |s, v| s.layout.gap = taffy::geometry::Size { width: v.lp(), height: v.lp() };
     /// Space between rows.
@@ -478,6 +528,10 @@ style_table! {
     Bottom: into bottom / bottom_rx Length => |s, v| s.layout.inset.bottom = v.lpa();
     /// Distance from the left edge.
     Left: into left / left_rx Length => |s, v| s.layout.inset.left = v.lpa();
+    /// Distance from the edge where reading starts.
+    Start: into start / start_rx Length => |s, v| *start(s.rtl, &mut s.layout.inset) = v.lpa();
+    /// Distance from the edge where reading ends.
+    End: into end / end_rx Length => |s, v| *start(!s.rtl, &mut s.layout.inset) = v.lpa();
     /// Visible, hidden or scrolling, both axes.
     Overflow: val overflow / overflow_rx Overflow => |s, v| s.layout.overflow = taffy::geometry::Point { x: v.taffy(), y: v.taffy() };
     /// Horizontal overflow.
@@ -575,6 +629,10 @@ style_table! {
     /// Like [`sticky_top`](Self::sticky_top), from the left edge of the view.
     /// Where the view is too narrow for left and right, the left wins.
     StickyLeft: val sticky_left / sticky_left_rx f32 => |s, v| s.paint.set_sticky(3, v);
+    /// Like [`sticky_top`](Self::sticky_top), from the edge where reading starts.
+    StickyStart: val sticky_start / sticky_start_rx f32 => |s, v| s.paint.set_sticky(if s.rtl { 1 } else { 3 }, v);
+    /// Like [`sticky_top`](Self::sticky_top), from the edge where reading ends.
+    StickyEnd: val sticky_end / sticky_end_rx f32 => |s, v| s.paint.set_sticky(if s.rtl { 3 } else { 1 }, v);
     /// Paint order within the enclosing stacking context. Higher is on top.
     ZIndex: val z_index / z_index_rx i32 => |s, v| s.paint.z_index = Some(v);
 
@@ -585,6 +643,10 @@ style_table! {
     Bg: into bg / bg_rx Backgrounds => |s, v| s.paint.set_background(v);
     /// Corner radius: one value or `Corners`.
     Radius: into radius / radius_rx Corners => |s, v| { clear_oval(s); s.paint.radius = v };
+    /// The two corners on the side where reading starts: one radius, or `(top, bottom)`.
+    RadiusStart: into radius_start / radius_start_rx SideRadius => |s, v| side_radius(s, !s.rtl, v);
+    /// The two corners on the side where reading ends.
+    RadiusEnd: into radius_end / radius_end_rx SideRadius => |s, v| side_radius(s, s.rtl, v);
     /// Oval corners: how far they reach across, then down, in pixels or percent of the box.
     /// Clicks, clipping, shadows, borders and glass follow. A [`radius`](Self::radius) set
     /// later wins again.
@@ -607,6 +669,10 @@ style_table! {
     BorderBottom: pair border_bottom / border_bottom_rx (f32, Color) => |s, v| border_side(s, 2, v);
     /// Left border.
     BorderLeft: pair border_left / border_left_rx (f32, Color) => |s, v| border_side(s, 3, v);
+    /// The border on the side where reading starts.
+    BorderStart: pair border_start / border_start_rx (f32, Color) => |s, v| border_side(s, if s.rtl { 1 } else { 3 }, v);
+    /// The border on the side where reading ends.
+    BorderEnd: pair border_end / border_end_rx (f32, Color) => |s, v| border_side(s, if s.rtl { 3 } else { 1 }, v);
     /// Border widths without touching colors.
     BorderWidth: into border_width / border_width_rx Edges => |s, v| s.layout.border = taffy::geometry::Rect { left: v.left.lp(), right: v.right.lp(), top: v.top.lp(), bottom: v.bottom.lp() };
     /// Border colors: one, or top, right, bottom, left.

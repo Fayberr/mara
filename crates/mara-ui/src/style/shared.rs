@@ -20,7 +20,6 @@ impl<T: Clone> Shared<T> {
     }
 
     /// Whether both are one group in memory.
-    #[cfg(test)]
     pub fn shares(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }

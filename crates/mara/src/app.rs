@@ -48,8 +48,9 @@ impl WindowEntry {
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
     {
+        let view = erase_view(window.reads(), view);
         let (options, config, after_present) = window.into_parts();
-        Self::erased(options, config, after_present, erase_view(view))
+        Self::erased(options, config, after_present, view)
     }
 
     fn erased(
@@ -82,8 +83,9 @@ where
     E: IntoElement + 'static,
     F: FnOnce(Scope) -> E + 'static,
 {
+    let view = erase_view(window.reads(), view);
     let (options, config, after_present) = window.into_parts();
-    open_erased(options, config, after_present, erase_view(view))
+    open_erased(options, config, after_present, view)
 }
 
 fn open_erased(

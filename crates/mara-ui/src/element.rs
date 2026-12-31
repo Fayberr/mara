@@ -467,6 +467,18 @@ pub trait Interactive: Styled {
         state_style(self, StateKind::Disabled, style)
     }
 
+    /// Style while the element is laid out [right to left](Styled::direction), for what has no
+    /// setter with a start or an end: turning an arrow around, or sliding in from the
+    /// other side.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let next = svg_path("M4 2l6 6-6 6").in_rtl(|s| s.scale_xy(-1.0, 1.0));
+    /// ```
+    fn in_rtl(self, style: impl FnOnce(StateStyle) -> StateStyle) -> Self {
+        state_style(self, StateKind::RightToLeft, style)
+    }
+
     /// The style an element appears from. It then moves to its normal style,
     /// along its transitions or in 150 ms where none covers a property.
     ///

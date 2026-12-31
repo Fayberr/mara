@@ -99,14 +99,14 @@ impl Ui {
             actions.push(A::ScrollIntoView);
         }
         let overflow = node.computed.layout.overflow;
-        let (at, max) = (node.scroll, node.scroll_max);
+        let (at, (least, most)) = (node.scroll, node.scroll_range());
         if overflow.y == Overflow::Scroll {
-            actions.extend((at.y > 0.0).then_some(A::ScrollUp));
-            actions.extend((at.y < max.y).then_some(A::ScrollDown));
+            actions.extend((at.y > least.y).then_some(A::ScrollUp));
+            actions.extend((at.y < most.y).then_some(A::ScrollDown));
         }
         if overflow.x == Overflow::Scroll {
-            actions.extend((at.x > 0.0).then_some(A::ScrollLeft));
-            actions.extend((at.x < max.x).then_some(A::ScrollRight));
+            actions.extend((at.x > least.x).then_some(A::ScrollLeft));
+            actions.extend((at.x < most.x).then_some(A::ScrollRight));
         }
         actions
     }

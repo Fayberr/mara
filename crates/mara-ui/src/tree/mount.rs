@@ -26,6 +26,7 @@ impl Tree {
             style_dirty: true,
             layout_dirty: true,
             paint_dirty: true,
+            by_text: Default::default(),
             restructured: Vec::new(),
             access_changed: Cell::new(true),
             removed: false,
@@ -324,6 +325,9 @@ impl Tree {
             self.apply(id, update);
         }
         self.refresh_layout_children();
+        if any && !self.by_text.is_empty() {
+            self.read_directions();
+        }
         any
     }
 

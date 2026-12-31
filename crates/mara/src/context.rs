@@ -13,7 +13,7 @@ use mara_types::{
     Rect, SharedStr, Size, WindowBounds, WindowCapabilities, WindowEvent, WindowLayer,
     WindowSetting,
 };
-use mara_ui::{Element, IntoElement, Styled, Ui, UiConfig, row};
+use mara_ui::{Direction, Element, IntoElement, Styled, Ui, UiConfig, row};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,9 +26,13 @@ pub(crate) type ViewFn = Box<dyn FnOnce(Scope) -> Element>;
 
 /// Erases the type of a view. The only window code an app still compiles for itself.
 pub(crate) fn erase_view<E: IntoElement + 'static>(
+    direction: Direction,
     view: impl FnOnce(Scope) -> E + 'static,
 ) -> ViewFn {
-    Box::new(move |cx| view(cx).into_element())
+    Box::new(move |cx| {
+        mara_ui::set_direction(direction);
+        view(cx).into_element()
+    })
 }
 
 static NEXT_MARKER: AtomicU64 = AtomicU64::new(1);
@@ -542,7 +546,7 @@ impl WindowHost {
         E: IntoElement + 'static,
         F: FnOnce(Scope) -> E + 'static,
     {
-        let view = erase_view(view);
+        let view = erase_view(Direction::ByText, view);
         Self::new_with_options(id, SharedStr::from(""), config, opening, None, view)
     }
 

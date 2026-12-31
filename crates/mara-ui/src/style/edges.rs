@@ -185,3 +185,21 @@ impl OvalCorners {
         .fitted()
     }
 }
+
+/// The radii of the two corners on one side, the upper one first. See
+/// [`radius_start`](crate::Styled::radius_start).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SideRadius(pub f32, pub f32);
+
+impl From<f32> for SideRadius {
+    fn from(both: f32) -> Self {
+        Self(both, both)
+    }
+}
+
+impl From<(f32, f32)> for SideRadius {
+    /// Top, then bottom.
+    fn from((top, bottom): (f32, f32)) -> Self {
+        Self(top, bottom)
+    }
+}

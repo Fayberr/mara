@@ -16,7 +16,8 @@ use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
 use crate::source::{self, BoxMap, Cuts, Mark, Source};
 use crate::types::{
-    BoxAlign, Constraints, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle, WrapStyle,
+    BoxAlign, Constraints, Direction, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle,
+    WrapStyle,
 };
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
 use mara_types::{Point, Rect, SharedStr, Size};
@@ -365,10 +366,11 @@ impl TextSystem {
             extras: None,
             placed: Placed::default(),
         };
-        let direction = if part.rtl {
-            BaseDirection::Rtl
-        } else {
-            BaseDirection::Auto
+        let direction = match style.direction {
+            Direction::RightToLeft => BaseDirection::Rtl,
+            Direction::LeftToRight => BaseDirection::Ltr,
+            Direction::ByText if part.rtl => BaseDirection::Rtl,
+            Direction::ByText => BaseDirection::Auto,
         };
         let mut layout = shaper.shape(&source, direction);
         if extended && !empty {

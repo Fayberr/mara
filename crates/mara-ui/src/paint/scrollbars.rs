@@ -51,7 +51,7 @@ impl Walker<'_> {
             (false, ..) => text.with_alpha(text.a * 0.35),
         };
         let colors = [fill(false), fill(true)];
-        let hittable = node.inherited.pointer_events;
+        let (hittable, rtl) = (node.inherited.pointer_events, node.is_rtl());
         // A strip reaches into the corners, and so can a thumb without distance.
         let corners = PaddingClip::padding_box(rect, border, paint);
         let cut = (corners.radii != Corners::ZERO && (track.is_some() || style.inset < 2.0))
@@ -69,7 +69,7 @@ impl Walker<'_> {
                     // One of the two fills the corner.
                     bar.strip.height = rect.height - border.top - border.bottom;
                 }
-                let strip = self.strip(bar, unscrolled, steps, place.shift);
+                let strip = self.strip(bar, rtl, unscrolled, steps, place.shift);
                 self.bar_rect(strip, 0.0, faded(track, alpha), place);
                 self.add(
                     place
@@ -116,7 +116,7 @@ impl Walker<'_> {
 
     /// The strip of a bar in device pixels, right at the border as that is
     /// painted.
-    fn strip(&self, bar: Bar, outer: Rect, border: Insets, shift: Point) -> Rect {
+    fn strip(&self, bar: Bar, rtl: bool, outer: Rect, border: Insets, shift: Point) -> Rect {
         let inner = snap_rect(outer, self.scale)
             .inset(border)
             .translate(Point::new(-shift.x, -shift.y));
@@ -125,16 +125,20 @@ impl Walker<'_> {
         match bar.vertical {
             true => {
                 let width = whole(bar.strip.width).min(inner.width);
-                Rect::from_ltrb(inner.right() - width, inner.y, inner.right(), end.bottom())
+                let left = match bar.left {
+                    true => inner.x,
+                    false => inner.right() - width,
+                };
+                Rect::from_ltrb(left, inner.y, left + width, end.bottom())
             }
             false => {
                 let height = whole(bar.strip.height).min(inner.height);
-                Rect::from_ltrb(
-                    inner.x,
-                    inner.bottom() - height,
-                    end.right(),
-                    inner.bottom(),
-                )
+                // Up to the corner, which is on the left in right to left.
+                let (left, right) = match rtl {
+                    true => (end.x, inner.right()),
+                    false => (inner.x, end.right()),
+                };
+                Rect::from_ltrb(left, inner.bottom() - height, right, inner.bottom())
             }
         }
     }

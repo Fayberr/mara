@@ -106,10 +106,6 @@ impl Scroller {
     }
 }
 
-fn clamp(p: Point, max: Point) -> Point {
-    Point::new(p.x.clamp(0.0, max.x), p.y.clamp(0.0, max.y))
-}
-
 impl Tree {
     pub fn scroller(&mut self, id: NodeId) -> Option<&mut Scroller> {
         let node = self.nodes.get_mut(id)?;
@@ -145,7 +141,7 @@ impl Tree {
         let Some(node) = self.nodes.get(id) else {
             return false;
         };
-        let offset = clamp(offset, node.scroll_max);
+        let offset = node.clamp_scroll(offset);
         let current = node.scroll;
         if offset == self.scroll_target(id) {
             return false;
@@ -214,6 +210,7 @@ impl Tree {
                 self.scrolling.remove(&id);
                 continue;
             };
+            let (least, most) = node.scroll_range();
             let Some(scroller) = &mut node.scroller else {
                 self.scrolling.remove(&id);
                 continue;
@@ -221,7 +218,10 @@ impl Tree {
             if let Some(glide) = &mut scroller.glide {
                 let running = glide.run.tick(now, 0.25);
                 let value = glide.run.value();
-                node.scroll = clamp(Point::new(value[0], value[1]), node.scroll_max);
+                node.scroll = Point::new(
+                    value[0].clamp(least.x, most.x),
+                    value[1].clamp(least.y, most.y),
+                );
                 if !running {
                     scroller.glide = None;
                 }
@@ -271,7 +271,7 @@ impl Tree {
                 continue;
             };
             let layout = node.layout;
-            let (offset, max) = (node.scroll, node.scroll_max);
+            let (offset, max) = (node.from_start(node.scroll), node.scroll_max);
             let Some(scroller) = &mut node.scroller else {
                 continue;
             };

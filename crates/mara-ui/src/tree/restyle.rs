@@ -5,8 +5,10 @@ use crate::anim::{NodeAnim, Start, Timing};
 use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::paint::snap_width;
-use crate::style::{Computed, Inherited, StateKind};
+use crate::style::{Computed, Inherited, Shared, StateKind};
+use crate::text::Direction;
 use mara_types::Size;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 use taffy::style as ts;
@@ -80,6 +82,33 @@ fn whole_cell() -> ts::GridTemplateComponent<String> {
     ))
 }
 
+/// Has a style that no property was applied to yet go from right to left.
+#[cold]
+fn turn(kind: &NodeKind, computed: &mut Computed) {
+    thread_local! {
+        // The few styles that nodes start from and share, each with the one turned around.
+        static TURNED: RefCell<Vec<[Shared<taffy::Style>; 2]>> = const { RefCell::new(Vec::new()) };
+    }
+    computed.rtl = true;
+    let own = matches!(
+        kind,
+        NodeKind::Root | NodeKind::Overlay(_) | NodeKind::VirtualList(_)
+    );
+    if own {
+        computed.layout.direction = taffy::Direction::Rtl;
+        return;
+    }
+    TURNED.with_borrow_mut(|known| {
+        if let Some([_, turned]) = known.iter().find(|[from, _]| from.shares(&computed.layout)) {
+            computed.layout = turned.clone();
+            return;
+        }
+        let from = computed.layout.clone();
+        computed.layout.direction = taffy::Direction::Rtl;
+        known.push([from, computed.layout.clone()]);
+    });
+}
+
 fn with_layout(change: impl FnOnce(&mut taffy::Style)) -> Computed {
     let mut computed = Computed::default();
     change(&mut computed.layout);
@@ -139,13 +168,20 @@ fn compute(
     in_stack: bool,
     entering: bool,
     scale: f32,
+    direction: Direction,
 ) -> Computed {
     let mut computed = initial(&node.kind);
+    if direction.is_rtl() {
+        turn(&node.kind, &mut computed);
+    }
     for prop in &node.base {
         prop.apply(&mut computed);
     }
     let disabled = parent.disabled || computed.disabled;
     let is = node.interaction;
+    if computed.rtl {
+        apply_state(node, StateKind::RightToLeft, &mut computed);
+    }
     for kind in [
         StateKind::Hover,
         StateKind::Focus,
@@ -159,7 +195,7 @@ fn compute(
             StateKind::FocusVisible => is.focus_visible && !disabled,
             StateKind::Active => is.active && !disabled,
             StateKind::Disabled => disabled,
-            StateKind::Enter | StateKind::Exit => false,
+            StateKind::RightToLeft | StateKind::Enter | StateKind::Exit => false,
         };
         if !applies {
             continue;
@@ -274,7 +310,23 @@ impl Tree {
         let scale = self.scale;
         if own {
             *restyled += 1;
-            let target = compute(node, parent, in_stack, false, scale);
+            let given = parent.text.direction;
+            let mut direction = given;
+            let mut target = compute(node, parent, in_stack, false, scale, direction);
+            let overlay = matches!(node.kind, NodeKind::Overlay(_));
+            let node = if target.direction.is_some() || overlay {
+                direction = self.direction_of(id, &target, given);
+                let Some(node) = self.nodes.get_mut(id) else {
+                    return;
+                };
+                if direction.is_rtl() != given.is_rtl() {
+                    target = compute(node, parent, in_stack, false, scale, direction);
+                }
+                target.direction = Some(direction).filter(|&direction| direction != given);
+                node
+            } else {
+                node
+            };
             // Transitions run from what is on screen. A new element appears
             // as it is, unless it has a style to enter from.
             let mut start = start;
@@ -285,7 +337,7 @@ impl Tree {
                 && node.states.iter().any(|(k, _)| *k == StateKind::Enter)
             {
                 start.fallback = Some(Timing::DEFAULT);
-                compute(node, parent, in_stack, true, scale)
+                compute(node, parent, in_stack, true, scale, direction)
             } else {
                 target.clone()
             };
@@ -331,6 +383,7 @@ impl Tree {
             };
             self.fits.any |= node.anim.as_ref().is_some_and(|a| !a.fits.is_empty());
             let text_changed = inherited.text != node.inherited.text;
+            let turned = text_changed && inherited.text.direction != node.inherited.text.direction;
             let resized = text_changed && !inherited.text.same_measurement(&node.inherited.text);
             if node.computed.paint.clip().is_some() && computed.paint.clip().is_none() {
                 self.clip_cache.remove(&id);
@@ -346,6 +399,9 @@ impl Tree {
 
             if snaps {
                 self.note_snap(id);
+            }
+            if turned {
+                self.turn_overlays();
             }
             let Some(node) = self.nodes.get_mut(id) else {
                 return;

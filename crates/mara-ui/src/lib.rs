@@ -83,21 +83,22 @@ pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
 pub use port::{
-    copy_to_clipboard, focus, high_contrast, reduced_motion, set_reduced_motion, set_zoom,
+    copy_to_clipboard, focus, high_contrast, reduced_motion, set_direction, set_reduced_motion,
+    set_zoom,
 };
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
     Background, Backgrounds, BgLayer, BorderColors, BorderStyle, BoxArea, ClipShape, Filters,
     Frame, Gradient, HueArc, ImageFit, Outline, OvalCorners, RadialExtent, Repeat, Role, Shadow,
-    Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction, conic_gradient,
-    linear_gradient, radial_gradient, weight,
+    Shadows, SideRadius, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
+    conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
-    BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineBreaks, LineHeight, RichText, Span,
-    SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration, TextEnding,
-    TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle,
-    find_in_text, without_soft_hyphens,
+    BoxAlign, DecorationStyle, Direction, FeatureSettings, InlineBox, LineBreaks, LineHeight,
+    RichText, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration,
+    TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings,
+    WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -143,8 +144,9 @@ pub mod prelude {
     };
     pub use crate::{Backgrounds, BgLayer, BoxArea, Frame, Outline, OvalCorners, Repeat};
     pub use crate::{
-        DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,
-        TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle,
+        DecorationStyle, Direction, FeatureSettings, RichText, Span, SpanStyle, TextBaseline,
+        TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings,
+        WrapStyle,
     };
     pub use crate::{
         InlineAlign, LineBreaks, TextColumns, TextEnding, TextTrim, fade_out, find_in_text,

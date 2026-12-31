@@ -145,6 +145,7 @@ pub struct Event {
     pub(crate) pressure: Option<f32>,
     pub(crate) tilt: Option<Point>,
     pub(crate) scale: f32,
+    pub(crate) rtl: bool,
 }
 
 impl Event {
@@ -204,6 +205,12 @@ impl Event {
     /// type-ahead can be tested with a fake one.
     pub fn time(&self) -> std::time::Instant {
         self.time.unwrap_or_else(std::time::Instant::now)
+    }
+
+    /// Whether the element whose handler is running is laid out
+    /// [right to left](crate::Styled::direction).
+    pub fn is_rtl(&self) -> bool {
+        self.rtl
     }
 
     /// The border box size of the element whose handler is running.

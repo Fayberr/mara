@@ -2,6 +2,7 @@
 //! timer or a task has no [`Event`](crate::Event) to ask through.
 
 use crate::events::FocusHandle;
+use crate::text::Direction;
 use mara_reactive::{Scope, Signal, untrack};
 use mara_types::SharedStr;
 use std::cell::RefCell;
@@ -20,6 +21,7 @@ pub(crate) enum Command {
 pub(crate) struct Port {
     pub commands: Rc<RefCell<Vec<Command>>>,
     zoom: Signal<f32>,
+    direction: Signal<Direction>,
     /// What an app decided about motion, over the system.
     pub motion_override: Signal<Option<bool>>,
     /// What holds now.
@@ -38,6 +40,7 @@ impl Port {
         Port {
             commands: Rc::default(),
             zoom: root.signal(1.0),
+            direction: root.signal(Direction::ByText),
             motion_override: root.signal(motion_override),
             reduced_motion: root.signal(reduced_motion),
             high_contrast: root.signal(high_contrast),
@@ -49,8 +52,14 @@ impl Port {
         untrack(|| self.zoom.try_get()).unwrap_or(1.0)
     }
 
-    pub fn has_pending(&self, applied_zoom: f32) -> bool {
-        self.zoom() != applied_zoom || !self.commands.borrow().is_empty()
+    pub fn direction(&self) -> Direction {
+        untrack(|| self.direction.try_get()).unwrap_or_default()
+    }
+
+    pub fn has_pending(&self, applied_zoom: f32, applied_direction: Direction) -> bool {
+        self.zoom() != applied_zoom
+            || self.direction() != applied_direction
+            || !self.commands.borrow().is_empty()
     }
 
     pub fn set_waker(&self, wake: Wake) {
@@ -123,6 +132,23 @@ pub fn set_zoom(zoom: f32) {
         if zoom != port.zoom() && port.zoom.set(zoom) {
             port.wake();
         }
+    }
+}
+
+/// Which way this window reads, for a program that changes its language while it runs. It is
+/// what the outermost element inherits; see [`direction`](crate::Styled::direction).
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_ui::set_direction;
+/// let hebrew = row().on_click(|| set_direction(Direction::RightToLeft)).child("Hebrew");
+/// ```
+pub fn set_direction(direction: Direction) {
+    if let Some(port) = Port::current()
+        && direction != port.direction()
+        && port.direction.set(direction)
+    {
+        port.wake();
     }
 }
 

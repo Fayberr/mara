@@ -12,7 +12,7 @@ use crate::paint::Contour;
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Held;
 use crate::sticky::Sticky;
-use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
+use crate::text::{Direction, LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
 use mara_scene::{BlendMode, Glass};
 use mara_text::TextOptions;
@@ -33,6 +33,10 @@ pub(crate) struct Computed {
     pub cursor: Option<CursorIcon>,
     pub touch_action: Option<TouchAction>,
     pub selectable: Option<bool>,
+    /// The direction set here, resolved once the style is complete.
+    pub direction: Option<Direction>,
+    /// Whether it is laid out right to left, for properties that name a start or an end.
+    pub rtl: bool,
     pub look: Shared<Look>,
     pub meta: Shared<Meta>,
     pub transitions: Shared<Vec<Transition>>,
@@ -54,6 +58,8 @@ thread_local! {
         cursor: None,
         touch_action: None,
         selectable: None,
+        direction: None,
+        rtl: false,
         look: Shared::default(),
         meta: Shared::default(),
         transitions: Shared::default(),
@@ -577,6 +583,7 @@ impl Inherited {
             && !own.disabled
             && own.cursor.is_none()
             && own.selectable.is_none()
+            && own.direction.is_none()
             && own.look.is_unset()
         {
             return self.clone();
@@ -592,6 +599,7 @@ impl Inherited {
             letter_spacing: t.letter_spacing.unwrap_or(parent.letter_spacing),
             color: t.color.unwrap_or(parent.color),
             align: t.align.unwrap_or(parent.align),
+            direction: own.direction.unwrap_or(parent.direction),
             wrap: t.wrap.map_or(parent.wrap, |wrap| {
                 if wrap {
                     TextWrap::Wrap

@@ -122,7 +122,8 @@ impl Tree {
     fn insisted_width(&self, root: NodeId) -> Option<f32> {
         let node = self.nodes.get(root)?;
         let child = self.nodes.get(node.layout_children.first().copied()?)?;
-        let inside = child.layout.scrollable_overflow_rect.right();
+        let overflow = child.layout.scrollable_overflow_rect;
+        let inside = overflow.right() - overflow.left();
         let wanted = child.layout.size.width.max(inside);
         (wanted > node.layout.size.width + 0.5).then_some(wanted)
     }
@@ -138,6 +139,10 @@ impl Tree {
             scale,
         };
         compute_root_layout(&mut layout, root.taffy(), available);
+        // It goes where it is placed, not to the side of the window lines start from.
+        if let Some(node) = self.nodes.get_mut(root) {
+            node.layout.location.x = 0.0;
+        }
     }
 
     /// Lays overlays out again within the room on the side they are placed.

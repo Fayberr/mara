@@ -18,6 +18,8 @@ const REACH: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Bar {
     pub vertical: bool,
+    /// Stands at the left edge, where lines end in right to left.
+    pub left: bool,
     /// The strip that reacts to the pointer.
     pub track: Rect,
     /// The strip that is filled, if the style has a color for it.
@@ -39,7 +41,7 @@ pub(crate) fn bar(node: &Node, vertical: bool, wide: bool) -> Option<Bar> {
     if !shows(vertical) {
         return None;
     }
-    let l = &node.layout;
+    let (l, rtl) = (&node.layout, node.is_rtl());
     let border = Insets::new(l.border.top, l.border.right, l.border.bottom, l.border.left);
     let style = node.computed.paint.scrollbar_style();
     // The two do not meet in the corner. Where room is kept it is kept for good.
@@ -51,22 +53,23 @@ pub(crate) fn bar(node: &Node, vertical: bool, wide: bool) -> Option<Bar> {
         true => kept.max(style.room()),
         false => kept,
     };
-    Bar::new(
-        vertical,
-        Rect::new(0.0, 0.0, l.size.width, l.size.height).inset(border),
-        node.scroll,
-        max,
-        corner,
-        style,
-        wide,
-    )
+    let mut offset = node.scroll;
+    let mut inner = Rect::new(0.0, 0.0, l.size.width, l.size.height).inset(border);
+    if rtl {
+        offset.x += max.x;
+        if !vertical {
+            // The corner is on the left.
+            inner.x += corner;
+        }
+    }
+    Bar::new((vertical, rtl), inner, offset, max, corner, style, wide)
 }
 
 impl Bar {
     /// `inner` is the box inside its border, `corner` what the bar leaves free
     /// at its end.
     fn new(
-        vertical: bool,
+        (vertical, rtl): (bool, bool),
         inner: Rect,
         offset: Point,
         max: Point,
@@ -97,7 +100,10 @@ impl Bar {
             let size = Size::new(thick, length);
             match vertical {
                 true => Rect::new(
-                    inner.right() - across - thick,
+                    match rtl {
+                        true => inner.x + across,
+                        false => inner.right() - across - thick,
+                    },
                     inner.y + along,
                     size.width,
                     size.height,
@@ -112,6 +118,7 @@ impl Bar {
         };
         Some(Self {
             vertical,
+            left: vertical && rtl,
             track: place(0.0, length, 0.0, style.room().max(REACH)),
             strip: place(0.0, length, 0.0, style.room()),
             thumb: place(start, size, style.inset, thick),
@@ -128,7 +135,7 @@ mod tests {
 
     fn at(offset: f32, corner: f32, style: &ScrollbarStyle, wide: bool) -> Bar {
         let (offset, max) = (Point::new(0.0, offset), Point::new(0.0, 204.0));
-        Bar::new(true, BOX, offset, max, corner, style, wide).expect("bar")
+        Bar::new((true, false), BOX, offset, max, corner, style, wide).expect("bar")
     }
 
     #[test]

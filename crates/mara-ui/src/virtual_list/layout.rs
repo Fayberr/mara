@@ -43,7 +43,12 @@ impl LayoutTree<'_> {
             taffy::style::Overflow::Scroll => style.scrollbar_width,
             _ => 0.0,
         };
-        border.right += kept(style.overflow.y);
+        let rtl = node.is_rtl();
+        *(if rtl {
+            &mut border.left
+        } else {
+            &mut border.right
+        }) += kept(style.overflow.y);
         border.bottom += kept(style.overflow.x);
         let left = border.left + padding.left;
         let width = (output.size.width - left - border.right - padding.right).max(0.0);
@@ -148,20 +153,29 @@ impl LayoutTree<'_> {
         };
         for ((row, index, child, _), y) in measured.into_iter().zip(places) {
             let mut layout = taffy::Layout::with_order(index as u32);
-            layout.location = taffy::geometry::Point { x: left, y };
+            let x = match rtl {
+                true => left + width - child.size.width,
+                false => left,
+            };
+            layout.location = taffy::geometry::Point { x, y };
             layout.size = child.size;
             layout.scrollable_overflow_rect = child.scrollable_overflow_rect;
             self.tree.set_layout(row, layout);
         }
         // Counted from inside the border.
+        let across = match (rtl, sideways) {
+            (true, _) => (width - widest, padding.left + width + padding.right),
+            (false, true) => (0.0, padding.left + widest + padding.right),
+            (false, false) => (0.0, padding.left + widest),
+        };
         output.scrollable_overflow_rect = taffy::ScrollableOverflow::new(
             Rect {
-                left: 0.0,
-                right: padding.left + widest + if sideways { padding.right } else { 0.0 },
+                left: across.0,
+                right: across.1,
                 top: 0.0,
                 bottom: padding.top + total + padding.bottom,
             },
-            taffy::geometry::Point { x: false, y: false },
+            taffy::geometry::Point { x: rtl, y: false },
         );
         output
     }

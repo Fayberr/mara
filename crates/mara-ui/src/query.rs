@@ -106,9 +106,9 @@ impl Ui {
         self.input.hover.contains(&id)
     }
 
-    /// How far a scroll container is scrolled.
+    /// How far a scroll container is scrolled from the start of its content.
     pub fn scroll_offset(&self, id: NodeId) -> Option<Point> {
-        self.tree.nodes.get(id).map(|n| n.scroll)
+        self.tree.nodes.get(id).map(|n| n.from_start(n.scroll))
     }
 
     /// The largest offset the container's content allows.
@@ -118,6 +118,7 @@ impl Ui {
 
     /// Scrolls a container, clamped to its content. Takes effect on the next frame.
     pub fn set_scroll_offset(&mut self, id: NodeId, offset: Point) {
+        let offset = (self.tree.nodes.get(id)).map_or(offset, |n| n.from_start(offset));
         self.tree.scroll_to(id, offset, false);
     }
 

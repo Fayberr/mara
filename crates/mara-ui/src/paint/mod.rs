@@ -1179,9 +1179,12 @@ impl Walker<'_> {
 
 /// How many whole device pixels a scroll offset moves content, along one axis
 /// of a box from `start` to `end`. At the end of the content it is measured
-/// from the far edge, so the last row meets it exactly.
+/// from the far edge, so the last row meets it exactly. Right to left counts down from the
+/// right edge.
 fn scrolled((start, end): (f32, f32), offset: f32, max: f32, scale: f32) -> f32 {
-    if offset <= 0.0 {
+    if offset < 0.0 {
+        -scrolled((-end, -start), -offset, max, scale)
+    } else if offset == 0.0 {
         0.0
     } else if offset >= max - 0.5 / scale {
         ((end + max) * scale).round() - (end * scale).round()

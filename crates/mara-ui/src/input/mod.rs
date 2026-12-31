@@ -200,6 +200,7 @@ impl Ui {
             .local(node, event.position)
             .unwrap_or(event.position);
         event.size = Size::new(data.layout.size.width, data.layout.size.height);
+        event.rtl = data.is_rtl();
         event.time = Some((self.clock)());
         // A handler that dispatches into itself is not possible, but a panic
         // inside one must not poison the next event.

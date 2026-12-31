@@ -6,6 +6,7 @@
 mod motion;
 mod mount;
 mod restyle;
+mod turn;
 
 use crate::anim::NodeAnim;
 use crate::element::{BoxLayout, PathData};
@@ -15,7 +16,7 @@ use crate::overlay::{ClosedOverlay, OverlayState, OverlayUpdate};
 use crate::paint::Fragment;
 use crate::scroll::{Command, Scroller};
 use crate::style::{Background, Computed, ImageFit, Inherited, Setting, StateKind};
-use crate::text::{RichText, TextNode};
+use crate::text::{Direction, RichText, TextNode};
 use crate::virtual_list::{VirtualState, VirtualUpdate};
 use mara_reactive::{Scope, Signal, SignalSender};
 use mara_scene::{Image, Op, VideoSource, VideoWatch};
@@ -302,6 +303,37 @@ pub(crate) struct CanvasBox {
 }
 
 impl Node {
+    pub fn is_rtl(&self) -> bool {
+        self.computed.layout.direction.is_rtl()
+    }
+
+    /// The offsets between which this node scrolls. They count from where layout put the
+    /// content, so sideways in right to left they are negative.
+    pub fn scroll_range(&self) -> (Point, Point) {
+        let max = self.scroll_max;
+        match self.is_rtl() {
+            true => (Point::new(-max.x, 0.0), Point::new(0.0, max.y)),
+            false => (Point::ZERO, max),
+        }
+    }
+
+    pub fn clamp_scroll(&self, offset: Point) -> Point {
+        let (least, most) = self.scroll_range();
+        Point::new(
+            offset.x.clamp(least.x, most.x),
+            offset.y.clamp(least.y, most.y),
+        )
+    }
+
+    /// Turns an offset as layout counts it into one from the start of the content, as programs
+    /// see it, and back.
+    pub fn from_start(&self, offset: Point) -> Point {
+        match self.is_rtl() && offset.x != 0.0 {
+            true => Point::new(-offset.x, offset.y),
+            false => offset,
+        }
+    }
+
     /// Has the canvas draw again with the style this node has now.
     pub fn redraw_canvas(&self, size: Option<Size>) {
         if let NodeKind::Canvas { canvas, .. } = &self.kind
@@ -415,6 +447,8 @@ pub(crate) struct Tree {
     pub style_dirty: bool,
     pub layout_dirty: bool,
     pub paint_dirty: bool,
+    /// Elements with the direction of their text, and what that was.
+    pub by_text: FxHashMap<NodeId, Option<Direction>>,
     /// Nodes whose child list changed since `layout_children` was built.
     restructured: Vec<NodeId>,
     /// Something an accessibility snapshot shows may differ from the last one.

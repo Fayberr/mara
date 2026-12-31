@@ -145,6 +145,16 @@ pointer-states f85b9750fa9f4e4c
 pointer-zoom 30e3697a3f4ea38d
 rotated-box-quarter-turn c08992d925210128
 rounded-border 8d9f6b0b0bb583fc
+rtl-overlays 69c42ed8409aeed2
+rtl-rows cc6a55f94221a1b3
+rtl-rows-125 fe5dad4fb4e8ac26
+rtl-scrolled 6e14e3be3ebb8b5e
+rtl-scrolled-125 24cb3e1f2ce5c5f3
+rtl-sides bf05922eb397182f
+rtl-sides-125 72c35980e7c324a8
+rtl-sticky b2439f1a0ea11c31
+rtl-text 5b7e94605b66a499
+rtl-text-125 199c617ffd3b59de
 scroll-bar-look c0a162ccfdb9548b
 scroll-bar-look-125 5967604778cf008c
 scroll-both-axes b0f030921db21952

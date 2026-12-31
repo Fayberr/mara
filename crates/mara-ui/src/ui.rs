@@ -316,6 +316,11 @@ impl Ui {
             self.zoom = zoom;
             self.apply_zoom();
         }
+        let direction = self.port.direction();
+        if direction != self.base.text.direction {
+            Rc::make_mut(&mut self.base).text.direction = direction;
+            self.force_restyle = true;
+        }
         self.apply_motion();
         let commands = std::mem::take(&mut *self.port.commands.borrow_mut());
         for command in commands {
@@ -334,7 +339,8 @@ impl Ui {
 
     /// Whether code asked something of the window that no frame has done yet.
     fn port_waits(&self) -> bool {
-        self.port.has_pending(self.zoom) || self.wants_stillness() != self.tree.reduced_motion
+        self.port.has_pending(self.zoom, self.base.text.direction)
+            || self.wants_stillness() != self.tree.reduced_motion
     }
 
     /// Takes up a change of the system's or the app's mind about motion.

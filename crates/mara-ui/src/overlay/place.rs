@@ -4,7 +4,10 @@
 use mara_types::{Point, Rect, Size};
 
 /// The side of the anchor an overlay opens on, and how it lines up with it.
-/// `Start` is the left edge for top and bottom, the top edge for left and right.
+/// `Start` is the edge where reading starts for top and bottom (the left one unless the
+/// overlay opens from something [right to left](crate::Styled::direction)), and the top edge
+/// for the others. `Left` and `Right` are always those sides, `Before` and `After` the ones
+/// where reading starts and ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Placement {
     Top,
@@ -20,6 +23,12 @@ pub enum Placement {
     Right,
     RightStart,
     RightEnd,
+    Before,
+    BeforeStart,
+    BeforeEnd,
+    After,
+    AfterStart,
+    AfterEnd,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,6 +47,23 @@ enum Line {
 }
 
 impl Placement {
+    /// The same with sides and edges that do not depend on the direction any more.
+    pub(crate) fn resolve(self, rtl: bool) -> Self {
+        match (self, rtl) {
+            (Self::Before, false) | (Self::After, true) => Self::Left,
+            (Self::BeforeStart, false) | (Self::AfterStart, true) => Self::LeftStart,
+            (Self::BeforeEnd, false) | (Self::AfterEnd, true) => Self::LeftEnd,
+            (Self::After, false) | (Self::Before, true) => Self::Right,
+            (Self::AfterStart, false) | (Self::BeforeStart, true) => Self::RightStart,
+            (Self::AfterEnd, false) | (Self::BeforeEnd, true) => Self::RightEnd,
+            (Self::TopStart, true) => Self::TopEnd,
+            (Self::TopEnd, true) => Self::TopStart,
+            (Self::BottomStart, true) => Self::BottomEnd,
+            (Self::BottomEnd, true) => Self::BottomStart,
+            (fixed, _) => fixed,
+        }
+    }
+
     fn parts(self) -> (Side, Line) {
         use Line::{Center, End, Start};
         match self {
@@ -47,12 +73,12 @@ impl Placement {
             Self::Bottom => (Side::Bottom, Center),
             Self::BottomStart => (Side::Bottom, Start),
             Self::BottomEnd => (Side::Bottom, End),
-            Self::Left => (Side::Left, Center),
-            Self::LeftStart => (Side::Left, Start),
-            Self::LeftEnd => (Side::Left, End),
-            Self::Right => (Side::Right, Center),
-            Self::RightStart => (Side::Right, Start),
-            Self::RightEnd => (Side::Right, End),
+            Self::Left | Self::Before => (Side::Left, Center),
+            Self::LeftStart | Self::BeforeStart => (Side::Left, Start),
+            Self::LeftEnd | Self::BeforeEnd => (Side::Left, End),
+            Self::Right | Self::After => (Side::Right, Center),
+            Self::RightStart | Self::AfterStart => (Side::Right, Start),
+            Self::RightEnd | Self::AfterEnd => (Side::Right, End),
         }
     }
 }
@@ -197,6 +223,22 @@ mod tests {
         assert_eq!(at(a, (40.0, 30.0), Placement::TopEnd), (140.0, 66.0));
         assert_eq!(at(a, (40.0, 30.0), Placement::RightStart), (184.0, 100.0));
         assert_eq!(at(a, (40.0, 30.0), Placement::Left), (56.0, 95.0));
+    }
+
+    #[test]
+    fn right_to_left_swaps_start_and_end_but_not_left_and_right() {
+        use Placement as P;
+        let a = Rect::new(100.0, 100.0, 80.0, 20.0);
+        let turned = |p: P| at(a, (40.0, 30.0), p.resolve(true));
+        assert_eq!(turned(P::BottomStart), (140.0, 124.0));
+        assert_eq!(turned(P::TopEnd), (100.0, 66.0));
+        assert_eq!(turned(P::AfterStart), (56.0, 100.0));
+        assert_eq!(turned(P::Before), (184.0, 95.0));
+        assert_eq!(turned(P::RightStart), (184.0, 100.0));
+        assert_eq!(
+            at(a, (40.0, 30.0), P::AfterStart.resolve(false)),
+            (184.0, 100.0)
+        );
     }
 
     #[test]

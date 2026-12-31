@@ -5,7 +5,7 @@ use mara_types::{
     ClickThrough, Color, EdgeReserve, FocusPolicy, MonitorPlacement, Point, SharedStr, Size,
     WindowBounds, WindowLayer,
 };
-use mara_ui::UiConfig;
+use mara_ui::{Direction, UiConfig};
 
 /// Builder for a native application window and its initial UI settings.
 ///
@@ -19,6 +19,7 @@ pub struct Window<C = NoAfterPresent> {
     clear: Color,
     text_color: Color,
     font_size: f32,
+    direction: Direction,
     reduced_motion: Option<bool>,
     fonts: Vec<Vec<u8>>,
     system_fonts: bool,
@@ -44,6 +45,7 @@ impl Window {
             clear: Color::WHITE,
             text_color: Color::hex(0x0f172a),
             font_size: 14.0,
+            direction: Direction::ByText,
             reduced_motion: None,
             fonts: Vec::new(),
             system_fonts: true,
@@ -194,6 +196,7 @@ impl<C> Window<C> {
             clear: self.clear,
             text_color: self.text_color,
             font_size: self.font_size,
+            direction: self.direction,
             reduced_motion: self.reduced_motion,
             fonts: self.fonts,
             system_fonts: self.system_fonts,
@@ -217,6 +220,23 @@ impl<C> Window<C> {
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = size;
         self
+    }
+
+    /// Which way the window reads, overlays included. See
+    /// [`Styled::direction`](mara_ui::Styled::direction), and
+    /// [`set_direction`](mara_ui::set_direction) to change it later.
+    ///
+    /// ```
+    /// use mara::prelude::*;
+    /// let window = Window::new("Settings").direction(Direction::RightToLeft);
+    /// ```
+    pub fn direction(mut self, direction: Direction) -> Self {
+        self.direction = direction;
+        self
+    }
+
+    pub(crate) fn reads(&self) -> Direction {
+        self.direction
     }
 
     /// Overrides the OS reduced-motion preference for this window.

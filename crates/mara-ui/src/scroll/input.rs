@@ -37,7 +37,7 @@ impl Ui {
                 break;
             };
             next = node.parent;
-            let max = node.scroll_max;
+            let (least, most) = node.scroll_range();
             // A step goes to an item. What follows a hand settles later.
             let snaps = smooth && node.computed.paint.scroll().snap.is_some();
             let (sx, sy) = self.scrolls(id);
@@ -46,14 +46,14 @@ impl Ui {
             let mut to = at;
             let (mut stepped_x, mut stepped_y) = (0.0, 0.0);
             if sx && x != 0.0 {
-                let new = (at.x + x).clamp(0.0, max.x);
+                let new = (at.x + x).clamp(least.x, most.x);
                 if new != at.x {
                     to.x = new;
                     stepped_x = std::mem::take(&mut x);
                 }
             }
             if sy && y != 0.0 {
-                let new = (at.y + y).clamp(0.0, max.y);
+                let new = (at.y + y).clamp(least.y, most.y);
                 if new != at.y {
                     to.y = new;
                     stepped_y = std::mem::take(&mut y);
@@ -361,20 +361,20 @@ impl Ui {
         let any = !commands.is_empty();
         for (id, command) in commands {
             let at = self.tree.scroll_target(id);
-            let max = self
-                .tree
-                .nodes
-                .get(id)
-                .map_or(Point::ZERO, |n| n.scroll_max);
+            let Some(node) = self.tree.nodes.get(id) else {
+                continue;
+            };
+            // Programs count from the start of the content.
+            let max = node.from_start(node.scroll_max);
             // Only going by a distance has a direction to insist on.
             let step = match command {
-                Command::By(d) => d,
+                Command::By(d) => node.from_start(d),
                 _ => Point::ZERO,
             };
             let (to, smooth, to_end) = match command {
-                Command::To(p) => (p, true, false),
-                Command::Jump(p) => (p, false, false),
-                Command::By(d) => (Point::new(at.x + d.x, at.y + d.y), true, false),
+                Command::To(p) => (node.from_start(p), true, false),
+                Command::Jump(p) => (node.from_start(p), false, false),
+                Command::By(_) => (Point::new(at.x + step.x, at.y + step.y), true, false),
                 Command::ToStart => (Point::ZERO, true, false),
                 Command::JumpToStart => (Point::ZERO, false, false),
                 Command::ToEnd => (max, true, true),
