@@ -9,7 +9,8 @@
 //! With them it scrolls one list, for `perf stat`; `idle` renders frames
 //! without a change, to subtract. A number redraws that many tiny spots per
 //! frame: the difference is what one more region costs. It draws on the software adapter, whose
-//! instructions are the drawing itself.
+//! instructions are the drawing itself. With `MARA_GPU_ADAPTER=hardware` it draws on the
+//! real card, where the printed time per frame counts instead.
 
 #[path = "../../mara-cpu/examples/showcase/art.rs"]
 #[allow(dead_code)]
@@ -71,12 +72,17 @@ fn step(tracker: &mut DamageTracker, scene: &Scene, moves: bool) -> Update {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut gpu = Gpu::headless(Adapter::Software)?;
+    let adapter = match std::env::var("MARA_GPU_ADAPTER").as_deref() {
+        Ok("hardware") => Adapter::Hardware,
+        _ => Adapter::Software,
+    };
+    let mut gpu = Gpu::headless(adapter)?;
     if let [width, height, text, mode, rest @ ..] = &args[..] {
         let size = (width.parse()?, height.parse()?);
         let frames: i32 = rest.first().map_or(Ok(200), |f| f.parse())?;
         let mut canvas = Canvas::default();
         let mut tracker = DamageTracker::new();
+        let start = std::time::Instant::now();
         for frame in 0..frames {
             let scrolls = mode == "move" || mode == "paint";
             let at = if scrolls { frame * 7 } else { 0 };
@@ -96,6 +102,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             gpu.render(&mut canvas, &scene, update, &mut DemoFont)?;
         }
         gpu.finish()?;
+        let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(frames.max(1));
+        println!("{each:.1} us per frame, the scene and waiting for the card included");
         return Ok(());
     }
     println!("list       mode   painted    moved  draws  instances  passes  uploaded  at rest");

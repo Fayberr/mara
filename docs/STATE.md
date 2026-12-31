@@ -45,7 +45,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
 - In a rounded box with a border that cuts its content, a little of the content's color shows in the border at the corners. It is invisible with the theme's own borders and visible with a solid black one.
-- The graphics card renderer changed how it draws the edges of cut elements and the corners of turned boxes, and moves scrolled areas instead of repainting them. That was tested with a software driver on Linux and only compiled for Direct3D 11.
+- The graphics card renderer draws the edges of cut elements and the corners of turned boxes exactly and moves scrolled areas instead of repainting them. Its tests pass on Direct3D 11 with an RTX 3080 Ti and with the software driver (December 2026), without a window. A scrolled frame of a full 800 x 700 list took 0.57 ms there instead of 0.94, building the scene and waiting for the card included.
 - A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
 - At a scale such as 1.25, a border width given in percent can leave a 1 px gap beside the content, and a line drawn as a box 1 px wide can come out 2 px thick. Draw lines as borders or with `divider`.
 - A scrolled area cut to a circle is repainted as a whole.
