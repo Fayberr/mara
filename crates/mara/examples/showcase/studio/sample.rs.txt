@@ -1,0 +1,89 @@
+use std::collections::VecDeque;
+
+use crate::station::{Reading, Station};
+
+const MAX_DRIFT: f32 = 0.18;
+const WINDOW: usize = 24;
+
+/// Keep the timestamp, derive the height above chart datum.
+pub fn reduce(reading: Reading, baseline: f32) -> Option<Sample> {
+    let drift = (reading.offset - baseline).abs();
+    if drift > MAX_DRIFT {
+        return None;
+    }
+
+    Some(Sample {
+        station: reading.station,
+        height: reading.height - baseline,
+        received_at: reading.timestamp,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    pub station: u16,
+    pub height: f32,
+    pub received_at: u64,
+}
+
+/// The last day of samples of one station, oldest first.
+pub struct Series {
+    station: Station,
+    samples: VecDeque<Sample>,
+}
+
+impl Series {
+    pub fn new(station: Station) -> Self {
+        Self {
+            station,
+            samples: VecDeque::with_capacity(WINDOW),
+        }
+    }
+
+    pub fn push(&mut self, sample: Sample) {
+        if self.samples.len() == WINDOW {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(sample);
+    }
+
+    /// Mean height over the window, or zero while it is empty.
+    pub fn mean(&self) -> f32 {
+        if self.samples.is_empty() {
+            return 0.0;
+        }
+        let heights = self.samples.iter().map(|s| s.height);
+        let sum: f32 = heights.sum();
+        sum / self.samples.len() as f32
+    }
+
+    /// The highest water seen, with the time it was read.
+    pub fn high_water(&self) -> Option<Sample> {
+        self.samples
+            .iter()
+            .copied()
+            .max_by(|a, b| a.height.total_cmp(&b.height))
+    }
+
+    pub fn low_water(&self) -> Option<Sample> {
+        self.samples
+            .iter()
+            .copied()
+            .min_by(|a, b| a.height.total_cmp(&b.height))
+    }
+
+    pub fn name(&self) -> &str {
+        self.station.name()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drifting_sensor_is_left_out() {
+        let reading = Reading::at_pier(2.40, 0.30);
+        assert_eq!(reduce(reading, 0.05), None);
+    }
+}
