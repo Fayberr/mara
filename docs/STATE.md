@@ -33,13 +33,11 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
-- A box turned by an odd angle or slanted differs between the two renderers in single pixels, mostly at its corners, by up to 44 of 255 levels. There the processor is closer to Chromium. The optional graphics card comparison (`mara-visuals`, feature `gpu`) fails on three cases with turned boxes.
 - Turned text is a little softer than in Chromium.
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
-- The graphics card renderer repaints scrolled areas instead of moving them.
 - In a rounded box with a border that cuts its content, a little of the content's color shows in the border at the corners. It is invisible with the theme's own borders and visible with a solid black one.
-- The graphics card renderer changed how it draws the edges of cut elements. That was tested with a software driver on Linux and only compiled for Direct3D 11.
+- The graphics card renderer changed how it draws the edges of cut elements and the corners of turned boxes, and moves scrolled areas instead of repainting them. That was tested with a software driver on Linux and only compiled for Direct3D 11.
 - A plain `each` with 20,000 rows takes about 60 ms per change, because the parent lays out all of them. Use `virtual_list` for long lists.
 - At a scale such as 1.25, a border width given in percent can leave a 1 px gap beside the content, and a line drawn as a box 1 px wide can come out 2 px thick. Draw lines as borders or with `divider`.
 - A scrolled area cut to a circle is repainted as a whole.
