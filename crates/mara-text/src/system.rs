@@ -6,17 +6,20 @@ use crate::cache::{Cache, Part, ShapedText};
 use crate::ellipsis::{self, FIT_EPSILON, line_width};
 use crate::families::Families;
 use crate::fonts::{FontRegistry, OwnFamilies};
+use crate::frame::{self, Frame};
 use crate::layout::{LayoutData, Repr, TextLayout};
-use crate::lines::{Extras, Hyphen, SOFT_HYPHEN};
+use crate::lines::{Extras, Hyphen, Placed, SOFT_HYPHEN, Side};
 use crate::outline::{GlyphShape, OutlineCache};
-use crate::paint::PaintList;
+use crate::paint::{Note, PaintList};
 use crate::raster::Rasterizer;
 use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
 use crate::source::{self, BoxMap, Cuts, Mark, Source};
-use crate::types::{Constraints, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle, WrapStyle};
+use crate::types::{
+    BoxAlign, Constraints, LineInfo, PlacedBox, RichText, SpanStyle, TextStyle, WrapStyle,
+};
 use mara_scene::{GlyphBitmap, GlyphKey, GlyphRun, GlyphSource};
-use mara_types::{Rect, SharedStr, Size};
+use mara_types::{Point, Rect, SharedStr, Size};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{BaseDirection, FontContext, LayoutContext};
 use std::fmt;
@@ -228,6 +231,11 @@ impl TextSystem {
                 cut: old.cut,
                 scale,
                 limit: max_width.map(|w| w * scale + FIT_EPSILON),
+                outer: max_width.map(|w| w * scale),
+                placed: old
+                    .frame
+                    .as_ref()
+                    .map_or_else(Placed::default, |f| f.placed.clone()),
             });
             self.cache
                 .insert_layout(text, style, max_width, scale, part, layout.clone());
@@ -355,6 +363,7 @@ impl TextSystem {
             scale,
             lines: &mut self.lines,
             extras: None,
+            placed: Placed::default(),
         };
         let direction = if part.rtl {
             BaseDirection::Rtl
@@ -375,11 +384,23 @@ impl TextSystem {
         let widest = hyphens
             .iter()
             .fold(0.0_f32, |w, h: &Hyphen| w.max(h.advance));
-        let min_content = min_content + widest;
+        let sides = source.boxes.iter().filter(|b| b.align.is_side());
+        let min_content = sides.fold(min_content + widest, |w, b| w.max(b.width * scale));
         let extras = Extras {
             tabs: source.tab_stops(),
             soft,
             hyphens,
+            sides: source
+                .boxes
+                .iter()
+                .filter(|b| b.align.is_side())
+                .map(|b| Side {
+                    id: b.id,
+                    width: b.width * scale,
+                    height: b.height * scale,
+                    end: b.align == BoxAlign::EndSide,
+                })
+                .collect(),
         };
         if !extras.is_empty() {
             boxes.extras = Some(Arc::new(extras));
@@ -429,6 +450,7 @@ impl TextSystem {
                 scale,
                 lines: &mut self.lines,
                 extras: None,
+                placed: Placed::default(),
             };
             let layout = shaper.probe(sign, around);
             let advance = line_width(&layout, 0);
@@ -439,7 +461,7 @@ impl TextSystem {
                 &mut self.registry,
                 None,
                 &mut self.outlines,
-                false,
+                Note::default(),
             );
             let drawn = list.missing.is_empty();
             made = Some(Hyphen {
@@ -480,6 +502,19 @@ impl TextSystem {
             scale,
             lines: &mut self.lines,
             extras: extras.as_deref(),
+            placed: Placed::default(),
+        };
+        let options = style.options.as_deref();
+        let max_px = match options.and_then(|o| o.columns.as_ref()) {
+            Some(columns) => {
+                let outer = max_width.map(|w| w * scale);
+                let (_, width) = frame::columns(columns, outer, scale, || {
+                    layout.break_all_lines(None);
+                    layout.width().ceil()
+                });
+                max_width.map(|_| width + FIT_EPSILON)
+            }
+            None => max_px,
         };
         shaper.break_lines(&mut layout, max_px);
 
@@ -501,7 +536,13 @@ impl TextSystem {
             .and_then(|s| ellipsis::truncate(&mut shaper, s, &layout, max_px, max_lines));
         let was_cut = cut.is_some();
         let (layout, cuts, hidden, truncated) = match cut {
-            Some(t) => (t.layout, t.cuts, t.hidden, true),
+            Some(mut t) => {
+                if extras.as_ref().is_some_and(|e| !e.sides.is_empty()) {
+                    // The last lines tried need not be the ones kept.
+                    shaper.break_lines(&mut t.layout, max_px);
+                }
+                (t.layout, t.cuts, t.hidden, true)
+            }
             None => {
                 let truncated = max_lines.is_some_and(|n| layout.len() > n);
                 if !truncated
@@ -514,6 +555,7 @@ impl TextSystem {
                 (layout, Cuts::default(), false, truncated)
             }
         };
+        let placed = std::mem::take(&mut shaper.placed);
         let shown = layout.len() - usize::from(part.hard_end && layout.len() > 1);
         let visible = max_lines.map_or(shown, |n| n.min(shown));
         self.assemble(Assembly {
@@ -530,11 +572,16 @@ impl TextSystem {
             cut: was_cut,
             scale,
             limit: max_px,
+            outer: max_width.map(|w| w * scale),
+            placed,
         })
     }
 
     fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
+        let frame = self.frame(&a);
+        // How much each line added, for moving it to where it shows.
+        let mut added = frame.is_some().then(Vec::new);
         let mut paint = if a.hidden || a.empty {
             PaintList::default()
         } else if a.style.options.is_none() && a.input.spans.is_empty() {
@@ -545,7 +592,7 @@ impl TextSystem {
                 &mut self.registry,
                 None,
                 &mut self.outlines,
-                false,
+                Note::default(),
             )
         } else {
             let base = a.style.options.as_deref();
@@ -576,11 +623,15 @@ impl TextSystem {
                 &mut self.registry,
                 decoration,
                 &mut self.outlines,
-                raised,
+                Note {
+                    raised,
+                    added: added.as_mut(),
+                },
             )
         };
         let rtl = a.layout.is_rtl();
         let mut hyphens = Vec::new();
+        let mut hyphen_runs = Vec::new();
         if let Some(extras) = a.boxes.extras.as_deref().filter(|e| e.guides_lines()) {
             for (index, line) in a.layout.lines().take(a.visible).enumerate() {
                 let m = line.metrics();
@@ -606,7 +657,9 @@ impl TextSystem {
                         .unwrap_or(left + m.advance)
                 };
                 let x = if rtl { edge - hyphen.advance } else { edge };
-                paint.runs.extend(hyphen.at(x, m.baseline));
+                let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
+                let sign = hyphen.at(x + by.x, m.baseline + by.y);
+                hyphen_runs.extend(sign);
                 let on_line = m.block_min_coord..m.block_max_coord;
                 for d in &mut paint.decorations {
                     if d.is_on(&on_line) {
@@ -616,6 +669,10 @@ impl TextSystem {
                 hyphens.push((index, hyphen.advance));
             }
         }
+        if let (Some(frame), Some(added)) = (&frame, &added) {
+            paint.reframe(frame, added);
+        }
+        paint.runs.append(&mut hyphen_runs);
         let mut hyphens = hyphens.into_iter().peekable();
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
@@ -623,7 +680,10 @@ impl TextSystem {
             .boxes
             .iter()
             .filter(|(id, _)| a.boxes.tabs().binary_search_by_key(id, |t| t.0).is_err())
-            .map(|&(id, rect)| PlacedBox {
+            .filter(|(id, _)| !a.boxes.is_side(*id))
+            .copied()
+            .chain(frame.iter().filter(|_| !a.hidden).flat_map(|f| f.sides()))
+            .map(|(id, rect)| PlacedBox {
                 id,
                 rect: to_logical(rect),
             })
@@ -668,12 +728,13 @@ impl TextSystem {
             } else {
                 x
             };
+            let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
             lines.push(LineInfo {
                 range,
-                top: m.block_min_coord / scale,
+                top: (m.block_min_coord + by.y) / scale,
                 height: (m.block_max_coord - m.block_min_coord) / scale,
-                baseline: m.baseline / scale,
-                x: x / scale,
+                baseline: (m.baseline + by.y) / scale,
+                x: (x + by.x) / scale,
                 width: (content - m.indent.max(0.0)).max(0.0) / scale,
             });
         }
@@ -685,8 +746,21 @@ impl TextSystem {
         {
             rounded = rounded.min(limit);
         }
+        let mut min_content = a.min_content;
+        if let Some(frame) = &frame {
+            rounded = frame.width.unwrap_or(rounded);
+            height = frame.height;
+            let columns = a.style.options.as_ref().and_then(|o| o.columns);
+            if let Some(count) = columns
+                .filter(|c| c.least_width() <= 0.0)
+                .and_then(|c| c.most)
+            {
+                let gaps = f32::from(count.max(1) - 1) * columns.map_or(0.0, |c| c.gap_px());
+                min_content = min_content * f32::from(count.max(1)) + gaps * scale;
+            }
+        }
         let size = Size::new(rounded / scale, height / scale);
-        let min_content_width = (a.min_content - FIT_EPSILON).max(0.0).ceil() / scale;
+        let min_content_width = (min_content - FIT_EPSILON).max(0.0).ceil() / scale;
         TextLayout(Repr::One(Arc::new(LayoutData {
             layout: a.layout,
             text: a.input.text.clone(),
@@ -708,7 +782,36 @@ impl TextSystem {
             min_content: a.min_content,
             cut: a.cut,
             fonts: self.fonts,
+            frame,
         })))
+    }
+
+    fn frame(&mut self, a: &Assembly<'_>) -> Option<Box<Frame>> {
+        let sides = !a.placed.sides.is_empty();
+        let options = a.style.options.as_deref();
+        if !sides && !options.is_some_and(|o| o.frames()) {
+            return None;
+        }
+        let mut shaper = Shaper {
+            fcx: &mut self.fcx,
+            lcx: &mut self.lcx,
+            style: a.style,
+            scale: a.scale,
+            lines: &mut self.lines,
+            extras: None,
+            placed: Placed::default(),
+        };
+        let capitals = shaper.line_box(&SpanStyle::default()).cap_height;
+        let none = crate::TextOptions::default();
+        let wanted = frame::Wanted {
+            options: options.unwrap_or(&none),
+            scale: a.scale,
+            outer: a.outer,
+            capitals,
+            visible: a.visible,
+            placed: a.placed.clone(),
+        };
+        Frame::new(&a.layout, wanted)
     }
 }
 
@@ -755,6 +858,9 @@ struct Assembly<'a> {
     scale: f32,
     /// The wrapping width in physical pixels.
     limit: Option<f32>,
+    /// The width of the whole box, which columns share.
+    outer: Option<f32>,
+    placed: Placed,
 }
 
 impl GlyphSource for TextSystem {

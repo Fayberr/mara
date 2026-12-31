@@ -130,6 +130,7 @@ impl LayoutData {
             || self.truncated
             || self.layout.len() != 1
             || self.layout.is_rtl()
+            || self.frame.as_ref().is_some_and(|f| f.width.is_some())
         {
             return false;
         }

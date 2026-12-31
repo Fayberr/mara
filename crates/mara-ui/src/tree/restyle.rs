@@ -382,7 +382,14 @@ impl Tree {
         let Some(node) = self.nodes.get(id) else {
             return;
         };
-        let inherited = node.inherited.clone();
+        let mut inherited = node.inherited.clone();
+        // What stands in a paragraph does not run through its columns.
+        if !node.children.is_empty()
+            && matches!(node.kind, NodeKind::Text(_))
+            && let Some(options) = inherited.text.options.as_ref().and_then(|o| o.unframed())
+        {
+            Rc::make_mut(&mut inherited).text.options = Some(options.into());
+        }
         let is_stack = matches!(node.kind, NodeKind::Box(BoxLayout::Stack));
         let children = node.children.clone();
         for child in children {

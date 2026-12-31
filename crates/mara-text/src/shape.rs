@@ -1,7 +1,7 @@
 //! Feeds a [`Source`] to Parley.
 
 use crate::boxes::LineBoxes;
-use crate::lines::{Extras, break_guided};
+use crate::lines::{Extras, Guide, Placed, break_guided};
 use crate::source::Segment;
 use crate::source::Source;
 use crate::types::{LineHeight, SpanStyle, TextAlign, TextStyle, TextWrap, WrapStyle};
@@ -45,9 +45,11 @@ pub(crate) struct Shaper<'a> {
     pub lines: &'a mut LineBoxes,
     /// Of the paragraph whose lines are broken.
     pub extras: Option<&'a Extras>,
+    /// What the last lines broken stand beside.
+    pub placed: Placed,
 }
 
-impl Shaper<'_> {
+impl<'a> Shaper<'a> {
     /// One line of a letter or sign in the base style, overridden by `around`.
     pub(crate) fn probe(&mut self, letter: &str, around: &SpanStyle) -> ParleyLayout {
         let source = Source {
@@ -70,7 +72,7 @@ impl Shaper<'_> {
             .boxes
             .iter()
             .map(|b| {
-                if b.tab.is_some() {
+                if b.tab.is_some() || b.align.is_side() {
                     (Some(0.0), VerticalAlign::BASELINE)
                 } else {
                     self.place_box(b, &source.style_at(b.at))
@@ -189,11 +191,13 @@ impl Shaper<'_> {
             }
         }
         for (b, (baseline, vertical_align)) in source.boxes.iter().zip(placed) {
+            let side = b.align.is_side();
             builder.push_inline_box(InlineBox {
                 id: b.id,
                 index: b.at,
-                width: b.width * self.scale,
-                height: b.height * self.scale,
+                // One at the side takes no room in its line.
+                width: if side { 0.0 } else { b.width * self.scale },
+                height: if side { 0.0 } else { b.height * self.scale },
                 baseline,
                 vertical_align,
             });
@@ -286,7 +290,7 @@ impl Shaper<'_> {
     }
 
     /// Breaks and aligns in place. `max_width` is in physical pixels.
-    pub fn break_lines(&self, layout: &mut ParleyLayout, max_width: Option<f32>) {
+    pub fn break_lines(&mut self, layout: &mut ParleyLayout, max_width: Option<f32>) {
         let align = match self.style.align {
             TextAlign::Start => Alignment::Start,
             TextAlign::Center => Alignment::Center,
@@ -297,17 +301,34 @@ impl Shaper<'_> {
         };
         layout.set_alignment(align, AlignmentOptions::default());
         match self.guide() {
-            Some(extras) => break_guided(layout, extras, max_width, |_| None),
+            Some(guide) => self.placed = break_guided(layout, guide, max_width, |_| None),
             None => layout.break_all_lines(max_width),
         }
     }
 
-    fn guide(&self) -> Option<&Extras> {
-        self.extras.filter(|e| e.guides_lines())
+    fn guide(&mut self) -> Option<Guide<'a>> {
+        let extras = self.extras.filter(|e| e.guides_lines())?;
+        let mut guide = Guide {
+            extras,
+            line: 0.0,
+            capitals: None,
+        };
+        if !extras.sides.is_empty() {
+            let line = self.line_box(&SpanStyle::default());
+            guide.line = line.over + line.under;
+            let trim = self.style.options.as_ref().and_then(|o| o.trim);
+            guide.capitals = trim.is_some_and(|t| t.top()).then_some(line.cap_height);
+        }
+        Some(guide)
     }
 
     /// Breaks a freshly shaped candidate, including any tabs that survived the cut.
-    pub fn break_source(&self, layout: &mut ParleyLayout, source: &Source, max_width: Option<f32>) {
+    pub fn break_source(
+        &mut self,
+        layout: &mut ParleyLayout,
+        source: &Source,
+        max_width: Option<f32>,
+    ) {
         self.break_lines(layout, max_width);
         if source.boxes.iter().any(|b| b.tab.is_some()) {
             self.adjust_tabs(layout, max_width, &source.tab_stops());
@@ -317,7 +338,7 @@ impl Shaper<'_> {
     /// Fits invisible tab objects to their visual positions using the shaped advances.
     /// Rebreaks only the lines when a tab moves a following word across a wrap.
     pub(crate) fn adjust_tabs(
-        &self,
+        &mut self,
         layout: &mut ParleyLayout,
         max: Option<f32>,
         tabs: &[(u64, f32)],
@@ -382,13 +403,17 @@ impl Shaper<'_> {
     /// Refines greedy line breaks for [`WrapStyle::Balance`] and [`WrapStyle::Pretty`].
     /// `outer` and `min_content` are in physical pixels.
     pub fn apply_wrap_style(
-        &self,
+        &mut self,
         layout: &mut ParleyLayout,
         text: &str,
         outer: f32,
         min_content: f32,
     ) {
-        if self.style.wrap != TextWrap::Wrap || layout.len() < 2 {
+        // Lines beside something have no common width to even out.
+        if self.style.wrap != TextWrap::Wrap
+            || layout.len() < 2
+            || self.extras.is_some_and(|e| !e.sides.is_empty())
+        {
             return;
         }
         match self.style.wrap_style {
@@ -420,10 +445,11 @@ fn break_within(
     outer: f32,
     line_max: f32,
     align: TextAlign,
-    guide: Option<&Extras>,
+    guide: Option<Guide<'_>>,
 ) {
-    if let Some(extras) = guide {
-        return break_guided(layout, extras, Some(outer), |_| Some(line_max));
+    if let Some(guide) = guide {
+        break_guided(layout, guide, Some(outer), |_| Some(line_max));
+        return;
     }
     let line_x = aligned_line_x(outer, line_max, align, layout.is_rtl());
     let mut breaker = layout.break_lines();
@@ -444,7 +470,7 @@ fn balance_lines(
     outer: f32,
     min_content: f32,
     align: TextAlign,
-    guide: Option<&Extras>,
+    guide: Option<Guide<'_>>,
 ) {
     const MAX_BALANCED_LINES: usize = 8;
     let target = layout.len();
@@ -500,7 +526,7 @@ fn pretty_lines(
     text: &str,
     outer: f32,
     align: TextAlign,
-    guide: Option<&Extras>,
+    guide: Option<Guide<'_>>,
 ) {
     if layout.is_rtl() {
         return;
@@ -542,8 +568,8 @@ fn pretty_lines(
         return;
     }
     let mut trial = layout.clone();
-    if let Some(extras) = guide {
-        break_guided(&mut trial, extras, Some(outer), |line| {
+    if let Some(guide) = guide {
+        break_guided(&mut trial, guide, Some(outer), |line| {
             (line + 2 == target).then_some(target_w)
         });
     } else {

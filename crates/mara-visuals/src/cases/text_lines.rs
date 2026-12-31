@@ -47,6 +47,20 @@ pub const CASES: &[Case] = &[
         .size(200, 60)
         .prepare(to_the_g)
         .own(CARET),
+    case("text-trim", trim, TRIM).text(),
+    case("text-trim-125", trim, TRIM).scale(1.25).text(),
+    case("text-columns", columns, COLUMNS).text(),
+    case("text-columns-125", columns, COLUMNS)
+        .scale(1.25)
+        .text(),
+    case("text-around-boxes", around, AROUND).text(),
+    case("text-around-boxes-125", around, AROUND)
+        .scale(1.25)
+        .text(),
+    case("text-first-letter", first_letter, FIRST_LETTER).text(),
+    case("text-first-letter-125", first_letter, FIRST_LETTER)
+        .scale(1.25)
+        .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -286,4 +300,130 @@ fn to_the_g(app: &mut TestApp) {
         app.key("Left");
     }
     focused(app);
+}
+
+const TRIM: &str = r#"
+    <style>.r { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px }
+      i { width: 22px; height: 22px; background: #1d4ed8 }
+      p { margin: 0; text-box: trim-both cap alphabetic; background: #e2e8f0 }</style>
+    <div style="margin: 12px">
+      <div class="r"><i></i><p style="font-size: 30px; line-height: 44px">Height</p></div>
+      <div class="r"><i style="height: 60px"></i>
+        <p style="font-size: 16px; line-height: 24px; width: 130px">Hills and bays under a wide sky</p></div>
+    </div>
+"#;
+
+fn trim(_: Scope) -> Element {
+    let line = |height, content: Element| {
+        row()
+            .gap(10.0)
+            .align(Align::Start)
+            .child(block(22.0, height, 0x1d4ed8))
+            .child(content.text_trim(TextTrim::Both).bg(Color::hex(0xe2e8f0)))
+    };
+    column()
+        .padding(12.0)
+        .gap(14.0)
+        .child(line(
+            22.0,
+            text("Height")
+                .font_size(30.0)
+                .line_height(LineHeight::Px(44.0)),
+        ))
+        .child(line(
+            60.0,
+            text("Hills and bays under a wide sky")
+                .font_size(16.0)
+                .line_height(LineHeight::Px(24.0))
+                .width(130.0),
+        ))
+}
+
+const COLUMNS: &str = r#"
+    <style>p { margin: 0 0 12px; font-size: 12px; line-height: 20px; orphans: 1; widows: 1 }</style>
+    <div style="margin: 10px">
+      <p style="columns: 2; column-gap: 16px; background: #e2e8f0">Boats come in with the tide, and gulls follow them to the pier.</p>
+      <p dir="rtl" style="font-family: 'Noto Sans Hebrew'; columns: 2; column-gap: 16px; background: #fef3c7">שלום לכולם על המזח הישן ליד הים</p>
+    </div>
+"#;
+
+fn columns(_: Scope) -> Element {
+    let part = |content: &'static str, color| {
+        text(content)
+            .font_size(12.0)
+            .line_height(LineHeight::Px(20.0))
+            .text_columns(TextColumns::count(2).gap(16.0))
+            .bg(Color::hex(color))
+    };
+    column()
+        .padding(10.0)
+        .gap(12.0)
+        .child(part(
+            "Boats come in with the tide, and gulls follow them to the pier.",
+            0xe2e8f0,
+        ))
+        .child(part("שלום לכולם על המזח הישן ליד הים", 0xfef3c7).font_family("Noto Sans Hebrew"))
+}
+
+const AROUND: &str = r#"
+    <style>p { margin: 0 0 8px; font-size: 12px; line-height: 20px; display: flow-root }
+      i { width: 60px; height: 30px; background: #1d4ed8 }</style>
+    <div style="margin: 8px">
+      <p style="background: #e2e8f0"><i style="float: left; margin-right: 10px"></i>Boats come in with the tide, and gulls follow them to it.</p>
+      <p style="background: #fef3c7"><i style="float: right; margin-left: 10px"></i>Later the market opens, and all walk down to look.</p>
+    </div>
+"#;
+
+fn around(_: Scope) -> Element {
+    let part = |picture: Element, align, content: &'static str, color| {
+        rich_text([inline(picture).inline_align(align), span(content)])
+            .font_size(12.0)
+            .line_height(LineHeight::Px(20.0))
+            .bg(Color::hex(color))
+    };
+    let picture = || block(60.0, 30.0, 0x1d4ed8);
+    column()
+        .padding(8.0)
+        .gap(8.0)
+        .child(part(
+            picture().margin_right(10.0),
+            InlineAlign::StartSide,
+            "Boats come in with the tide, and gulls follow them to it.",
+            0xe2e8f0,
+        ))
+        .child(part(
+            picture().margin_left(10.0),
+            InlineAlign::EndSide,
+            "Later the market opens, and all walk down to look.",
+            0xfef3c7,
+        ))
+}
+
+/// A float starts at the top of the line there, also when that is trimmed. So the letter is
+/// put where it belongs, and an empty float keeps its room.
+const FIRST_LETTER: &str = r#"
+    <div style="margin: 16px; position: relative">
+    <b style="position: absolute; font-weight: 400; font-size: 34px; line-height: 40px; text-box: trim-both cap alphabetic">L</b>
+    <p style="margin: 0; font-size: 12px; line-height: 16px; display: flow-root; text-box: trim-start cap alphabetic">
+      <i style="float: left; width: 27px; height: 24px"></i>et the tide go out, and we walk over the wet sand to the old wreck.</p></div>
+"#;
+
+fn first_letter(_: Scope) -> Element {
+    // One line of 16 and one capital, divided by how tall capitals are in this font. Above 48
+    // pixels the browser smooths letters another way.
+    let letter = text("L")
+        .font_size(34.0)
+        .line_height(LineHeight::Px(40.0))
+        .text_trim(TextTrim::Both)
+        .width(21.0)
+        .margin_right(6.0);
+    column().padding(16.0).child(
+        rich_text([
+            inline(letter).inline_align(InlineAlign::StartSide),
+            span("et the tide go out, and we walk over the wet sand to the old wreck."),
+        ])
+        .font_size(12.0)
+        .line_height(LineHeight::Px(16.0))
+        .text_trim(TextTrim::Top),
+    )
 }

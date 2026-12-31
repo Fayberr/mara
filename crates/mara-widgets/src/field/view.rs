@@ -33,7 +33,10 @@ pub(super) struct FieldView {
 }
 
 fn style_for(cx: &LeafCx<'_>, multiline: bool) -> TextStyle {
+    let options = cx.style.options.as_ref();
     TextStyle {
+        // Typing goes on downwards, in lines of their full height.
+        options: options.map(|o| o.unframed().map_or_else(|| o.clone(), Into::into)),
         wrap: if multiline {
             TextWrap::Wrap
         } else {

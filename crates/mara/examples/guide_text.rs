@@ -10,6 +10,7 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .child(headline())
         .child(notes())
+        .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)
@@ -68,8 +69,40 @@ fn notes() -> Element {
         .child(text("Small Capitals").small_caps(true))
 }
 
+/// A story in two columns with a big first letter, beside a mark as tall as its title.
+fn story() -> Element {
+    let letter = text("O")
+        .font_size(41.0)
+        .text_trim(TextTrim::Both)
+        .margin_right(6.0);
+    let title = text("Low tide").font_size(28.0).text_trim(TextTrim::Both);
+    column()
+        .gap(16.0)
+        .child(
+            row()
+                .gap(10.0)
+                .child(column().width(6.0).bg(Color::hex(0xf97316)))
+                .child(title),
+        )
+        .child(
+            rich_text([
+                inline(letter).inline_align(InlineAlign::StartSide),
+                span(
+                    "nce the tide was out, the whole village walked over the wet sand to the old ",
+                ),
+                span("light\u{AD}house").bold(),
+                span(", looked for shells and came back before dark."),
+            ])
+            .font_size(14.0)
+            .line_height(LineHeight::Px(20.0))
+            .text_trim(TextTrim::Top)
+            .text_columns(TextColumns::min_width(160.0).at_most(2).gap(24.0))
+            .selectable(),
+        )
+}
+
 fn main() -> mara::Result<()> {
     App::new()
-        .window(Window::new("Text").size(460.0, 340.0), view)
+        .window(Window::new("Text").size(460.0, 480.0), view)
         .run()
 }

@@ -172,9 +172,18 @@ pub enum BoxAlign {
         /// Logical pixels; negative values lower the box.
         by: f32,
     },
+    /// Not in a line but at the side of the paragraph where lines start, with the text flowing
+    /// around it. Its top is at the first line that starts at its index or later.
+    StartSide,
+    /// The same at the side where lines end.
+    EndSide,
 }
 
 impl BoxAlign {
+    pub(crate) fn is_side(self) -> bool {
+        matches!(self, Self::StartSide | Self::EndSide)
+    }
+
     pub(crate) fn hash(self, state: &mut impl Hasher) {
         std::mem::discriminant(&self).hash(state);
         match self {
@@ -273,6 +282,7 @@ impl TextStyle {
             && self.max_lines == other.max_lines
             && self.ellipsis == other.ellipsis
             && self.wrap_style == other.wrap_style
+            && TextOptions::same_box(self.options.as_deref(), other.options.as_deref())
     }
 
     pub(crate) fn same_shaping(&self, other: &Self) -> bool {

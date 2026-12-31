@@ -1,5 +1,6 @@
 //! The result of laying out a paragraph, and the questions a UI asks it.
 
+use crate::frame::Frame;
 use crate::paint::{PaintList, SpanPaint};
 use crate::paragraphs::Stack;
 use crate::shape::ParleyLayout;
@@ -54,6 +55,8 @@ pub(crate) struct LayoutData {
     pub cut: bool,
     /// Which set of fonts the text was shaped with.
     pub fonts: u32,
+    /// Only when lines show elsewhere than where `layout` has them.
+    pub frame: Option<Box<Frame>>,
 }
 
 /// Width of the rectangle returned for a caret, in logical pixels.
@@ -135,6 +138,26 @@ impl TextLayout {
         match &self.0 {
             Repr::One(data) => data.cut_lines(),
             Repr::Stack(_) => Vec::new(),
+        }
+    }
+
+    /// The left and right edge of the room that a line has to itself: its column, or what the
+    /// boxes at the sides leave. `None` if that is the whole width.
+    pub fn line_room(&self, line: usize) -> Option<(f32, f32)> {
+        match &self.0 {
+            Repr::One(data) => {
+                let (left, right) = data.frame.as_ref()?.room(line)?;
+                Some((left / data.scale, right / data.scale))
+            }
+            Repr::Stack(_) => None,
+        }
+    }
+
+    /// Whether lines stand beside each other in columns.
+    pub fn has_columns(&self) -> bool {
+        match &self.0 {
+            Repr::One(data) => data.frame.as_ref().is_some_and(|f| f.has_columns()),
+            Repr::Stack(_) => false,
         }
     }
 
@@ -348,8 +371,12 @@ impl LayoutData {
         self.layout
             .lines()
             .take(self.visible)
-            .flat_map(|line| line.items())
-            .filter_map(|item| {
+            .enumerate()
+            .flat_map(|(n, line)| {
+                let by = self.frame.as_ref().map_or(Point::ZERO, |f| f.shift(n));
+                line.items().map(move |item| (by, item))
+            })
+            .filter_map(|(by, item)| {
                 let parley::PositionedLayoutItem::GlyphRun(run) = item else {
                     return None;
                 };
@@ -358,8 +385,8 @@ impl LayoutData {
                 }
                 let m = run.run().font_metrics();
                 Some(Rect::new(
-                    run.offset() / scale,
-                    (run.baseline() - m.ascent) / scale,
+                    (run.offset() + by.x) / scale,
+                    (run.baseline() + by.y - m.ascent) / scale,
                     run.advance() / scale,
                     (m.ascent + m.descent) / scale,
                 ))
@@ -382,14 +409,19 @@ impl LayoutData {
             b = end.geometry(&self.layout, 0.0);
         }
         let scale = self.scale;
+        let middle = (b.y0 + b.y1) as f32 * 0.5;
+        let by = self
+            .frame
+            .as_ref()
+            .map_or(Point::ZERO, |f| f.shift_at(middle));
         let x = if self.empty {
             self.lines.first().map_or(0.0, |l| l.x)
         } else {
-            b.x0 as f32 / scale
+            (b.x0 as f32 + by.x) / scale
         };
         Rect::new(
             x,
-            b.y0 as f32 / scale,
+            (b.y0 as f32 + by.y) / scale,
             CARET_WIDTH,
             (b.y1 - b.y0) as f32 / scale,
         )
@@ -416,9 +448,10 @@ impl LayoutData {
         let mut rects = Vec::new();
         selection.geometry_with(&self.layout, |b, line| {
             if line < self.visible && b.x1 > b.x0 {
+                let by = self.frame.as_ref().map_or(Point::ZERO, |f| f.shift(line));
                 rects.push(Rect::new(
-                    b.x0 as f32 / scale,
-                    b.y0 as f32 / scale,
+                    (b.x0 as f32 + by.x) / scale,
+                    (b.y0 as f32 + by.y) / scale,
                     (b.x1 - b.x0) as f32 / scale,
                     (b.y1 - b.y0) as f32 / scale,
                 ));
@@ -453,11 +486,12 @@ impl LayoutData {
     }
 
     fn to_physical(&self, p: Point) -> (f32, f32) {
-        let mut y = p.y * self.scale;
+        let at = (p.x * self.scale, p.y * self.scale);
+        let (x, mut y) = self.frame.as_ref().map_or(at, |f| f.to_flat(at.0, at.1));
         if let Some(last) = self.layout.get(self.visible.saturating_sub(1)) {
             y = y.min(last.metrics().block_max_coord - 0.5);
         }
-        (p.x * self.scale, y)
+        (x, y)
     }
 
     fn cursor(&self, pos: TextPosition) -> Cursor {

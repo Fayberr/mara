@@ -41,7 +41,7 @@ impl TextSystem {
     /// that changing one costs what that one costs. Meant for editing long text. Each
     /// paragraph also gets a direction of its own.
     ///
-    /// With `max_lines` or `ellipsis` set, this is the same as [`layout`](Self::layout).
+    /// With `max_lines`, `ellipsis`, columns or trimming set, this is the same as [`layout`](Self::layout).
     ///
     /// ```
     /// use mara_text::{Constraints, TextStyle, TextSystem};
@@ -57,7 +57,11 @@ impl TextSystem {
         style: &TextStyle,
         c: Constraints,
     ) -> TextLayout {
-        if style.max_lines.is_some() || style.ellipsis || !text.text.contains('\n') {
+        if style.max_lines.is_some()
+            || style.ellipsis
+            || !text.text.contains('\n')
+            || style.options.as_ref().is_some_and(|o| o.frames())
+        {
             return self.layout(text, style, c);
         }
         let paragraphs = split(text);

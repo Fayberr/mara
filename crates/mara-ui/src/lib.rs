@@ -93,9 +93,9 @@ pub use style::{
 };
 pub use text::{
     BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineBreaks, LineHeight, RichText, Span,
-    SpanStyle, TextAlign, TextBaseline, TextCase, TextDecoration, TextEnding, TextIndent,
-    TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle, find_in_text,
-    without_soft_hyphens,
+    SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration, TextEnding,
+    TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle,
+    find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -144,7 +144,9 @@ pub mod prelude {
         DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,
         TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle,
     };
-    pub use crate::{InlineAlign, LineBreaks, TextEnding, fade_out, find_in_text};
+    pub use crate::{
+        InlineAlign, LineBreaks, TextColumns, TextEnding, TextTrim, fade_out, find_in_text,
+    };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};
     pub use crate::{ListExt, ListSignal};

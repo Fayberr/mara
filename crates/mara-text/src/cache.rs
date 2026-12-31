@@ -363,6 +363,10 @@ impl Cache {
                 entry.fit == fit
                     && entry.scale == scale.to_bits()
                     && entry.style.same_shaping(style)
+                    && crate::TextOptions::same_frame(
+                        entry.style.options.as_deref(),
+                        style.options.as_deref(),
+                    )
                     && same_shaped_text(&entry.text, text)
             })
             .map(|entry| entry.value.clone())

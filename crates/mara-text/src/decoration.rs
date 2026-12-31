@@ -82,6 +82,15 @@ impl Decoration {
         }
     }
 
+    pub fn move_by(&mut self, by: Point) {
+        self.x0 += by.x;
+        self.x1 += by.x;
+        self.baseline += by.y;
+        for gap in &mut self.gaps {
+            *gap = gap.start + by.x..gap.end + by.x;
+        }
+    }
+
     /// Whether it belongs to a line between two heights.
     pub fn is_on(&self, line: &Range<f32>) -> bool {
         line.contains(&self.baseline)

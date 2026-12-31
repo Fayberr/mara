@@ -334,7 +334,11 @@ impl LayoutTree<'_> {
                             baseline: own.unwrap_or(height),
                             by,
                         },
-                        exact @ (BoxAlign::Top | BoxAlign::Middle | BoxAlign::Bottom) => exact,
+                        exact @ (BoxAlign::Top
+                        | BoxAlign::Middle
+                        | BoxAlign::Bottom
+                        | BoxAlign::StartSide
+                        | BoxAlign::EndSide) => exact,
                         // Text inside the element lines up with the text around it; anything
                         // else, such as an icon or a picture, is centered on the capitals.
                         _ => own.map_or(BoxAlign::CapHeight, BoxAlign::OwnBaseline),

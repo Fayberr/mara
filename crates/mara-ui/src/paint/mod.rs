@@ -34,6 +34,7 @@ use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
 use crate::scroll::bar::BarPart;
 use crate::style::Background;
+use crate::text::BoxAlign;
 use crate::text::TextSystem;
 use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
@@ -938,7 +939,12 @@ impl Walker<'_> {
                 && !text.content.boxes.is_empty()
             {
                 let len = text.content.text.len();
-                let indices: Vec<usize> = text.content.boxes.iter().map(|b| b.index).collect();
+                let indices = text.content.boxes.iter().map(|b| {
+                    // One beside the text is not on the band of its lines.
+                    let beside = matches!(b.align, BoxAlign::StartSide | BoxAlign::EndSide);
+                    if beside { usize::MAX } else { b.index }
+                });
+                let indices: Vec<usize> = indices.collect();
                 Some((place.surface, from as usize, to as usize, len, indices))
             } else {
                 None

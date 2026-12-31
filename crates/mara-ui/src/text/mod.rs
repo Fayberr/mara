@@ -2,9 +2,9 @@
 
 pub use mara_text::{
     BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineBreaks, LineHeight, RichText, Span,
-    SpanStyle, TextAlign, TextBaseline, TextCase, TextDecoration, TextEnding, TextIndent,
-    TextOptions, TextStyle, TextWrap, VariationSettings, WrapStyle, find_in_text,
-    without_soft_hyphens,
+    SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration, TextEnding,
+    TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle,
+    find_in_text, without_soft_hyphens,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
@@ -318,18 +318,34 @@ impl TextNode {
         // Lines are counted without an ending, which would only be made to be thrown away.
         let mut plain = style.clone();
         plain.ellipsis = false;
-        let whole = system.layout(
-            &self.content,
-            &plain,
-            Constraints {
-                max_width: Some(size.width.max(0.0)),
-                scale,
-            },
-        );
+        let constraints = Constraints {
+            max_width: Some(size.width.max(0.0)),
+            scale,
+        };
+        let whole = system.layout(&self.content, &plain, constraints);
         // Layout hands out whole pixels, lines may be a fraction taller.
         let room = size.height + 0.5 / scale;
         let lines = whole.lines();
-        let fitting = lines.partition_point(|l| l.top + l.height <= room).max(1);
+        let framed = style.options.as_ref().is_some_and(|o| o.frames());
+        let fitting = if framed && whole.size().height > room {
+            // How tall some of the lines are depends on how they are put into columns.
+            let (mut fits, mut over) = (1, lines.len());
+            while over - fits > 1 {
+                let some = fits + (over - fits) / 2;
+                plain.max_lines = u32::try_from(some).ok();
+                let part = system.layout(&self.content, &plain, constraints);
+                if part.size().height <= room {
+                    fits = some;
+                } else {
+                    over = some;
+                }
+            }
+            fits
+        } else if framed {
+            lines.len()
+        } else {
+            lines.partition_point(|l| l.top + l.height <= room).max(1)
+        };
         if fitting >= lines.len() {
             return self.fit(system, style, size.width, scale);
         }

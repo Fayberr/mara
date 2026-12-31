@@ -11,7 +11,7 @@ pub(crate) use bridge::{AccessBridge, apply_request};
 
 use crate::overlay::Placing;
 use crate::style::Role;
-use crate::text::without_soft_hyphens;
+use crate::text::{BoxAlign, RichText, without_soft_hyphens};
 use crate::tree::{Node, NodeId, NodeKind};
 use crate::ui::Ui;
 use actions::Context;
@@ -342,10 +342,14 @@ impl Ui {
         let name = match (&meta.label, &node.kind) {
             (Some(label), _) => label.clone(),
             _ if here.secret => SharedStr::default(),
-            (None, NodeKind::Text(text)) => match without_soft_hyphens(&text.content.text) {
-                std::borrow::Cow::Borrowed(_) => text.content.text.clone(),
-                std::borrow::Cow::Owned(plain) => plain.into(),
-            },
+            (None, NodeKind::Text(text)) => {
+                let read = self.with_big_letters(node, &text.content);
+                let read = read.map_or_else(|| text.content.text.clone(), SharedStr::from);
+                match without_soft_hyphens(&read) {
+                    std::borrow::Cow::Borrowed(_) => read,
+                    std::borrow::Cow::Owned(plain) => plain.into(),
+                }
+            }
             (None, _) if meta.role.is_some_and(named_by_content) => self.shown_text(id),
             _ => SharedStr::default(),
         };
@@ -363,7 +367,7 @@ impl Ui {
             value: meta.value.clone().filter(|_| !here.secret),
             state: AccessState {
                 disabled: node.inherited.disabled,
-                hidden: here.hidden,
+                hidden: here.hidden || self.is_big_letter(id, node),
                 focusable: self.access_focusable(node, here),
                 focused: self.input.focus == Some(id),
                 protected: here.secret,
@@ -401,6 +405,52 @@ impl Ui {
         }
     }
 
+    /// The text of a child that stands beside the paragraph as the start of a word in it.
+    fn big_letter<'a>(&'a self, content: &RichText, nth: usize, child: NodeId) -> Option<&'a str> {
+        let slot = content.boxes.get(nth)?;
+        let node = self.tree.nodes.get(child)?;
+        let NodeKind::Text(letter) = &node.kind else {
+            return None;
+        };
+        let meta = &node.computed.meta;
+        let plain = node.children.is_empty()
+            && meta.role.is_none()
+            && meta.label.is_none()
+            && !meta.secret
+            && node.inherited.visible;
+        let (before, after) = content.text.split_at_checked(slot.index)?;
+        let joins = slot.align == BoxAlign::StartSide
+            && after.starts_with(char::is_alphanumeric)
+            && !before.ends_with(char::is_alphanumeric)
+            && letter.content.text.ends_with(char::is_alphanumeric);
+        (plain && joins).then_some(letter.content.text.as_str())
+    }
+
+    fn is_big_letter(&self, id: NodeId, node: &Node) -> bool {
+        let parent = node.parent.and_then(|p| self.tree.nodes.get(p));
+        parent.is_some_and(|parent| {
+            let NodeKind::Text(text) = &parent.kind else {
+                return false;
+            };
+            let nth = parent.children.iter().position(|&c| c == id);
+            nth.is_some_and(|nth| self.big_letter(&text.content, nth, id).is_some())
+        })
+    }
+
+    /// The text of a paragraph with its big letters in their words, if it has any.
+    fn with_big_letters(&self, node: &Node, content: &RichText) -> Option<String> {
+        let mut out: Option<String> = None;
+        let mut added = 0;
+        for (nth, &child) in node.children.iter().enumerate() {
+            if let Some(letter) = self.big_letter(content, nth, child) {
+                let text = out.get_or_insert_with(|| content.text.as_str().to_owned());
+                text.insert_str(content.boxes[nth].index + added, letter);
+                added += letter.len();
+            }
+        }
+        out
+    }
+
     /// The text of the shown, not secret, text nodes inside `id`.
     fn shown_text(&self, id: NodeId) -> SharedStr {
         let mut out = String::new();
@@ -414,9 +464,11 @@ impl Ui {
             }
             if let NodeKind::Text(text) = &node.kind
                 && node.inherited.visible
+                && !self.is_big_letter(id, node)
             {
                 // Separate texts are separate words to a screen reader.
-                let part = without_soft_hyphens(&text.content.text);
+                let joined = self.with_big_letters(node, &text.content);
+                let part = without_soft_hyphens(joined.as_deref().unwrap_or(&text.content.text));
                 if !out.is_empty()
                     && !out.ends_with(char::is_whitespace)
                     && !part.starts_with(char::is_whitespace)

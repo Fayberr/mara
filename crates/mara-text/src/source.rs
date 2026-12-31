@@ -90,6 +90,12 @@ impl BoxMap {
         self.extras.as_ref().map_or(&[], |e| &e.tabs)
     }
 
+    /// Whether this box stands at a side of the paragraph.
+    pub fn is_side(&self, id: u64) -> bool {
+        let extras = self.extras.as_ref();
+        extras.is_some_and(|e| e.sides.iter().any(|s| s.id == id))
+    }
+
     pub fn to_full(&self, index: usize, affinity: Affinity) -> usize {
         let before = match affinity {
             Affinity::Downstream => self.user.partition_point(|&at| at <= index),

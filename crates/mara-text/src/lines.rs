@@ -1,9 +1,11 @@
 //! Line breaking for text that asks for more than words filled into one width: soft hyphens
-//! that take room when they show. Plain text never comes here, Parley breaks it in one go.
+//! that take room when they show, and boxes the text flows around. Plain text never comes here, Parley breaks it in one go.
 
+use crate::ellipsis::FIT_EPSILON;
 use crate::paint::PaintRun;
 use crate::shape::ParleyLayout;
-use parley::layout::BreakReason;
+use mara_types::Rect;
+use parley::layout::{BreakReason, YieldData};
 use std::ops::Range;
 
 pub(crate) const SOFT_HYPHEN: char = '\u{AD}';
@@ -20,6 +22,8 @@ pub(crate) struct Extras {
     pub soft: Vec<(usize, usize)>,
     /// One for each style that has a soft hyphen in it.
     pub hyphens: Vec<Hyphen>,
+    /// The boxes that text flows around.
+    pub sides: Vec<Side>,
 }
 
 /// The hyphen of one style, starting at zero.
@@ -31,12 +35,12 @@ pub(crate) struct Hyphen {
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.tabs.is_empty() && self.soft.is_empty()
+        self.tabs.is_empty() && self.soft.is_empty() && self.sides.is_empty()
     }
 
     /// Whether the lines have to be broken one by one.
     pub fn guides_lines(&self) -> bool {
-        !self.soft.is_empty()
+        !self.soft.is_empty() || !self.sides.is_empty()
     }
 
     fn hyphen(&self, nth: usize) -> Option<&Hyphen> {
@@ -77,50 +81,245 @@ struct Fit {
     room: f32,
 }
 
+/// A box at the side of the paragraph, in physical pixels.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Side {
+    pub id: u64,
+    pub width: f32,
+    pub height: f32,
+    /// Where lines end instead of where they start.
+    pub end: bool,
+}
+
+/// A [`Side`] beside the lines.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PlacedSide {
+    pub id: u64,
+    /// The line it starts at, or the number of lines if it is below all of them.
+    pub line: usize,
+    pub rect: Rect,
+    left: bool,
+}
+
+/// What stands beside the lines, in physical pixels.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Placed {
+    pub sides: Vec<PlacedSide>,
+    /// The left and right edge each line has to itself. Empty without boxes at the sides.
+    pub rooms: Vec<(f32, f32)>,
+    /// The width of all of it.
+    pub outer: f32,
+}
+
+impl Placed {
+    /// The free stretch between two heights.
+    pub fn room(&self, top: f32, bottom: f32) -> (f32, f32) {
+        let beside = self
+            .sides
+            .iter()
+            .filter(|s| s.rect.y < bottom && s.rect.bottom() > top);
+        beside.fold((0.0, self.outer), |(left, right), s| {
+            if s.left {
+                (s.rect.right().max(left), right)
+            } else {
+                (left, s.rect.x.min(right))
+            }
+        })
+    }
+
+    /// Where the next of the boxes ends that reach below `y`.
+    fn next_end(&self, y: f32) -> Option<f32> {
+        let ends = self.sides.iter().map(|s| s.rect.bottom());
+        ends.filter(|&end| end > y).min_by(f32::total_cmp)
+    }
+
+    /// Puts a box at its side, at `y` or as soon below as it fits beside the others.
+    fn put(&mut self, side: Side, line: usize, y: f32, rtl: bool) {
+        // None stands higher than one that came before it.
+        let mut top = self.sides.last().map_or(y, |last| last.rect.y.max(y));
+        let (left, right) = loop {
+            let (left, right) = self.room(top, top + 1.0);
+            if side.width <= right - left + NOISE {
+                break (left, right);
+            }
+            match self.next_end(top) {
+                Some(end) => top = end,
+                None => break (left, right),
+            }
+        };
+        let at_left = side.end == rtl;
+        let x = if at_left { left } else { right - side.width };
+        self.sides.push(PlacedSide {
+            id: side.id,
+            line,
+            rect: Rect::new(x, top, side.width, side.height),
+            left: at_left,
+        });
+    }
+}
+
+/// How the lines of one paragraph are broken.
+#[derive(Clone, Copy)]
+pub(crate) struct Guide<'a> {
+    pub extras: &'a Extras,
+    /// The height of a line in physical pixels, to tell which boxes it stands beside.
+    pub line: f32,
+    /// How high capitals reach above the baseline, if the space above them is taken away.
+    pub capitals: Option<f32>,
+}
+
 /// Breaks all lines. `width` is the box the lines are aligned in and `limit` the width each
 /// line may fill, by its number; both in physical pixels.
+pub(crate) fn break_guided(
+    layout: &mut ParleyLayout,
+    guide: Guide<'_>,
+    width: Option<f32>,
+    limit: impl Fn(usize) -> Option<f32>,
+) -> Placed {
+    let extras = guide.extras;
+    let mut anchors: Vec<(usize, Side)> = layout
+        .inline_boxes()
+        .filter_map(|b| Some((b.index, *extras.sides.iter().find(|s| s.id == b.id)?)))
+        .collect();
+    if anchors.is_empty() {
+        return break_beside(layout, extras, width, &limit, &[], guide.line, 0.0);
+    }
+    anchors.sort_by_key(|a| a.0);
+    let width = width.unwrap_or_else(|| {
+        layout.break_all_lines(None);
+        let longest = (0..layout.len())
+            .map(|n| crate::ellipsis::line_width(layout, n))
+            .fold(0.0, f32::max);
+        // Room for the longest line even if all of them are beside it.
+        (longest + anchors.iter().map(|a| a.1.width).sum::<f32>()).ceil() + FIT_EPSILON
+    });
+    // Which line a box starts at depends on the boxes before it.
+    let mut sides: Vec<(usize, Side)> = Vec::new();
+    let mut lift = 0.0;
+    for (at, side) in anchors {
+        break_beside(
+            layout,
+            extras,
+            Some(width),
+            &limit,
+            &sides,
+            guide.line,
+            lift,
+        );
+        if let (Some(capitals), Some(first)) = (guide.capitals, layout.get(0)) {
+            lift = first.metrics().baseline - capitals.round();
+        }
+        let line = layout.lines().position(|l| l.text_range().start >= at);
+        sides.push((line.unwrap_or(layout.len()), side));
+    }
+    break_beside(
+        layout,
+        extras,
+        Some(width),
+        &limit,
+        &sides,
+        guide.line,
+        lift,
+    )
+}
+
+/// Breaks the lines beside boxes that start at the given lines, the first of them `lift`
+/// lower than the line.
 ///
 /// Where a line ended in the text is only known once all are broken. So this breaks them,
 /// makes the first line shorter whose hyphen does not fit, and starts over. Marking the
 /// hyphens for the breaker instead would split the shaping there, and with it kerning and
 /// joined letters of words that stay whole.
-pub(crate) fn break_guided(
+fn break_beside(
     layout: &mut ParleyLayout,
     extras: &Extras,
     width: Option<f32>,
-    limit: impl Fn(usize) -> Option<f32>,
-) {
+    limit: &impl Fn(usize) -> Option<f32>,
+    sides: &[(usize, Side)],
+    line_height: f32,
+    lift: f32,
+) -> Placed {
     let rtl = layout.is_rtl();
     let outer = width.unwrap_or(f32::MAX);
-    let most = |n| limit(n).unwrap_or(outer).min(outer);
     // Of the lines that are settled, and of the one being made shorter.
     let mut fits: Vec<Fit> = Vec::new();
     // That line before: its width and where it ended.
     let mut before: Option<(Fit, usize)> = None;
     loop {
+        // Lines have a little slack for rounding, which is not a place for a box.
+        let edge = if sides.is_empty() {
+            outer
+        } else {
+            outer - FIT_EPSILON
+        };
+        let mut placed = Placed {
+            outer: edge,
+            ..Placed::default()
+        };
+        let mut waiting = sides.iter().peekable();
         let mut breaker = layout.break_lines();
         breaker.state_mut().set_layout_max_advance(outer);
         let mut number = 0;
         while !breaker.is_done() {
-            let cap = most(number);
-            let fit = fits.get(number).copied().unwrap_or(Fit { cap, room: 0.0 });
-            let state = breaker.state_mut();
-            state.set_line_x(if rtl { fit.room } else { 0.0 });
-            state.set_line_max_advance(fit.cap);
-            if breaker.break_next().is_none() {
-                break;
+            let mut y = breaker.state().line_y() as f32;
+            while let Some((line, side)) = waiting.next_if(|s| s.0 <= number) {
+                let top = if number == 0 { lift } else { y };
+                placed.put(*side, *line, top, rtl);
             }
-            if width.is_some() {
-                // The text is aligned in what the hyphen leaves.
-                breaker.set_prior_line_width(outer - fit.room);
+            let start = (!placed.sides.is_empty()).then(|| breaker.state().clone());
+            loop {
+                let (left, right) = if start.is_some() {
+                    let (left, right) = placed.room(y, y + line_height);
+                    (left, if right == edge { outer } else { right })
+                } else {
+                    (0.0, outer)
+                };
+                let cap = limit(number).unwrap_or(outer).min(right - left).max(0.0);
+                let fit = fits.get(number).copied().unwrap_or(Fit { cap, room: 0.0 });
+                let state = breaker.state_mut();
+                state.set_line_x(left + if rtl { fit.room } else { 0.0 });
+                state.set_line_max_advance(fit.cap);
+                if start.is_some() {
+                    state.set_line_y(f64::from(y));
+                }
+                let Some(broken) = breaker.break_next() else {
+                    break;
+                };
+                // A word that does not fit beside a box goes below it.
+                if let (Some(start), YieldData::LineBreak(line)) = (&start, &broken)
+                    && right - left < outer
+                    && (line.reason == BreakReason::Emergency
+                        || line.metrics.advance - line.metrics.hanging_advance > fit.cap + NOISE)
+                    && let Some(end) = placed.next_end(y)
+                {
+                    breaker.revert_to(start.clone());
+                    y = end.ceil();
+                    continue;
+                }
+                if width.is_some() {
+                    // The text is aligned in what the hyphen leaves.
+                    breaker.set_prior_line_width(right - left - fit.room);
+                }
+                if !sides.is_empty() {
+                    placed.rooms.push((left, right));
+                }
+                break;
             }
             number += 1;
         }
+        let y = breaker.state().line_y() as f32;
         breaker.finish();
-        if width.is_none() {
-            return;
+        for (_, side) in waiting {
+            placed.put(*side, layout.len(), y, rtl);
+        }
+        if width.is_none() || extras.soft.is_empty() {
+            return placed;
         }
 
+        let most = |n: usize| {
+            let room = placed.rooms.get(n).map_or(outer, |(l, r)| r - l);
+            limit(n).unwrap_or(outer).min(room)
+        };
         let mut again = false;
         let first = fits.len() - usize::from(before.is_some());
         for (n, line) in layout.lines().enumerate().skip(first) {
@@ -156,7 +355,7 @@ pub(crate) fn break_guided(
             fits.push(fit);
         }
         if !again {
-            return;
+            return placed;
         }
     }
 }

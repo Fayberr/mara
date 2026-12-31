@@ -185,6 +185,102 @@ impl From<String> for TextEnding {
     }
 }
 
+/// Which blank space of a paragraph is taken away, so that its letters touch the edges of its
+/// box. Every line has some above its capitals and below its baseline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextTrim {
+    #[default]
+    None,
+    /// The box starts at the top of the capitals of the first line.
+    Top,
+    /// The box ends at the baseline of the last line.
+    Bottom,
+    Both,
+}
+
+impl TextTrim {
+    pub(crate) fn top(self) -> bool {
+        matches!(self, Self::Top | Self::Both)
+    }
+
+    pub(crate) fn bottom(self) -> bool {
+        matches!(self, Self::Bottom | Self::Both)
+    }
+}
+
+/// Columns that a text runs through one after the other. They are equally wide and fill the
+/// width there is.
+///
+/// ```
+/// use mara_text::TextColumns;
+/// let three = TextColumns::count(3).gap(24.0);
+/// // As many as fit, but at most four.
+/// let some = TextColumns::min_width(200.0).at_most(4);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextColumns {
+    pub(crate) most: Option<u16>,
+    pub(crate) least: f32,
+    pub(crate) gap: f32,
+    pub(crate) height: Option<f32>,
+}
+
+impl TextColumns {
+    /// This many columns.
+    pub fn count(count: u16) -> Self {
+        Self {
+            most: Some(count),
+            least: 0.0,
+            gap: 16.0,
+            height: None,
+        }
+    }
+
+    /// As many columns as fit when each is at least this wide, in logical pixels.
+    pub fn min_width(width: f32) -> Self {
+        Self {
+            most: None,
+            least: width,
+            ..Self::count(1)
+        }
+    }
+
+    /// Never more columns than this.
+    pub fn at_most(mut self, count: u16) -> Self {
+        self.most = Some(count);
+        self
+    }
+
+    /// The space between two columns in logical pixels, 16 if not set.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    /// Fills each column to this height, in logical pixels, before the next one starts. The
+    /// last one takes what is left. Otherwise the text is spread evenly over all of them.
+    pub fn fill_height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    pub(crate) fn gap_px(&self) -> f32 {
+        if self.gap.is_finite() {
+            self.gap.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    pub(crate) fn least_width(&self) -> f32 {
+        if self.least.is_finite() {
+            self.least.max(0.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -215,6 +311,10 @@ pub struct TextOptions {
     /// Asks whoever places the text to cut it to the height there is. A layout knows no
     /// height and ignores this.
     pub cut_to_height: Option<bool>,
+    /// Takes away blank space above and below. This property applies to the element.
+    pub trim: Option<TextTrim>,
+    /// This property applies to the element.
+    pub columns: Option<TextColumns>,
 }
 
 impl TextOptions {
@@ -243,8 +343,41 @@ impl TextOptions {
                 breaks: l.breaks.or(p.breaks),
                 ending: l.ending.clone().or_else(|| p.ending.clone()),
                 cut_to_height: l.cut_to_height.or(p.cut_to_height),
+                trim: l.trim.or(p.trim),
+                columns: l.columns.or(p.columns),
             })),
         }
+    }
+
+    /// These options for something inside or beside the text, which has none of its columns
+    /// and trimming, or `None` if there is nothing to take out.
+    pub fn unframed(&self) -> Option<Self> {
+        self.frames().then(|| Self {
+            trim: None,
+            columns: None,
+            ..self.clone()
+        })
+    }
+
+    /// Whether lines show elsewhere than one below the other from the top.
+    pub fn frames(&self) -> bool {
+        self.columns.is_some() || !matches!(self.trim, None | Some(TextTrim::None))
+    }
+
+    /// Whether the text takes the same room with both, as far as its shaping does not tell.
+    pub(crate) fn same_box(a: Option<&Self>, b: Option<&Self>) -> bool {
+        let cut = |o: Option<&Self>| o.is_some_and(|o| o.cut_to_height == Some(true));
+        cut(a) == cut(b) && Self::same_frame(a, b)
+    }
+
+    /// Whether the same lines show in the same places with both.
+    pub(crate) fn same_frame(a: Option<&Self>, b: Option<&Self>) -> bool {
+        let of = |o: Option<&Self>| {
+            o.map_or((TextTrim::None, None), |o| {
+                (o.trim.unwrap_or_default(), o.columns)
+            })
+        };
+        of(a) == of(b)
     }
 
     pub(crate) fn has_shaping(&self) -> bool {

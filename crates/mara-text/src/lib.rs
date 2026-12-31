@@ -25,6 +25,7 @@ mod families;
 #[cfg(target_os = "linux")]
 mod fontconfig;
 mod fonts;
+mod frame;
 mod layout;
 mod lines;
 mod options;

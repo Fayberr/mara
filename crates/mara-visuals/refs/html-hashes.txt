@@ -155,10 +155,14 @@ shadows-round-corners 5e10068bf21766b8
 shadows-several a112c30017ec5f8e
 text-align f1554d73d36d4d18
 text-arabic 7f4955c491dba406
+text-around-boxes 054f0d357e4bf887
+text-around-boxes-125 072ff0faa1954904
 text-balance-pretty d3865b59c94298d3
 text-baseline-positions 5a1ace877faad188
 text-baseline-positions-125 2f75588740d71069
 text-bidi 31fe6ee7c52d3866
+text-columns 23c20700a980d4e8
+text-columns-125 bfbcfca743b7a6b9
 text-cut-to-height 86bf642d2e9cfcc8
 text-cut-to-height-125 6d1d393d18eff811
 text-decoration-patterns a3385e4357ad2926
@@ -176,6 +180,8 @@ text-fill-gradient 7e0eafc4af155949
 text-fill-inherited dde88952684d911f
 text-fill-picture 8fae24f2c063387a
 text-fill-word 45970f80df50059b
+text-first-letter b839689e9713b615
+text-first-letter-125 93b17af43a92a8ea
 text-glow cb946425c34bea6f
 text-inline-align 5cf6f49eae9d0301
 text-inline-align-125 c4337f44d7642c7a
@@ -209,6 +215,8 @@ text-stroke acc83c05c86427c3
 text-stroke-behind e87bae241425e21a
 text-stroke-only c21c8e59500ea2c9
 text-tint 94565bb2407cbe0c
+text-trim 5fa569bc62486de3
+text-trim-125 47c77284c00c674c
 text-turned db96edd2ca3a524a
 text-weights 3bb8cb6e7b2d2dc3
 text-word-colors b3a62be90a7e1079

@@ -107,7 +107,8 @@ impl Tree {
             if let NodeKind::Text(content) = &mut node.kind {
                 let width = layout.content_box_width();
                 let shaped = content.peek(text, &node.inherited.text, Some(width), scale);
-                if shaped.lines().len() > 1 {
+                // Columns and what stands beside the text take up the rest.
+                if shaped.line_room(0).is_none() && shaped.lines().len() > 1 {
                     let widest = shaped.lines().iter().map(|l| l.width).fold(0.0, f32::max);
                     let free = (width - widest).max(0.0);
                     spare = Some(spare.map_or(free, |s| s.min(free)));

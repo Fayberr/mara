@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 240, missing 55, not tested 8, together 303.**
+**Works 244, missing 51, not tested 8, together 303.**
 
 ## Text
 
@@ -52,9 +52,9 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
 | Superscript and subscript | works | `text-baseline-positions`, `text-baseline-positions-125`. Same shift as the browser |
 | Capitals, small capitals, case change | works | `text-display-case`, `text-display-case-125`, `fonts-typography-controls`, `fonts-typography-controls-125`, and `native_small_capitals_keep_the_font_size_when_available`. Source bytes are preserved |
-| Big first letter over several lines | missing | needs text around a shape |
-| Text flowing around a picture or shape | missing | no call |
-| Text in columns | missing | no call |
+| Big first letter over several lines | works | `text-first-letter`, `text-first-letter-125`, `crates/mara-ui/tests/text_frames.rs::a_big_first_letter_is_read_and_copied_with_its_word`; the program chooses its size |
+| Text flowing around a picture or shape | works | `text-around-boxes`, `text-around-boxes-125`, `crates/mara-ui/tests/text_frames.rs::a_box_beside_the_text_can_change_and_be_clicked`; around boxes at either side, not along a curved outline |
+| Text in columns | works | `text-columns`, `text-columns-125`, `crates/mara-ui/tests/text_frames.rs::a_drag_through_columns_copies_in_reading_order`; the text of one element, not several elements |
 | Vertical text (Japanese) | missing | no call |
 | Turned text | works | `text-turned`; gray smoothing |
 | Text along a curve | missing | no call |
@@ -69,7 +69,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | List markers and numbers | works | `text-lists`; the program builds them |
 | Emphasis dots beside letters | missing | no call |
 | Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
-| No blank space above and below text (`text-box-trim`) | missing | no call |
+| No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
 | Letters grown to fill the line | missing | no call |
 | Punctuation hanging past the edge, spacing between scripts | missing | no call |

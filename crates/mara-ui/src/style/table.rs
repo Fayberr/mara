@@ -20,8 +20,8 @@ use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
-    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextDecoration, TextEnding, TextIndent,
-    VariationSettings,
+    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEnding,
+    TextIndent, TextTrim, VariationSettings,
 };
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -754,6 +754,12 @@ style_table! {
     /// Cut the text after the last line that fits the height of the element, instead of
     /// after a number of lines. The first line always stays.
     CutToHeight: val cut_to_height / cut_to_height_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).cut_to_height = Some(v);
+    /// Take away the blank space above the capitals of the first line, below the baseline
+    /// of the last one, or both, so that the letters line up exactly with boxes beside
+    /// them. Tails such as in "g" then reach out of the element.
+    TextTrim: val text_trim / text_trim_rx TextTrim => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).trim = Some(v);
+    /// Run the text through columns, evenly filled unless they have a height.
+    TextColumns: val text_columns / text_columns_rx TextColumns => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).columns = Some(v);
 
     // Compositing
 

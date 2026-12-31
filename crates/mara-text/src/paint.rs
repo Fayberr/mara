@@ -2,6 +2,7 @@
 
 use crate::decoration::{Decoration, DecorationSource, Kind};
 use crate::fonts::FontRegistry;
+use crate::frame::Frame;
 use crate::outline::OutlineCache;
 use crate::shape::{Ink, OWN_COLOR, ParleyLayout};
 use mara_scene::{FontId, Glyph, GlyphRun, Op, RectOp, Scene};
@@ -86,6 +87,25 @@ pub(crate) struct Tint {
     pub color: Color,
 }
 
+/// How long the lists of a [`PaintList`] were after a line.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Added {
+    tints: usize,
+    runs: usize,
+    decorations: usize,
+    missing: usize,
+    boxes: usize,
+}
+
+/// What to look out for while collecting styled text.
+#[derive(Default)]
+pub(crate) struct Note<'a> {
+    /// Some text is raised or lowered, so its extent is wanted.
+    pub raised: bool,
+    /// Gets what the lists hold after each line.
+    pub added: Option<&'a mut Vec<Added>>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct PaintList {
     pub tints: Vec<Tint>,
@@ -106,8 +126,9 @@ impl PaintList {
         fonts: &mut FontRegistry,
         decoration: Option<DecorationSource<'_>>,
         outlines: &mut Option<Box<OutlineCache>>,
-        raised: bool,
+        note: Note<'_>,
     ) -> Self {
+        let Note { raised, mut added } = note;
         let mut list = Self::default();
         for line in layout.lines().take(visible) {
             let line_range = line.text_range();
@@ -165,8 +186,54 @@ impl PaintList {
                     }
                 }
             }
+            if STYLED && let Some(added) = &mut added {
+                added.push(list.added());
+            }
         }
         list
+    }
+
+    fn added(&self) -> Added {
+        Added {
+            tints: self.tints.len(),
+            runs: self.runs.len(),
+            decorations: self.decorations.len(),
+            missing: self.missing.len(),
+            boxes: self.boxes.len(),
+        }
+    }
+
+    /// Moves what each line added to where the line shows.
+    pub fn reframe(&mut self, frame: &Frame, added: &[Added]) {
+        let mut from = Added::default();
+        let mut bounds = Rect::default();
+        for (line, to) in added.iter().enumerate() {
+            let by = frame.shift(line);
+            for t in &mut self.tints[from.tints..to.tints] {
+                (t.x0, t.x1, t.baseline) = (t.x0 + by.x, t.x1 + by.x, t.baseline + by.y);
+            }
+            for run in &mut self.runs[from.runs..to.runs] {
+                run.baseline += by.y;
+                for g in run.glyphs.iter_mut().filter(|_| by.x != 0.0) {
+                    *g = Glyph::new(g.id, g.x + by.x, g.y);
+                }
+            }
+            for d in &mut self.decorations[from.decorations..to.decorations] {
+                d.move_by(by);
+            }
+            for m in &mut self.missing[from.missing..to.missing] {
+                (m.x, m.baseline) = (m.x + by.x, m.baseline + by.y);
+            }
+            for (_, rect) in &mut self.boxes[from.boxes..to.boxes] {
+                *rect = rect.translate(by);
+            }
+            if self.shifted_bounds != Rect::default() {
+                // Which line it came from is not known, so it may be any.
+                bounds = bounds.union(self.shifted_bounds.translate(by));
+            }
+            from = *to;
+        }
+        self.shifted_bounds = bounds;
     }
 
     fn push_run(

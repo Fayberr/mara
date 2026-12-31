@@ -2172,6 +2172,7 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .child(headline())
         .child(notes())
+        .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)
@@ -2230,9 +2231,41 @@ fn notes() -> Element {
         .child(text("Small Capitals").small_caps(true))
 }
 
+/// A story in two columns with a big first letter, beside a mark as tall as its title.
+fn story() -> Element {
+    let letter = text("O")
+        .font_size(41.0)
+        .text_trim(TextTrim::Both)
+        .margin_right(6.0);
+    let title = text("Low tide").font_size(28.0).text_trim(TextTrim::Both);
+    column()
+        .gap(16.0)
+        .child(
+            row()
+                .gap(10.0)
+                .child(column().width(6.0).bg(Color::hex(0xf97316)))
+                .child(title),
+        )
+        .child(
+            rich_text([
+                inline(letter).inline_align(InlineAlign::StartSide),
+                span(
+                    "nce the tide was out, the whole village walked over the wet sand to the old ",
+                ),
+                span("light\u{AD}house").bold(),
+                span(", looked for shells and came back before dark."),
+            ])
+            .font_size(14.0)
+            .line_height(LineHeight::Px(20.0))
+            .text_trim(TextTrim::Top)
+            .text_columns(TextColumns::min_width(160.0).at_most(2).gap(24.0))
+            .selectable(),
+        )
+}
+
 fn main() -> mara::Result<()> {
     App::new()
-        .window(Window::new("Text").size(460.0, 340.0), view)
+        .window(Window::new("Text").size(460.0, 480.0), view)
         .run()
 }
 ```
@@ -2281,6 +2314,26 @@ has a generic family such as `sans-serif`, which makes it a chain of fallbacks. 
 takes the place of an installed family of the same name.
 
 **Common mistake:** calling `.child(...)` on a `text(...)` element. Text nodes cannot take normal children (it records a diagnostic and drops them); use `rich_text` with `inline(...)` instead.
+
+### Lines, columns and what stands beside the text
+
+`story()` in the example above has a big first letter, two columns and a title as tall as the mark beside it.
+
+- `.text_trim(TextTrim::Both)` takes away the space above the capitals of the first line and below the baseline of the
+  last one. The element is then exactly as tall as its letters, and "g" reaches out of it. It goes by the numbers of the
+  font, and a screen that rounds a letter up can draw it one pixel taller.
+- `.text_columns(TextColumns::count(2).gap(24.0))` runs the text through columns of even height.
+  `TextColumns::min_width(200.0)` makes as many as fit, and `.fill_height(px)` fills one before the next.
+- `inline(element).inline_align(InlineAlign::StartSide)` puts an element at the side where lines start, `EndSide` where
+  they end, and the text flows around it. Its margins keep the text away. Without them it touches.
+  With the paragraph trimmed at the top, the element starts at the height of the capitals.
+- `.line_breaks(LineBreaks::Anywhere)` breaks inside words, `KeepWords` never does, and `span(...).no_break()` keeps a
+  part on one line. A soft hyphen (`\u{AD}`) shows only where a line breaks at it, and is not copied.
+- `.text_ending(...)` ends cut text with your own words, a link or a `fade_out(px)`, and `.cut_to_height(true)` cuts
+  after the last line that fits the element.
+
+Selecting and copying follow the reading order through all of these. Text fields leave out columns and trimming. In
+a text field, `.caret(Caret::new().shape(CaretShape::Block).blink(None))` changes the text cursor.
 
 ## Input and focus
 

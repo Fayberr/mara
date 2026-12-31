@@ -60,6 +60,22 @@ pub enum InlineAlign {
     Middle,
     /// The bottom edge is at the bottom of the line.
     Bottom,
+    /// Not in the line but at the side of the paragraph where lines start, and the text
+    /// flows around it: a picture, or a big first letter. The top is at the first line
+    /// that starts after its place in the text. Its margins keep the text away.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let letter = text("O").font_size(62.0).text_trim(TextTrim::Both).margin_right(8.0);
+    /// let story = rich_text([
+    ///     inline(letter).inline_align(InlineAlign::StartSide),
+    ///     span("nce the tide was out, the whole village walked over the sand."),
+    /// ])
+    /// .text_trim(TextTrim::Top);
+    /// ```
+    StartSide,
+    /// Like [`StartSide`](Self::StartSide) at the side where lines end.
+    EndSide,
 }
 
 impl std::fmt::Debug for Run {
@@ -85,6 +101,8 @@ impl InlineAlign {
             Self::Top => BoxAlign::Top,
             Self::Middle => BoxAlign::Middle,
             Self::Bottom => BoxAlign::Bottom,
+            Self::StartSide => BoxAlign::StartSide,
+            Self::EndSide => BoxAlign::EndSide,
         }
     }
 }

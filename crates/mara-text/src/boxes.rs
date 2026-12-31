@@ -68,7 +68,7 @@ impl Shaper<'_> {
         (Some(ascent), VerticalAlign::BASELINE)
     }
 
-    fn line_box(&mut self, around: &SpanStyle) -> LineBox {
+    pub(crate) fn line_box(&mut self, around: &SpanStyle) -> LineBox {
         let style = self.style;
         let key = LineKey {
             family: around.family.as_ref().map(|f| f.as_str().to_owned()),

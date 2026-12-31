@@ -109,20 +109,36 @@ impl TextPaint<'_> {
             Rect::new(origin.x, origin.y, block.width * s, block.height * s).outset(reach * s),
         );
         let rtl = self.layout.is_rtl();
-        let mut rows: Vec<Row> = Vec::new();
-        for (n, line) in self.layout.lines().iter().enumerate() {
-            let fade = cut.contains(&n).then(|| {
-                // A full line fades to the edge of its box, whatever letter came last.
-                let (left, right) = (line.x, line.x + line.width);
-                let (edge, by) = if rtl {
-                    (if left < size { 0.0 } else { left }, *width)
-                } else {
-                    let full = content.width - right < size;
-                    (if full { content.width } else { right }, -*width)
-                };
-                let at = |x: f32| origin.x + x * s;
-                (at(edge + by), at(edge))
+        let lines = self.layout.lines();
+        // Where a line fades from, and to nothing.
+        let fade = |n: usize| {
+            let line = &lines[n];
+            // A full line fades to the edge of its room, whatever letter came last.
+            let (left, right) = (line.x, line.x + line.width);
+            let (start, end) = self.layout.line_room(n).unwrap_or((0.0, content.width));
+            let (edge, by) = if rtl {
+                (if left - start < size { start } else { left }, *width)
+            } else {
+                (if end - right < size { end } else { right }, -*width)
+            };
+            let at = |x: f32| origin.x + x * s;
+            (at(edge + by), at(edge))
+        };
+        if self.layout.has_columns() {
+            return beside(area, &cut, fade, |n| {
+                let line = &lines[n];
+                let (left, right) = self.layout.line_room(n).unwrap_or((0.0, content.width));
+                Rect::from_ltrb(
+                    (origin.x + left * s).floor(),
+                    (origin.y + line.top * s).round(),
+                    (origin.x + right * s).ceil(),
+                    (origin.y + (line.top + line.height) * s).round(),
+                )
             });
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        for (n, line) in lines.iter().enumerate() {
+            let fade = cut.contains(&n).then(|| fade(n));
             let top = (origin.y + line.top * s).round();
             match rows.last_mut() {
                 Some(row) if row.fade == fade => {}
@@ -274,6 +290,42 @@ impl TextPaint<'_> {
 struct Row {
     area: Rect,
     fade: Option<(f32, f32)>,
+}
+
+/// The cut lines of text in columns, and the parts of `area` around them.
+fn beside(
+    area: Rect,
+    cut: &[usize],
+    fade: impl Fn(usize) -> (f32, f32),
+    place: impl Fn(usize) -> Rect,
+) -> Vec<Row> {
+    let mut rest = vec![area];
+    let mut rows = Vec::new();
+    for &n in cut {
+        let line = place(n);
+        rows.push(Row {
+            area: line,
+            fade: Some(fade(n)),
+        });
+        rest = rest
+            .into_iter()
+            .flat_map(|r| {
+                let (top, bottom) = (line.y.clamp(r.y, r.bottom()), line.bottom());
+                let bottom = bottom.clamp(top, r.bottom());
+                let left = line.x.clamp(r.x, r.right());
+                let right = line.right().clamp(left, r.right());
+                [
+                    Rect::from_ltrb(r.x, r.y, r.right(), top),
+                    Rect::from_ltrb(r.x, top, left, bottom),
+                    Rect::from_ltrb(right, top, r.right(), bottom),
+                    Rect::from_ltrb(r.x, bottom, r.right(), r.bottom()),
+                ]
+            })
+            .filter(|r| r.width > 0.0 && r.height > 0.0)
+            .collect();
+    }
+    rows.extend(rest.into_iter().map(|area| Row { area, fade: None }));
+    rows
 }
 
 /// Draws all of it, or row by row if any of it fades.
