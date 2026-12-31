@@ -303,14 +303,16 @@ impl Ui {
             let view = around.inset(Insets::new(b.top, b.right, b.bottom, b.left));
             let rect = rect.translate(Point::new(-shift.x, -shift.y));
             let need = |start: f32, end: f32, from: f32, to: f32| {
-                if start < from {
+                let by = if start < from {
                     start - from
                 } else if end > to {
                     // A too large element shows its beginning.
                     (end - to).min(start - from)
                 } else {
                     0.0
-                }
+                };
+                // Float error, as in the sum that holds a sticky element.
+                if by.abs() < 0.01 { 0.0 } else { by }
             };
             let current = node.scroll;
             let dx = if sx {

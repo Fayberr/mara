@@ -337,6 +337,37 @@ style_table! {
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;
+    /// Holds the element at least this many logical pixels below the top edge of
+    /// its scrolled view, as CSS `position: sticky` with `top` does.
+    ///
+    /// Layout places the element as usual. While the nearest ancestor that
+    /// scrolls (or hides its overflow) moves it past the edge, it stays, painted
+    /// above what scrolls beneath it, until the content box of its own parent
+    /// pushes it out. The distance counts from inside the scrolling element's
+    /// border, its padding included. Without such an ancestor nothing happens,
+    /// and a value that is not finite turns the edge off.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let list = column()
+    ///     .height(120.0)
+    ///     .overflow_y(Overflow::Scroll)
+    ///     .children(["A", "B"].map(|letter| {
+    ///         column()
+    ///             .shrink(0.0)
+    ///             .child(row().sticky_top(0.0).bg(Color::WHITE).child(letter))
+    ///             .children((0..9).map(|n| format!("{letter}{n}")))
+    ///     }));
+    /// ```
+    StickyTop: val sticky_top / sticky_top_rx f32 => |s, v| s.paint.set_sticky(0, v);
+    /// Like [`sticky_top`](Self::sticky_top), from the right edge of the view.
+    StickyRight: val sticky_right / sticky_right_rx f32 => |s, v| s.paint.set_sticky(1, v);
+    /// Like [`sticky_top`](Self::sticky_top), from the bottom edge of the view.
+    /// Where the view is too small for both, the top wins.
+    StickyBottom: val sticky_bottom / sticky_bottom_rx f32 => |s, v| s.paint.set_sticky(2, v);
+    /// Like [`sticky_top`](Self::sticky_top), from the left edge of the view.
+    /// Where the view is too narrow for left and right, the left wins.
+    StickyLeft: val sticky_left / sticky_left_rx f32 => |s, v| s.paint.set_sticky(3, v);
     /// Paint order within the enclosing stacking context. Higher is on top.
     ZIndex: val z_index / z_index_rx i32 => |s, v| s.paint.z_index = Some(v);
 

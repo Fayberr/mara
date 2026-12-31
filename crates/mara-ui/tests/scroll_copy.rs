@@ -32,6 +32,22 @@ struct Look {
     held: bool,
     /// An element lying over a corner of the area.
     covered: bool,
+    /// Sections with a header that is held, ended by a foot that is held too.
+    sticky: bool,
+    /// The first cell of each row is held at the left edge.
+    pinned: bool,
+    /// A taller area than usual.
+    tall: bool,
+}
+
+impl Look {
+    fn height(self) -> f32 {
+        match self {
+            Look { circle: true, .. } => 260.0,
+            Look { tall: true, .. } => 320.0,
+            _ => 200.0,
+        }
+    }
 }
 
 fn colors(look: Look) -> [Color; 5] {
@@ -51,7 +67,7 @@ fn view(cx: mara_reactive::Scope, look: Look) -> Element {
     let across = cx.memo(move || scroll.info().offset.x);
     let mut list = column()
         .width(260.0)
-        .height(if look.circle { 260.0 } else { 200.0 })
+        .height(look.height())
         .overflow(Overflow::Scroll)
         .scroll_handle(scroll)
         .color(ink)
@@ -75,6 +91,16 @@ fn view(cx: mara_reactive::Scope, look: Look) -> Element {
         if n % 2 == 1 {
             line = line.bg(stripe);
         }
+        if look.pinned {
+            line = line.child(
+                row()
+                    .width(50.0)
+                    .shrink(0.0)
+                    .sticky_left(0.0)
+                    .bg(area)
+                    .child(text(format!("pin {n}"))),
+            );
+        }
         if look.held {
             line = line.child(
                 row()
@@ -86,15 +112,44 @@ fn view(cx: mara_reactive::Scope, look: Look) -> Element {
                     .child(text(format!("held {n}"))),
             );
         }
-        list = list.child(
-            line.child(text(format!("row {n} of the list")))
-                .child(text(format!("{}", n * 7919 % 1000)))
-                .child(text("further to the right")),
-        );
+        let line = line
+            .child(text(format!("row {n} of the list")))
+            .child(text(format!("{}", n * 7919 % 1000)))
+            .child(text("further to the right"));
+        if !look.sticky {
+            list = list.child(line);
+            continue;
+        }
+        let title = |top: bool| {
+            let title = row()
+                .height(20.0)
+                .shrink(0.0)
+                .width(420.0)
+                .bg(edge)
+                .child(text(format!("section {}", n / 15)));
+            if top {
+                title.sticky_top(0.0).sticky_left(0.0)
+            } else {
+                title.sticky_bottom(0.0)
+            }
+        };
+        if n % 15 == 0 {
+            let mut section = column().shrink(0.0).child(title(true)).child(line);
+            for m in n + 1..n + 15 {
+                section = section.child(
+                    row()
+                        .height(24.0)
+                        .shrink(0.0)
+                        .width(420.0)
+                        .child(text(format!("entry {m} of section {}", n / 15))),
+                );
+            }
+            list = list.child(section.child(title(false)));
+        }
     }
     let mut frame = column()
         .width(320.0)
-        .height(300.0)
+        .height(look.height() + 100.0)
         .padding(20.0)
         .bg(window)
         .child(list);
@@ -127,7 +182,7 @@ impl Screen {
         let harness = Harness::with(
             move |cx| view(cx, look),
             UiConfig {
-                size: Size::new(320.0, 300.0),
+                size: Size::new(320.0, look.height() + 100.0),
                 scale,
                 ..UiConfig::default()
             },
@@ -325,4 +380,36 @@ fn an_overlapping_translucent_border_is_still_right() {
         ..Look::default()
     };
     check("everything", look, 0);
+}
+
+#[test]
+fn around_sticky_elements() {
+    // Two bars of text are held in these, and the damage tracker allows every
+    // glyph four font sizes around it: in an area of 200 repainting is as cheap.
+    let look = Look {
+        border: 1.0,
+        sticky: true,
+        tall: true,
+        ..Look::default()
+    };
+    check("sticky sections", look, 14);
+    check(
+        "sticky sections, round corners",
+        Look {
+            radius: 16.0,
+            see_through: true,
+            ..look
+        },
+        14,
+    );
+    check(
+        "a pinned column",
+        Look {
+            border: 1.0,
+            pinned: true,
+            tall: true,
+            ..Look::default()
+        },
+        14,
+    );
 }

@@ -53,6 +53,7 @@ mod port;
 mod query;
 mod scroll;
 mod selection;
+mod sticky;
 mod style;
 mod text;
 mod tree;

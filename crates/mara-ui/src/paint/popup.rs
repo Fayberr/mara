@@ -61,6 +61,7 @@ impl Walker<'_> {
                 affine: Affine::translate(shift.x, shift.y),
                 clip: None,
                 cull: EVERYWHERE,
+                scroller: None,
                 ..window
             };
             self.ink = Some(Rect::ZERO);

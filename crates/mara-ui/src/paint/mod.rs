@@ -11,6 +11,7 @@ mod layers;
 mod ops;
 mod popup;
 mod ramp;
+mod sticky;
 mod text;
 mod video;
 
@@ -99,6 +100,8 @@ struct Place {
     /// When inside an inline element covered by an ancestor `rich_text`
     /// selection, holds the surface behind that selection band.
     covered_by_text: Option<Color>,
+    /// The nearest scroll container above, which sticky elements stick to.
+    scroller: Option<sticky::Scrolled>,
 }
 
 /// A clip between a stacking context and a descendant with a `z_index`.
@@ -131,6 +134,8 @@ struct Walker<'a> {
     videos: Vec<NodeId>,
     /// While painting a popup: everything it covers, shadows included.
     ink: Option<Rect>,
+    /// Sticky elements waiting to be painted above what scrolls beneath them.
+    held: Vec<(NodeId, Place)>,
 }
 
 const EVERYWHERE: Rect = Rect::new(-1.0e7, -1.0e7, 2.0e7, 2.0e7);
@@ -164,6 +169,7 @@ pub(crate) fn paint(
         built: 0,
         videos: Vec::new(),
         ink: None,
+        held: Vec::new(),
     };
     let mut place = Place {
         origin: Point::ZERO,
@@ -175,6 +181,7 @@ pub(crate) fn paint(
         moving: false,
         surface: clear,
         covered_by_text: None,
+        scroller: None,
     };
     let popped = walker.tree.overlay_roots().into_iter().any(|r| {
         walker
@@ -372,6 +379,7 @@ impl Walker<'_> {
     /// flow, the rest above it. Returns what they reach, if it can be told.
     fn context(&mut self, children: &[NodeId], place: Place) -> Option<Rect> {
         let mark = (self.ops.len(), self.display.items.len());
+        let held = self.held.len();
         let mut raised = Vec::new();
         let mut clips = Vec::new();
         let mut reach = Some(Rect::ZERO);
@@ -379,6 +387,8 @@ impl Walker<'_> {
             let inner = self.child(child, place, &mut raised, &mut clips);
             reach = reach.zip(inner).map(|(a, b)| a.union(b));
         }
+        // Above the flow, and below what is raised over it.
+        self.paint_held(held);
         if raised.is_empty() {
             return reach;
         }
@@ -449,7 +459,10 @@ impl Walker<'_> {
                 });
                 None
             }
-            None => self.node(id, place, raised, clips),
+            None => match self.hold(id, &place) {
+                Some(reach) => reach,
+                None => self.node(id, place, raised, clips),
+            },
         }
     }
 
@@ -464,7 +477,26 @@ impl Walker<'_> {
         self.add(shown);
     }
 
+    /// Paints one node and what is in it. Returns what that may reach.
     fn node(
+        &mut self,
+        id: NodeId,
+        mut place: Place,
+        raised: &mut Vec<ZEntry>,
+        clips: &mut Vec<PendingClip>,
+    ) -> Option<Rect> {
+        match self.stick(id, &place) {
+            None => self.boxed(id, place, raised, clips),
+            Some(stuck) => {
+                place.shift = stuck.shift;
+                let reach = self.boxed(id, place, raised, clips);
+                reach.map(|area| stuck.travel.widen(area))
+            }
+        }
+    }
+
+    /// Paints a node at `place`, its own sticking already counted in.
+    fn boxed(
         &mut self,
         id: NodeId,
         mut place: Place,
@@ -567,6 +599,9 @@ impl Walker<'_> {
         let clipping = overflow.x != Overflow::Visible || overflow.y != Overflow::Visible;
         let opacity = style.opacity;
         let z_index = style.z_index;
+        // A stacking context of its own, as in CSS.
+        let sticks = place.scroller.is_some() && style.sticky().is_some();
+        let scrolls = crate::sticky::scrolls(node);
         let radius = style.radius;
         let smoothing = style.smoothing;
         let visible = node.inherited.visible;
@@ -902,6 +937,14 @@ impl Walker<'_> {
         if !children.is_empty() {
             let mut inside = place;
             inside.origin = unscrolled.origin();
+            if scrolls {
+                inside.scroller = Some(sticky::Scrolled {
+                    id,
+                    outer: unscrolled,
+                    shift: place.shift,
+                });
+            }
+            let held = self.held.len();
             let across = (
                 unscrolled.x + border.left,
                 unscrolled.right() - border.right,
@@ -983,6 +1026,7 @@ impl Walker<'_> {
                 || has_own_clip
                 || transformed
                 || z_index.is_some()
+                || sticks
                 || id == self.tree.root
             {
                 self.context(&children, inside)
@@ -994,6 +1038,11 @@ impl Walker<'_> {
                 }
                 below
             };
+            // A scroll container that is no context still keeps its sticky
+            // elements to itself, so that what comes after it stays above them.
+            if scrolls {
+                self.paint_held(held);
+            }
             if !clipping && !has_own_clip {
                 covered = covered.zip(below).map(|(a, b)| a.union(b));
             }

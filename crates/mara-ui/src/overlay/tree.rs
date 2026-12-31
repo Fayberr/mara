@@ -5,10 +5,11 @@ use super::place::{place, place_in};
 use super::popup::area_for;
 use super::{Anchor, NodeRef, Overlay};
 use crate::element::{Element, Kind};
+use crate::sticky;
 use crate::style::{StateKind, StateStyle, Styled};
 use crate::tree::{Node, NodeId, NodeKind, Slot, Tree};
 use mara_reactive::{Scope, Signal};
-use mara_types::{Affine, Homography, Point, Rect, Size};
+use mara_types::{Affine, Homography, Insets, Point, Rect, Size};
 
 pub(crate) struct OpenOverlay {
     /// The same for every opening of one overlay, so reopening turns its exit around.
@@ -522,6 +523,11 @@ fn root_element(state: OverlayState, content: Element) -> Element {
 pub(crate) struct Placing {
     origin: Point,
     matrix: Homography,
+    /// The view of the nearest scroll container above, inside its border.
+    view: Option<Rect>,
+    /// Where the children of the node last entered may stick. `None` for the
+    /// rows of a virtual list, which stay where they are.
+    content: Option<Rect>,
 }
 
 impl Default for Placing {
@@ -529,6 +535,8 @@ impl Default for Placing {
         Self {
             origin: Point::ZERO,
             matrix: Homography::IDENTITY,
+            view: None,
+            content: None,
         }
     }
 }
@@ -538,15 +546,21 @@ impl Placing {
     /// box before transforms.
     pub fn enter(&mut self, node: &Node) -> Rect {
         if let NodeKind::Overlay(state) = &node.kind {
+            *self = Self::default();
             self.origin = state.position;
-            self.matrix = Homography::IDENTITY;
         }
-        let here = Rect::new(
+        let mut here = Rect::new(
             self.origin.x + node.layout.location.x,
             self.origin.y + node.layout.location.y,
             node.layout.size.width,
             node.layout.size.height,
         );
+        if let (Some(view), Some(content), Some(insets)) =
+            (self.view, self.content, node.computed.paint.sticky())
+        {
+            let within = content.inset(sticky::margins(node));
+            here = here.translate(sticky::offset(here, within, view, insets));
+        }
         if let Some(anim) = &node.anim {
             let shift = anim.offset();
             self.matrix = self.matrix * Affine::translate(shift.x, shift.y).into();
@@ -555,6 +569,12 @@ impl Placing {
             self.matrix = self.matrix * crate::paint::local_transform(&node.computed.paint, here);
         }
         self.origin = Point::new(here.x - node.scroll.x, here.y - node.scroll.y);
+        if sticky::scrolls(node) {
+            let b = node.layout.border;
+            self.view = Some(here.inset(Insets::new(b.top, b.right, b.bottom, b.left)));
+        }
+        self.content = (self.view.is_some() && !matches!(node.kind, NodeKind::VirtualList(_)))
+            .then(|| sticky::content_box(node, self.origin));
         here
     }
 

@@ -4,6 +4,7 @@ use super::clip::ClipShape;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
+use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
 use mara_scene::{BlendMode, BorderStyle, Glass};
@@ -62,6 +63,7 @@ impl Default for Computed {
 pub(crate) struct RarePaint {
     pub mask: Option<Background>,
     pub clip: Option<ClipShape>,
+    pub sticky: Option<Sticky>,
 }
 
 /// Everything that changes pixels but not sizes.
@@ -151,31 +153,40 @@ impl PaintStyle {
         self.rare.as_ref().and_then(|r| r.clip.as_ref())
     }
 
+    pub fn sticky(&self) -> Option<Sticky> {
+        self.rare.as_ref().and_then(|r| r.sticky)
+    }
+
     pub fn set_mask(&mut self, mask: Option<Background>) {
-        match mask {
-            Some(mask) => self.rare.get_or_insert_with(Box::default).mask = Some(mask),
-            None => {
-                if let Some(rare) = self.rare.as_mut() {
-                    rare.mask = None;
-                    if rare.clip.is_none() {
-                        self.rare = None;
-                    }
-                }
-            }
+        if mask.is_some() || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).mask = mask;
+            self.drop_unused_rare();
         }
     }
 
     pub fn set_clip(&mut self, clip: Option<ClipShape>) {
-        match clip {
-            Some(clip) => self.rare.get_or_insert_with(Box::default).clip = Some(clip),
-            None => {
-                if let Some(rare) = self.rare.as_mut() {
-                    rare.clip = None;
-                    if rare.mask.is_none() {
-                        self.rare = None;
-                    }
-                }
-            }
+        if clip.is_some() || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).clip = clip;
+            self.drop_unused_rare();
+        }
+    }
+
+    /// Sets the inset of one edge: top, right, bottom, left. A value that is not
+    /// finite clears it.
+    pub fn set_sticky(&mut self, edge: usize, value: f32) {
+        let value = value.is_finite().then_some(value);
+        if value.is_some() || self.rare.is_some() {
+            let rare = self.rare.get_or_insert_with(Box::default);
+            let mut sticky = rare.sticky.unwrap_or_default();
+            sticky.0[edge] = value;
+            rare.sticky = (sticky != Sticky::default()).then_some(sticky);
+            self.drop_unused_rare();
+        }
+    }
+
+    fn drop_unused_rare(&mut self) {
+        if self.rare.as_deref() == Some(&RarePaint::default()) {
+            self.rare = None;
         }
     }
 }
