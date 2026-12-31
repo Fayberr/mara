@@ -248,9 +248,11 @@ pub fn button(label: impl Into<SharedStr>) -> Button {
 /// and sizes do not apply to it.
 ///
 /// ```
+/// use mara_reactive::Scope;
 /// use mara_ui::prelude::*;
 /// use mara_widgets::custom_button;
-///
+/// let cx = Scope::new_root();
+/// # mara_reactive::with_owner(cx, || {
 /// let save = custom_button("Save", |state| {
 ///     let name = state.label();
 ///     row()
@@ -266,6 +268,7 @@ pub fn button(label: impl Into<SharedStr>) -> Button {
 ///         .child(text(name))
 /// })
 /// .on_click(|| println!("saved"));
+/// # });
 /// ```
 pub fn custom_button<E: IntoElement>(
     label: impl Into<SharedStr>,

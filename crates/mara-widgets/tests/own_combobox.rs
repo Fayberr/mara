@@ -5,7 +5,7 @@ mod common;
 use common::{Settled, looks, mount_with, settle, sheet, value};
 use mara_reactive::{Scope, Signal};
 use mara_testing::{Role, TestApp, role, role_name};
-use mara_ui::{Align, BorderColors, Color, Element, Interactive, Styled, column, row, text};
+use mara_ui::{Align, BorderColors, Color, Element, Styled, column, row, text};
 use mara_widgets::{ComboboxState, combobox, use_theme};
 use std::cell::Cell;
 
