@@ -36,6 +36,9 @@ mod guide_number;
 #[path = "../examples/guide_overlays.rs"]
 mod guide_overlays;
 #[allow(dead_code)]
+#[path = "../examples/guide_own_look.rs"]
+mod guide_own_look;
+#[allow(dead_code)]
 #[path = "../examples/guide_perf.rs"]
 mod guide_perf;
 #[allow(dead_code)]
@@ -415,4 +418,25 @@ fn chapter_examples_run_headless() {
         .build(guide_canvas::view);
     assert!(canvas.diagnostics().is_empty());
     canvas.assert_idle();
+}
+
+#[test]
+fn own_look_example_behaves_like_the_themed_controls() {
+    let mut app = TestApp::builder()
+        .size(320.0, 320.0)
+        .build(guide_own_look::view);
+    assert!(app.diagnostics().is_empty());
+    app.key("Tab");
+    app.key("ArrowRight");
+    app.click("Quiet");
+    app.click("SOUND");
+    app.click(role_name(Role::Button, "Save"));
+    app.advance(400);
+    assert!(app.find("Saved").is_some());
+    app.click(role_name(Role::Button, "Dismiss"));
+    app.click("ABOUT");
+    app.advance(400);
+    assert!(app.find("Version 1").is_some());
+    assert!(app.find("Saved").is_none());
+    assert!(app.diagnostics().is_empty());
 }

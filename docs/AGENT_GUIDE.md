@@ -127,22 +127,25 @@ Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle
 Theme: Theme::light() | Theme::dark() | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
   themed(Signal<Theme>, impl Fn(Scope) -> E + 'static) -> Element
 Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
-  button(label) icon_button(icon, name)   // .primary .secondary .ghost .danger .small .large .icon .loading .disabled .disabled_rx
-  checkbox(Signal<bool>)                  // .label .mixed .on_change(|bool| R)
-  switch(Signal<bool>)                    // .label .on_change(|bool| R)
-  radio_group(Signal<usize>, opts)        // .on_change(|usize| R)
-  slider(Signal<f32>)                     // .range(min, max) .step(f32) .on_change(|f32| R)
-  tabs(Signal<usize>)                     // .tab(title, |cx| E) .on_change(|usize| R)
-  segmented(Signal<usize>, opts)          // .on_change(|usize| R)
+  button(label) icon_button(icon, name)   // .primary .secondary .ghost .danger .small .large .icon .loading .disabled .disabled_rx .prefix(el) .suffix(el); custom_button(label, |ButtonState|)
+  checkbox(Signal<bool>)                  // .label .mixed .on_change(|bool| R) .box_view .row_view(|state, box|)
+  switch(Signal<bool>)                    // .label .on_change(|bool| R) .track_view .thumb_view .row_view
+  radio_group(Signal<usize>, opts)        // .on_change(|usize| R) .box_view .row_view
+  slider(Signal<f32>)                     // .range(min, max) .step(f32) .on_change(|f32| R) .vertical() .marks([f32]) .bubble() .thumb_size .track_view .fill_view .thumb_view .mark_view .bubble_view
+  tabs(Signal<usize>)                     // .tab(title, |cx| E) .on_change(|usize| R) .tab_view .indicator_view .bar_view .panel_view(|PanelState, el|)
+  segmented(Signal<usize>, opts)          // .on_change(|usize| R) .tab_view .indicator_view .bar_view
   select(Signal<usize>, opts)             // .button_view .option_view .popup_view .empty_view .option_height .popup_width .on_change(|usize| R)
+  combobox(Signal<String>, opts)          // .placeholder .on_change(|usize| R) .frame_view .button_view .option_view .popup_view .empty_view .option_height .popup_width
+  toaster(Toasts) | toast_layer(Toasts)   // toasts.show(toast(title).description().success().danger().action(label, f)); .toast_view(|state, action, close|) .action_view .close_view .place_view(|stack|)
+  dialog(Signal<bool>, title) confirm(..) // .body .actions .width .popup_view(|content|) .scrim; popover(open, |cx| E).popup_view; tooltip(label) | tooltip_view(label, |TooltipState|)
   split_row() split_column()              // .pane(pane(el).size(px)|.share(w).min().max().collapsible(Signal<bool>).label()) .sizes(Signal<Vec<PaneSize>>) .divider_view .grab
   number_field(Signal<f64>)               // .range .step .precision .unit .prefix .scrub .steppers(Steppers) .decimal_mark .frame_view .button_view .unit_view .on_change(|f64|)
   table(ListSignal<T>, key)               // .column(table_column(title, |cx, Signal<T>| el).width|.share|.content().sortable()) .frozen(n) .select_mode .selection .sorting .order .widths .on_sort .on_activate .row_view .header_view .header_bar_view .grip_view .empty_view
   tree(TreeData<T,K>, |&T| name)          // data = tree_data(cx, key): .add .extend .add_later .load .remove .update .move_to .open .reveal; .item_view .guides .select_mode .selection .on_load .on_move(|k, target, DropPlace|) .can_drop .on_activate .row_view .toggle_view .guide_view .waiting_view
   section(title, |cx| E)                  // .open(Signal<bool>) | .grouped(Signal<Option<usize>>, n) .on_toggle .header_view; animated height
-  calendar(Signal<Option<Date>>) calendar_range(Signal<Option<DateRange>>)  // .today .first_weekday .min .max .blocked(|Date|) .names .shown(Signal<Date>) .on_change .on_range .day_view .weekday_view .title_view .nav_view
-  date_field(Signal<Option<Date>>)        // .order(DateOrder) .separator .min .max .blocked .today; commits on Enter or blur; Alt+Down opens the calendar
-  color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view
+  calendar(Signal<Option<Date>>) calendar_range(Signal<Option<DateRange>>)  // .today .first_weekday .min .max .blocked(|Date|) .names .shown(Signal<Date>) .on_change .on_range .day_view .weekday_view .title_view .nav_view .header_view(|prev, title, next|)
+  date_field(Signal<Option<Date>>)        // .order(DateOrder) .separator .min .max .blocked .today; commits on Enter or blur; Alt+Down opens the calendar; .frame_view .button_view .popup_view .calendar_view(|c| c)
+  color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view .field_view
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
@@ -150,7 +153,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   card().child(..).children(..) | label(text) -> Element | link(text) | divider() -> Element
   Reorder::new(cx, order: impl Reactive<Vec<K>>)   // drag to reorder: .can_drag(|&K|) .accepts(|&K, Option<&K>|) .on_move(|Move{key, before}|)
     .item(cx, key, row, preview) -> Element | .area(list) -> Element
-  menu_item(label).icon(icons::..) | .icon_view(|| element)
+  menu(trigger) context_menu(area) | menu_item(label).icon(icons::..) | .icon_view(|| element); menus and menu_bar: .row_view(|MenuRow|) .popup_view .separator_view .heading_view .popup_inset
   icons::{CHECK,MINUS,PLUS,CLOSE,SEARCH,TRASH,ARROW_RIGHT}
 Painter (canvas): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .stroke .stroke_path .line .shadow .image
 Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds()
