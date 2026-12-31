@@ -83,14 +83,19 @@ impl Input {
         }
     }
 
-    fn apply(&self, index: usize, next: f32) {
+    /// The value a handle takes when asked for `next`.
+    fn allowed(&self, index: usize, next: f32) -> f32 {
         let (low, high) = self.limits(index, |v| v.get_untracked());
         let next = if self.paired && next >= self.range.max {
             self.range.max
         } else {
             self.range.snap(next)
-        }
-        .clamp(low, high);
+        };
+        next.clamp(low, high)
+    }
+
+    fn apply(&self, index: usize, next: f32) {
+        let next = self.allowed(index, next);
         let value = self.values[index];
         if next != value.get_untracked()
             && value.set(next)
@@ -171,18 +176,27 @@ impl Input {
     }
 
     fn slide(&self, drag: &Cell<Option<Drag>>, position: f32, e: &mut Event) {
+        let Range { min, max, .. } = self.range;
+        let next = min + position.clamp(0.0, 1.0) * (max - min);
         let index = match drag.get() {
             Some(Drag::Handle(index)) => index,
-            Some(Drag::Overlap(start)) if position != start => usize::from(position > start),
-            _ => return,
+            Some(Drag::Overlap(start)) => {
+                let index = usize::from(position > start);
+                // Wait for a handle that can go there. A twitch against the end
+                // of the track must not hold on to the one that is stuck.
+                if self.allowed(index, next) == self.values[index].get_untracked() {
+                    return;
+                }
+                index
+            }
+            None => return,
         };
         drag.set(Some(Drag::Handle(index)));
         if let Some(seen) = self.dragging[index] {
             seen.set(true);
         }
         e.focus(self.focus[index]);
-        let Range { min, max, .. } = self.range;
-        self.apply(index, min + position.clamp(0.0, 1.0) * (max - min));
+        self.apply(index, next);
     }
 
     fn finish(&self, drag: &Cell<Option<Drag>>) {
@@ -252,6 +266,11 @@ impl Input {
                     && let Some((position, _)) = at(e)
                 {
                     up.slide(&released, position, e);
+                }
+                if let Some(Drag::Overlap(_)) = released.get() {
+                    // A click on both handles: the keyboard gets one with room.
+                    let at_end = up.values[1].get_untracked() >= up.range.max;
+                    e.focus(up.focus[usize::from(!at_end)]);
                 }
                 up.finish(&released);
             })

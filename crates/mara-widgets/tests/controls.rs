@@ -415,6 +415,35 @@ fn range_slider_resolves_equal_handles_in_the_drag_direction() {
 }
 
 #[test]
+fn equal_handles_at_the_end_come_apart_after_a_twitch_outwards() {
+    let mut m = range_pair(100.0, 100.0, 0.0);
+    let mouse = |app: &mut TestApp, kind, x| common::mouse(app, kind, x, 30.0);
+    mouse(
+        &mut m.app,
+        PointerEventKind::Down(PointerButton::Primary),
+        228.0,
+    );
+    mouse(&mut m.app, PointerEventKind::Move, 230.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [100.0, 100.0, 0.0]);
+    mouse(&mut m.app, PointerEventKind::Move, 128.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [50.0, 100.0, 50_100.0]);
+    mouse(
+        &mut m.app,
+        PointerEventKind::Up(PointerButton::Primary),
+        128.0,
+    );
+
+    m.state[0].set(100.0);
+    m.app.click_at(228.0, 30.0);
+    let handles = m.app.find_all(role(Role::Slider));
+    assert_eq!(m.app.ui().focused(), Some(handles[0]));
+    m.state[0].set(50.0);
+    m.state[1].set(50.0);
+    m.app.click_at(128.0, 30.0);
+    assert_eq!(m.app.ui().focused(), Some(handles[1]));
+}
+
+#[test]
 fn range_slider_vertical_touch_taps_and_drags() {
     let mut m = mount(|cx| {
         let from = cx.signal(25.0);
