@@ -329,7 +329,7 @@ impl Node {
 
     /// Turns an offset as layout counts it into one from the start of the content, as programs
     /// see it, and back.
-    pub fn from_start(&self, offset: Point) -> Point {
+    pub fn reflect_scroll_x(&self, offset: Point) -> Point {
         match self.is_rtl() && offset.x != 0.0 {
             true => Point::new(-offset.x, offset.y),
             false => offset,

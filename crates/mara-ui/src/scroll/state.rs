@@ -271,7 +271,7 @@ impl Tree {
                 continue;
             };
             let layout = node.layout;
-            let (offset, max) = (node.from_start(node.scroll), node.scroll_max);
+            let (offset, max) = (node.reflect_scroll_x(node.scroll), node.scroll_max);
             let Some(scroller) = &mut node.scroller else {
                 continue;
             };

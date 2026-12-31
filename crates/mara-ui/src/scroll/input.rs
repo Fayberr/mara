@@ -365,15 +365,15 @@ impl Ui {
                 continue;
             };
             // Programs count from the start of the content.
-            let max = node.from_start(node.scroll_max);
+            let max = node.reflect_scroll_x(node.scroll_max);
             // Only going by a distance has a direction to insist on.
             let step = match command {
-                Command::By(d) => node.from_start(d),
+                Command::By(d) => node.reflect_scroll_x(d),
                 _ => Point::ZERO,
             };
             let (to, smooth, to_end) = match command {
-                Command::To(p) => (node.from_start(p), true, false),
-                Command::Jump(p) => (node.from_start(p), false, false),
+                Command::To(p) => (node.reflect_scroll_x(p), true, false),
+                Command::Jump(p) => (node.reflect_scroll_x(p), false, false),
                 Command::By(_) => (Point::new(at.x + step.x, at.y + step.y), true, false),
                 Command::ToStart => (Point::ZERO, true, false),
                 Command::JumpToStart => (Point::ZERO, false, false),
