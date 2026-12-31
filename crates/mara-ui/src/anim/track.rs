@@ -53,6 +53,15 @@ impl Track {
         }
     }
 
+    pub fn target(&self) -> &[f32] {
+        &self.to
+    }
+
+    /// Heads elsewhere without starting over: it still arrives on time.
+    pub fn bend(&mut self, to: Vec<f32>) {
+        self.to = to;
+    }
+
     /// The start and the delay after it, once started.
     pub fn waits_from(&self) -> Option<(Instant, Duration)> {
         Some((self.start?, self.timing.delay))
@@ -96,7 +105,7 @@ impl Track {
                     let span = self.to[i] - self.from[i];
                     let mut x = self.from[i] + span * y;
                     let mut v = span * slope / total;
-                    if let Some(old) = &self.speed {
+                    if let Some(old) = self.speed.as_ref().filter(|_| !ease.jumps()) {
                         // A cubic that starts with the old speed and fades
                         // out, so that interrupting never makes a kink.
                         let extra = old[i] - span * first_slope / total;

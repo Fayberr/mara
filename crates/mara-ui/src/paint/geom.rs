@@ -47,9 +47,13 @@ pub(crate) fn local_transform(style: &PaintStyle, rect: Rect) -> Homography {
         rect.x + rect.width * style.origin.0,
         rect.y + rect.height * style.origin.1,
     );
-    let to = Affine::translate(origin.x + style.translate.x, origin.y + style.translate.y);
-    let linear =
-        Affine::rotate(style.rotate.to_radians()) * Affine::scale(style.scale.0, style.scale.1);
+    let added = style.added();
+    let to = Affine::translate(
+        origin.x + style.translate.x + added.translate.x,
+        origin.y + style.translate.y + added.translate.y,
+    );
+    let linear = Affine::rotate((style.rotate + added.rotate).to_radians())
+        * Affine::scale(style.scale.0 * added.scale, style.scale.1 * added.scale);
     let mut matrix = Homography::from(to * linear);
     if style.rotate_x != 0.0 || style.rotate_y != 0.0 {
         let tilt = Transform3d::new()
@@ -82,6 +86,15 @@ pub(crate) fn physical_affine(transform: Affine, scale: f32, snap: bool) -> Affi
         out.0[5] = out.0[5].round();
     }
     out
+}
+
+/// The nearest shift by a quarter pixel across and a whole one down. Renderers
+/// place each glyph on that grid, so with a shift on it all letters of a moving
+/// text step together and never drift against each other.
+pub(crate) fn glyph_steps(mut shift: Affine) -> Affine {
+    shift.0[4] = (shift.0[4] * 4.0).round() * 0.25;
+    shift.0[5] = shift.0[5].round();
+    shift
 }
 
 pub(crate) fn physical_homography(matrix: Homography, scale: f32) -> Homography {

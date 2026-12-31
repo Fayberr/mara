@@ -381,6 +381,8 @@ pub(crate) struct Node {
     /// An inline element that was cut off with its text: not drawn.
     pub suppressed: bool,
     pub anim: Option<Box<NodeAnim>>,
+    /// Moved by a script in this frame, so it may stand between pixels.
+    pub driven: bool,
     pub tooltip: Option<Tooltip>,
     pub scroller: Option<Box<Scroller>>,
     /// Has had its first style.
@@ -425,6 +427,10 @@ pub(crate) struct Tree {
     pub sticky: bool,
     /// Nodes with something running.
     pub animating: FxHashSet<NodeId>,
+    /// Gliding to sizes of the content.
+    pub fits: crate::layout::Fits,
+    /// Nodes with [`Node::driven`] set.
+    driven: FxHashSet<NodeId>,
     /// Fragments with children on their way out.
     leaving: FxHashSet<NodeId>,
     /// A fragment under the window whose children are the overlay roots.
@@ -488,6 +494,7 @@ impl Tree {
         }
         self.layout_dirty = true;
         self.paint_dirty = true;
+        self.fits.stale = true;
     }
 
     pub fn mark_paint(&mut self, id: NodeId) {

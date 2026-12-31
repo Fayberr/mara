@@ -530,6 +530,7 @@ impl Walker<'_> {
         // What moves the picture away from the layout, for the reach.
         let mut shift = Point::ZERO;
         let mut own_transform = None;
+        place.moving |= node.driven;
         if let Some(anim) = &node.anim {
             place.moving |= anim.moves();
             // A glide shifts the picture toward where layout has put it.
@@ -550,16 +551,6 @@ impl Walker<'_> {
         let selection_surface = place
             .covered_by_text
             .or_else(|| node.selected.is_some().then_some(place.surface));
-        let geometry = Geometry::new(
-            unscrolled,
-            &layout,
-            s,
-            !place.moving,
-            selection_surface,
-            place.covered_by_text.is_some(),
-            suppress_chrome,
-        );
-
         let mut projection = None;
         let transformed = node.computed.paint.has_transform();
         if transformed {
@@ -575,6 +566,18 @@ impl Walker<'_> {
                 }
             }
         }
+
+        // A plain shift keeps the text exactly as it is laid out at rest.
+        let shifted = projection.is_none() && ops::is_translation(place.affine);
+        let geometry = Geometry::new(
+            unscrolled,
+            &layout,
+            s,
+            !place.moving || shifted,
+            selection_surface,
+            place.covered_by_text.is_some(),
+            suppress_chrome,
+        );
 
         if let Some(ink) = &mut self.ink {
             let mut area = popup::shadowed(rect, &node.computed.paint.shadows.0);
@@ -866,8 +869,20 @@ impl Walker<'_> {
                     self.ops.push(bg_op);
                     self.add(place.affine.transform_rect(bounds));
                 } else {
+                    // Lines under a text stay with its letters.
+                    let text = matches!(node.kind, crate::tree::NodeKind::Text(_));
+                    let letters = if place.moving && shifted {
+                        geom::glyph_steps(matrix)
+                    } else {
+                        matrix
+                    };
                     for op in &fragment.ops {
                         let mut op = op.clone();
+                        let matrix = match op {
+                            Op::Glyphs(_) => letters,
+                            _ if text => letters,
+                            _ => matrix,
+                        };
                         if matrix != Affine::IDENTITY {
                             ops::transform(&mut op, matrix);
                         }

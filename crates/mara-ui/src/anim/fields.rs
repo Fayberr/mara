@@ -66,6 +66,8 @@ fields!(
 
 /// The bit of [`Prop::Position`], which is not a style field.
 pub(crate) const POSITION: u64 = 1 << 63;
+/// The bit of [`Prop::Content`], which is not one either.
+pub(crate) const CONTENT: u64 = 1 << 62;
 
 pub(crate) fn mask(prop: Prop) -> u64 {
     use Field as F;
@@ -114,7 +116,8 @@ pub(crate) fn mask(prop: Prop) -> u64 {
         Prop::Grow => &[F::Grow],
         Prop::Font => &[F::FontSize, F::LetterSpacing],
         Prop::Position => return POSITION,
-        Prop::All => return u64::MAX,
+        Prop::Content => return CONTENT,
+        Prop::All => return !CONTENT,
     };
     fields.iter().fold(0, |mask, &f| mask | f.bit())
 }
@@ -212,6 +215,26 @@ impl Field {
                 | Self::Perspective
                 | Self::Origin
         )
+    }
+
+    /// Whether this is a side whose length is left to layout.
+    pub fn is_auto(self, c: &Computed) -> bool {
+        self.side(c)
+            .is_some_and(|side| side.tag() == CompactLength::AUTO_TAG)
+    }
+
+    /// The length of a side that is given in pixels.
+    pub fn pixels(self, c: &Computed) -> Option<f32> {
+        let side = self.side(c)?;
+        (side.tag() == CompactLength::LENGTH_TAG).then(|| side.value())
+    }
+
+    fn side(self, c: &Computed) -> Option<CompactLength> {
+        match self {
+            Self::Width => Some(c.layout.size.width.into_raw()),
+            Self::Height => Some(c.layout.size.height.into_raw()),
+            _ => None,
+        }
     }
 
     /// The distance from the target below which a spring is at rest.

@@ -1,17 +1,19 @@
 //! Easing curves and spring physics.
 
-/// A CSS cubic-bezier timing curve.
+/// How progress runs over time: a CSS cubic-bezier curve or a number of steps.
 ///
 /// ```
 /// use mara_ui::Ease;
 /// let overshoot = Ease::cubic_bezier(0.34, 1.56, 0.64, 1.0);
+/// let ticking = Ease::steps(12);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ease {
-    x1: f32,
-    y1: f32,
-    x2: f32,
-    y2: f32,
+pub struct Ease(Kind);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Bezier { x1: f32, y1: f32, x2: f32, y2: f32 },
+    Steps { count: u32, at_start: bool },
 }
 
 impl Ease {
@@ -36,17 +38,52 @@ impl Ease {
                 v
             }
         }
-        Ease {
+        Ease(Kind::Bezier {
             x1: unit(x1),
             y1,
             x2: unit(x2),
             y2,
-        }
+        })
+    }
+
+    /// Jumps in `count` equal steps, each at the end of its share of the time,
+    /// as CSS `steps(count, end)`: it starts at the old value and reaches the
+    /// new one at the very end. At least one step.
+    ///
+    /// Good for the pictures of a sprite, a ticking hand or a typing cursor.
+    pub const fn steps(count: u32) -> Ease {
+        Ease(Kind::Steps {
+            count: if count == 0 { 1 } else { count },
+            at_start: false,
+        })
+    }
+
+    /// Like [`steps`](Self::steps), but each step comes at the start of its
+    /// share, as CSS `steps(count, start)`: the first one is taken at once.
+    pub const fn steps_start(count: u32) -> Ease {
+        Ease(Kind::Steps {
+            count: if count == 0 { 1 } else { count },
+            at_start: true,
+        })
+    }
+
+    /// Whether it jumps, so that there is no speed to speak of.
+    pub(crate) fn jumps(self) -> bool {
+        matches!(self.0, Kind::Steps { .. })
     }
 
     /// Progress and its slope at time fraction `x`.
     pub(crate) fn at(self, x: f32) -> (f32, f32) {
         let x = x.clamp(0.0, 1.0);
+        let (x1, y1, x2, y2) = match self.0 {
+            Kind::Bezier { x1, y1, x2, y2 } => (x1, y1, x2, y2),
+            Kind::Steps { count, at_start } => {
+                let count = count as f32;
+                // A step that is due must not wait for a frame over a rounding error.
+                let taken = (x * count + 1e-4).floor() + if at_start { 1.0 } else { 0.0 };
+                return ((taken / count).min(1.0), 0.0);
+            }
+        };
         // One coordinate of the curve and its derivative by the parameter.
         let curve = |a: f32, b: f32, t: f32| {
             let u = 1.0 - t;
@@ -57,7 +94,7 @@ impl Ease {
         // Newton converges fast but can leave the interval; bisection cannot.
         let (mut lo, mut hi, mut t) = (0.0_f32, 1.0_f32, x);
         for _ in 0..24 {
-            let (value, slope) = curve(self.x1, self.x2, t);
+            let (value, slope) = curve(x1, x2, t);
             let error = value - x;
             if error.abs() < 1e-6 {
                 break;
@@ -74,8 +111,8 @@ impl Ease {
                 (lo + hi) * 0.5
             };
         }
-        let (y, dy) = curve(self.y1, self.y2, t);
-        let (_, dx) = curve(self.x1, self.x2, t);
+        let (y, dy) = curve(y1, y2, t);
+        let (_, dx) = curve(x1, x2, t);
         // A vertical tangent has no slope; cap it instead.
         (y, (dy / dx.max(1e-3)).clamp(-20.0, 20.0))
     }
@@ -150,6 +187,19 @@ mod tests {
         // Value of `ease` at half time, as browsers compute it.
         assert!((Ease::DEFAULT.at(0.5).0 - 0.8024).abs() < 1e-3);
         assert!((Ease::IN_OUT.at(0.5).0 - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn steps_match_css() {
+        let at = |ease: Ease| [0.0, 0.24, 0.25, 0.6, 0.99, 1.0].map(|x| ease.at(x).0);
+        assert_eq!(at(Ease::steps(4)), [0.0, 0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(at(Ease::steps_start(4)), [0.25, 0.25, 0.5, 0.75, 1.0, 1.0]);
+        assert_eq!(at(Ease::steps(0)), [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        // Every tenth exactly on time, whatever the fraction rounds to.
+        for i in 0..10_u16 {
+            let x = f32::from(i) / 10.0;
+            assert_eq!(Ease::steps(10).at(x).0, x);
+        }
     }
 
     #[test]

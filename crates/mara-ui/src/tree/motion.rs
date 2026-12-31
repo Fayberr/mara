@@ -1,6 +1,6 @@
 //! Replacing the children of fragments, exit motion, and ticking animations.
 
-use super::{NodeId, NodeKind, Slot, SlotIdentity, SlotState, Tree};
+use super::{NodeId, NodeKind, NodeUpdate, Slot, SlotIdentity, SlotState, Tree};
 use crate::anim::Motion;
 use crate::style::StateKind;
 use rustc_hash::FxHashMap;
@@ -292,6 +292,31 @@ impl Tree {
             // A glide moves the picture without changing any style.
             self.forget_reach(id);
             self.paint_dirty = true;
+        }
+    }
+
+    /// Notes which elements scripts are moving: those sent a new transform by
+    /// the updates queued after the first `from`. `None` if nothing moves.
+    pub fn drive(&mut self, from: Option<usize>) {
+        if from.is_none() && self.driven.is_empty() {
+            return;
+        }
+        let before = std::mem::take(&mut self.driven);
+        if let Some(from) = from {
+            let queue = self.queue.borrow();
+            let moved = queue.iter().skip(from).filter_map(|(id, update)| {
+                matches!(update, NodeUpdate::Setting { prop, .. } if prop.moves()).then_some(*id)
+            });
+            self.driven.extend(moved);
+        }
+        let changed: Vec<NodeId> = before.symmetric_difference(&self.driven).copied().collect();
+        for id in changed {
+            let driven = self.driven.contains(&id);
+            if let Some(node) = self.nodes.get_mut(id) {
+                node.driven = driven;
+                self.forget_reach(id);
+                self.paint_dirty = true;
+            }
         }
     }
 

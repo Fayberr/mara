@@ -8,7 +8,7 @@ use super::ClipShape;
 use super::computed::Computed;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
-use crate::anim::Transition;
+use crate::anim::{Route, Transition};
 use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
 use mara_reactive::Reactive;
@@ -18,6 +18,7 @@ use mara_text::{
     FeatureSettings, TextBaseline, TextCase, TextDecoration, TextIndent, VariationSettings,
 };
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use std::rc::Rc;
 use std::sync::Arc;
 use taffy::style as ts;
 
@@ -135,6 +136,25 @@ macro_rules! style_table {
                 self.user_select(false)
             }
 
+            /// Stand at a fraction of the way along a path, added to the
+            /// element's place like [`add_translate`](Self::add_translate).
+            fn along(self, route: &Route, fraction: f32) -> Self {
+                self.along_rx(route, move || fraction)
+            }
+
+            /// Move along a path: `fraction` goes from 0 to 1, for example with
+            /// [`Keyframes`](crate::Keyframes) or [`animated`](crate::animated).
+            /// A [`turning`](Route::turning) route turns the element as well.
+            fn along_rx(self, route: &Route, fraction: impl Reactive<f32>) -> Self {
+                let (way, fraction) = (route.clone(), Rc::new(fraction));
+                let (turns, at) = (way.clone(), fraction.clone());
+                let placed = self.add_translate_rx(move || way.at(at.get()));
+                if !turns.turns() {
+                    return placed;
+                }
+                placed.add_rotate_rx(move || turns.direction(fraction.get()))
+            }
+
             /// Width and height 100 percent.
             fn full(self) -> Self {
                 self.width(Length::Pct(100.0)).height(Length::Pct(100.0))
@@ -188,6 +208,27 @@ macro_rules! style_table {
             }
         }
     };
+}
+
+impl Setting {
+    /// Whether it moves the picture without changing its content.
+    pub(crate) fn moves(&self) -> bool {
+        matches!(
+            self,
+            Self::Translate(_)
+                | Self::Scale(_)
+                | Self::ScaleXy(_)
+                | Self::Rotate(_)
+                | Self::RotateX(_)
+                | Self::RotateY(_)
+                | Self::Perspective(_)
+                | Self::Transform(_)
+                | Self::TransformOrigin(_)
+                | Self::AddTranslate(_)
+                | Self::AddScale(_)
+                | Self::AddRotate(_)
+        )
+    }
 }
 
 /// A color set after a fill wins over it.
@@ -540,6 +581,41 @@ style_table! {
     Transform: val transform / transform_rx Transform3d => |s, v| s.paint.transform = Some(v);
     /// The fixed point of transforms, as fractions of the box. Default 0.5, 0.5.
     TransformOrigin: pair transform_origin / transform_origin_rx (f32, f32) => |s, v| s.paint.origin = v;
+
+    /// Shift by this much more, on top of `translate` and of other `add_translate`
+    /// calls.
+    ///
+    /// [`translate`](Self::translate), [`scale`](Self::scale) and
+    /// [`rotate`](Self::rotate) say where the element is, and as with every
+    /// setter the last call wins. The `add_` calls all count: shifts and turns
+    /// are added up, scales multiplied. Transitions move only the former and
+    /// leave what is added alone, so an element can glide and shake at once:
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_ui::prelude::*;
+    ///
+    /// fn alarm(cx: Scope) -> Element {
+    ///     let away = cx.signal(false);
+    ///     let shake = Keyframes::new(ms(120), [(0.0, -3.0), (1.0, 3.0)])
+    ///         .forever()
+    ///         .alternate()
+    ///         .play();
+    ///     row()
+    ///         .size(40.0)
+    ///         .translate_rx(move || (if away.get() { 200.0 } else { 0.0 }, 0.0))
+    ///         .transition(Transition::new([Prop::Transform], ms(600), Ease::OUT))
+    ///         .add_translate_rx(move || (shake.get(), 0.0))
+    /// }
+    /// # let ui = Ui::new(alarm, UiConfig::default());
+    /// ```
+    AddTranslate: pair add_translate / add_translate_rx (f32, f32) => |s, v| s.paint.add(Point::new(v.0, v.1), 1.0, 0.0);
+    /// Scale by this much more, multiplied with `scale` and other `add_scale`
+    /// calls. See [`add_translate`](Self::add_translate).
+    AddScale: val add_scale / add_scale_rx f32 => |s, v| s.paint.add(Point::ZERO, v, 0.0);
+    /// Turn by this many degrees more, on top of `rotate` and other `add_rotate`
+    /// calls. See [`add_translate`](Self::add_translate).
+    AddRotate: val add_rotate / add_rotate_rx f32 => |s, v| s.paint.add(Point::ZERO, 1.0, v);
 
     // Motion
 

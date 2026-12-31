@@ -557,39 +557,142 @@ fn hits_follow_what_is_on_screen() {
     assert_eq!(clicks.get(), 1);
 }
 
+/// Every glyph's place in the window as drawn: its own plus the run's shift.
+fn letters(ui: &Harness) -> Vec<(f32, f32)> {
+    let runs = ui.ui.scene().ops().iter().filter_map(|op| match op {
+        Op::Glyphs(run) => Some(run),
+        _ => None,
+    });
+    runs.flat_map(|run| {
+        let [.., x, y] = run.transform.0;
+        run.glyphs.iter().map(move |g| (g.x + x, g.y + y))
+    })
+    .collect()
+}
+
+/// Checks that `now` is `rest` moved as one piece, in steps a renderer can
+/// draw, and returns by how much.
+fn moved_as_one(rest: &[(f32, f32)], now: &[(f32, f32)]) -> (f32, f32) {
+    assert_eq!(rest.len(), now.len());
+    let by = (now[0].0 - rest[0].0, now[0].1 - rest[0].1);
+    assert_eq!((by.0 * 4.0).fract(), 0.0, "quarter pixels across: {by:?}");
+    assert_eq!(by.1.fract(), 0.0, "whole rows down: {by:?}");
+    for (a, b) in rest.iter().zip(now) {
+        assert_eq!((b.0 - a.0, b.1 - a.1), by, "a letter drifted");
+    }
+    by
+}
+
 #[test]
-fn text_stops_snapping_only_while_it_moves() {
-    let (mut ui, y) = with_signal(0.0_f32, |_, y| {
-        // A fractional place, where snapping shows.
+fn moving_text_keeps_its_letters_together() {
+    let place = |shift: Signal<(f32, f32)>| {
+        // A fractional place, where rounding shows, and several lines.
         column().padding(0.4).child(
-            text("moving")
-                .translate_rx(move || (0.0, y.get()))
+            text("moving text over a few lines")
+                .width(70.0)
+                .line_height(1.33)
+                .translate_rx(shift)
                 .transition(linear([Prop::Transform])),
         )
-    });
-    let baseline = |ui: &Harness| {
-        ui.ui
-            .scene()
-            .ops()
-            .iter()
-            .find_map(|op| match op {
-                Op::Glyphs(run) => Some((run.glyphs[0].y, run.transform.0[5])),
-                _ => None,
-            })
-            .expect("text")
     };
-    let at_rest = baseline(&ui).0;
-    assert_eq!(at_rest.fract(), 0.0);
-    y.set(10.5);
+    let (mut ui, shift) = with_signal((0.0_f32, 0.0_f32), move |_, s| place(s));
+    let rest = letters(&ui);
+    assert!(rest.iter().any(|g| g.1 > rest[0].1), "several lines");
+    shift.set((21.0, 10.5));
     ui.frame();
-    step(&mut ui, 33);
-    let (glyph, shift) = baseline(&ui);
-    assert_ne!(glyph.fract(), 0.0, "natural baseline while moving");
-    assert_ne!(shift.fract(), 0.0, "and subpixel travel");
-    step(&mut ui, 80);
-    let (glyph, shift) = baseline(&ui);
-    // At rest the whole translation is rounded to 11 pixels.
-    assert_eq!((glyph, shift), (at_rest, 11.0), "snapped again at rest");
+    let mut seen = Vec::new();
+    for _ in 0..9 {
+        step(&mut ui, 11);
+        seen.push(moved_as_one(&rest, &letters(&ui)));
+    }
+    assert!(seen.iter().any(|by| by.0.fract() != 0.0), "{seen:?}");
+    step(&mut ui, 20);
+    // At rest the whole shift is rounded to 11 pixels.
+    assert_eq!(moved_as_one(&rest, &letters(&ui)), (21.0, 11.0));
+}
+
+/// How far the first rectangle is from where it was laid out, in pixels.
+fn shift_of(ui: &Harness) -> (f32, f32) {
+    let op = ui.ui.scene().ops().iter().find_map(|op| match op {
+        Op::Rect(rect) => Some(rect.transform.0),
+        _ => None,
+    });
+    let [.., x, y] = op.expect("a rectangle");
+    (x, y)
+}
+
+#[test]
+fn scripts_and_followed_values_move_between_pixels_and_rest_on_them() {
+    let followed = |on: Signal<bool>| {
+        let x = animated(
+            move || if on.get() { 33.3 } else { 0.0 },
+            (ms(100), Ease::LINEAR),
+        );
+        // Through a memo, which hides the animated value from the setter.
+        let far = memo(move || (x.get(), 0.0));
+        row().size(20.0).bg(RED).translate_rx(far)
+    };
+    let (mut ui, on) = with_signal(false, |_, on| column().child(followed(on)));
+    on.set(true);
+    ui.frame();
+    step(&mut ui, 50);
+    assert!(
+        (shift_of(&ui).0 - 16.65).abs() < 0.01,
+        "{:?}",
+        shift_of(&ui)
+    );
+    step(&mut ui, 60);
+    assert_eq!(shift_of(&ui).0, 33.0, "whole pixels at rest");
+    assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
+
+    let mut ui = Harness::new(|_| {
+        let x = Keyframes::new(ms(100), [(0.0, 0.0), (1.0, 33.3)]).play();
+        column().child(
+            row()
+                .size(20.0)
+                .bg(RED)
+                .translate_rx(move || (x.get(), 0.0)),
+        )
+    });
+    step(&mut ui, 50);
+    assert!(
+        (shift_of(&ui).0 - 16.65).abs() < 0.01,
+        "{:?}",
+        shift_of(&ui)
+    );
+    step(&mut ui, 60);
+    assert_eq!(shift_of(&ui).0, 33.0);
+    assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
+}
+
+#[test]
+fn an_element_beside_a_running_script_stays_on_whole_pixels() {
+    let mut ui = Harness::new(|cx| {
+        let long = Keyframes::new(ms(1000), [(0.0, 0.0), (1.0, 100.0)]).play();
+        let short = Keyframes::new(ms(100), [(0.0, 0.0), (1.0, 10.4)]).play();
+        let still = cx.signal((5.4_f32, 0.0));
+        let block = || row().size(20.0);
+        column()
+            .child(block().bg(RED).translate_rx(move || (short.get(), 0.0)))
+            .child(block().bg(BLACK).translate_rx(still))
+            .child(block().bg(WHITE).translate_rx(move || (long.get(), 0.0)))
+    });
+    let shift = |ui: &Harness, color: Color| {
+        let mut ops = ui.ui.scene().ops().iter();
+        ops.find_map(|op| match op {
+            Op::Rect(r) if r.brush == Brush::Solid(color) => Some(r.transform.0[4]),
+            _ => None,
+        })
+        .expect("drawn")
+    };
+    step(&mut ui, 55);
+    assert!((shift(&ui, RED) - 5.72).abs() < 0.01);
+    assert_eq!(shift(&ui, BLACK), 5.0, "nothing moves it");
+    // Its own script ends while the other one goes on.
+    step(&mut ui, 50);
+    step(&mut ui, 16);
+    assert_eq!(shift(&ui, RED), 10.0);
+    assert!((shift(&ui, WHITE) - 12.1).abs() < 0.01);
 }
 
 #[test]

@@ -7,7 +7,10 @@
 mod curve;
 mod drive;
 mod fields;
+mod fit;
 mod node;
+mod playback;
+mod route;
 mod track;
 mod value;
 
@@ -15,6 +18,8 @@ pub use curve::{Ease, Spring};
 pub(crate) use drive::Hub;
 pub use drive::{Animatable, Animated, Keyframes, animated};
 pub(crate) use node::{Motion, NodeAnim, Running, Start};
+pub use playback::{Playback, PlaybackExt};
+pub use route::Route;
 
 use std::time::Duration;
 
@@ -47,7 +52,10 @@ pub enum Prop {
     Mask,
     /// Clip shape (same kind, units, and point count interpolate; otherwise switches).
     Clip,
+    /// The width, also to and from `auto`: it glides to the size layout gives.
     Width,
+    /// The height, also to and from `auto`: it glides to the size layout gives.
+    /// Cut off what sticks out meanwhile with `overflow(Overflow::Hidden)`.
     Height,
     /// Width, height, their minimums and maximums, and the flex basis.
     Size,
@@ -63,6 +71,12 @@ pub enum Prop {
     Position,
     /// Everything above.
     All,
+    /// Glide to the new size when the content makes the element larger or
+    /// smaller while its width or height is `auto`, as in a text field that
+    /// grows with its lines. Meant for elements sized by their content: one that
+    /// is stretched to its surroundings would lag behind them. Not part of
+    /// [`All`](Self::All), and a resized window does not start it.
+    Content,
 }
 
 /// How long and along which curve.
@@ -122,6 +136,13 @@ impl From<Spring> for Timing {
             delay: Duration::ZERO,
         }
     }
+}
+
+/// The timing for following the content, if a transition asks for it.
+pub(crate) fn follows(transitions: &[Transition]) -> Option<Timing> {
+    let mut last = transitions.iter().rev();
+    last.find(|t| t.mask & fields::CONTENT != 0)
+        .map(|t| t.timing)
 }
 
 /// Which properties of an element move smoothly, and how.

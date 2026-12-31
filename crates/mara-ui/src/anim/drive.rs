@@ -89,6 +89,10 @@ impl<T: Clone + 'static> std::fmt::Debug for Animated<T> {
 }
 
 impl<T: Clone + 'static> Animated<T> {
+    pub(super) fn from_signal(value: Signal<T>) -> Self {
+        Self { value }
+    }
+
     /// The value right now. Subscribes the running effect or memo.
     #[track_caller]
     pub fn get(&self) -> T {
@@ -103,10 +107,14 @@ impl<T: Clone + 'static> Reactive<T> for Animated<T> {
 }
 
 /// Something the UI advances every frame.
-trait Driver {
+pub(super) trait Driver {
     /// `false` once it has finished. With `still`, it shows a value at rest.
     fn tick(&self, now: Instant, still: bool) -> bool;
     fn motion(&self, now: Instant) -> Motion;
+    /// Whether it needs a frame even while motion is reduced.
+    fn waits_still(&self) -> bool {
+        false
+    }
     /// Whether it is in the hub's list.
     fn listed(&self) -> &Cell<bool>;
 }
@@ -140,11 +148,24 @@ impl Hub {
         self.0.frame.set(now);
     }
 
-    fn start(&self, driver: &Rc<impl Driver + 'static>) {
+    pub fn is_reduced(&self) -> bool {
+        self.0.reduced.get()
+    }
+
+    /// The time of the frame being made, if one is.
+    pub fn frame(&self) -> Option<Instant> {
+        self.0.frame.get()
+    }
+
+    pub(super) fn start(&self, driver: &Rc<impl Driver + 'static>) {
         if !driver.listed().replace(true) {
             let driver: Rc<dyn Driver> = driver.clone();
             self.0.active.borrow_mut().push(Rc::downgrade(&driver));
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.active.borrow().is_empty()
     }
 
     pub fn tick(&self, now: Instant) {
@@ -172,7 +193,12 @@ impl Hub {
     pub fn motion(&self, now: Instant) -> Motion {
         // Repeating scripts wait, without frames, for motion to be allowed.
         if self.0.reduced.get() {
-            return Motion::Still;
+            let active = self.0.active.borrow();
+            let mut running = active.iter().filter_map(Weak::upgrade);
+            return match running.any(|driver| driver.waits_still()) {
+                true => Motion::Moving,
+                false => Motion::Still,
+            };
         }
         self.0
             .active
@@ -296,10 +322,12 @@ pub fn animated<T: Animatable>(source: impl Reactive<T>, timing: impl Into<Timin
 /// ```
 #[derive(Clone, Debug)]
 pub struct Keyframes<T> {
-    stops: Vec<(f32, T)>,
+    pub(super) stops: Vec<(f32, T)>,
     duration: Duration,
-    delay: Duration,
+    pub(super) delay: Duration,
     ease: Ease,
+    /// Curves of single parts, by the index of the stop before them.
+    parts: Vec<(usize, Ease)>,
     /// `None` repeats forever.
     repeat: Option<u32>,
     alternate: bool,
@@ -314,6 +342,7 @@ impl<T: Animatable> Keyframes<T> {
             duration,
             delay: Duration::ZERO,
             ease: Ease::LINEAR,
+            parts: Vec::new(),
             repeat: Some(1),
             alternate: false,
         }
@@ -323,6 +352,31 @@ impl<T: Animatable> Keyframes<T> {
     pub fn ease(mut self, ease: Ease) -> Self {
         self.ease = ease;
         self
+    }
+
+    /// An own curve for one part: the one between the two stops around
+    /// `offset`. An offset exactly on a stop means the part after it. The other
+    /// parts keep the curve of [`ease`](Self::ease).
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// // Falls faster and faster, then springs back up and slows down.
+    /// let bounce = Keyframes::new(ms(800), [(0.0, 0.0), (0.5, 90.0), (1.0, 0.0)])
+    ///     .ease_at(0.0, Ease::IN)
+    ///     .ease_at(0.5, Ease::OUT);
+    /// ```
+    pub fn ease_at(mut self, offset: f32, ease: Ease) -> Self {
+        let last = self.stops.len().saturating_sub(2);
+        let part = self.after(offset).unwrap_or(usize::MAX);
+        let part = part.saturating_sub(1).min(last);
+        self.parts.retain(|(index, _)| *index != part);
+        self.parts.push((part, ease));
+        self
+    }
+
+    /// The first stop past `p`.
+    fn after(&self, p: f32) -> Option<usize> {
+        self.stops.iter().position(|(at, _)| *at > p)
     }
 
     /// Play this many rounds.
@@ -349,7 +403,7 @@ impl<T: Animatable> Keyframes<T> {
 
     /// The value a fraction `p` through one round.
     fn at(&self, p: f32) -> Option<T> {
-        let after = self.stops.iter().position(|(at, _)| *at > p);
+        let after = self.after(p);
         let (a, b) = match after {
             Some(0) => (self.stops.first()?, self.stops.first()?),
             Some(i) => (self.stops.get(i - 1)?, self.stops.get(i)?),
@@ -357,14 +411,47 @@ impl<T: Animatable> Keyframes<T> {
         };
         let span = b.0 - a.0;
         let local = if span > 0.0 { (p - a.0) / span } else { 0.0 };
-        let y = self.ease.at(local).0;
+        let part = after.map(|i| i.saturating_sub(1));
+        let own = self.parts.iter().find(|(index, _)| Some(*index) == part);
+        let y = own.map_or(self.ease, |(_, ease)| *ease).at(local).0;
         let (from, to) = (a.1.to_numbers(), b.1.to_numbers());
         let mixed: Vec<f32> = from.iter().zip(&to).map(|(x, z)| x + (z - x) * y).collect();
         Some(T::from_numbers(&mixed))
     }
 
+    /// The value after this many rounds, or `None` if it is over by then.
+    fn in_round(&self, rounds: f64) -> Option<T> {
+        if self.repeat.is_some_and(|n| rounds >= f64::from(n)) {
+            return None;
+        }
+        let mut p = rounds.fract() as f32;
+        if self.alternate && (rounds as u64) % 2 == 1 {
+            p = 1.0 - p;
+        }
+        self.at(p)
+    }
+
+    /// Seconds until it is over, the delay included.
+    pub(super) fn length(&self) -> f64 {
+        let round = self.duration.as_secs_f64();
+        let rounds = match self.repeat {
+            Some(n) => f64::from(n),
+            None if round > 0.0 => f64::INFINITY,
+            None => 0.0,
+        };
+        self.delay.as_secs_f64() + round * rounds
+    }
+
+    /// The value this many seconds after the start, the delay included.
+    pub(super) fn value_at(&self, time: f64) -> Option<T> {
+        let run = (time - self.delay.as_secs_f64()).max(0.0);
+        let round = self.duration.as_secs_f64();
+        let running = (round > 0.0).then(|| self.in_round(run / round));
+        running.flatten().or_else(|| self.last())
+    }
+
     /// The value where a finite script ends.
-    fn last(&self) -> Option<T> {
+    pub(super) fn last(&self) -> Option<T> {
         let backwards = self.alternate && self.repeat.is_some_and(|n| n % 2 == 0);
         let stop = if backwards {
             self.stops.first()
@@ -437,17 +524,13 @@ impl<T: Animatable> Driver for Script<T> {
             return true;
         };
         let rounds = run.as_secs_f64() / frames.duration.as_secs_f64();
-        if frames.repeat.is_some_and(|n| rounds >= f64::from(n)) {
-            if let Some(value) = frames.last() {
-                self.out.set(value);
-            }
-            return false;
+        if let Some(value) = frames.in_round(rounds) {
+            return self.out.set(value);
         }
-        let mut p = rounds.fract() as f32;
-        if frames.alternate && (rounds as u64) % 2 == 1 {
-            p = 1.0 - p;
+        if let Some(value) = frames.last() {
+            self.out.set(value);
         }
-        frames.at(p).is_some_and(|value| self.out.set(value))
+        false
     }
 
     fn motion(&self, now: Instant) -> Motion {

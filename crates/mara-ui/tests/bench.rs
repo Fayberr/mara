@@ -173,6 +173,26 @@ fn animation_frames() {
     }
 }
 
+fn scripted(_: Signal<bool>) -> Element {
+    let x = Keyframes::new(ms(1000), [(0.0, 0.0), (0.5, 40.0), (1.0, 0.0)])
+        .ease(Ease::IN_OUT)
+        .forever()
+        .play();
+    column()
+        .size(16.0)
+        .bg(Color::hex(0x6366f1))
+        .translate_rx(move || (x.get(), 0.0))
+}
+
+/// Count it with `perf stat -e instructions:u`, like the canvas ones below.
+#[test]
+#[ignore = "measurement, run by hand in release"]
+fn script_frames() {
+    for count in [1, 100] {
+        animating(count, "script", scripted);
+    }
+}
+
 /// Resident memory of this process in MiB (Linux).
 fn resident() -> f64 {
     let statm = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();

@@ -402,7 +402,7 @@ impl Ui {
             self.wake_leaves(now);
             self.tree.tick(now);
             self.tree.tick_scroll(now);
-            self.hub.tick(now);
+            self.tick_scripts(now);
             self.tooltip_tick(now);
             self.touch_tick(now);
             self.select_autoscroll(now);
@@ -425,9 +425,12 @@ impl Ui {
                 continue;
             }
             if self.tree.layout_dirty {
-                self.tree
-                    .compute_layout(&mut self.text.lock(), self.viewport, self.scale, frame);
-                self.stats.layout_passes += 1;
+                self.stats.layout_passes += self.tree.compute_layout(
+                    &mut self.text.lock(),
+                    self.viewport,
+                    self.scale,
+                    frame,
+                );
                 // Canvases learn their size here and draw in the next round.
                 if Runtime::has_pending_work() {
                     continue;
@@ -544,6 +547,21 @@ impl Ui {
         self.sync_ime_area();
         self.report_unknown_families();
         self.hub.set_frame(None);
+    }
+
+    /// Advances scripts and followed values, and finds out which elements they move.
+    fn tick_scripts(&mut self, now: Instant) {
+        if self.hub.is_empty() {
+            self.tree.drive(None);
+            return;
+        }
+        // What waited from before is not their doing.
+        Runtime::flush();
+        let queued = self.tree.queue.borrow().len();
+        self.hub.tick(now);
+        // On the last step nothing comes after it, so it is drawn at rest.
+        let moving = self.hub.motion(now) == Motion::Moving;
+        self.tree.drive(moving.then_some(queued));
     }
 
     /// Runs timeouts and intervals of this window that are due, and those of

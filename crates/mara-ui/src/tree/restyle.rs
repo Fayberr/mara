@@ -6,6 +6,7 @@ use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::paint::snap_width;
 use crate::style::{Computed, Inherited, StateKind};
+use mara_types::Size;
 use std::rc::Rc;
 use std::time::Instant;
 use taffy::style as ts;
@@ -200,6 +201,7 @@ impl Tree {
         let start = Start {
             now: None,
             fallback: None,
+            size: None,
             reduced: true,
         };
         self.restyle_node(id, parent, false, true, start, &mut 0);
@@ -216,6 +218,7 @@ impl Tree {
         let start = Start {
             now,
             fallback: None,
+            size: None,
             reduced: self.reduced_motion,
         };
         self.restyle_node(
@@ -278,10 +281,17 @@ impl Tree {
             } else {
                 target.clone()
             };
+            start.size = Some(node.layout.size)
+                .filter(|s| node.styled && (s.width > 0.0 || s.height > 0.0))
+                .map(|s| Size::new(s.width, s.height));
             node.styled = true;
             if std::mem::take(&mut node.resumed) || node.exiting {
                 start.fallback = Some(Timing::DEFAULT);
             }
+            if crate::anim::follows(&target.transitions).is_some() {
+                self.fits.following.entry(id).or_default();
+            }
+            let goal = node.anim.as_ref().map(|a| a.target.layout.clone());
             let mut computed = NodeAnim::retarget(&mut node.anim, &shown, target, parent, start);
             // A width on its way to another one steps in whole pixels too.
             if node.anim.is_some() {
@@ -299,6 +309,15 @@ impl Tree {
                 self.access_changed.set(true);
             }
             let layout_changed = computed.layout != node.computed.layout;
+            // On the way to the same goal, no size that others glide to changes.
+            let same_goal = match (&goal, &node.anim) {
+                (None, None) => !layout_changed,
+                (goal, anim) => {
+                    let new = anim.as_ref().map_or(&computed.layout, |a| &a.target.layout);
+                    goal.as_ref().unwrap_or(&node.computed.layout) == new
+                }
+            };
+            self.fits.any |= node.anim.as_ref().is_some_and(|a| !a.fits.is_empty());
             let paint_changed = computed.paint != node.computed.paint;
             let text_changed = inherited.text != node.inherited.text;
             let resized = text_changed && !inherited.text.same_measurement(&node.inherited.text);
@@ -319,8 +338,15 @@ impl Tree {
             if text_changed {
                 node.redraw_canvas_text();
             }
+            let stale = self.fits.stale;
             if layout_changed || reshaped {
                 self.mark_layout(id);
+            }
+            if !same_goal {
+                self.fits.stale = true;
+                self.layout_dirty |= self.fits.any;
+            } else if !reshaped {
+                self.fits.stale = stale;
             }
             if paint_changed || force_children || layout_changed {
                 self.mark_paint(id);

@@ -65,6 +65,23 @@ pub(crate) struct RarePaint {
     pub mask: Option<Background>,
     pub clip: Option<ClipShape>,
     pub sticky: Option<Sticky>,
+    pub added: Option<Added>,
+}
+
+/// What the `add_*` setters have put on top of the element's own transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Added {
+    pub translate: Point,
+    pub scale: f32,
+    pub rotate: f32,
+}
+
+impl Added {
+    const NONE: Added = Added {
+        translate: Point::ZERO,
+        scale: 1.0,
+        rotate: 0.0,
+    };
 }
 
 /// Everything that changes pixels but not sizes.
@@ -140,6 +157,26 @@ impl PaintStyle {
             || self.rotate_x != 0.0
             || self.rotate_y != 0.0
             || self.transform.is_some()
+            || self.rare.as_ref().is_some_and(|r| r.added.is_some())
+    }
+
+    pub fn added(&self) -> Added {
+        let added = self.rare.as_ref().and_then(|r| r.added);
+        added.unwrap_or(Added::NONE)
+    }
+
+    /// Puts more on top of what earlier calls have added.
+    pub fn add(&mut self, translate: Point, scale: f32, rotate: f32) {
+        let mut added = self.added();
+        added.translate.x += translate.x;
+        added.translate.y += translate.y;
+        added.scale *= scale;
+        added.rotate += rotate;
+        let added = (added != Added::NONE).then_some(added);
+        if added.is_some() || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).added = added;
+            self.drop_unused_rare();
+        }
     }
 
     pub fn has_backdrop(&self) -> bool {

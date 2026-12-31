@@ -64,7 +64,8 @@ mod virtual_list;
 
 pub use access::{AccessAction, AccessNode, AccessRole, AccessScroll, AccessState, AccessTree};
 pub use anim::{
-    Animatable, Animated, Ease, Keyframes, Prop, Spring, Timing, Transition, animated, ms,
+    Animatable, Animated, Ease, Keyframes, Playback, PlaybackExt, Prop, Route, Spring, Timing,
+    Transition, animated, ms,
 };
 pub use bounds::BoundsRef;
 pub use element::{Element, Interactive, IntoElement};
@@ -130,8 +131,8 @@ pub mod prelude {
         svg_path, text, text_rx, video, video_rx, weight,
     };
     pub use crate::{
-        Animated, Ease, FocusExt, FocusHandle, Keyframes, Prop, Spring, Timing, Transition,
-        animated, ms,
+        Animated, Ease, FocusExt, FocusHandle, Keyframes, Playback, PlaybackExt, Prop, Route,
+        Spring, Timing, Transition, animated, ms,
     };
     pub use crate::{
         DecorationStyle, FeatureSettings, RichText, Span, SpanStyle, TextBaseline, TextCase,

@@ -22,7 +22,9 @@ use taffy::{RequestedAxis, SizingMode};
 mod tests;
 
 mod cache;
+mod fit;
 pub(crate) use cache::uses_parent_size;
+pub(crate) use fit::Fits;
 
 pub(crate) struct LayoutTree<'a> {
     pub(crate) tree: &'a mut Tree,
@@ -595,14 +597,30 @@ impl LayoutGridContainer for LayoutTree<'_> {
 
 impl Tree {
     /// Lays out whatever is dirty for a viewport in logical pixels, then updates
-    /// scroll ranges and canvas sizes, and starts glides for what moved.
+    /// scroll ranges and canvas sizes, and starts glides for what moved. Returns
+    /// how often it went through: more than once only when something glides to a
+    /// size of the content that may have changed.
     pub fn compute_layout(
         &mut self,
         text: &mut TextSystem,
         viewport: Size,
         scale: f32,
         now: Option<Instant>,
-    ) {
+    ) -> u64 {
+        let mut passes = 1;
+        if self.aim_fits(text, viewport, scale, now) {
+            passes += 1;
+        }
+        self.layout_once(text, viewport, scale);
+        if self.follow_content(viewport, now) {
+            self.layout_once(text, viewport, scale);
+            passes += 1;
+        }
+        self.finish_layout(now);
+        passes
+    }
+
+    fn layout_once(&mut self, text: &mut TextSystem, viewport: Size, scale: f32) {
         let root = self.root.taffy();
         let available = TSize {
             width: AvailableSpace::Definite(viewport.width),
@@ -616,7 +634,6 @@ impl Tree {
         compute_root_layout(&mut layout, root, available);
         self.layout_dirty = false;
         self.layout_overlays(text, viewport, scale);
-        self.finish_layout(now);
     }
 
     /// Scroll ranges, canvas sizes and glides, after sizes are known.

@@ -1,11 +1,12 @@
 //! The running animations of one node.
 
 use super::fields::Field;
+use super::fit::Fit;
 use super::track::Track;
 use super::value::{Value, align};
 use super::{Timing, Transition};
 use crate::style::{Computed, Inherited};
-use mara_types::Point;
+use mara_types::{Point, Size};
 use std::time::{Duration, Instant};
 
 /// Whether something is moving.
@@ -85,6 +86,14 @@ impl Running {
         }
     }
 
+    pub fn target(&self) -> &[f32] {
+        self.track.target()
+    }
+
+    pub fn bend(&mut self, to: f32) {
+        self.track.bend(vec![to]);
+    }
+
     pub fn speed(&self) -> &[f32] {
         &self.speed
     }
@@ -107,8 +116,10 @@ struct FieldAnim {
 /// Exists only while a node has something running.
 pub(crate) struct NodeAnim {
     /// The style the node is heading for.
-    target: Computed,
+    pub target: Computed,
     fields: Vec<FieldAnim>,
+    /// Sides gliding to a size only layout knows.
+    pub fits: Vec<Fit>,
     /// The offset from the laid out place, on its way to zero.
     glide: Option<Running>,
 }
@@ -121,6 +132,8 @@ pub(crate) struct Start {
     /// Timing for changes no transition covers, on enter and exit.
     pub fallback: Option<Timing>,
     pub reduced: bool,
+    /// The size layout gave the node, if it has one.
+    pub size: Option<Size>,
 }
 
 /// The last transition that names the field wins.
@@ -137,6 +150,7 @@ impl NodeAnim {
         Box::new(Self {
             target,
             fields: Vec::new(),
+            fits: Vec::new(),
             glide: None,
         })
     }
@@ -167,8 +181,34 @@ impl NodeAnim {
                 if let Some(i) = running {
                     anim.fields.swap_remove(i);
                 }
+                anim.fits.retain(|f| f.field != field);
                 continue;
             };
+            // Only layout can tell how long `auto` is.
+            let fit = anim.fits.iter().position(|f| f.field == field);
+            if fit.is_some() || field.is_auto(&anim.target) || field.is_auto(&target) {
+                let from = match (fit, running.map(|i| &anim.fields[i])) {
+                    (Some(i), _) => {
+                        let fit = anim.fits.swap_remove(i);
+                        Some((fit.value(), fit.speed()))
+                    }
+                    (None, Some(f)) if field.pixels(&anim.target).is_some() => {
+                        Some((f.run.value()[0], Some(f.run.speed().to_vec())))
+                    }
+                    _ => match (start.size, field) {
+                        (Some(size), Field::Width) => Some((size.width, None)),
+                        (Some(size), _) => Some((size.height, None)),
+                        (None, _) => field.pixels(shown).map(|v| (v, None)),
+                    },
+                };
+                if let Some(i) = running {
+                    anim.fields.swap_remove(i);
+                }
+                if let Some((from, speed)) = from {
+                    anim.fits.push(Fit::new(field, from, speed, timing));
+                }
+                continue;
+            }
             let mut to = field.resolve(&target, parent);
             let (mut from, speed) = match running.map(|i| &anim.fields[i]) {
                 Some(f) => (
@@ -196,7 +236,7 @@ impl NodeAnim {
         }
         anim.target = target;
         let shown = anim.shown();
-        if anim.fields.is_empty() && anim.glide.is_none() {
+        if anim.fields.is_empty() && anim.fits.is_empty() && anim.glide.is_none() {
             *slot = None;
         }
         shown
@@ -212,7 +252,50 @@ impl NodeAnim {
             };
             f.field.set(&mut out, &value);
         }
+        for fit in &self.fits {
+            fit.hold(&mut out);
+        }
         out
+    }
+
+    /// Starts a glide on each `auto` side that layout has given another size than
+    /// `before`, and holds `computed` there. Returns the size the node is heading
+    /// for, and whether anything started.
+    pub fn follow(
+        slot: &mut Option<Box<NodeAnim>>,
+        computed: &mut Computed,
+        before: Option<Size>,
+        size: Size,
+        timing: Timing,
+        now: Option<Instant>,
+    ) -> (Size, bool) {
+        let mut goal = size;
+        let mut started = false;
+        for (field, was, goal) in [
+            (Field::Width, before.map(|b| b.width), &mut goal.width),
+            (Field::Height, before.map(|b| b.height), &mut goal.height),
+        ] {
+            if let Some(anim) = slot {
+                if let Some(fit) = anim.fits.iter().find(|f| f.field == field) {
+                    *goal = fit.goal().unwrap_or(*goal);
+                    continue;
+                }
+                if anim.fields.iter().any(|f| f.field == field) {
+                    continue;
+                }
+            }
+            let Some(was) = was.filter(|_| field.is_auto(computed)) else {
+                continue;
+            };
+            let mut fit = Fit::new(field, was, None, timing);
+            if fit.aim((size.width, size.height), now) {
+                let anim = slot.get_or_insert_with(|| NodeAnim::new(computed.clone()));
+                fit.hold(computed);
+                anim.fits.push(fit);
+                started = true;
+            }
+        }
+        (goal, started)
     }
 
     /// Starts or redirects the move from an old place: `delta` is old minus new.
@@ -243,6 +326,7 @@ impl NodeAnim {
     /// Advances everything. The node needs a restyle afterwards.
     pub fn tick(&mut self, now: Instant) {
         self.fields.retain_mut(|f| f.run.tick(now, f.field.rest()));
+        self.fits.retain_mut(|f| f.tick(now));
         if let Some(glide) = &mut self.glide
             && !glide.tick(now, 0.05)
         {
@@ -255,7 +339,9 @@ impl NodeAnim {
             .iter()
             .map(|f| &f.run)
             .chain(&self.glide)
-            .fold(Motion::Still, |m, run| m.and(run.motion(now)))
+            .map(|run| run.motion(now))
+            .chain(self.fits.iter().map(|fit| fit.motion(now)))
+            .fold(Motion::Still, Motion::and)
     }
 
     pub fn offset(&self) -> Point {

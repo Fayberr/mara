@@ -126,7 +126,7 @@ pub(crate) fn transform(op: &mut Op, outer: Affine) {
     *own = outer * *own;
 }
 
-fn is_translation(transform: Affine) -> bool {
+pub(crate) fn is_translation(transform: Affine) -> bool {
     transform.0[..4] == Affine::IDENTITY.0[..4]
 }
 
