@@ -14,6 +14,16 @@ pub const CASES: &[Case] = &[
 "#)
     .size(280, 180)
     .scale(1.25),
+    case("media-video-placeholder-corners", placeholder_corners, r#"
+    <div style="padding: 16px; display: flex; gap: 16px">
+      <div style="width: 120px; height: 72px; border-radius: 24px; background: #334155"></div>
+      <div style="width: 120px; height: 72px; border-radius: 24px; border: 4px solid #e11d48; overflow: hidden">
+        <div style="height: 100%; background: #334155"></div>
+      </div>
+    </div>
+"#)
+    .size(288, 104)
+    .scale(1.25),
     case("media-camera", camera, r#"
     <div style="position: relative; width: 280px; height: 160px">
       <img src="assets/media-frame.png" style="position: absolute; left: 12px; top: 12px; width: 128px; height: 72px; transform: scaleX(-1)">
@@ -69,28 +79,20 @@ pub const CASES: &[Case] = &[
     .text(),
 ];
 
-/// Real differences, kept out of the green run.
-#[allow(
-    dead_code,
-    reason = "listed by the sheet command once it can show flaws"
-)]
-pub const FLAWS: &[Case] = &[case(
-    "media-video-placeholder-corners",
-    placeholder_corners,
-    r#"<div style="margin: 16px; width: 120px; height: 72px; border-radius: 24px; background: #334155"></div>"#,
-)
-.size(152, 104)
-.scale(1.25)];
-
 /// A rounded video that has no picture yet.
 fn placeholder_corners(_: Scope) -> Element {
-    column().padding(16.0).align(Align::Start).child(
+    let placeholder = || {
         video(&VideoSource::new())
             .width(120.0)
             .height(72.0)
             .radius(24.0)
-            .placeholder(column().grow(1.0).bg(Color::hex(0x334155))),
-    )
+            .placeholder(column().grow(1.0).bg(Color::hex(0x334155)))
+    };
+    row()
+        .padding(16.0)
+        .gap(16.0)
+        .child(placeholder())
+        .child(placeholder().border(4.0, Color::hex(0xe11d48)))
 }
 
 fn settle(app: &mut TestApp) {

@@ -244,7 +244,8 @@ impl Element {
     }
 
     /// What a video shows while its source has no picture, such as an avatar
-    /// while the camera is off. It fills the video's box. Only videos use it.
+    /// while the camera is off. It fills the video's box inside the border
+    /// and follows its rounded corners. Only videos use it.
     ///
     /// ```
     /// use mara_scene::VideoSource;

@@ -597,6 +597,9 @@ impl Walker<'_> {
         let style = &node.computed.paint;
         let overflow = node.computed.layout.overflow;
         let clipping = overflow.x != Overflow::Visible || overflow.y != Overflow::Visible;
+        let clip_children = clipping
+            || (!node.layout_children.is_empty()
+                && video::clips_placeholder(&node.kind, style.radius));
         let opacity = style.opacity;
         let z_index = style.z_index;
         // A stacking context of its own, as in CSS.
@@ -695,7 +698,7 @@ impl Walker<'_> {
             area.translate(shift)
         };
         // Nothing inside a clipping box can show outside it.
-        if !on_screen && (clipping || has_own_clip) && !has_backdrop {
+        if !on_screen && (clip_children || has_own_clip) && !has_backdrop {
             let reach = moved(own_clip_logical.unwrap_or_else(|| bounds.outset(reach)));
             node.reach = Some(reach.translate(Point::new(-rect.x, -rect.y)));
             self.forget_subtree_leaves(id);
@@ -732,7 +735,7 @@ impl Walker<'_> {
             layout.border.left,
         );
         let clip_shape =
-            clipping.then(|| PaddingClip::padding_box(rect, border, &node.computed.paint));
+            clip_children.then(|| PaddingClip::padding_box(rect, border, &node.computed.paint));
         let layer_start = layer.map(|layer| self.open(layer));
         let videos_start = self.videos.len();
         let saved_clip = place.clip;
@@ -1038,7 +1041,7 @@ impl Walker<'_> {
                 self.paint_held(held);
             }
             self.view = above;
-            if !clipping && !has_own_clip {
+            if !clip_children && !has_own_clip {
                 covered = covered.zip(below).map(|(a, b)| a.union(b));
             }
             if let Some((at, area)) = clip_start {

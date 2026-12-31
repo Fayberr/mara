@@ -109,7 +109,7 @@ media-code-colors 33d38d1f6f97d611
 media-map 63a8d5459e8cdad9
 media-page ee9f6008ea3babdb
 media-video-frames b7fe819c1a989dca
-media-video-placeholder-corners aefedc3b58840183
+media-video-placeholder-corners 81881cedcf25f9e3
 pointer-hover 46ed2d10073da878
 pointer-pressed 08bb1a42ffea1b01
 pointer-states f85b9750fa9f4e4c

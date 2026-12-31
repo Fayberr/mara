@@ -9,6 +9,11 @@ use mara_scene::{Clip, Layer, Op, Shape, VideoOp};
 use mara_types::{Corners, Insets, Rect, Size};
 use std::sync::Arc;
 
+/// A placeholder is painted as children and needs their own corner clip.
+pub(super) fn clips_placeholder(kind: &NodeKind, radii: Corners) -> bool {
+    matches!(kind, NodeKind::Video(_)) && radii != Corners::ZERO
+}
+
 /// Marks a video as watched, so that a picture pushed from now on wakes, and
 /// says whether its source has moved on from what was painted.
 pub(super) fn watch(kind: &NodeKind, occluded: bool) -> bool {

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 209, missing 82, not tested 8, together 299.**
+**Works 210, missing 81, not tested 8, together 299.**
 
 ## Text
 
@@ -410,7 +410,7 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
-| Video frames, cut and round | missing | flawed: frames are right (`media-video-frames`), but a round video without a picture yet shows a square placeholder (`media-video-placeholder-corners`) |
+| Video frames, cut and round | works | `media-video-frames`, `media-video-placeholder-corners` |
 | Playing video files, sound | missing | the app brings the decoder |
 | Camera and screen capture picture | works | `media-camera`; as video frames; no real camera or screen used |
 | Own effects on the graphics card (WebGL, WebGPU) | missing | step 3 |
