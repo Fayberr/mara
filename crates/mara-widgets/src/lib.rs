@@ -70,7 +70,7 @@ pub use table::{
     Column, ColumnWidth, SelectMode, SortDirection, Table, TableGrip, TableHeader, TableRow, table,
     table_column,
 };
-pub use tabs::{Segmented, Tabs, segmented, tabs};
+pub use tabs::{IndicatorState, PanelState, Segmented, TabState, Tabs, segmented, tabs};
 pub use theme::{
     ControlHeights, Motion, Palette, Radii, Spacing, Theme, TypeScale, provide_theme, themed,
     use_theme,
