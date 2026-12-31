@@ -227,6 +227,7 @@ impl Setting {
         matches!(
             self,
             Self::Translate(_)
+                | Self::TranslateInline(_)
                 | Self::Scale(_)
                 | Self::ScaleXy(_)
                 | Self::Rotate(_)
@@ -855,6 +856,8 @@ style_table! {
 
     /// Shift by logical pixels.
     Translate: pair translate / translate_rx (f32, f32) => |s, v| s.paint.translate = Point::new(v.0, v.1);
+    /// Shift towards the reading end by logical pixels, leaving the vertical shift as it is.
+    TranslateInline: val translate_inline / translate_inline_rx f32 => |s, v| s.paint.translate.x = if s.rtl { -v } else { v };
     /// Scale around the transform origin.
     Scale: val scale / scale_rx f32 => |s, v| s.paint.scale = (v, v);
     /// Separate horizontal and vertical scale.

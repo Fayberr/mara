@@ -328,3 +328,34 @@ fn a_point_overlay_can_read_like_its_opener_in_a_mixed_window() {
     assert_eq!(first.right(), 140.0);
     assert_eq!(first.x, last.right());
 }
+
+#[test]
+fn inline_translation_moves_towards_the_reading_end() {
+    let mut app = build(1.0, |_| {
+        stack()
+            .bg(Color::WHITE)
+            .child(
+                row()
+                    .absolute()
+                    .left(80.0)
+                    .top(20.0)
+                    .size(20.0)
+                    .bg(Color::BLACK)
+                    .translate_inline(30.0),
+            )
+            .child(
+                row()
+                    .direction(RTL)
+                    .absolute()
+                    .left(80.0)
+                    .top(80.0)
+                    .size(20.0)
+                    .bg(Color::BLACK)
+                    .translate_inline(30.0),
+            )
+    });
+    let pixels = app.render();
+    assert_eq!(pixels.rgb_at(120, 30), [0, 0, 0]);
+    assert_eq!(pixels.rgb_at(60, 90), [0, 0, 0]);
+    assert_eq!(pixels.rgb_at(90, 90), [255, 255, 255]);
+}
