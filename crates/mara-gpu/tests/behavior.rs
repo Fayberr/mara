@@ -466,7 +466,7 @@ fn damage_redraws_equal_full_redraws() -> Outcome {
         let mut kept = Canvas::default();
         let first = build(&items, &image);
         tracker.update(&first);
-        gpu.render(&mut kept, &first, &Damage::Full, &mut DemoFont)?;
+        gpu.render(&mut kept, &first, Damage::Full, &mut DemoFont)?;
         for step in 0..6 {
             match rng.range(4) {
                 0 => {
@@ -489,7 +489,7 @@ fn damage_redraws_equal_full_redraws() -> Outcome {
             let scene = build(&items, &image);
             let damage = tracker.update(&scene);
             partial_steps += usize::from(matches!(damage, Damage::Rects(_)));
-            gpu.render(&mut kept, &scene, &damage, &mut DemoFont)?;
+            gpu.render(&mut kept, &scene, damage, &mut DemoFont)?;
             let partial = gpu.read(&kept)?;
             let full = gpu_pixels(&mut gpu, &scene)?;
             let wrong = partial.iter().zip(&full).position(|(a, b)| a != b);
@@ -525,7 +525,7 @@ fn any_rects_of_an_unchanged_scene_leave_it_unchanged() -> Outcome {
     let items: Vec<Item> = (0..30).map(|_| item(&mut rng)).collect();
     let scene = build(&items, &image);
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, &scene, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &scene, Damage::Full, &mut DemoFont)?;
     let full = gpu.read(&canvas)?;
     for _ in 0..24 {
         let rects: Vec<IntRect> = (0..=rng.range(7))
@@ -539,7 +539,7 @@ fn any_rects_of_an_unchanged_scene_leave_it_unchanged() -> Outcome {
             })
             .collect();
         let damage = Damage::from_rects(rects.iter().copied());
-        gpu.render(&mut canvas, &scene, &damage, &mut DemoFont)?;
+        gpu.render(&mut canvas, &scene, damage, &mut DemoFont)?;
         assert!(gpu.read(&canvas)? == full, "changed by {rects:?}");
     }
     Ok(())
@@ -553,7 +553,7 @@ fn trim_and_resize_rebuild_everything() -> Outcome {
     let items: Vec<Item> = (0..25).map(|_| item(&mut rng)).collect();
     let scene = build(&items, &image);
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, &scene, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &scene, Damage::Full, &mut DemoFont)?;
     let before = gpu.read(&canvas)?;
     let warm = gpu.memory();
     gpu.trim();
@@ -568,16 +568,16 @@ fn trim_and_resize_rebuild_everything() -> Outcome {
         (0, 0, 0)
     );
     // Nothing is damaged, but the canvas must still hold the picture.
-    gpu.render(&mut canvas, &scene, &Damage::None, &mut DemoFont)?;
+    gpu.render(&mut canvas, &scene, Damage::None, &mut DemoFont)?;
     assert!(gpu.read(&canvas)? == before);
-    gpu.render(&mut canvas, &scene, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &scene, Damage::Full, &mut DemoFont)?;
     assert!(gpu.read(&canvas)? == before);
     // A new size is drawn completely even when the damage says nothing.
     let mut larger = Scene::new((420, 260), Color::hex(0x20242c));
     for op in scene.ops() {
         larger.push(op.clone());
     }
-    gpu.render(&mut canvas, &larger, &Damage::None, &mut DemoFont)?;
+    gpu.render(&mut canvas, &larger, Damage::None, &mut DemoFont)?;
     assert_eq!(canvas.size(), Some((420, 260)));
     assert!(gpu.read(&canvas)? == gpu_pixels(&mut gpu, &larger)?);
     Ok(())
@@ -593,7 +593,7 @@ fn memory_returns_after_a_large_frame() -> Outcome {
         s
     };
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, &small, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &small, Damage::Full, &mut DemoFont)?;
     gpu.trim();
     let idle = gpu.memory();
     let frame = Rect::new(0.0, 0.0, 1200.0, 800.0);
@@ -604,8 +604,8 @@ fn memory_returns_after_a_large_frame() -> Outcome {
     big.push_layer(layer);
     big.push(rect(Rect::new(100.0, 100.0, 900.0, 500.0), Color::WHITE));
     big.pop_layer().pop_layer();
-    gpu.render(&mut canvas, &big, &Damage::Full, &mut DemoFont)?;
-    gpu.render(&mut canvas, &small, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &big, Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, &small, Damage::Full, &mut DemoFont)?;
     gpu.trim();
     let after = gpu.memory();
     assert_eq!(after.pooled_bytes, 0);

@@ -195,7 +195,7 @@ fn a_new_picture_and_a_new_size_replace_the_old() -> Result<(), Box<dyn Error>> 
         let mut video = op(1, frame, dest);
         video.revision = revision as u64;
         scene.push(Op::Video(video));
-        gpu.render(&mut canvas, &scene, &Damage::Full, &mut DemoFont)?;
+        gpu.render(&mut canvas, &scene, Damage::Full, &mut DemoFont)?;
         let d = compare(&cpu_pixels(&scene), &gpu.read(&canvas)?);
         assert!(d.max <= 1, "frame {revision}: {d:?}");
     }

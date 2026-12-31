@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut gpu = Gpu::headless(Adapter::Software)?;
     let mut canvas = Canvas::default();
     for _ in 0..frames.parse()? {
-        gpu.render(&mut canvas, &scene, &Damage::Full, &mut NoGlyphs)?;
+        gpu.render(&mut canvas, &scene, Damage::Full, &mut NoGlyphs)?;
     }
     gpu.finish()?;
     Ok(())

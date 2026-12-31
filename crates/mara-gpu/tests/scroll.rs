@@ -18,7 +18,7 @@ type Outcome = Result<(), Box<dyn Error>>;
 
 fn full(gpu: &mut Gpu, scene: &Scene) -> Result<Vec<u32>, Box<dyn Error>> {
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, scene, &Damage::Full, &mut Font)?;
+    gpu.render(&mut canvas, scene, Damage::Full, &mut Font)?;
     let pixels = gpu.read(&canvas)?;
     gpu.release(canvas);
     Ok(pixels)
@@ -45,7 +45,7 @@ fn sequence(gpu: &mut Gpu, seed: u64, frames: u32, tally: &mut Tally) -> Outcome
         let scene = build(&look, &state);
         let (w, h) = scene.size;
         let update = tracker.update_scrolling(&scene);
-        gpu.render(&mut canvas, &scene, &update, &mut Font)?;
+        gpu.render(&mut canvas, &scene, update, &mut Font)?;
         let stats = gpu.stats();
         tally.frames += 1;
         tally.moved += u32::from(stats.moved_pixels > 0);
@@ -144,7 +144,7 @@ fn a_tall_area_moves_in_bands_through_a_small_scratch_texture() -> Outcome {
         let scene = rows((300, 900), scroll);
         let update = tracker.update_scrolling(&scene);
         assert_eq!(update.moved.is_some(), step != 0, "{step}");
-        gpu.render(&mut canvas, &scene, &update, &mut Font)?;
+        gpu.render(&mut canvas, &scene, update, &mut Font)?;
         assert!(gpu.read(&canvas)? == full(&mut gpu, &scene)?, "step {step}");
     }
     // 260 pixels wide in steps of 64, and never more than 256 rows.
@@ -208,7 +208,7 @@ fn scaled_pictures_and_shadows_move_exactly() -> Outcome {
         let scene = scene(scroll);
         let update = tracker.update_scrolling(&scene);
         moved += u32::from(update.moved.is_some());
-        gpu.render(&mut canvas, &scene, &update, &mut Font)?;
+        gpu.render(&mut canvas, &scene, update, &mut Font)?;
         let (kept, expected) = (gpu.read(&canvas)?, full(&mut gpu, &scene)?);
         let wrong = kept.iter().zip(&expected).filter(|(a, b)| a != b).count();
         assert_eq!(wrong, 0, "step {step}: {update:?}");
@@ -238,11 +238,11 @@ fn a_move_that_the_canvas_cannot_do_draws_everything() -> Outcome {
     let fits = moved(IntRect::new(0, 0, 300, 170));
     gpu.render(&mut canvas, &after, fits, &mut Font)?;
     assert!(gpu.read(&canvas)? == expected);
-    gpu.render(&mut canvas, &rows((280, 200), 0), &Damage::Full, &mut Font)?;
+    gpu.render(&mut canvas, &rows((280, 200), 0), Damage::Full, &mut Font)?;
     gpu.render(&mut canvas, &after, fits, &mut Font)?;
     assert!(gpu.read(&canvas)? == expected);
     // Pixels from outside the canvas.
-    gpu.render(&mut canvas, &before, &Damage::Full, &mut Font)?;
+    gpu.render(&mut canvas, &before, Damage::Full, &mut Font)?;
     gpu.render(&mut canvas, &after, moved(whole), &mut Font)?;
     assert!(gpu.read(&canvas)? == expected);
     Ok(())

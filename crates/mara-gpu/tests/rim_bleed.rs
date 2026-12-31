@@ -119,7 +119,7 @@ fn covering_child_has_no_parent_bleed_on_gpu_rim() -> Result<(), Box<dyn std::er
     for scale in [1.0, 1.25] {
         for kind in ["circle", "rounded", "pentagon", "hole"] {
             let (scene, bg, child) = scene_for(kind, scale);
-            gpu.render(&mut canvas, &scene, &Damage::Full, &mut NoGlyphs)?;
+            gpu.render(&mut canvas, &scene, Damage::Full, &mut NoGlyphs)?;
             let px = gpu.read(&canvas)?;
             let worst = px
                 .iter()
@@ -304,7 +304,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     let mut canvas = Canvas::default();
 
     let plain = clip_bench_scene("unclipped");
-    gpu.render(&mut canvas, &plain, &Damage::Full, &mut NoGlyphs)?;
+    gpu.render(&mut canvas, &plain, Damage::Full, &mut NoGlyphs)?;
     assert_eq!(
         gpu.memory().pooled_bytes,
         0,
@@ -313,7 +313,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     println!("unclipped: stats={:?} mem={:?}", gpu.stats(), gpu.memory());
 
     let single = single_draw_clipped();
-    gpu.render(&mut canvas, &single, &Damage::Full, &mut NoGlyphs)?;
+    gpu.render(&mut canvas, &single, Damage::Full, &mut NoGlyphs)?;
     assert_eq!(
         gpu.memory().pooled_bytes,
         0,
@@ -329,7 +329,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
         let mut isolated = Gpu::headless(Adapter::Software)?;
         let mut iso_canvas = Canvas::default();
         let sc = clip_bench_scene(kind);
-        isolated.render(&mut iso_canvas, &sc, &Damage::Full, &mut NoGlyphs)?;
+        isolated.render(&mut iso_canvas, &sc, Damage::Full, &mut NoGlyphs)?;
         let stats = isolated.stats();
         let mem = isolated.memory();
         println!(
@@ -345,7 +345,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     }
 
     let win = large_window_rrect();
-    gpu.render(&mut canvas, &win, &Damage::Full, &mut NoGlyphs)?;
+    gpu.render(&mut canvas, &win, Damage::Full, &mut NoGlyphs)?;
     let stats = gpu.stats();
     let mem = gpu.memory();
     println!(
@@ -360,7 +360,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
     );
 
     let cards = cards50();
-    gpu.render(&mut canvas, &cards, &Damage::Full, &mut BoxGlyphs)?;
+    gpu.render(&mut canvas, &cards, Damage::Full, &mut BoxGlyphs)?;
     let stats = gpu.stats();
     let mem = gpu.memory();
     println!("cards50: stats={stats:?} pooled={}", mem.pooled_bytes);
@@ -377,7 +377,7 @@ fn gpu_rim_pool_is_lazy_bounded_and_released() -> Result<(), Box<dyn std::error:
 
     // Idle frames release the pooled rim texture back to 0.
     for _ in 0..32 {
-        gpu.render(&mut canvas, &plain, &Damage::Full, &mut NoGlyphs)?;
+        gpu.render(&mut canvas, &plain, Damage::Full, &mut NoGlyphs)?;
     }
     assert_eq!(
         gpu.memory().pooled_bytes,

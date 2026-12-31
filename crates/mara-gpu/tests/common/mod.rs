@@ -119,7 +119,7 @@ pub fn adapter() -> Adapter {
 
 pub fn gpu_pixels(gpu: &mut Gpu, scene: &Scene) -> Result<Vec<u32>, Box<dyn Error>> {
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, scene, &Damage::Full, &mut DemoFont)?;
+    gpu.render(&mut canvas, scene, Damage::Full, &mut DemoFont)?;
     let pixels = gpu.read(&canvas)?;
     gpu.release(canvas);
     Ok(pixels)

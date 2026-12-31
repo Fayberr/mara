@@ -146,7 +146,7 @@ fn large_and_fractional_clips_take_one_pass_more() -> TestResult {
 
         let mut gpu = Gpu::headless(Adapter::Software)?;
         let mut canvas = Canvas::default();
-        gpu.render(&mut canvas, &scene, &Damage::Full, &mut Subpixels)?;
+        gpu.render(&mut canvas, &scene, Damage::Full, &mut Subpixels)?;
         let (stats, memory) = (gpu.stats(), gpu.memory());
         assert_eq!(stats.passes, 2, "{name}");
         assert!(
@@ -184,7 +184,7 @@ fn a_nested_clip_adds_one_pass_per_level() -> TestResult {
 
     let mut gpu = Gpu::headless(Adapter::Software)?;
     let mut canvas = Canvas::default();
-    gpu.render(&mut canvas, &scene, &Damage::Full, &mut Subpixels)?;
+    gpu.render(&mut canvas, &scene, Damage::Full, &mut Subpixels)?;
     // The card's tiles, then the window's that hold them, then the frame.
     assert_eq!(gpu.stats().passes, 3);
     let off = worst(&gpu.read(&canvas)?, &cpu(&scene));
@@ -198,7 +198,7 @@ fn subpixel_text_and_partial_redraws_keep_the_picture() -> TestResult {
     for scale in [1.0, 1.25] {
         let scene = cards(scale);
         let mut canvas = Canvas::default();
-        gpu.render(&mut canvas, &scene, &Damage::Full, &mut Subpixels)?;
+        gpu.render(&mut canvas, &scene, Damage::Full, &mut Subpixels)?;
         let full = gpu.read(&canvas)?;
         let off = worst(&full, &cpu(&scene));
         assert!(off <= 3, "scale {scale}: {off} levels from mara-cpu");
@@ -215,7 +215,7 @@ fn subpixel_text_and_partial_redraws_keep_the_picture() -> TestResult {
         gpu.render(
             &mut canvas,
             &scene,
-            &Damage::from_rects(parts),
+            Damage::from_rects(parts),
             &mut Subpixels,
         )?;
         let again = gpu.read(&canvas)?;

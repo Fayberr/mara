@@ -154,7 +154,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let scene = scene(frame);
             let damage = tracker.update(&scene);
             let begun = Instant::now();
-            gpu.render(&mut canvas, &scene, &damage, &mut DemoFont)?;
+            gpu.render(&mut canvas, &scene, damage, &mut DemoFont)?;
             let recorded = milliseconds(begun);
             let submitted = Instant::now();
             gpu.finish()?;
