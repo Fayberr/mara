@@ -19,6 +19,7 @@ const RESTORE: u32 = 3;
 const COLOR: u32 = 4;
 const ALPHA: u32 = 5;
 const DROP_SHADOW: u32 = 6;
+const MATRIX: u32 = 7;
 
 /// Color matrices one pass can apply.
 const MATRICES: usize = 10;
@@ -207,10 +208,23 @@ impl<D: Device> Renderer<D> {
                     blur,
                     color,
                 } => surface = self.drop_shadow(surface, rect, offset, blur, color)?,
+                Filter::Matrix(matrix) => {
+                    let output = self.offscreen(rect)?;
+                    let mut pass = Effect::new(MATRIX, rect, (surface.texture, rect));
+                    let rows = matrix.rows();
+                    pass.matrices = rows.map(|[r, g, b, a, _]| [r, g, b, a]).to_vec();
+                    pass.color = rows.map(|row| row[4]);
+                    self.effect(output, pass);
+                    self.pool.give(surface.texture);
+                    surface = output;
+                }
                 _ => {
                     let mut rows = Vec::new();
                     while let Some(&filter) = chain.get(i)
-                        && !matches!(filter, Filter::Blur(_) | Filter::DropShadow { .. })
+                        && !matches!(
+                            filter,
+                            Filter::Blur(_) | Filter::DropShadow { .. } | Filter::Matrix(_)
+                        )
                         && rows.len() < MATRICES * 3
                     {
                         rows.extend_from_slice(&filter.rgb_rows());

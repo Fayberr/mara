@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 252, missing 45, not tested 8, together 305.**
+**Works 253, missing 44, not tested 8, together 305.**
 
 ## Text
 
@@ -223,7 +223,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | Brightness, contrast, saturation | works | `compositing-adjust` |
 | Gray, inverted, turned hue | works | `compositing-recolor` |
 | Sepia | works | `compositing-sepia`, `compositing-sepia-125`; on content and backdrop |
-| Own RGBA color matrix | missing | the GPU color pass needs four rows plus independent biases and straight-alpha conversion followed by premultiplication; the current pass filters premultiplied RGB and preserves alpha |
+| Own RGBA color matrix | works | `compositing-matrix`, `compositing-matrix-125`, `crates/mara-visuals/tests/compositing.rs::a_matrix_moves_from_nothing_on_content_and_on_what_is_behind`; on content and backdrop, `Filter::Matrix` |
 | Several filters in a row | works | `compositing-filter-chain` |
 | Blur what is behind (frosted glass) | works | `compositing-backdrop-blur`; a few levels off |
 | Color filters on what is behind | works | `compositing-backdrop-colors` |

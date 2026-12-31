@@ -62,6 +62,19 @@ pub(crate) fn filters(
                 }
                 pool.give(alpha);
             }
+            Filter::Matrix(matrix) => {
+                // Neighbors are often equal, and dividing by alpha is slow.
+                let (mut last, mut result) = (0, None);
+                for dst in pixels.iter_mut() {
+                    if *dst != last || result.is_none() {
+                        last = *dst;
+                        let [b, g, r, a] = last.to_le_bytes();
+                        let [r, g, b, a] = matrix.apply([r, g, b, a]);
+                        result = Some(u32::from_le_bytes([b, g, r, a]));
+                    }
+                    *dst = result.unwrap_or(*dst);
+                }
+            }
             filter => {
                 let matrix = filter.rgb_rows();
                 for dst in pixels.iter_mut() {

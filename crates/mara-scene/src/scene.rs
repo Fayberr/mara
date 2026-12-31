@@ -337,6 +337,21 @@ mod tests {
         );
     }
 
+    /// Every operation of a scene takes the room of the largest one.
+    #[test]
+    fn effects_do_not_make_every_operation_larger() {
+        eprintln!(
+            "sizes: Op={} Layer={} Mask={} Brush={} Filter={}",
+            size_of::<Op>(),
+            size_of::<Layer>(),
+            size_of::<crate::Mask>(),
+            size_of::<crate::Brush>(),
+            size_of::<crate::Filter>(),
+        );
+        assert!(size_of::<Op>() <= 176);
+        assert!(size_of::<Layer>() <= 160);
+    }
+
     #[test]
     fn clip_only_layers_can_use_the_current_target() {
         let bounds = Rect::new(0.0, 0.0, 100.0, 80.0);

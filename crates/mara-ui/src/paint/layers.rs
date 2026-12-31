@@ -47,6 +47,11 @@ pub(crate) fn filters_reach(filters: &[Filter]) -> f32 {
     })
 }
 
+/// Whether the filters color what is transparent, and so all of the box.
+pub(crate) fn filters_fill(style: &PaintStyle) -> bool {
+    !style.filters.0.iter().all(Filter::keeps_transparent)
+}
+
 /// A hidden element has no backdrop effect, but still groups its children.
 pub(crate) fn needs_layer(style: &PaintStyle, backdrop: bool) -> bool {
     style.opacity < 1.0

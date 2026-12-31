@@ -75,6 +75,7 @@ static const uint RESTORE = 3u;
 static const uint COLOR = 4u;
 static const uint ALPHA = 5u;
 static const uint DROP_SHADOW = 6u;
+static const uint MATRIX = 7u;
 
 cbuffer globals : register(b0) { Globals globals; }
 Texture2D<float4> data_tex : register(t1);
@@ -130,14 +131,14 @@ uint byte(float v_2)
 
 uint mul255_(uint a, uint b)
 {
-    uint v_9 = ((a * b) + 128u);
-    return ((v_9 + (v_9 >> 8u)) >> 8u);
+    uint v_10 = ((a * b) + 128u);
+    return ((v_10 + (v_10 >> 8u)) >> 8u);
 }
 
 uint4 scale_px(uint4 p, uint a_1)
 {
-    uint4 v_10 = ((p * a_1) + (128u).xxxx);
-    return ((v_10 + (v_10 >> (8u).xxxx)) >> (8u).xxxx);
+    uint4 v_11 = ((p * a_1) + (128u).xxxx);
+    return ((v_11 + (v_11 >> (8u).xxxx)) >> (8u).xxxx);
 }
 
 float4 to_unorm(uint4 p_1)
@@ -287,9 +288,9 @@ float edge_area(float2 a_4, float2 b_3)
     }
     float slope = ((b_3.x - a_4.x) / (b_3.y - a_4.y));
     float u_1 = (a_4.x + ((from_y - a_4.y) * slope));
-    float v_11 = (a_4.x + ((to_y - a_4.y) * slope));
-    float lo_3 = min(u_1, v_11);
-    float hi_5 = max(u_1, v_11);
+    float v_12 = (a_4.x + ((to_y - a_4.y) * slope));
+    float lo_3 = min(u_1, v_12);
+    float hi_5 = max(u_1, v_12);
     width = (clamp(lo_3, -0.5, 0.5) + 0.5);
     if (((hi_5 - lo_3) > 0.0001)) {
         float c_lo = clamp(lo_3, -0.5, 0.5);
@@ -714,9 +715,9 @@ Edge corner_edge(Shape s_3, Corner c)
         return edge_2;
     }
     float u_2 = (x_8 / rx_1);
-    float v_12 = (y_9 / ry_1);
+    float v_13 = (y_9 / ry_1);
     const float _e38 = corner_control(s_3.smoothness);
-    t_3 = (v_12 / (u_2 + v_12));
+    t_3 = (v_13 / (u_2 + v_13));
     bool loop_init_3 = true;
     [loop] while(true) {
         if (!loop_init_3) {
@@ -734,12 +735,12 @@ Edge corner_edge(Shape s_3, Corner c)
             const float _e50 = cubic_axis((1.0 - _e47), _e38);
             float _e52 = t_3;
             const float _e53 = cubic_axis(_e52, _e38);
-            float f = ((_e50 * u_2) - (_e53 * v_12));
+            float f = ((_e50 * u_2) - (_e53 * v_13));
             float _e56 = t_3;
             const float _e59 = cubic_tangent((1.0 - _e56), _e38);
             float _e62 = t_3;
             const float _e63 = cubic_tangent(_e62, _e38);
-            float derivative = ((-(_e59) * u_2) - (_e63 * v_12));
+            float derivative = ((-(_e59) * u_2) - (_e63 * v_13));
             float _e66 = t_3;
             t_3 = clamp((_e66 - (f / derivative)), 0.0, 1.0);
         }
@@ -1418,8 +1419,8 @@ uint4 quantize_dithered(float4 v_5, int x_3, int y_4)
 {
     const float _e3 = bayer(x_3, y_4);
     const uint _e5 = byte(v_5.w);
-    uint3 c_7 = naga_f2u32(((clamp(v_5.xyz, (0.0).xxx, (1.0).xxx) * 255.0) + (_e3).xxx));
-    return uint4(min(c_7.x, _e5), min(c_7.y, _e5), min(c_7.z, _e5), _e5);
+    uint3 c_8 = naga_f2u32(((clamp(v_5.xyz, (0.0).xxx, (1.0).xxx) * 255.0) + (_e3).xxx));
+    return uint4(min(c_8.x, _e5), min(c_8.y, _e5), min(c_8.z, _e5), _e5);
 }
 
 float cbrt(float v_6)
@@ -2351,6 +2352,27 @@ float4 color_matrices(float4 c_6)
     return (_e58 / (255.0).xxxx);
 }
 
+float4 free_matrix(float4 c_7)
+{
+    float4 v_9 = (0.0).xxxx;
+
+    const uint4 _e1 = bytes(c_7);
+    float4 p_13 = float4(_e1);
+    if ((p_13.w > 0.0)) {
+        v_9 = float4((p_13.xyz / (p_13.w).xxx), (p_13.w / 255.0));
+    }
+    float4 _e20 = params.weights[0];
+    float4 _e24 = params.weights[1];
+    float4 _e28 = params.weights[2];
+    float4 _e32 = params.weights[3];
+    float4x4 m_6 = float4x4(_e20, _e24, _e28, _e32);
+    float4 _e34 = v_9;
+    float4 _e38 = params.color;
+    float4 mixed = clamp((mul(m_6, _e34) + _e38), (0.0).xxxx, (1.0).xxxx);
+    float alpha = (mixed.w * 255.0);
+    return (floor((float4((mixed.xyz * alpha), alpha) + (0.5).xxxx)) / (255.0).xxxx);
+}
+
 float4 vs_main(uint vertex : SV_VertexID) : SV_Position
 {
     float2 corner_5 = float2(float((vertex & 1u)), float(((vertex >> 1u) & 1u)));
@@ -2454,10 +2476,16 @@ float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
             const float4 _e148 = to_unorm((_e103 + _e146));
             return _e148;
         }
-        default: {
+        case 7u: {
             float4 _e151 = params.source;
             const float4 _e153 = fetch_source(pixel_3, _e151, clamped_4, false);
-            return _e153;
+            const float4 _e154 = free_matrix(_e153);
+            return _e154;
+        }
+        default: {
+            float4 _e157 = params.source;
+            const float4 _e159 = fetch_source(pixel_3, _e157, clamped_4, false);
+            return _e159;
         }
     }
 }

@@ -29,7 +29,36 @@ const SEPIA: &str = r#"
 <div class="overlay"></div>
 "#;
 
+const MATRIX: &str = r#"
+<style>
+  .plate { position:absolute; top:12px; height:36px; width:48px;
+           background:linear-gradient(90deg, #5084bc 24px, #f0a05099 24px) }
+  .hole { background:linear-gradient(#5084bc, #5084bc) 12px 8px / 24px 20px no-repeat }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="swap" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter>
+  <filter id="tint" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feColorMatrix values=".4 .3 .1 0 .1  0 .8 .1 .1 0  .2 .2 .2 0 .3  0 0 0 .7 0"/></filter>
+  <filter id="key" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  1.5 0 -.5 0 .1"/></filter>
+  <filter id="flip" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+    <feColorMatrix values="0 0 0 0 .1  0 0 0 0 .4  0 0 0 0 .3  0 0 0 -1 1"/></filter>
+</svg>
+<div class="plate" style="left:12px;filter:url(#swap)"></div>
+<div class="plate" style="left:68px;filter:url(#tint)"></div>
+<div class="plate" style="left:124px;filter:url(#key)"></div>
+<div class="plate hole" style="left:180px;filter:url(#flip)"></div>
+<div class="plate" style="left:12px;top:56px;width:224px;background:linear-gradient(90deg, #5084bc 56px, #62a365 56px, #62a365 112px, #f0a050 112px, #f0a050 168px, #402030 168px)"></div>
+<div class="plate" style="left:24px;top:64px;width:88px;height:24px;background:none;backdrop-filter:url(#swap)"></div>
+<div class="plate" style="left:132px;top:64px;width:88px;height:24px;background:none;backdrop-filter:url(#tint)"></div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("compositing-matrix", matrix, MATRIX).size(244, 104),
+    case("compositing-matrix-125", matrix, MATRIX)
+        .size(244, 104)
+        .scale(1.25),
     case("compositing-sepia", sepia, SEPIA).size(240, 100),
     case("compositing-sepia-125", sepia, SEPIA)
         .size(240, 100)
@@ -500,4 +529,50 @@ fn sepia(_: Scope) -> Element {
                 .height(40.0)
                 .backdrop_filter(Filter::Sepia(0.7)),
         )
+}
+
+fn matrix(_: Scope) -> Element {
+    let swap = RgbaMatrix::new([
+        [0.0, 0.0, 1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ]);
+    let tint = RgbaMatrix::new([
+        [0.4, 0.3, 0.1, 0.0, 0.1],
+        [0.0, 0.8, 0.1, 0.1, 0.0],
+        [0.2, 0.2, 0.2, 0.0, 0.3],
+        [0.0, 0.0, 0.0, 0.7, 0.0],
+    ]);
+    // How much red there is over blue becomes the alpha.
+    let mut key = RgbaMatrix::IDENTITY.rows();
+    key[3] = [1.5, 0.0, -0.5, 0.0, 0.1];
+    // Paints where nothing is, and nothing where something is.
+    let flip = RgbaMatrix::new([
+        [0.0, 0.0, 0.0, 0.0, 0.1],
+        [0.0, 0.0, 0.0, 0.0, 0.4],
+        [0.0, 0.0, 0.0, 0.0, 0.3],
+        [0.0, 0.0, 0.0, -1.0, 1.0],
+    ]);
+    let at = |x: f32, y: f32, w: f32, h: f32| row().absolute().left(x).top(y).width(w).height(h);
+    let plate = |x: f32| {
+        let part = |color| row().width(24.0).bg(color);
+        at(x, 12.0, 48.0, 36.0)
+            .child(part(Color::hex(0x5084bc)))
+            .child(part(Color::rgba8(0xf0, 0xa0, 0x50, 0x99)))
+    };
+    let bar = [0x5084bc, 0x62a365, 0xf0a050, 0x402030]
+        .map(|color| row().width(56.0).bg(Color::hex(color)));
+    stack()
+        .child(plate(12.0).filter(Filter::Matrix(swap)))
+        .child(plate(68.0).filter(Filter::Matrix(tint)))
+        .child(plate(124.0).filter(Filter::Matrix(RgbaMatrix::new(key))))
+        .child(
+            at(180.0, 12.0, 48.0, 36.0)
+                .child(at(12.0, 8.0, 24.0, 20.0).bg(Color::hex(0x5084bc)))
+                .filter(Filter::Matrix(flip)),
+        )
+        .child(at(12.0, 56.0, 224.0, 36.0).children(bar))
+        .child(at(24.0, 64.0, 88.0, 24.0).backdrop_filter(Filter::Matrix(swap)))
+        .child(at(132.0, 64.0, 88.0, 24.0).backdrop_filter(Filter::Matrix(tint)))
 }

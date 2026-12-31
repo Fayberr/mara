@@ -5,7 +5,7 @@ use crate::style::{
     Shadows, Stops, StopsData,
 };
 use crate::units::{Edges, Length};
-use mara_scene::{ExtendMode, FillRule, Filter, GradientStop};
+use mara_scene::{ExtendMode, FillRule, Filter, GradientStop, RgbaMatrix};
 use mara_types::{Color, Corners, Point};
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ pub(crate) enum FilterKind {
     Sepia,
     Invert,
     DropShadow,
+    Matrix,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -414,6 +415,11 @@ impl Value {
                     n.extend(premultiplied(color));
                     continue;
                 }
+                Filter::Matrix(matrix) => {
+                    kinds.push(FilterKind::Matrix);
+                    n.extend(matrix.rows().as_flattened());
+                    continue;
+                }
             };
             kinds.push(kind);
             n.push(amount);
@@ -452,6 +458,11 @@ impl Value {
                             color,
                         }
                     }
+                    FilterKind::Matrix => {
+                        Filter::Matrix(RgbaMatrix::new(std::array::from_fn(|_| {
+                            std::array::from_fn(|_| next())
+                        })))
+                    }
                 })
                 .collect(),
         )
@@ -463,6 +474,12 @@ fn identity(kind: FilterKind) -> &'static [f32] {
     match kind {
         FilterKind::Brightness | FilterKind::Contrast | FilterKind::Saturate => &[1.0],
         FilterKind::DropShadow => &[0.0; 7],
+        FilterKind::Matrix => &[
+            1.0, 0.0, 0.0, 0.0, 0.0, // Red
+            0.0, 1.0, 0.0, 0.0, 0.0, // Green
+            0.0, 0.0, 1.0, 0.0, 0.0, // Blue
+            0.0, 0.0, 0.0, 1.0, 0.0, // Alpha
+        ],
         _ => &[0.0],
     }
 }

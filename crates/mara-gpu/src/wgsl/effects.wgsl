@@ -16,7 +16,7 @@ struct Effect {
     // Mode specific: blur axis and weights, mix, offset.
     args: vec4<f32>,
     color: vec4<f32>,
-    // Color matrix rows.
+    // Color matrix rows. A free matrix has four and adds `color`.
     weights: array<vec4<f32>, 32>,
 }
 
@@ -29,6 +29,7 @@ const RESTORE: u32 = 3u;
 const COLOR: u32 = 4u;
 const ALPHA: u32 = 5u;
 const DROP_SHADOW: u32 = 6u;
+const MATRIX: u32 = 7u;
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
@@ -111,6 +112,19 @@ fn color_matrices(c: vec4<f32>) -> vec4<f32> {
     return v / 255.0;
 }
 
+// RgbaMatrix::apply of mara-scene.
+fn free_matrix(c: vec4<f32>) -> vec4<f32> {
+    let p = vec4<f32>(bytes(c));
+    var v = vec4<f32>(0.0);
+    if (p.w > 0.0) {
+        v = vec4<f32>(p.xyz / p.w, p.w / 255.0);
+    }
+    let m = mat4x4<f32>(params.weights[0], params.weights[1], params.weights[2], params.weights[3]);
+    let mixed = clamp(v * m + params.color, vec4<f32>(0.0), vec4<f32>(1.0));
+    let alpha = mixed.w * 255.0;
+    return floor(vec4<f32>(mixed.xyz * alpha, alpha) + vec4<f32>(0.5)) / 255.0;
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let device = position.xy + globals.origin;
@@ -154,6 +168,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             }
             let under = scale_px(bytes(params.color), shadow.w);
             return to_unorm(content + scale_px(under, 255u - content.w));
+        }
+        case 7u: {
+            return free_matrix(fetch_source(pixel, params.source, clamped, false));
         }
         default: {
             return fetch_source(pixel, params.source, clamped, false);

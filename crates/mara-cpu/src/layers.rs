@@ -467,6 +467,7 @@ impl CpuRenderer {
             && backdrop.shader.is_none()
             && backdrop.shape.rect == layer.bounds
             && Round::backdrop(backdrop).is_rect()
+            && backdrop.filters.iter().all(|f| f.keeps_opaque())
         {
             let len = crate::storage::area(dst.rect);
             filters(

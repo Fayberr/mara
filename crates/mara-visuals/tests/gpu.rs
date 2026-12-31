@@ -111,55 +111,67 @@ fn software_gpu_partial_repaints_match_full_for_transform_and_effect_changes() -
 
     let mut gpu = Gpu::headless(Adapter::Software)?;
     for scale in [1.0, 1.25] {
-        let mut app = TestApp::builder()
-            .size(240.0, 160.0)
-            .scale(scale)
-            .verify_damage(true)
-            .build(|cx| {
-                let on = cx.signal(false);
-                let sepia = move || Filter::Sepia(if on.get() { 1.0 } else { 0.0 });
-                stack()
-                    .bg(Color::hex(0x5084bc))
-                    .child(
-                        stack()
-                            .absolute()
-                            .left(24.0)
-                            .top(24.0)
-                            .size(76.0)
-                            .isolate_rx(on)
-                            .child(
-                                row()
-                                    .size(60.0)
-                                    .bg(Color::hex(0x62a365))
-                                    .skew_rx(
-                                        move || if on.get() { (20.0, 14.0) } else { (0.0, 0.0) },
-                                    )
-                                    .filter_rx(sepia)
-                                    .blend(BlendMode::Multiply),
-                            )
-                            .child(
-                                row()
-                                    .absolute()
-                                    .left(20.0)
-                                    .top(16.0)
-                                    .size(48.0)
-                                    .bg(Color::hex(0xbe123c))
-                                    .perspective(220.0)
-                                    .perspective_origin(0.3, 0.2)
-                                    .backface_hidden(true)
-                                    .rotate_y_rx(move || if on.get() { 145.0 } else { 35.0 }),
-                            ),
-                    )
-                    .child(
-                        row()
-                            .absolute()
-                            .left(80.0)
-                            .top(32.0)
-                            .size(48.0)
-                            .backdrop_filter_rx(sepia),
-                    )
-                    .on_click(move || on.update(|v| *v = !*v))
-            });
+        let mut app =
+            TestApp::builder()
+                .size(240.0, 160.0)
+                .scale(scale)
+                .verify_damage(true)
+                .build(|cx| {
+                    let on = cx.signal(false);
+                    let sepia = move || Filter::Sepia(if on.get() { 1.0 } else { 0.0 });
+                    stack()
+                        .bg(Color::hex(0x5084bc))
+                        .child(
+                            stack()
+                                .absolute()
+                                .left(24.0)
+                                .top(24.0)
+                                .size(76.0)
+                                .isolate_rx(on)
+                                .child(
+                                    row()
+                                        .size(60.0)
+                                        .bg(Color::hex(0x62a365))
+                                        .skew_rx(
+                                            move || {
+                                                if on.get() { (20.0, 14.0) } else { (0.0, 0.0) }
+                                            },
+                                        )
+                                        .filter_rx(sepia)
+                                        .blend(BlendMode::Multiply),
+                                )
+                                .child(
+                                    row()
+                                        .absolute()
+                                        .left(20.0)
+                                        .top(16.0)
+                                        .size(48.0)
+                                        .bg(Color::hex(0xbe123c))
+                                        .perspective(220.0)
+                                        .perspective_origin(0.3, 0.2)
+                                        .backface_hidden(true)
+                                        .rotate_y_rx(move || if on.get() { 145.0 } else { 35.0 }),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .absolute()
+                                .left(80.0)
+                                .top(32.0)
+                                .size(48.0)
+                                .backdrop_filter_rx(sepia),
+                        )
+                        // Fills its box, though nothing is drawn in it.
+                        .child(row().absolute().left(136.0).top(32.0).size(48.0).filter_rx(
+                            move || {
+                                let mut rows = RgbaMatrix::IDENTITY.rows();
+                                rows[0][4] = 0.8;
+                                rows[3][4] = if on.get() { 0.6 } else { 0.2 };
+                                Filter::Matrix(RgbaMatrix::new(rows))
+                            },
+                        ))
+                        .on_click(move || on.update(|v| *v = !*v))
+                });
         let mut tracker = DamageTracker::new();
         let mut partial = Canvas::default();
         let mut full = Canvas::default();

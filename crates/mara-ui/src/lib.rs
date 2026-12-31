@@ -111,8 +111,8 @@ pub use virtual_list::{RowAlign, RowsInView, virtual_list};
 pub use mara_scene::DmaBufPlane;
 pub use mara_scene::{
     BlendMode, ColorMatrix, ColorRange, FillRule, Filter, Glass, Image, ImageId, LineCap, LineJoin,
-    Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor, VideoError,
-    VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
+    Path, RgbaMatrix, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor,
+    VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
 };
 pub use mara_types::{
     Affine, ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest,
@@ -148,6 +148,7 @@ pub mod prelude {
         TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings,
         WrapStyle,
     };
+    pub use crate::{Filters, RgbaMatrix};
     pub use crate::{
         InlineAlign, LineBreaks, TextColumns, TextEnding, TextTrim, fade_out, find_in_text,
     };

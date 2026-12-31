@@ -41,7 +41,7 @@ use crate::text::TextSystem;
 use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
 use geom::{physical_affine, physical_homography};
-use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer};
+use layers::{PaddingClip, device_clip, effect_layer, filter_reach, filters_fill, needs_layer};
 use mara_scene::{Brush, Clip, FillRule, Layer, Op, Path, RectOp, Scene, Shape};
 use mara_types::{Affine, Color, Corners, Homography, Insets, Point, Rect, Size};
 use popup::PopupRoot;
@@ -585,6 +585,7 @@ impl Walker<'_> {
         let hittable = visible && node.inherited.pointer_events;
         let reach = filter_reach(style);
         let has_backdrop = visible && style.has_backdrop();
+        let fills = visible && filters_fill(style);
         let outlined = !suppress_chrome && visible && style.outline().is_some();
         let own_clip_def = style.clip().cloned();
         let own_clip = own_clip_def.as_ref().and_then(|c| {
@@ -674,7 +675,7 @@ impl Walker<'_> {
             area.translate(shift)
         };
         // Nothing inside a clipping box can show outside it.
-        if !on_screen && (clip_children || has_own_clip) && !has_backdrop {
+        if !on_screen && (clip_children || has_own_clip) && !has_backdrop && !fills {
             let reach = moved(own_clip_logical.unwrap_or_else(|| bounds.outset(reach)));
             node.reach = Some(reach.translate(Point::new(-rect.x, -rect.y)));
             self.forget_subtree_leaves(id);
@@ -1080,7 +1081,7 @@ impl Walker<'_> {
             }
             // A backdrop effect shows even with nothing drawn on top.
             if opacity <= 0.0
-                || (self.ops.len() == at + 1 && !has_backdrop)
+                || (self.ops.len() == at + 1 && !has_backdrop && !fills)
                 || (has_own_clip && own_clip_dev_bounds.is_empty())
             {
                 self.ops.truncate(at);
@@ -1093,7 +1094,7 @@ impl Walker<'_> {
             } else {
                 inner.outset(reach)
             };
-            if has_backdrop {
+            if has_backdrop || fills {
                 area = area.union(place.affine.transform_rect(rect));
             }
             // Edges that are whole pixels but for float error must stay so, or a

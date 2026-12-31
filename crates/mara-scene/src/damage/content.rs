@@ -404,6 +404,11 @@ impl Content<'_> {
                     self.floats([blur]);
                     self.color(color);
                 }
+                Filter::Matrix(matrix) => {
+                    for row in matrix.rows() {
+                        self.floats(row);
+                    }
+                }
             }
         }
     }

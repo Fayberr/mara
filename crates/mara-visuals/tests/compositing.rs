@@ -133,3 +133,74 @@ fn sepia_transitions_on_content_and_backdrop_match_full_repaints() {
         matched([168, 150, 117], app.render());
     }
 }
+
+/// Red and blue change places, and so much alpha is added everywhere.
+fn swap(alpha: f32) -> mara_ui::Filter {
+    mara_ui::Filter::Matrix(mara_ui::RgbaMatrix::new([
+        [0.0, 0.0, 1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, alpha],
+    ]))
+}
+
+#[test]
+fn a_matrix_moves_from_nothing_on_content_and_on_what_is_behind() {
+    use mara_testing::TestApp;
+    use mara_ui::prelude::*;
+
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(140.0, 80.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(|cx| {
+                let on = cx.signal(false);
+                let filters = move |alpha: f32| {
+                    move || match on.get() {
+                        true => Filters::from(swap(alpha)),
+                        false => Filters::default(),
+                    }
+                };
+                let glide = |prop| Transition::new([prop], ms(100), Ease::LINEAR);
+                stack()
+                    .bg(Color::hex(0x5084bc))
+                    .child(
+                        row()
+                            .size(32.0)
+                            .bg(Color::hex(0x5084bc))
+                            .filter_rx(filters(0.0))
+                            .transition(glide(Prop::Filter)),
+                    )
+                    .child(
+                        row()
+                            .absolute()
+                            .left(48.0)
+                            .size(32.0)
+                            .backdrop_filter_rx(filters(0.0))
+                            .transition(glide(Prop::BackdropFilter)),
+                    )
+                    // Nothing is drawn in this one: the filter fills it with black.
+                    .child(
+                        row()
+                            .absolute()
+                            .left(96.0)
+                            .size(32.0)
+                            .filter_rx(filters(1.0))
+                            .transition(glide(Prop::Filter)),
+                    )
+                    .on_click(move || on.set(true))
+            });
+        let check = |app: &mut TestApp, expected: [u8; 3], empty: [u8; 3]| {
+            let image = app.render();
+            let at = |x: f32| image.rgb_at((x * scale) as u32, (12.0 * scale) as u32);
+            assert_eq!([at(12.0), at(60.0), at(108.0)], [expected, expected, empty]);
+        };
+        check(&mut app, [80, 132, 188], [80, 132, 188]);
+        app.click_at(136.0, 60.0);
+        app.advance(50);
+        check(&mut app, [134, 132, 134], [40, 66, 94]);
+        app.advance(50);
+        check(&mut app, [188, 132, 80], [0, 0, 0]);
+    }
+}

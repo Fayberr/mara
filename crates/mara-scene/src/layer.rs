@@ -1,4 +1,4 @@
-use crate::{Brush, FillRule, Path, Shape};
+use crate::{Brush, FillRule, Path, RgbaMatrix, Shape};
 use mara_types::{Color, Corners, Homography, Point, Rect, SharedStr};
 use std::fmt;
 use std::sync::Arc;
@@ -102,12 +102,30 @@ pub enum Filter {
         blur: f32,
         color: Color,
     },
+    /// Any mix of the color channels and alpha.
+    Matrix(RgbaMatrix),
 }
 
 impl Filter {
+    /// Whether an opaque picture is still opaque after it.
+    pub fn keeps_opaque(&self) -> bool {
+        match self {
+            Filter::Matrix(matrix) => matrix.keeps_opaque(),
+            _ => true,
+        }
+    }
+
+    /// Whether it leaves everything transparent that has nothing drawn near it.
+    pub fn keeps_transparent(&self) -> bool {
+        match self {
+            Filter::Matrix(matrix) => matrix.keeps_transparent(),
+            _ => true,
+        }
+    }
+
     /// The RGB rows applied to premultiplied RGBA bytes, with alpha passed through.
-    /// The fourth column encodes a bias multiplied by alpha. Spatial effects
-    /// return the identity matrix and are evaluated by separate passes.
+    /// The fourth column encodes a bias multiplied by alpha. Spatial effects and
+    /// free matrices return the identity matrix and are evaluated by separate passes.
     pub fn rgb_rows(self) -> [[f32; 4]; 3] {
         fn diagonal(scale: f32, bias: f32) -> [[f32; 4]; 3] {
             [
@@ -173,7 +191,7 @@ impl Filter {
                     ],
                 ]
             }
-            Filter::Blur(_) | Filter::DropShadow { .. } => diagonal(1.0, 0.0),
+            Filter::Blur(_) | Filter::DropShadow { .. } | Filter::Matrix(_) => diagonal(1.0, 0.0),
         }
     }
 }

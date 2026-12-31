@@ -71,6 +71,8 @@ compositing-blur 2bbc86bb6b1c22c7
 compositing-filter-chain e196c9bb3c14b49a
 compositing-isolation c249ba79fdcb5d72
 compositing-isolation-125 0167b601b3264117
+compositing-matrix dae5d3afbce742de
+compositing-matrix-125 8942e3869af4babb
 compositing-recolor fd34846f58feb3fa
 compositing-sepia bc2a2e2957fc65c3
 compositing-sepia-125 aad73dfaa84c7ef4
