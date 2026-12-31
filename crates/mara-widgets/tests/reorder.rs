@@ -315,3 +315,38 @@ fn a_finger_that_holds_and_lets_go_opens_the_context_menu() {
     settle(&mut m.app);
     assert!(m.app.find(role_name(Role::MenuItem, "Rename")).is_some());
 }
+
+#[test]
+fn rtl_drag_preview_stays_beside_the_pointer_on_the_reading_end() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(440.0, 260.0), move |cx| {
+            let (s, view) = list(cx, 5);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            (s, view.direction(dir))
+        });
+        let from = middle(&m.app, 1);
+        let to = middle(&m.app, 3);
+        let below = (to.0, to.1 + 12.0);
+        mouse(&mut m.app, PRESS, from);
+        mouse(&mut m.app, PointerEventKind::Move, below);
+        m.app.advance(200);
+        let id = m.app.find("Lifted 1").expect("preview label");
+        let preview = m.app.ui().bounds(id).expect("preview bounds");
+        assert!(
+            if rtl {
+                preview.right() < below.0
+            } else {
+                preview.x > below.0
+            },
+            "{preview:?} versus {below:?}"
+        );
+        mouse(&mut m.app, RELEASE, below);
+        assert_eq!(order(&m), [0, 2, 3, 1, 4]);
+    }
+}

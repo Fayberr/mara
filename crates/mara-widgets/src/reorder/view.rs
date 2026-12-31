@@ -265,7 +265,7 @@ impl<K: Clone + Eq + Hash + 'static> Reorder<K> {
                     .child(
                         stack()
                             .absolute()
-                            .left(-3.0)
+                            .start(-3.0)
                             .top(-3.0)
                             .size(8.0)
                             .rounded_full()
@@ -292,29 +292,37 @@ impl<K: Clone + Eq + Hash + 'static> Reorder<K> {
             let mode = this.0.mode.get();
             let mark = this.0.mark;
             let height = row.size.1;
-            let place = move || {
-                let origin = area.get().map_or(Point::ZERO, |a| Point::new(a.x, a.y));
+            let place = move |rtl: bool| {
+                let area = area.get().unwrap_or(mara_types::Rect::ZERO);
+                let origin_x = if rtl { area.right() } else { area.x };
+                let direction = if rtl { -1.0 } else { 1.0 };
                 // Beside what is pointed at, so neither it nor the marker is
                 // covered; above a finger, which hides what is under it.
                 let at = match mode {
                     Some(Mode::Keyboard) => {
-                        let (x, y) = mark.with(|m| m.as_ref().map_or((0.0, 0.0), |m| (m.x, m.y)));
-                        Point::new(x + 24.0, y + 6.0)
+                        let (x, y) = mark.with(|m| {
+                            m.as_ref().map_or((0.0, 0.0), |m| {
+                                let x = if rtl { m.x + m.width } else { m.x };
+                                (x, m.y)
+                            })
+                        });
+                        Point::new(x + direction * 24.0, y + 6.0)
                     }
                     Some(Mode::Touch { .. }) => {
                         let at = pointer.get();
-                        Point::new(at.x + 12.0, at.y - height - 28.0)
+                        Point::new(at.x + direction * 12.0, at.y - height - 28.0)
                     }
                     _ => {
                         let at = pointer.get();
-                        Point::new(at.x + 14.0, at.y + 8.0)
+                        Point::new(at.x + direction * 14.0, at.y + 8.0)
                     }
                 };
-                (at.x - origin.x, at.y - origin.y)
+                (at.x - origin_x, at.y - area.y)
             };
+            let place_rtl = place.clone();
             column()
                 .absolute()
-                .left(0.0)
+                .start(0.0)
                 .top(0.0)
                 .max_width(row.size.0)
                 .z_index(101)
@@ -324,7 +332,8 @@ impl<K: Clone + Eq + Hash + 'static> Reorder<K> {
                 .border_color_rx(token(theme, |t| t.colors.border))
                 .bg_rx(token(theme, |t| t.colors.raised))
                 .shadow_rx(token(theme, floating))
-                .translate_rx(place)
+                .translate_rx(move || place(false))
+                .in_rtl(|s| s.translate_rx(move || place_rtl(true)))
                 .child((row.preview)(cx))
         })
     }
