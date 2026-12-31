@@ -1,4 +1,5 @@
 use crate::{Case, Limits, case};
+use mara_ui::DrawGroup;
 use mara_ui::prelude::*;
 
 const BLUR: &str = "Chromium approximates the Gaussian blur differently; the falloff differs by a few levels and nothing is displaced";
@@ -54,7 +55,111 @@ const MATRIX: &str = r#"
 <div class="plate" style="left:132px;top:64px;width:88px;height:24px;background:none;backdrop-filter:url(#tint)"></div>
 "#;
 
+/// A square with a circle on it in each mode, for a drawing and for elements.
+const COVER: &str = r##"
+<svg width="240" height="104" style="display:block;background:linear-gradient(90deg, #fef3c7, #bae6fd)">
+  <g transform="translate(4 4)"><filter id="f0" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="lighter" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f0)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(64 4)"><filter id="f1" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="in" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f1)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(124 4)"><filter id="f2" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="out" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f2)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(184 4)"><filter id="f3" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="atop" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f3)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(4 52)"><filter id="f4" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="xor" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f4)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(64 52)"><filter id="f5" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="out" in="r" in2="SourceGraphic"/></filter>
+    <g filter="url(#f5)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(124 52)"><filter id="f6" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#1d4ed8" result="r"/><feComposite operator="in" in="r" in2="SourceGraphic"/></filter>
+    <g filter="url(#f6)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+  <g transform="translate(184 52)"><filter id="f7" filterUnits="userSpaceOnUse" x="0" y="0" width="56" height="48" color-interpolation-filters="sRGB">
+    <feFlood x="4" y="4" width="32" height="28" flood-color="#b45309" flood-opacity="0.50196" result="r"/><feComposite operator="lighter" in="SourceGraphic" in2="r"/></filter>
+    <g filter="url(#f7)"><circle cx="36" cy="28" r="16" fill="#db2777c0"/></g></g>
+</svg>
+"##;
+
+const COVER_MODES: [BlendMode; 8] = [
+    BlendMode::PlusLighter,
+    BlendMode::In,
+    BlendMode::Out,
+    BlendMode::Atop,
+    BlendMode::Xor,
+    BlendMode::Erase,
+    BlendMode::Keep,
+    BlendMode::PlusLighter,
+];
+
+fn cover_ground() -> Background {
+    linear_gradient(90.0, [Color::hex(0xfef3c7), Color::hex(0xbae6fd)]).into()
+}
+
+fn cover_color(i: usize) -> Color {
+    if i == 7 {
+        Color::rgba8(0xb4, 0x53, 0x09, 0x80)
+    } else {
+        Color::hex(0x1d4ed8)
+    }
+}
+
+const COVER_PINK: Color = Color::rgba8(0xdb, 0x27, 0x77, 0xc0);
+
+fn cover_drawing(_: Scope) -> Element {
+    let drawing = canvas(|p, _| {
+        for (i, mode) in COVER_MODES.into_iter().enumerate() {
+            let to = Point::new(4.0 + (i % 4) as f32 * 60.0, 4.0 + (i / 4) as f32 * 48.0);
+            p.translate(to, |p| {
+                p.group(DrawGroup::new().isolate(true), |p| {
+                    p.fill_rect(Rect::new(4.0, 4.0, 32.0, 28.0), cover_color(i));
+                    p.group(mode, |p| {
+                        p.circle(Point::new(36.0, 28.0), 16.0, COVER_PINK);
+                    });
+                });
+            });
+        }
+    });
+    stack()
+        .bg(cover_ground())
+        .child(drawing.width(240.0).height(104.0))
+}
+
+fn cover_elements(_: Scope) -> Element {
+    let at = |x: f32, y: f32| row().absolute().left(x).top(y);
+    let mut ground = stack().width(240.0).height(104.0).bg(cover_ground());
+    for (i, mode) in COVER_MODES.into_iter().enumerate() {
+        ground = ground.child(
+            at(4.0 + (i % 4) as f32 * 60.0, 4.0 + (i / 4) as f32 * 48.0)
+                .width(56.0)
+                .height(48.0)
+                .isolate(true)
+                .child(at(4.0, 4.0).width(32.0).height(28.0).bg(cover_color(i)))
+                .child(
+                    at(20.0, 12.0)
+                        .size(32.0)
+                        .radius(16.0)
+                        .bg(COVER_PINK)
+                        .blend(mode),
+                ),
+        );
+    }
+    ground
+}
+
 pub const CASES: &[Case] = &[
+    case("compositing-cover-drawing", cover_drawing, COVER).size(240, 104),
+    case("compositing-cover-drawing-125", cover_drawing, COVER)
+        .size(240, 104)
+        .scale(1.25),
+    case("compositing-cover-elements", cover_elements, COVER).size(240, 104),
+    case("compositing-cover-elements-125", cover_elements, COVER)
+        .size(240, 104)
+        .scale(1.25),
     case("compositing-matrix", matrix, MATRIX).size(244, 104),
     case("compositing-matrix-125", matrix, MATRIX)
         .size(244, 104)

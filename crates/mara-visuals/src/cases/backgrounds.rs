@@ -47,7 +47,30 @@ const WHOLE_TILES: Limits = Limits {
     mean: 1.3,
 };
 
+const BLENDED: &str = r##"
+<style>.b { position: absolute; width: 72px; height: 56px }</style>
+<div style="position: relative; width: 240px; height: 136px; background: #fde68a">
+  <div class="b" style="left: 8px; top: 8px; background: url(assets/boxes-photo.png) 0 0 / 72px 56px, #7c3aed;
+    background-blend-mode: luminosity"></div>
+  <div class="b" style="left: 88px; top: 8px; border-radius: 16px; background: linear-gradient(90deg, #f00, #00f),
+    linear-gradient(#0f0, #ff0); background-blend-mode: difference"></div>
+  <div class="b" style="left: 168px; top: 8px; border: 6px solid #0f172a; background:
+    linear-gradient(#38bdf8, #38bdf8) 0 0 / 36px 28px no-repeat, linear-gradient(90deg, #fb7185, #fb7185) 100% 100% / 48px 36px no-repeat, #fef9c3;
+    background-blend-mode: multiply"></div>
+  <div class="b" style="left: 8px; top: 72px; background: linear-gradient(90deg, #f00c, #00fc), linear-gradient(#0f08, #ff08);
+    background-blend-mode: screen"></div>
+  <div class="b" style="left: 88px; top: 72px; background: linear-gradient(90deg, #888 50%, #fff 50%) 0 0 / 16px 16px,
+    linear-gradient(#16a34a, #1e3a8a); background-blend-mode: hard-light"></div>
+  <div class="b" style="left: 168px; top: 72px; transform: rotate(90deg); background: linear-gradient(90deg, #f00, #ff0),
+    linear-gradient(90deg, #888, #0ff), #f0f; background-blend-mode: exclusion, multiply"></div>
+</div>
+"##;
+
 pub const CASES: &[Case] = &[
+    case("backgrounds-blend", blended, BLENDED).size(240, 136),
+    case("backgrounds-blend-125", blended, BLENDED)
+        .size(240, 136)
+        .scale(1.25),
     case("backgrounds-layers", layers, LAYERS)
         .size(240, 140)
         .loosen(
@@ -178,4 +201,72 @@ fn repeats(_: Scope) -> Element {
             76.0,
             blend.clone().size(20.0, 20.0).repeat(Repeat::Tile),
         ))
+}
+
+fn blended(_: Scope) -> Element {
+    let at = |x, y| at(x, y, 72.0, 56.0);
+    let hex = |hex| BgLayer::new(Color::hex(hex));
+    let ramp = |angle, from: u32, to: u32| {
+        let color = |c: u32| {
+            let [r, g, b, a] = c.to_be_bytes();
+            Color::rgba8(r, g, b, a)
+        };
+        BgLayer::new(linear_gradient(angle, [color(from), color(to)]))
+    };
+    let halves = [
+        (0.0, Color::hex(0x888888)),
+        (0.5, Color::hex(0x888888)),
+        (0.5, Color::WHITE),
+        (1.0, Color::WHITE),
+    ];
+    stack()
+        .width(240.0)
+        .height(136.0)
+        .bg(Color::hex(0xfde68a))
+        .child(
+            at(8.0, 8.0).bg([
+                BgLayer::new(picture("boxes-photo.png", 43))
+                    .size(72.0, 56.0)
+                    .blend(BlendMode::Luminosity),
+                hex(0x7c3aed),
+            ]),
+        )
+        .child(at(88.0, 8.0).radius(16.0).bg([
+            ramp(90.0, 0xff0000ff, 0x0000ffff).blend(BlendMode::Difference),
+            ramp(180.0, 0x00ff00ff, 0xffff00ff),
+        ]))
+        .child(
+            at(168.0, 8.0).border(6.0, Color::hex(0x0f172a)).bg([
+                hex(0x38bdf8)
+                    .size(36.0, 28.0)
+                    .place(0.0, 0.0)
+                    .area(BoxArea::Padding)
+                    .blend(BlendMode::Multiply),
+                hex(0xfb7185)
+                    .size(48.0, 36.0)
+                    .place(pct(100.0), pct(100.0))
+                    .area(BoxArea::Padding)
+                    .blend(BlendMode::Multiply),
+                hex(0xfef9c3),
+            ]),
+        )
+        .child(at(8.0, 72.0).bg([
+            ramp(90.0, 0xff0000cc, 0x0000ffcc).blend(BlendMode::Screen),
+            ramp(180.0, 0x00ff0088, 0xffff0088),
+        ]))
+        .child(
+            at(88.0, 72.0).bg([
+                BgLayer::new(linear_gradient(90.0, halves))
+                    .size(16.0, 16.0)
+                    .place(0.0, 0.0)
+                    .repeat(Repeat::Tile)
+                    .blend(BlendMode::HardLight),
+                ramp(180.0, 0x16a34aff, 0x1e3a8aff),
+            ]),
+        )
+        .child(at(168.0, 72.0).rotate(90.0).bg([
+            ramp(90.0, 0xff0000ff, 0xffff00ff).blend(BlendMode::Exclusion),
+            ramp(90.0, 0x888888ff, 0x00ffffff).blend(BlendMode::Multiply),
+            hex(0xff00ff),
+        ]))
 }

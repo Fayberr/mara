@@ -146,6 +146,8 @@ struct Walker<'a> {
     built: u64,
     /// Videos whose pictures are on screen.
     videos: Vec<NodeId>,
+    /// The depths in `drawn` at which layers wait to change all of the group around them.
+    clearing: Vec<usize>,
     /// While painting a popup: everything it covers, shadows included.
     ink: Option<Rect>,
     /// The view of the nearest scroll container above, inside its border, in
@@ -186,6 +188,7 @@ pub(crate) fn paint(
         display: DisplayList::default(),
         built: 0,
         videos: Vec::new(),
+        clearing: Vec::new(),
         ink: None,
         view: None,
         held: Vec::new(),
@@ -617,6 +620,9 @@ impl Walker<'_> {
                 (geometry.rect.y - place.shift.y) / s,
             )
         };
+        let blend = style.blend;
+        // Then it matters to its whole group, also where it draws nothing or is out of view.
+        let clears = blend.clears_outside();
         let masked = style.mask_layers().is_some();
         let layered = needs_layer(style, has_backdrop) || projection.is_some();
         let has_own_clip = own_clip.is_some();
@@ -677,7 +683,7 @@ impl Walker<'_> {
             area.translate(shift)
         };
         // Nothing inside a clipping box can show outside it.
-        if !on_screen && (clip_children || has_own_clip) && !has_backdrop && !fills {
+        if !on_screen && (clip_children || has_own_clip) && !has_backdrop && !fills && !clears {
             let reach = moved(own_clip_logical.unwrap_or_else(|| bounds.outset(reach)));
             node.reach = Some(reach.translate(Point::new(-rect.x, -rect.y)));
             self.forget_subtree_leaves(id);
@@ -687,7 +693,8 @@ impl Walker<'_> {
         let mut covered = Some(match own_clip_logical {
             Some(clip_bounds) if projection.is_none() => clip_bounds,
             _ => bounds.outset(reach),
-        });
+        })
+        .filter(|_| !clears);
 
         let layer = (layered || has_own_clip).then(|| {
             let area = if place.affine == Affine::IDENTITY {
@@ -1067,6 +1074,7 @@ impl Walker<'_> {
         place.cull = saved_cull;
 
         if let Some(at) = layer_start {
+            let depth = self.drawn.len();
             let inner = self.drawn.pop().unwrap_or(Rect::ZERO);
             if !layered {
                 if self.ops.len() == at + 1 || own_clip_dev_bounds.is_empty() {
@@ -1083,12 +1091,24 @@ impl Walker<'_> {
             }
             // A backdrop effect shows even with nothing drawn on top. Masks reach no further
             // than the box, which is out of view then.
-            if opacity <= 0.0
+            let hidden = opacity <= 0.0
                 || (masked && !on_screen)
                 || (self.ops.len() == at + 1 && !has_backdrop && !fills)
-                || (has_own_clip && own_clip_dev_bounds.is_empty())
-            {
+                || (has_own_clip && own_clip_dev_bounds.is_empty());
+            let groups = self.clearing.iter().any(|&at| at >= depth);
+            if groups {
+                self.clearing.retain(|&at| at < depth);
+            }
+            if hidden {
                 self.ops.truncate(at);
+                if clears {
+                    // Nothing of it is there, so nothing in common with what is below.
+                    let mut layer = Layer::new(Rect::ZERO);
+                    layer.blend = blend;
+                    self.ops.push(Op::PushLayer(layer));
+                    self.ops.push(Op::PopLayer);
+                    self.clearing.push(self.drawn.len());
+                }
                 // Nothing of it shows, so its videos need no pictures.
                 self.videos.truncate(videos_start);
                 return self.remember(id, covered.map(moved), rect);
@@ -1121,10 +1141,26 @@ impl Walker<'_> {
                     shown = area.intersect(clip_bounds).unwrap_or(Rect::ZERO);
                 }
             }
+            if groups && let Some(inside) = self.ops.get_mut(at + 1..) {
+                layers::spread_clearing(inside, device);
+            }
             if masked {
                 self.mask(id, at, geometry, place);
             }
             self.ops.push(Op::PopLayer);
+            if clears {
+                // What it draws keeps its bounds, and a layer around it takes those of the
+                // group once they are known.
+                if let Some(Op::PushLayer(layer)) = self.ops.get_mut(at) {
+                    layer.blend = mara_scene::BlendMode::Normal;
+                    layer.isolated = true;
+                }
+                let mut whole = Layer::new(device);
+                whole.blend = blend;
+                self.ops.insert(at, Op::PushLayer(whole));
+                self.ops.push(Op::PopLayer);
+                self.clearing.push(self.drawn.len());
+            }
             self.add(shown);
         }
         self.remember(id, covered.map(moved), rect)

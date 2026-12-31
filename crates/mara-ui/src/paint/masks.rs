@@ -5,7 +5,7 @@
 //! turned into alpha.
 
 use super::contour::Contour;
-use super::tiles::{Areas, draw_one};
+use super::tiles::{Areas, blended, draw_one, mode_of};
 use crate::style::BgLayer;
 use mara_scene::{BlendMode, Filter, Layer, Op, RectOp, RgbaMatrix, Shape};
 use mara_types::{Affine, Color, Corners, Insets, Rect};
@@ -24,13 +24,15 @@ pub(super) fn build(layers: &[BgLayer], rect: Rect, inner: [Insets; 2], s: f32, 
         padding: whole.inset(inner[0]),
         content: whole.inset(inner[1]),
     };
-    for layer in layers.iter().rev() {
+    for (i, layer) in layers.iter().enumerate().rev() {
+        let blend = mode_of(layer, i + 1 == layers.len());
         if !layer.by_brightness {
-            draw_one(layer, &areas, s, ops);
+            blended(blend, rect, ops, |ops| draw_one(layer, &areas, s, ops));
             continue;
         }
         let mut bright = Layer::new(rect);
         bright.filters = [Filter::Matrix(RgbaMatrix::LUMINANCE_TO_ALPHA)].into();
+        bright.blend = blend;
         ops.push(Op::PushLayer(bright));
         ops.push(Op::Rect(RectOp::new(Shape::rect(rect), Color::BLACK)));
         draw_one(layer, &areas, s, ops);

@@ -19,6 +19,8 @@ animation-to-auto-width 2c3c72f1bfe2b88d
 animation-to-content-size b9e1c1e30c6deb05
 animation-transition 5a52de6171d5f917
 animation-typing b8e81a9fab96a1b4
+backgrounds-blend 25dafde3c4524c4c
+backgrounds-blend-125 348488a5a9d53dab
 backgrounds-layers 48fa337e2006d3c7
 backgrounds-layers-125 b1a74b6ef34fe420
 backgrounds-repeats f7a1012e5106730a
@@ -68,6 +70,10 @@ compositing-backdrop-blur 52782c8d7ec1a6fc
 compositing-backdrop-colors 664a84ae0317494f
 compositing-blend-modes e70b4f3a7ac3e0a0
 compositing-blur 2bbc86bb6b1c22c7
+compositing-cover-drawing 2c99451df6782681
+compositing-cover-drawing-125 f59bd84647223004
+compositing-cover-elements 2c99451df6782681
+compositing-cover-elements-125 f59bd84647223004
 compositing-filter-chain e196c9bb3c14b49a
 compositing-isolation c249ba79fdcb5d72
 compositing-isolation-125 0167b601b3264117
@@ -137,6 +143,8 @@ layout-sizing-limits e15d690e30f6108f
 linear-gradient 518be618b7546ecb
 masks-brightness 0d117d358f820001
 masks-brightness-125 808d80096514c2c4
+masks-combined 64717cfc9b3d2a7a
+masks-combined-125 3457fe02f3a1cc01
 masks-tiles ff440dbba4eb8db2
 masks-tiles-125 ab374aaa6d7a14cb
 media-camera cd9f2bb457f9b7e1

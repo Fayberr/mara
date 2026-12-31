@@ -31,7 +31,47 @@ const BRIGHTNESS: &str = r##"
 </div>
 "##;
 
+const COMBINED: &str = r##"
+<style>.m { position: absolute; width: 72px; height: 56px; top: 8px; background: #1d4ed8 }</style>
+<div style="position: relative; width: 240px; height: 72px">
+  <div class="m" style="left: 8px; mask: linear-gradient(#000, #000) 0 0 / 48px 40px no-repeat intersect,
+    linear-gradient(90deg, #000, #0000)"></div>
+  <div class="m" style="left: 88px; mask: linear-gradient(#000, #000) subtract,
+    linear-gradient(#000, #000) 50% 50% / 48px 32px no-repeat"></div>
+  <div class="m" style="left: 168px; mask: linear-gradient(#000, #000) 0 0 / 48px 40px no-repeat exclude,
+    linear-gradient(90deg, #fff, #333) 100% 100% / 48px 40px no-repeat luminance"></div>
+</div>
+"##;
+
+fn combined(_: Scope) -> Element {
+    let blue = Color::hex(0x1d4ed8);
+    let part = |x: f32| solid().size(48.0, 40.0).place(pct(x), pct(x));
+    let grays = [Color::WHITE, Color::hex(0x333333)];
+    stack()
+        .child(at(8.0, 8.0).bg(blue).mask([
+            part(0.0).blend(BlendMode::In),
+            BgLayer::new(linear_gradient(90.0, [Color::BLACK, Color::TRANSPARENT])),
+        ]))
+        .child(at(88.0, 8.0).bg(blue).mask([
+            solid().blend(BlendMode::Out),
+            solid().size(48.0, 32.0).place(pct(50.0), pct(50.0)),
+        ]))
+        .child(
+            at(168.0, 8.0).bg(blue).mask([
+                part(0.0).blend(BlendMode::Xor),
+                BgLayer::new(linear_gradient(90.0, grays))
+                    .size(48.0, 40.0)
+                    .place(pct(100.0), pct(100.0))
+                    .by_brightness(),
+            ]),
+        )
+}
+
 pub const CASES: &[Case] = &[
+    case("masks-combined", combined, COMBINED).size(240, 72),
+    case("masks-combined-125", combined, COMBINED)
+        .size(240, 72)
+        .scale(1.25),
     case("masks-tiles", tiles, TILES).size(240, 136),
     case("masks-tiles-125", tiles, TILES)
         .size(240, 136)

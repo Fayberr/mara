@@ -3,6 +3,7 @@
 use super::types::Background;
 use crate::sizing::Sizing;
 use crate::units::{Length, auto, pct};
+use mara_scene::BlendMode;
 use std::sync::Arc;
 
 /// How a background goes on beside its first tile.
@@ -66,6 +67,7 @@ pub struct BgLayer {
     pub(crate) area: BoxArea,
     pub(crate) sharp: bool,
     pub(crate) by_brightness: bool,
+    pub(crate) blend: BlendMode,
 }
 
 impl BgLayer {
@@ -79,6 +81,7 @@ impl BgLayer {
             area: BoxArea::Border,
             sharp: false,
             by_brightness: false,
+            blend: BlendMode::Normal,
         }
     }
 
@@ -137,6 +140,23 @@ impl BgLayer {
     /// keeps everything, black and transparent nothing. A background does not change by it.
     pub fn by_brightness(mut self) -> Self {
         self.by_brightness = true;
+        self
+    }
+
+    /// How it mixes with those that come after it in the list, a color at the end included.
+    /// What lies behind the element is not part of that. Between masks,
+    /// [`BlendMode::In`] keeps what this one has in common with the ones after it.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// # let photo = Image::from_premul_bgra8(1, 1, [0xff00_0000].into()).unwrap();
+    /// let duotone = row().size(120.0).bg([
+    ///     BgLayer::new(photo).cover().blend(BlendMode::Luminosity),
+    ///     BgLayer::new(Color::hex(0x7c3aed)),
+    /// ]);
+    /// ```
+    pub fn blend(mut self, blend: BlendMode) -> Self {
+        self.blend = blend;
         self
     }
 

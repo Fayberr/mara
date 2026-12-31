@@ -24,6 +24,7 @@ use mara_types::{Corners, Rect};
 pub struct DrawGroup {
     pub(super) opacity: f32,
     pub(super) blend: BlendMode,
+    pub(super) isolated: bool,
     pub(super) filters: Filters,
     pub(super) mask: Option<(Rect, Fill)>,
 }
@@ -33,6 +34,7 @@ impl Default for DrawGroup {
         Self {
             opacity: 1.0,
             blend: BlendMode::Normal,
+            isolated: false,
             filters: Filters::default(),
             mask: None,
         }
@@ -52,8 +54,18 @@ impl DrawGroup {
 
     /// How the group mixes with what is below it: earlier parts of the drawing, or of the
     /// group around this one, and what lies behind the canvas.
+    ///
+    /// The modes that cut ([`BlendMode::In`] to [`BlendMode::Keep`]) only see the group
+    /// around this one, or the drawing, and leave what lies behind the canvas alone.
     pub fn blend(mut self, blend: BlendMode) -> Self {
         self.blend = blend;
+        self
+    }
+
+    /// Lets what is drawn in the group mix only with each other, and not with what is below
+    /// the group. Any opacity, blend mode, filter or mask of the group does so as well.
+    pub fn isolate(mut self, isolate: bool) -> Self {
+        self.isolated = isolate;
         self
     }
 
@@ -75,6 +87,7 @@ impl DrawGroup {
     pub(super) fn is_plain(&self) -> bool {
         self.opacity >= 1.0
             && self.blend == BlendMode::Normal
+            && !self.isolated
             && self.filters.0.is_empty()
             && self.mask.is_none()
     }

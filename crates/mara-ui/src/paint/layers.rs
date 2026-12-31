@@ -7,7 +7,8 @@ use super::fragment::{inner_radii, scale_corners};
 use super::geom::{physical_affine, snap_rect, snap_width};
 use crate::style::{PaintStyle, Paints, ResolvedClip};
 use mara_scene::{
-    Backdrop, Clip, FillRule, Filter, Glass, Layer, Mask, MaskMode, Path, PathVerb, Shape,
+    Backdrop, BlendMode, Clip, FillRule, Filter, Glass, Layer, Mask, MaskMode, Op, Path, PathVerb,
+    Shape,
 };
 use mara_types::{Affine, Corners, Insets, Point, Rect};
 use std::sync::Arc;
@@ -257,6 +258,33 @@ pub(crate) fn clip_path(path: &Path, rule: FillRule, to: Affine) -> (Clip, Rect)
     let path = transform_path(path, to);
     let bounds = path.bounds().unwrap_or(Rect::ZERO);
     (Clip::Path(Arc::new(path), rule), bounds)
+}
+
+/// Whether a mode takes away from what is below, which then should be a group of its own.
+pub(crate) fn cuts(blend: BlendMode) -> bool {
+    blend.shares().is_some() && blend != BlendMode::PlusLighter
+}
+
+/// Gives the layers of a group that also change what is below where they are empty the
+/// `bounds` of the group. `ops` is what is in it. Layers that are only clips are no groups.
+pub(crate) fn spread_clearing(ops: &mut [Op], bounds: Rect) {
+    // For each open layer: whether it is in one with a surface of its own, or has one.
+    let mut nested = Vec::new();
+    for op in ops {
+        match op {
+            Op::PushLayer(layer) => {
+                let own = nested.last() == Some(&true);
+                if !own && layer.blend.clears_outside() {
+                    layer.bounds = bounds;
+                }
+                nested.push(own || layer.requires_offscreen());
+            }
+            Op::PopLayer => {
+                nested.pop();
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Moves a layer of a node's own operations with a transform. Its bounds become whole pixels

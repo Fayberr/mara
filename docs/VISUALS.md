@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 255, missing 42, not tested 8, together 305.**
+**Works 257, missing 40, not tested 8, together 305.**
 
 ## Text
 
@@ -204,7 +204,7 @@ Cases: `crates/mara-visuals/src/cases/clipping.rs` and `masks.rs`
 | Animated cut shape | works | `crates/mara-ui/tests/clip.rs::prop_clip_interpolates_matching_shapes_and_switches_otherwise`, `crates/mara-ui/tests/clip.rs::polygon_animation_same_count_interpolates_and_different_count_switches`; `Prop::Clip` interpolates matching shapes and point counts, switches otherwise |
 | Fade out edges with a gradient mask | works | `clipping-fade-mask` |
 | Picture as a mask | works | `clipping-picture-mask` |
-| Brightness as a mask, several masks | works | `masks-brightness`, `masks-brightness-125`, `crates/mara-ui/tests/masks.rs::brightness_and_alpha_agree_where_they_mean_the_same`; `BgLayer::by_brightness`, and a list of layers |
+| Brightness as a mask, several masks | works | `masks-brightness`, `masks-brightness-125`, `masks-combined`, `masks-combined-125`, `crates/mara-ui/tests/masks.rs::brightness_and_alpha_agree_where_they_mean_the_same`; `BgLayer::by_brightness`, and a list of layers, which `BgLayer::blend` can also intersect, subtract or exclude; round corners keep their edge, the browser cuts it twice and thins it |
 | Content cut to text | missing | gradients and pictures can fill letters (`text_fill`); elements and video cannot be cut to them |
 | Mask with own size, place and repeat | works | `masks-tiles`, `masks-tiles-125`, `crates/mara-ui/tests/masks.rs::a_mask_ends_at_the_box_and_turns_and_scrolls_with_it`; as backgrounds, and nothing shows outside the box |
 | Cut a little outside the box | works | `clipping-outside`, `crates/mara-ui/tests/clip.rs::negative_inset_clips_outside_box_and_hits_overflowing_child`; negative insets and out-of-box coordinates expand the clip |
@@ -217,7 +217,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | --- | --- | --- |
 | See-through group as a whole | works | `group-opacity` |
 | All 16 blend modes | works | `compositing-blend-modes` |
-| Blend mode of a background with its own color | missing | stacking elements helps |
+| Blend mode of a background with its own color | works | `backgrounds-blend`, `backgrounds-blend-125`, `crates/mara-ui/tests/cutting.rs::backgrounds_mix_with_each_other_and_not_with_the_page`; `BgLayer::blend`, each layer with those below it |
 | Keep blending inside a group (`isolation`) | works | `compositing-isolation`, `compositing-isolation-125`; use `isolate(true)` |
 | Blur | works | `compositing-blur`; a few levels off |
 | Brightness, contrast, saturation | works | `compositing-adjust` |
@@ -230,7 +230,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | Refracting glass | works | `compositing-glass`, `crates/mara-visuals/tests/compositing.rs::glass_bends_what_is_behind_it_near_its_edge_only`; bends at the rim only |
 | Distortion, turbulence, lighting (SVG filters) | missing | needs own effects, step 3 |
 | Film grain and noise | works | `compositing-noise`, `crates/mara-visuals/tests/compositing.rs::noise_grains_the_pane_more_when_it_is_stronger`; only as a glass pane |
-| Add light, erase, keep the overlap (`plus-lighter`, `xor`) | missing | new for both renderers |
+| Add light, erase, keep the overlap (`plus-lighter`, `xor`) | works | `compositing-cover-elements`, `compositing-cover-elements-125`, `compositing-cover-drawing`, `compositing-cover-drawing-125`, `crates/mara-ui/tests/cutting.rs::an_element_cuts_all_of_its_group_and_nothing_behind_it`; on elements inside an `isolate(true)` one, and on groups in a drawing |
 | Blur in one direction, grow or shrink a silhouette | missing | new for both renderers |
 
 ## Moving and turning

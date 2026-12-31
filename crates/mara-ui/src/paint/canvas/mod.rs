@@ -8,7 +8,9 @@ pub use fill::{Fill, Pattern};
 pub use group::{DrawGroup, DrawImage};
 pub use text::{DrawText, TextSide, TextSize};
 
-use super::layers::{clip_path, clip_shape, filters_reach, transform_filters, transform_path};
+use super::layers::{
+    clip_path, clip_shape, cuts, filters_reach, spread_clearing, transform_filters, transform_path,
+};
 use super::moved_brush::{fits, similarity, transform_brush};
 use super::ops;
 use crate::style::{Background, Shadow};
@@ -16,8 +18,8 @@ use crate::tree::CanvasBox;
 use fill::Kind;
 use mara_reactive::{Scope, Signal};
 use mara_scene::{
-    BorderOp, Clip, FillRule, Image, ImageOp, Layer, LineCap, LineJoin, Mask, MaskMode, Op, Path,
-    PathOp, PathPaint, RectOp, ShadowOp, Shape, Stroke,
+    BlendMode, BorderOp, Clip, FillRule, Image, ImageOp, Layer, LineCap, LineJoin, Mask, MaskMode,
+    Op, Path, PathOp, PathPaint, RectOp, ShadowOp, Shape, Stroke,
 };
 use mara_types::{Affine, Corners, Point, Rect};
 use std::sync::Arc;
@@ -56,6 +58,8 @@ pub struct Painter {
     placed: bool,
     /// Layers open around the current drawing.
     depth: u32,
+    /// A group in the current layer takes away from what is below it.
+    cuts: bool,
     text: text::Letters,
 }
 
@@ -94,12 +98,29 @@ impl Painter {
         for _ in 0..self.depth {
             self.ops.push(Op::PopLayer);
         }
+        self.isolate(0);
         Drawing {
             ops: self.ops,
             area: self.area,
             text: self.text.used(),
             starved: self.text.starved,
         }
+    }
+
+    /// Makes what was drawn from `start` on a group of its own if a group in it cuts, which
+    /// would otherwise take away from what is behind.
+    fn isolate(&mut self, start: usize) {
+        if !std::mem::take(&mut self.cuts) || self.area.is_empty() {
+            return;
+        }
+        let Some(inside) = self.ops.get_mut(start..) else {
+            return;
+        };
+        spread_clearing(inside, self.area);
+        let mut all = Layer::new(self.area);
+        all.isolated = true;
+        self.ops.insert(start, Op::PushLayer(all));
+        self.ops.push(Op::PopLayer);
     }
 
     /// Adds an operation that draws within `area`, both in current coordinates.
@@ -401,12 +422,46 @@ impl Painter {
     ) -> R {
         let options = options.into();
         if options.is_plain() {
-            return draw(self);
+            let start = self.ops.len();
+            let outer = std::mem::replace(&mut self.area, Rect::ZERO);
+            let around = std::mem::take(&mut self.cuts);
+            let result = draw(self);
+            self.isolate(start);
+            self.cuts = around;
+            self.area = self.area.union(outer);
+            return result;
         }
+        let blend = options.blend;
+        if blend.clears_outside() {
+            // It gets the bounds of all around it, and what it draws keeps its own.
+            let mut inside = options;
+            inside.blend = BlendMode::Normal;
+            if !inside.is_plain() {
+                return self.draw_group(Self::only(blend), |p| p.draw_group(inside, draw));
+            }
+            return self.draw_group(Self::only(blend), draw);
+        }
+        self.draw_group(options, draw)
+    }
+
+    fn only(blend: BlendMode) -> DrawGroup {
+        DrawGroup::new().blend(blend)
+    }
+
+    fn draw_group<R>(&mut self, options: DrawGroup, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let around = std::mem::take(&mut self.cuts) || cuts(options.blend);
         let (start, outer) = self.open();
         let result = draw(self);
         let to = self.transform;
         self.close(start, outer, |inner| group_layer(options, inner, to));
+        if std::mem::replace(&mut self.cuts, around)
+            && let Some((Op::PushLayer(layer), inside)) = self
+                .ops
+                .get_mut(start..)
+                .and_then(|ops| ops.split_first_mut())
+        {
+            spread_clearing(inside, layer.bounds);
+        }
         result
     }
 
@@ -427,7 +482,8 @@ impl Painter {
         };
         self.depth -= 1;
         let inner = std::mem::replace(&mut self.area, outer);
-        match layer(inner).filter(|layer| !layer.bounds.is_empty()) {
+        let matters = |l: &Layer| !l.bounds.is_empty() || l.blend.clears_outside();
+        match layer(inner).filter(matters) {
             Some(layer) => {
                 self.area = self.area.union(layer.bounds);
                 *open = layer;
@@ -441,12 +497,18 @@ impl Painter {
 /// The layer of a group that draws in `inner`, a place in the canvas. `to` leads there from
 /// the coordinates its options are in.
 fn group_layer(options: DrawGroup, inner: Rect, to: Affine) -> Option<Layer> {
+    if options.blend.clears_outside() {
+        let mut layer = Layer::new(inner);
+        layer.blend = options.blend;
+        return Some(layer);
+    }
     if inner.is_empty() || options.opacity.is_nan() || options.opacity <= 0.0 {
         return None;
     }
     let mut layer = Layer::new(inner);
     layer.opacity = options.opacity.min(1.0);
     layer.blend = options.blend;
+    layer.isolated = options.isolated;
     layer.filters = options.filters.0;
     transform_filters(&mut layer, to);
     let reach = filters_reach(&layer.filters);

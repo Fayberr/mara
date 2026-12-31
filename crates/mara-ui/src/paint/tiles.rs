@@ -7,13 +7,14 @@ use super::moved_brush::place_in;
 use crate::sizing::Sizing;
 use crate::style::{Background, BgLayer, BoxArea, Repeat, TileSize, is_auto};
 use mara_scene::{
-    Brush, Clip, ColorSpace, ExtendMode, FillRule, GradientStop, Image, ImageId, ImageOp,
-    ImagePattern, Layer, Op, RectOp, Sampling, Shape,
+    BlendMode, Brush, Clip, ColorSpace, ExtendMode, FillRule, GradientStop, Image, ImageId,
+    ImageOp, ImagePattern, Layer, Op, RectOp, Sampling, Shape,
 };
-use mara_types::{Affine, Color, Point, Rect};
+use mara_types::{Affine, Color, Corners, Point, Rect};
 use std::sync::Arc;
 
 /// The parts of a box that backgrounds can fill, in device pixels.
+#[derive(Clone, Copy)]
 pub(super) struct Areas {
     pub border: Contour,
     /// Where the border area is painted. Under an opaque border it ends in the middle of it.
@@ -117,9 +118,61 @@ impl Run {
 }
 
 pub(super) fn draw(layers: &[BgLayer], areas: &Areas, scale: f32, ops: &mut Vec<Op>) {
-    for layer in layers.iter().rev() {
-        draw_one(layer, areas, scale, ops);
+    // The last one has nothing below to mix with.
+    let last = layers.len().saturating_sub(1);
+    if layers
+        .iter()
+        .take(last)
+        .all(|l| l.blend == BlendMode::Normal)
+    {
+        for layer in layers.iter().rev() {
+            draw_one(layer, areas, scale, ops);
+        }
+        return;
     }
+    if areas.under.rect.is_empty() {
+        return;
+    }
+    // They mix only with each other. The group is cut to the outline once: mixed layers that
+    // each had a soft edge would show as a fine line.
+    let mut group = clip_layer(&areas.under);
+    group.isolated = true;
+    let bounds = group.bounds;
+    let sharp = |contour: Contour| Contour::round(contour.rect, Corners::ZERO, 0.0);
+    let inside = Areas {
+        under: sharp(areas.under),
+        ..*areas
+    };
+    ops.push(Op::PushLayer(group));
+    for (i, layer) in layers.iter().enumerate().rev() {
+        let blend = mode_of(layer, i == last);
+        blended(blend, bounds, ops, |ops| {
+            draw_one(layer, &inside, scale, ops)
+        });
+    }
+    ops.push(Op::PopLayer);
+}
+
+/// How a layer mixes with those below it, of which the last one has none.
+pub(super) fn mode_of(layer: &BgLayer, last: bool) -> BlendMode {
+    if last { BlendMode::Normal } else { layer.blend }
+}
+
+/// Draws something that mixes with what was drawn before it in the group within `bounds`.
+pub(super) fn blended(
+    blend: BlendMode,
+    bounds: Rect,
+    ops: &mut Vec<Op>,
+    draw: impl FnOnce(&mut Vec<Op>),
+) {
+    if blend == BlendMode::Normal {
+        return draw(ops);
+    }
+    let mut layer = Layer::new(bounds);
+    layer.blend = blend;
+    ops.push(Op::PushLayer(layer));
+    draw(ops);
+    ops.push(Op::PopLayer);
 }
 
 pub(super) fn draw_one(layer: &BgLayer, areas: &Areas, scale: f32, ops: &mut Vec<Op>) {
