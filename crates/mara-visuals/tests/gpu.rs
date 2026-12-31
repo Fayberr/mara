@@ -39,6 +39,9 @@ fn tolerance(case: &Case) -> (u8, f32) {
         // boxes. Over all of them the CPU is about twice as close to Chromium.
         "vector-nested" => (24, 0.009),
         "vector-nested-in-turned" => (20, 0.019),
+        // The same at turned round corners: 5 and 6 single pixels.
+        "animation-added" => (4, 0.009),
+        "animation-path" => (34, 0.011),
         _ => (2, 0.0),
     }
 }
