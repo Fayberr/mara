@@ -640,6 +640,24 @@ style_table! {
     /// as CSS `overscroll-behavior: contain` does. It holds for the directions
     /// this element scrolls in, also while there is nothing to scroll.
     ContainScroll: val contain_scroll / contain_scroll_rx bool => |s, v| s.set_scroll(|scroll| scroll.contain = v);
+    /// Lets a finger or a touchpad pull the content past its end, against a growing pull, from
+    /// where it springs back. Momentum that reaches the end does the same. Off by default.
+    ///
+    /// Only what there is something to scroll in can be pulled, and a scroll container around
+    /// this one that can still move goes first unless [`contain_scroll`](Self::contain_scroll)
+    /// is set. Wheel notches, keys, scrollbars and handles stop at the end as ever, and the
+    /// offset a [`ScrollHandle`](crate::ScrollHandle) reports never leaves its range. When the
+    /// system asks for less motion, nothing is pulled.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let list = column()
+    ///     .height(200.0)
+    ///     .overflow_y(Overflow::Scroll)
+    ///     .bounce(true)
+    ///     .children((1..=40).map(|n| format!("Row {n}")));
+    /// ```
+    Bounce: val bounce / bounce_rx bool => |s, v| s.set_scroll(|scroll| scroll.bounce = v);
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;

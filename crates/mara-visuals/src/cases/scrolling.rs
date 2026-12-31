@@ -2,7 +2,20 @@ use crate::{Case, Limits, case};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
 
+// The place is worked out by hand: half of the 120 pixels is as far as it goes, and the finger's
+// 39.67 pixels past the first 8 count for 21.82, which makes 60 * 21.82 / (21.82 + 60) = 16.
+const PULLED: &str = r#"
+<div style="margin:12px;width:176px;height:120px;overflow:hidden;background:#d7deea">
+  <div style="transform:translateY(16px)">
+    <div style="height:40px;background:#b74546"></div><div style="height:40px;background:#2f6091"></div>
+    <div style="height:40px;background:#55834d"></div>
+  </div>
+</div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("scroll-pulled-past-end", pulled, PULLED).prepare(pull_down),
+    case("scroll-pulled-past-end-125", pulled, PULLED).scale(1.25).prepare(pull_down),
     case("scroll-both-axes", both_axes, r#"
 <style>
   .map-viewport { margin:12px; width:176px; height:112px; overflow:auto; scroll-snap-type:both mandatory }
@@ -682,4 +695,30 @@ fn scroll_sticky_table(app: &mut TestApp) {
     app.scroll(test_id("table"), Point::new(-30.0, 0.0));
     app.scroll(test_id("table"), Point::new(0.0, -52.0));
     app.settle();
+}
+
+fn pulled(_: Scope) -> Element {
+    column().padding(12.0).child(
+        column()
+            .width(176.0)
+            .height(120.0)
+            .overflow_y(Overflow::Scroll)
+            .scrollbar(false)
+            .bounce(true)
+            .bg(Color::hex(0xd7deea))
+            .children(
+                [0xb74546, 0x2f6091, 0x55834d, 0xe7b44b]
+                    .map(|color| column().height(40.0).shrink(0.0).bg(Color::hex(color))),
+            ),
+    )
+}
+
+/// Holds the content with a finger that went down.
+fn pull_down(app: &mut TestApp) {
+    app.touch_down(0, 60.0, 30.0);
+    app.advance(16);
+    app.touch_move(0, 60.0, 77.67);
+    // The finger rests, and the window with it.
+    app.advance(1500);
+    app.advance(16);
 }

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 268, missing 30, not tested 8, together 306.**
+**Works 269, missing 29, not tested 8, together 306.**
 
 ## Text
 
@@ -296,7 +296,7 @@ Cases: `crates/mara-visuals/src/cases/scrolling.rs`
 | Effects tied to the scroll position | works | `scroll-linked-effects` |
 | Parallax | works | `scroll-linked-effects` |
 | Scroll inside scroll | works | `scroll-nested-handoff` |
-| Pull past the end (bounce) | missing | stops hard at the end |
+| Pull past the end (bounce) | works | `scroll-pulled-past-end`, `scroll-pulled-past-end-125`, `crates/mara-ui/tests/bounce.rs::a_finger_pulls_against_a_growing_pull_and_the_content_springs_back`, `crates/mara-ui/tests/bounce.rs::momentum_goes_past_the_end_and_comes_back`; `bounce(true)` on a scrolled area, off with less motion; tried with synthetic input only |
 | Keep the place when content above grows | works | `scroll-virtual-append`; tried in the virtual list only |
 | Space kept free for the scrollbar | works | `scroll-bar-look`, `crates/mara-ui/tests/scrollbars.rs::kept_room_is_there_before_and_after_content_needs_a_bar`, `crates/mara-ui/tests/scrollbars.rs::content_ends_where_the_kept_room_starts` |
 | Inner area does not move the outer one | works | `crates/mara-ui/tests/scrolling.rs::a_contained_list_at_its_end_leaves_the_outer_one_alone` |

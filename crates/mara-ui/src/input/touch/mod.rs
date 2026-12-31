@@ -407,8 +407,17 @@ impl Ui {
             }
             Gesture::Panning { axis, target } => {
                 finger.trail.push_back((now, at));
+                let (x, y) = self.tree.held_past_end();
                 if let Some(velocity) = release_velocity(&finger.trail, now) {
-                    self.start_fling(target, lock(velocity, axis), now);
+                    let velocity = lock(velocity, axis);
+                    self.tree
+                        .release_pulls(Point::new(-velocity.x, -velocity.y));
+                    // What is pulled springs back, and only the rest goes on.
+                    let left = Point::new(
+                        if x { 0.0 } else { velocity.x },
+                        if y { 0.0 } else { velocity.y },
+                    );
+                    self.start_fling(target, left, now);
                 } else {
                     self.tree.let_go();
                 }
@@ -475,6 +484,7 @@ impl Ui {
     pub(crate) fn cancel_touch(&mut self) {
         self.touch.second = None;
         self.touch.fling = None;
+        self.tree.release_pulls(Point::ZERO);
         if let Some(finger) = self.touch.first.take() {
             self.cancel_pointer(Some(finger.id));
             self.select_release(Some(finger.id));

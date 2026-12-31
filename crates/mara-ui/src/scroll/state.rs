@@ -1,9 +1,10 @@
 //! The moving parts of one scroll container and how they advance.
 
+use super::pull::Pull;
 use super::{Command, ScrollHandle, ScrollInfo};
 use crate::anim::{Motion, Running, Spring, Timing};
 use crate::tree::{NodeId, Tree};
-use mara_types::{Point, Rect};
+use mara_types::{Point, Rect, Size};
 use std::time::{Duration, Instant};
 
 /// A scrollbar stays this long after the last movement, then fades.
@@ -53,6 +54,8 @@ pub(crate) struct Scroller {
     pub commands: Vec<Command>,
     /// Has been laid out, so the end it should stick to exists.
     pub settled: bool,
+    /// Content that is past its end, or on its way back.
+    pub pull: Option<Box<Pull>>,
 }
 
 impl Scroller {
@@ -86,7 +89,8 @@ impl Scroller {
             Activity::At(at) if self.alpha > 0.0 => Motion::at(at + HOLD, now),
             _ => Motion::Still,
         };
-        glide.and(bar)
+        let pull = self.pull.as_ref().map_or(Motion::Still, |p| p.motion(now));
+        glide.and(bar).and(pull)
     }
 
     /// Stops a glide where it is.
@@ -227,6 +231,20 @@ impl Tree {
                 }
                 scroller.wake(Some(now));
                 self.paint_dirty = true;
+            }
+            if let Some(pull) = &mut scroller.pull {
+                let view = Size::new(node.layout.size.width, node.layout.size.height);
+                let before = pull.shown();
+                let stays = !self.reduced_motion && pull.tick(now, view);
+                let moved = !stays || pull.shown() != before;
+                if !stays {
+                    scroller.pull = None;
+                }
+                // A hand that rests does not keep the window awake.
+                if moved {
+                    scroller.wake(Some(now));
+                    self.paint_dirty = true;
+                }
             }
             if matches!(scroller.activity, Activity::Pending) {
                 scroller.activity = Activity::At(now);

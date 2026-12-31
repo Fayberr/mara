@@ -22,13 +22,23 @@ impl Ui {
     /// Scrolls the nearest containers that can still move. A positive delta
     /// moves toward the start, as wheel events do.
     pub(crate) fn wheel_scroll(&mut self, target: NodeId, delta: Point, smooth: bool) -> bool {
-        self.chain_scroll(target, Point::new(-delta.x, -delta.y), smooth)
+        // A touchpad, a finger and its momentum can pull content past its end.
+        self.chain(target, Point::new(-delta.x, -delta.y), smooth, !smooth)
     }
 
     /// Moves toward the end for positive values. Each axis goes to the first
     /// container from `target` upward that has room left that way, but not past
     /// one that keeps scrolling to itself.
     pub(crate) fn chain_scroll(&mut self, target: NodeId, delta: Point, smooth: bool) -> bool {
+        self.chain(target, delta, smooth, false)
+    }
+
+    fn chain(&mut self, target: NodeId, delta: Point, smooth: bool, pulls: bool) -> bool {
+        let pulls = pulls && !self.tree.reduced_motion;
+        // Only a finger says when it lets go.
+        let heard = (pulls && !self.scroll_held()).then(|| (self.clock)());
+        // The first containers that can be pulled, across and down.
+        let mut elastic = (None, None);
         let (mut x, mut y) = (delta.x, delta.y);
         let mut moved = false;
         let mut next = Some(target);
@@ -38,17 +48,29 @@ impl Ui {
             };
             next = node.parent;
             let (least, most) = node.scroll_range();
+            let bounces = pulls && node.computed.paint.scroll().bounce;
+            if pulls && node.scroller.as_ref().is_some_and(|s| s.pull.is_some()) {
+                let rest = self.tree.give_back(id, Point::new(x, y), heard);
+                moved |= rest != Point::new(x, y);
+                (x, y) = (rest.x, rest.y);
+            }
+            let Some(node) = self.tree.nodes.get(id) else {
+                break;
+            };
             // A step goes to an item. What follows a hand settles later.
             let snaps = smooth && node.computed.paint.scroll().snap.is_some();
             let (sx, sy) = self.scrolls(id);
             let contained = node.computed.paint.scroll().contain;
             let at = self.tree.scroll_target(id);
             let mut to = at;
+            // What of a step goes past the end.
+            let mut over = Point::ZERO;
             let (mut stepped_x, mut stepped_y) = (0.0, 0.0);
             if sx && x != 0.0 {
                 let new = (at.x + x).clamp(least.x, most.x);
                 if new != at.x {
                     to.x = new;
+                    over.x = at.x + x - new;
                     stepped_x = std::mem::take(&mut x);
                 }
             }
@@ -56,6 +78,7 @@ impl Ui {
                 let new = (at.y + y).clamp(least.y, most.y);
                 if new != at.y {
                     to.y = new;
+                    over.y = at.y + y - new;
                     stepped_y = std::mem::take(&mut y);
                 }
             }
@@ -69,6 +92,29 @@ impl Ui {
                 }
             } else if to != at {
                 moved |= self.tree.scroll_to(id, to, smooth);
+            }
+            if bounces {
+                if over != Point::ZERO {
+                    self.tree.pull(id, over, heard);
+                }
+                if sx && most.x > least.x {
+                    elastic.0 = elastic.0.or(Some(id));
+                }
+                if sy && most.y > least.y {
+                    elastic.1 = elastic.1.or(Some(id));
+                }
+            }
+            if contained || next.is_none() {
+                // Nobody else gets what is left.
+                let held = |axis: bool| axis || next.is_none();
+                if let Some(id) = elastic.0.filter(|_| x != 0.0 && held(sx)) {
+                    self.tree.pull(id, Point::new(x, 0.0), heard);
+                    moved = true;
+                }
+                if let Some(id) = elastic.1.filter(|_| y != 0.0 && held(sy)) {
+                    self.tree.pull(id, Point::new(0.0, y), heard);
+                    moved = true;
+                }
             }
             if contained {
                 x = if sx { 0.0 } else { x };

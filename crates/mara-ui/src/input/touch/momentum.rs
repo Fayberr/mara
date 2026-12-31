@@ -52,6 +52,7 @@ impl Ui {
         let delta = minus(want, fling.applied);
         fling.applied = want;
         let (target, speed) = (fling.target, length(fling.velocity) * decay);
+        let ended = fling.velocity;
         let pointer = PointerEvent::new(
             PointerId::MOUSE,
             PointerEventKind::Move,
@@ -65,7 +66,13 @@ impl Ui {
             self.modifiers,
         );
         let moved = delta == Point::ZERO || self.pan(&pointer, target, delta);
-        if !moved || speed < STOP_FLING {
+        let (x, y) = self.tree.held_past_end();
+        if x || y {
+            // The end was reached. The content goes on with what speed is left and comes back.
+            let left = Point::new(-ended.x * decay, -ended.y * decay);
+            self.touch.fling = None;
+            self.tree.release_pulls(left);
+        } else if !moved || speed < STOP_FLING {
             self.touch.fling = None;
             self.tree.let_go();
         }

@@ -466,6 +466,7 @@ impl Tree {
 
     /// The hand let go: what it left between items settles in the next frame.
     pub(crate) fn let_go(&mut self) {
+        self.release_pulls(Point::ZERO);
         for state in self.snapping.values_mut() {
             if state.rest != Rest::Resting {
                 state.rest = Rest::Now;

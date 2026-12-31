@@ -99,6 +99,8 @@ pub(crate) struct ScrollPaint {
     pub gutter: bool,
     /// Scrolling that has reached its end here does not go on outside.
     pub contain: bool,
+    /// Its content can be pulled past its end.
+    pub bounce: bool,
     pub snap: Option<Snap>,
     /// This one is about an item of a container that snaps.
     pub snap_to: Option<SnapAlign>,
@@ -109,6 +111,7 @@ impl ScrollPaint {
         bar: None,
         gutter: false,
         contain: false,
+        bounce: false,
         snap: None,
         snap_to: None,
     };

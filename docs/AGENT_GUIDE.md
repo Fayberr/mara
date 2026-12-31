@@ -84,6 +84,7 @@ Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_r
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
 Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scrollbar_style(ScrollbarStyle::new() .thickness .hover_thickness .inset .radius .min_length .color .hover_color .track .always(bool))
 Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one
+Pull past the end: bounce(bool): finger, touchpad and momentum pull content past its end, it springs back; off by default and with reduced motion
 Snapping: scroll_snap(Snap::{Always,Near}) on the scroller, snap_to(SnapAlign::{Start,Center,End}) on the items (in a virtual_list: on the element each row returns)
 Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
 Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing corner_shape(CornerShape::{Round,Squircle,Cut,Scoop,Notch,Superellipse(k)} | [tl, tr, br, bl]: within the radius) border(w,Color) border_{top,right,bottom,left}(w,Color)

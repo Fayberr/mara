@@ -572,7 +572,11 @@ impl Placing {
         if node.computed.paint.has_transform() {
             self.matrix = self.matrix * crate::paint::local_transform(&node.computed.paint, here);
         }
-        self.origin = Point::new(here.x - node.scroll.x, here.y - node.scroll.y);
+        let pulled = node.pulled();
+        self.origin = Point::new(
+            here.x - node.scroll.x - pulled.x,
+            here.y - node.scroll.y - pulled.y,
+        );
         if sticky::scrolls(node) {
             self.view = Some(here.inset(crate::layout::frame(&node.layout)));
         }

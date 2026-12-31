@@ -721,7 +721,7 @@ impl Walker<'_> {
             }
             layer
         });
-        let (scroll, scroll_max) = (node.scroll, node.scroll_max);
+        let (scroll, scroll_max, pulled) = (node.scroll, node.scroll_max, node.pulled());
         let border = Insets::new(
             layout.border.top,
             layout.border.right,
@@ -1023,8 +1023,10 @@ impl Walker<'_> {
             let across = (unscrolled.x + frame.left, unscrolled.right() - frame.right);
             let down = (unscrolled.y + frame.top, unscrolled.bottom() - frame.bottom);
             inside.shift = Point::new(
-                place.shift.x + scrolled(across, scroll.x, scroll_max.x, s),
-                place.shift.y + scrolled(down, scroll.y, scroll_max.y, s),
+                place.shift.x
+                    + scrolled(across, scroll.x, scroll_max.x, s)
+                    + (pulled.x * s).round(),
+                place.shift.y + scrolled(down, scroll.y, scroll_max.y, s) + (pulled.y * s).round(),
             );
             let (mut clip_start, mut corner_start) = (None, None);
             if let Some((at, area, shape, outer)) = early_clip {
