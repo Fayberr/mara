@@ -17,7 +17,10 @@ impl Tree {
         let given = match self.nodes.get(id).map(|node| &node.kind) {
             Some(NodeKind::Overlay(state)) => {
                 match state
-                    .anchor
+                    .options
+                    .direction_from
+                    .and_then(|source| source.get())
+                    .or(state.anchor)
                     .or(state.opener)
                     .map(|opener| self.nodes.get(opener))
                 {

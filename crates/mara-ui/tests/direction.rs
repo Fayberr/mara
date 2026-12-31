@@ -302,3 +302,29 @@ fn a_window_turns_around_while_it_runs() {
     assert_eq!(bounds(&app, "a").x, 180.0);
     app.assert_idle();
 }
+
+#[test]
+fn a_point_overlay_can_read_like_its_opener_in_a_mixed_window() {
+    let mut app = build(1.0, |cx| {
+        let source = cx.node_ref();
+        column().child(
+            row()
+                .direction(RTL)
+                .node_ref(source)
+                .size(40.0)
+                .test_id("opener")
+                .on_click(move || {
+                    cx.overlay(
+                        Overlay::at(Point::new(140.0, 60.0)).direction_from(source),
+                        |_| row().child(tile("first")).child(tile("last")),
+                    );
+                }),
+        )
+    });
+    app.click(test_id("opener"));
+    app.settle();
+    let first = bounds(&app, "first");
+    let last = bounds(&app, "last");
+    assert_eq!(first.right(), 140.0);
+    assert_eq!(first.x, last.right());
+}

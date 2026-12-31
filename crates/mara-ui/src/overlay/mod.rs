@@ -73,6 +73,7 @@ pub(crate) enum Anchor {
 pub struct Overlay {
     pub(crate) anchor: Anchor,
     pub(crate) vertical_anchor: Option<NodeRef>,
+    pub(crate) direction_from: Option<NodeRef>,
     pub(crate) placement: Placement,
     pub(crate) gap: f32,
     pub(crate) margin: f32,
@@ -100,6 +101,7 @@ impl Overlay {
         Overlay {
             anchor: Anchor::Parent,
             vertical_anchor: None,
+            direction_from: None,
             placement: Placement::Bottom,
             gap: 4.0,
             margin: 8.0,
@@ -171,6 +173,13 @@ impl Overlay {
     /// edges instead of `anchor`, keeping horizontal alignment on `anchor`.
     pub fn vertical_anchor(mut self, anchor: NodeRef) -> Self {
         self.vertical_anchor = Some(anchor);
+        self
+    }
+
+    /// Take the reading direction from this element without changing where the overlay is placed.
+    /// Useful for an overlay opened at a pointer position inside a bilingual window.
+    pub fn direction_from(mut self, source: NodeRef) -> Self {
+        self.direction_from = Some(source);
         self
     }
 
