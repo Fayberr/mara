@@ -41,6 +41,7 @@ pub(crate) struct Source {
 pub(crate) struct BoxMap {
     /// User indices of the boxes, sorted.
     user: Vec<usize>,
+    pub(crate) display: Vec<Replacement>,
 }
 
 impl BoxMap {
@@ -49,10 +50,11 @@ impl BoxMap {
             Affinity::Downstream => self.user.partition_point(|&at| at <= index),
             Affinity::Upstream => self.user.partition_point(|&at| at < index),
         };
-        index + before * BOX_LEN
+        to_display(&self.display, index + before * BOX_LEN)
     }
 
     pub fn to_user(&self, index: usize) -> usize {
+        let index = self.untransform(index);
         // The box number n sits at full index user[n] + n * BOX_LEN.
         let mut before = 0;
         for (n, &at) in self.user.iter().enumerate() {
@@ -62,6 +64,38 @@ impl BoxMap {
         }
         index.saturating_sub(before * BOX_LEN)
     }
+
+    pub(crate) fn untransform(&self, index: usize) -> usize {
+        let i = self.display.partition_point(|r| r.shown.end <= index);
+        if let Some(r) = self.display.get(i)
+            && r.shown.contains(&index)
+        {
+            return if index - r.shown.start <= r.shown.end - index {
+                r.original.start
+            } else {
+                r.original.end
+            };
+        }
+        let prior = i.checked_sub(1).map(|p| &self.display[p]);
+        prior.map_or(index, |r| r.original.end + index - r.shown.end)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Replacement {
+    original: Range<usize>,
+    shown: Range<usize>,
+}
+
+fn to_display(changes: &[Replacement], index: usize) -> usize {
+    let i = changes.partition_point(|r| r.original.end <= index);
+    if let Some(r) = changes.get(i)
+        && r.original.contains(&index)
+    {
+        return r.shown.start;
+    }
+    let prior = i.checked_sub(1).map(|p| &changes[p]);
+    prior.map_or(index, |r| r.shown.end + index - r.original.end)
 }
 
 /// Builds the full text from caller input, clamping every index to a character boundary.
@@ -88,6 +122,7 @@ pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
             .filter(|(_, _, replaces)| !replaces)
             .map(|&(_, at, _)| at)
             .collect(),
+        display: Vec::new(),
     };
 
     let mut full = String::with_capacity(text.len() + order.len() * BOX_LEN);
@@ -178,6 +213,51 @@ fn merge(base: &mut SpanStyle, over: &SpanStyle) {
 }
 
 impl Source {
+    /// Rewrites displayed characters while keeping source positions and inline boxes aligned.
+    pub(crate) fn rewrite(
+        &mut self,
+        mut change: impl FnMut(usize, char, &SpanStyle) -> Option<(String, Option<f32>)>,
+    ) -> Vec<Replacement> {
+        let mut output = String::with_capacity(self.text.len());
+        let mut segments: Vec<Segment> = Vec::new();
+        let mut changes = Vec::new();
+        for segment in &self.segments {
+            for (relative, ch) in self.text[segment.range.clone()].char_indices() {
+                let index = segment.range.start + relative;
+                let start = output.len();
+                let mut style = segment.style.clone();
+                if let Some((replacement, size)) = change(index, ch, &style) {
+                    output.push_str(&replacement);
+                    if ch.len_utf8() != replacement.len() || replacement.chars().count() != 1 {
+                        changes.push(Replacement {
+                            original: index..index + ch.len_utf8(),
+                            shown: start..output.len(),
+                        });
+                    }
+                    style.size = size.or(style.size);
+                } else {
+                    output.push(ch);
+                }
+                if let Some(previous) = segments.last_mut()
+                    && previous.style == style
+                {
+                    previous.range.end = output.len();
+                } else {
+                    segments.push(Segment {
+                        range: start..output.len(),
+                        style,
+                    });
+                }
+            }
+        }
+        for b in &mut self.boxes {
+            b.at = to_display(&changes, b.at);
+        }
+        self.text = output;
+        self.segments = segments;
+        changes
+    }
+
     /// The part of the source in `range`, optionally followed by an ellipsis that takes the
     /// style of the character before it.
     pub fn slice(&self, range: Range<usize>, ellipsis: bool) -> Source {

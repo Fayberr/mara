@@ -100,6 +100,12 @@ impl TextBaseline {
     }
 }
 
+/// OpenType feature tags paired with a value, usually 0 (off) or 1 (on).
+pub type FeatureSettings = Arc<[([u8; 4], u16)]>;
+
+/// Variable font axes paired with values in the font's design units.
+pub type VariationSettings = Arc<[([u8; 4], f32)]>;
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -108,6 +114,13 @@ pub struct TextOptions {
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
     pub baseline: Option<TextBaseline>,
+    /// Font stretch as a ratio, where 1 is normal.
+    pub font_width: Option<f32>,
+    pub font_features: Option<FeatureSettings>,
+    pub font_variations: Option<VariationSettings>,
+    /// Sets the optical size axis from the logical font size when enabled.
+    pub optical_sizing: Option<bool>,
+    pub small_caps: Option<bool>,
 }
 
 impl TextOptions {
@@ -121,22 +134,59 @@ impl TextOptions {
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
                 baseline: l.baseline.or(p.baseline),
+                font_width: l.font_width.or(p.font_width),
+                font_features: l.font_features.clone().or_else(|| p.font_features.clone()),
+                font_variations: l
+                    .font_variations
+                    .clone()
+                    .or_else(|| p.font_variations.clone()),
+                optical_sizing: l.optical_sizing.or(p.optical_sizing),
+                small_caps: l.small_caps.or(p.small_caps),
             })),
         }
     }
 
     pub(crate) fn has_shaping(&self) -> bool {
         self.baseline.is_some()
+            || self.font_width.is_some()
+            || self.font_features.is_some()
+            || self.font_variations.is_some()
+            || self.optical_sizing.is_some()
+            || self.small_caps.is_some()
     }
 
     pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
+        if !self.has_shaping() {
+            return;
+        }
+        self.font_width.map(f32::to_bits).hash(h);
+        self.font_features.hash(h);
+        if let Some(axes) = &self.font_variations {
+            for &(tag, value) in axes.iter() {
+                (tag, value.to_bits()).hash(h);
+            }
+        }
+        (self.optical_sizing, self.small_caps).hash(h);
         if let Some(baseline) = self.baseline {
             baseline.hash(h);
         }
     }
 
     pub(crate) fn same_shaping(a: Option<&Self>, b: Option<&Self>) -> bool {
-        a.and_then(|o| o.baseline) == b.and_then(|o| o.baseline)
+        let a = a.filter(|o| o.has_shaping());
+        let b = b.filter(|o| o.has_shaping());
+        match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.baseline == b.baseline
+                    && a.font_width == b.font_width
+                    && a.font_features == b.font_features
+                    && a.font_variations == b.font_variations
+                    && a.optical_sizing == b.optical_sizing
+                    && a.small_caps == b.small_caps
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn decorations(&self) -> [Option<TextDecoration>; 3] {

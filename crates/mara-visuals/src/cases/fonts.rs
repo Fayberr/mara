@@ -5,6 +5,9 @@ const RASTER: &str = "FreeType and Skia cover stroke edges differently and round
 const SNAP: &str = "at 1.25 the 22.5 px line boxes are rounded to whole device pixels differently, so some baselines differ by one device pixel";
 
 pub const CASES: &[Case] = &[
+    case("fonts-typography-controls", typography_controls, TYPOGRAPHY_CONTROLS).text(),
+    case("fonts-typography-controls-125", typography_controls, TYPOGRAPHY_CONTROLS)
+        .scale(1.25).text(),
     case(
         "fonts-variable-weight",
         variable_weight,
@@ -134,4 +137,26 @@ fn fallback(_: Scope) -> Element {
         .child(text("mono שלום mono"))
         .child(text("mono مرحبا mono"))
         .child(text("mono 😀 🌈 mono"))
+}
+
+const TYPOGRAPHY_CONTROLS: &str = r#"
+<div style="padding: 8px; font-size: 23px; line-height: 31px">
+  <div style="font-feature-settings: 'frac' 1, 'kern' 0">From 1/2 to 3/4</div>
+  <div style="font-variation-settings: 'opsz' 30, 'wght' 710">Optical weight</div>
+  <div style="font-optical-sizing: auto">Auto optical size</div>
+  <div style="font-variant-caps: small-caps">Small Capitals</div>
+</div>
+"#;
+
+fn typography_controls(_: Scope) -> Element {
+    column()
+        .padding(8.0)
+        .font_size(23.0)
+        .line_height(LineHeight::Px(31.0))
+        .child(text("From 1/2 to 3/4").font_features([(*b"frac", 1), (*b"kern", 0)]))
+        .child(rich_text([
+            span("Optical weight").font_variations([(*b"opsz", 30.0), (*b"wght", 710.0)])
+        ]))
+        .child(text("Auto optical size").optical_sizing(true))
+        .child(text("Small Capitals").small_caps(true))
 }

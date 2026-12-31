@@ -207,6 +207,46 @@ impl TextRun {
         })
     }
 
+    /// Font width as a ratio, with 1.0 for normal width.
+    pub fn font_width(self, value: f32) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).font_width =
+                Some(value);
+        })
+    }
+
+    /// OpenType features and their values for this run.
+    pub fn font_features(self, value: impl Into<mara_text::FeatureSettings>) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default))
+                .font_features = Some(value.into());
+        })
+    }
+
+    /// Variable font axes for this run.
+    pub fn font_variations(self, value: impl Into<mara_text::VariationSettings>) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default))
+                .font_variations = Some(value.into());
+        })
+    }
+
+    /// Whether the font size drives the optical size axis.
+    pub fn optical_sizing(self, value: bool) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default))
+                .optical_sizing = Some(value);
+        })
+    }
+
+    /// Draws lowercase letters as small capitals.
+    pub fn small_caps(self, value: bool) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).small_caps =
+                Some(value);
+        })
+    }
+
     pub fn letter_spacing(self, spacing: f32) -> Self {
         self.styled(|s| s.letter_spacing = Some(spacing))
     }

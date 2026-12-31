@@ -4,7 +4,7 @@ use crate::options::{DecorationStyle, TextDecoration};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintRun;
 use crate::shape::Ink;
-use crate::source::{BOX_CHAR, Cuts, Source};
+use crate::source::{BOX_CHAR, BoxMap, Cuts, Source};
 use crate::{Affinity, TextOptions, TextPosition};
 use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, RectOp, Shape};
 use mara_types::{Color, Point, Rect};
@@ -168,6 +168,7 @@ pub(crate) struct DecorationSource<'a> {
     pub source: &'a Source,
     pub base: Option<&'a TextOptions>,
     pub cuts: &'a Cuts,
+    pub map: &'a BoxMap,
     pub scale: f32,
 }
 
@@ -205,15 +206,16 @@ impl DecorationSource<'_> {
                     cluster.text_range().start,
                     Affinity::Downstream,
                 ));
+                let full_index = self.map.untransform(full.index);
                 if self.source.text[self
                     .source
                     .text
-                    .floor_char_boundary(full.index.min(self.source.text.len()))..]
+                    .floor_char_boundary(full_index.min(self.source.text.len()))..]
                     .starts_with(BOX_CHAR)
                 {
                     continue;
                 }
-                let span = self.source.style_at_ref(full.index);
+                let span = self.source.style_at_ref(full_index);
                 let mut specs = self.base.map_or([None; 3], TextOptions::decorations);
                 if let Some(span) = span {
                     for (n, flag) in [(0, span.underline), (2, span.strikethrough)] {

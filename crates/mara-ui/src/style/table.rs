@@ -14,7 +14,7 @@ use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, 
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, BorderStyle, Glass};
-use mara_text::{TextBaseline, TextDecoration};
+use mara_text::{FeatureSettings, TextBaseline, TextDecoration, VariationSettings};
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::sync::Arc;
 use taffy::style as ts;
@@ -472,6 +472,16 @@ style_table! {
     Overline: val overline_with / overline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).overline = Some(v);
     /// Raises, lowers or scales text relative to the line baseline.
     TextBaseline: val text_baseline / text_baseline_rx TextBaseline => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).baseline = Some(v);
+    /// Font width as a ratio, with 1.0 for normal width.
+    FontWidth: val font_width / font_width_rx f32 => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_width = Some(v);
+    /// OpenType feature settings, such as (*b"liga", 0).
+    FontFeatures: into font_features / font_features_rx FeatureSettings => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_features = Some(v);
+    /// Variable font axes, such as (*b"wght", 550.0).
+    FontVariations: into font_variations / font_variations_rx VariationSettings => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_variations = Some(v);
+    /// Whether font size drives the optical size axis.
+    OpticalSizing: val optical_sizing / optical_sizing_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).optical_sizing = Some(v);
+    /// Draw lowercase letters as small capitals.
+    SmallCaps: val small_caps / small_caps_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).small_caps = Some(v);
     /// Cut the text after this many lines.
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.

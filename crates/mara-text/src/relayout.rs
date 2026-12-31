@@ -51,7 +51,18 @@ impl TextSystem {
                     && data.fonts == self.fonts
                     && data.scale == scale
                     && data.style.same_shaping(style)
-                    && same_shaped_text(&data.input, text) =>
+                    && same_shaped_text(&data.input, text)
+                    && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
+                        || (!style
+                            .options
+                            .as_ref()
+                            .is_some_and(|o| o.small_caps == Some(true))
+                            && !text.spans.iter().any(|s| {
+                                s.style
+                                    .options
+                                    .as_ref()
+                                    .is_some_and(|o| o.small_caps == Some(true))
+                            }))) =>
             {
                 data
             }

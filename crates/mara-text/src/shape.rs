@@ -9,8 +9,8 @@ use mara_types::Color;
 use parley::setting::Tag;
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, Cursor, FontContext, FontFamily, FontFeature,
-    FontFeatures, FontStyle, FontWeight, InlineBox, LayoutContext, OverflowWrap, StyleProperty,
-    TextWrapMode, VerticalAlign,
+    FontFeatures, FontStyle, FontVariation, FontVariations, FontWeight, FontWidth, InlineBox,
+    LayoutContext, OverflowWrap, RangedBuilder, StyleProperty, TextWrapMode, VerticalAlign,
 };
 
 const TABULAR_NUMS: &[FontFeature] = &[FontFeature::new(Tag::new(b"tnum"), 1)];
@@ -116,6 +116,9 @@ impl Shaper<'_> {
                     range.clone(),
                 );
             }
+            if style.options.is_some() || s.options.is_some() {
+                apply_font_options(&mut builder, s, style, size, range.clone());
+            }
             let baseline = s
                 .options
                 .as_ref()
@@ -167,6 +170,79 @@ impl Shaper<'_> {
             });
         }
         builder.build(&source.text)
+    }
+
+    /// Small capitals use the selected face's feature when available. Resolve fallback
+    /// after a first shape so that the decision follows font fallback and family overrides.
+    pub(crate) fn small_caps(
+        &mut self,
+        source: &mut Source,
+        direction: BaseDirection,
+        layout: &mut ParleyLayout,
+    ) -> Vec<crate::source::Replacement> {
+        if !self
+            .style
+            .options
+            .as_ref()
+            .is_some_and(|o| o.small_caps == Some(true))
+            && !source.segments.iter().any(|s| {
+                s.style
+                    .options
+                    .as_ref()
+                    .is_some_and(|o| o.small_caps == Some(true))
+            })
+        {
+            return Vec::new();
+        }
+
+        use skrifa::{FontRef, raw::TableProvider};
+        let native = |font: &parley::FontData| {
+            FontRef::from_index(font.data.as_ref(), font.index)
+                .ok()
+                .and_then(|face| face.gsub().ok())
+                .and_then(|table| table.feature_list().ok())
+                .is_some_and(|list| {
+                    list.feature_records()
+                        .iter()
+                        .any(|r| r.feature_tag() == *b"smcp")
+                })
+        };
+        let mut probe = layout.clone();
+        probe.break_all_lines(None);
+        let mut synthetic: Vec<_> = probe
+            .lines()
+            .flat_map(|l| l.runs())
+            .filter(|r| !native(r.font()))
+            .map(|r| r.text_range())
+            .collect();
+        synthetic.sort_unstable_by_key(|r| r.start);
+        let is_synthetic = |at| {
+            let i = synthetic.partition_point(|r| r.end <= at);
+            synthetic.get(i).is_some_and(|r| r.contains(&at))
+        };
+        let mut changed = false;
+        let base = self.style;
+        let map = source.rewrite(|at, ch, span| {
+            let enabled = span
+                .options
+                .as_ref()
+                .and_then(|o| o.small_caps)
+                .or_else(|| base.options.as_ref().and_then(|o| o.small_caps))
+                .unwrap_or(false);
+            if enabled && ch.is_lowercase() && is_synthetic(at) {
+                changed = true;
+                Some((
+                    ch.to_uppercase().collect(),
+                    Some(span.size.unwrap_or(base.size) * 0.7),
+                ))
+            } else {
+                None
+            }
+        });
+        if changed {
+            *layout = self.shape(source, direction);
+        }
+        map
     }
 
     /// Breaks and aligns in place. `max_width` is in physical pixels.
@@ -374,5 +450,150 @@ fn baseline_style(baseline: TextBaseline) -> Option<(VerticalAlign, f32)> {
         TextBaseline::Superscript => Some((VerticalAlign::SUPER, 5.0 / 6.0)),
         TextBaseline::Subscript => Some((VerticalAlign::SUB, 5.0 / 6.0)),
         _ => None,
+    }
+}
+
+fn apply_font_options(
+    builder: &mut RangedBuilder<'_, Ink>,
+    span: &SpanStyle,
+    base: &TextStyle,
+    size: impl Fn(f32) -> f32,
+    range: std::ops::Range<usize>,
+) {
+    let own = span.options.as_deref();
+    let inherited = base.options.as_deref();
+    let option = |get: fn(&crate::TextOptions) -> Option<bool>| {
+        own.and_then(get)
+            .or_else(|| inherited.and_then(get))
+            .unwrap_or(false)
+    };
+    if let Some(width) = own
+        .and_then(|o| o.font_width)
+        .or_else(|| inherited.and_then(|o| o.font_width))
+        .filter(|w| w.is_finite() && *w > 0.0)
+    {
+        builder.push(
+            StyleProperty::FontWidth(FontWidth::from_ratio(width)),
+            range.clone(),
+        );
+    }
+    let small_caps = option(|o| o.small_caps);
+    if let Some(settings) = own
+        .and_then(|o| o.font_features.as_deref())
+        .or_else(|| inherited.and_then(|o| o.font_features.as_deref()))
+        .or_else(|| small_caps.then_some(&[]))
+    {
+        let mut features = Vec::new();
+        if base.tabular_nums {
+            features.extend_from_slice(TABULAR_NUMS);
+        }
+        if small_caps {
+            features.push(FontFeature::new(Tag::new(b"smcp"), 1));
+        }
+        for (tag, value) in settings {
+            let tag = Tag::new(tag);
+            features.retain(|f| f.tag != tag);
+            features.push(FontFeature::new(tag, *value));
+        }
+        builder.push(
+            StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(features))),
+            range.clone(),
+        );
+    }
+
+    let optical = option(|o| o.optical_sizing);
+    let axes = own
+        .and_then(|o| o.font_variations.as_deref())
+        .or_else(|| inherited.and_then(|o| o.font_variations.as_deref()));
+    if optical || axes.is_some() {
+        let mut axes: Vec<_> = axes
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| v.is_finite())
+            .map(|(tag, value)| FontVariation::new(Tag::new(tag), *value))
+            .collect();
+        if optical && !axes.iter().any(|a| a.tag == Tag::new(b"opsz")) {
+            let baseline = own
+                .and_then(|o| o.baseline)
+                .or_else(|| inherited.and_then(|o| o.baseline));
+            let factor = baseline
+                .and_then(baseline_style)
+                .map_or(1.0, |(_, factor)| factor);
+            axes.push(FontVariation::new(
+                Tag::new(b"opsz"),
+                size(span.size.unwrap_or(base.size) * factor),
+            ));
+        }
+        builder.push(
+            StyleProperty::FontVariations(FontVariations::List(Cow::Owned(axes))),
+            range,
+        );
+    }
+}
+
+#[cfg(test)]
+mod font_option_tests {
+    use crate::{Constraints, RichText, TextOptions, TextStyle, TextSystem};
+    use std::sync::Arc;
+
+    fn system() -> TextSystem {
+        let font = include_bytes!("../../../assets/test-fonts/InterVariable.ttf");
+        TextSystem::with_fonts_only(vec![font.to_vec()])
+    }
+
+    #[test]
+    fn features_axes_and_optical_sizing_invalidate_shaping() {
+        let mut system = system();
+        let style = TextStyle {
+            family: "Inter".into(),
+            size: 28.0,
+            ..Default::default()
+        };
+        let text = RichText::from("AV 3/4");
+        let c = Constraints::default();
+        let original = system.layout(&text, &style, c);
+        for options in [
+            TextOptions {
+                font_features: Some(Arc::from([(*b"frac", 1)])),
+                ..Default::default()
+            },
+            TextOptions {
+                font_variations: Some(Arc::from([(*b"opsz", 30.0)])),
+                ..Default::default()
+            },
+            TextOptions {
+                optical_sizing: Some(true),
+                ..Default::default()
+            },
+        ] {
+            let custom = TextStyle {
+                options: Some(Arc::new(options)),
+                ..style.clone()
+            };
+            let next = system.relayout(original.clone(), &text, &custom, c);
+            assert_ne!(original.size().width, next.size().width);
+        }
+        assert_eq!(system.shaped_count(), 4);
+    }
+
+    #[test]
+    fn synthetic_small_caps_keep_the_source_for_selection() {
+        let mut system = system();
+        let style = TextStyle {
+            family: "Inter".into(),
+            options: Some(Arc::new(TextOptions {
+                small_caps: Some(true),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let layout = system.layout(&"Aßz".into(), &style, Constraints::default());
+        let crate::layout::Repr::One(data) = &layout.0 else {
+            unreachable!()
+        };
+        assert_eq!(layout.text(), "Aßz");
+        assert_eq!(data.paint.runs.len(), 2);
+        assert!(data.paint.runs[1].size < data.paint.runs[0].size);
+        assert!(layout.selection_rects(1..3)[0].width > 10.0);
     }
 }

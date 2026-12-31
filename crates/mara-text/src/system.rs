@@ -253,7 +253,7 @@ impl TextSystem {
 
     fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
         self.shaped_count += 1;
-        let (mut source, boxes) = source::prepare(text);
+        let (mut source, mut boxes) = source::prepare(text);
         #[cfg(target_os = "linux")]
         if let Some(on_demand) = &mut self.on_demand {
             let spans = source
@@ -292,7 +292,10 @@ impl TextSystem {
         } else {
             BaseDirection::Auto
         };
-        let layout = shaper.shape(&source, direction);
+        let mut layout = shaper.shape(&source, direction);
+        if !empty {
+            boxes.display = shaper.small_caps(&mut source, direction, &mut layout);
+        }
         let min_content = if empty {
             0.0
         } else {
@@ -403,6 +406,7 @@ impl TextSystem {
                     source,
                     base,
                     cuts: &a.cuts,
+                    map: &a.boxes,
                     scale,
                 });
             PaintList::collect(

@@ -17,9 +17,9 @@ pub const CASES: &[Case] = &[
     case("text-decoration-patterns-125", decoration_patterns, DECORATION_PATTERNS)
         .scale(1.25)
         .text().loosen(DECORATION_LIMITS, DECORATION_DIFFERENCE),
-    case("text-baseline-positions", baseline_positions, BASELINE_POSITIONS).text(),
+    case("text-baseline-positions", baseline_positions, BASELINE_POSITIONS).text().loosen(BASELINE_LIMITS, BASELINE_DIFFERENCE),
     case("text-baseline-positions-125", baseline_positions, BASELINE_POSITIONS)
-        .scale(1.25).text(),
+        .scale(1.25).text().loosen(BASELINE_LIMITS, BASELINE_DIFFERENCE),
     case(
         "text-sizes",
         sizes,
@@ -1271,3 +1271,9 @@ fn baseline_positions(_: Scope) -> Element {
             span(" right"),
         ]))
 }
+
+const BASELINE_LIMITS: Limits = Limits {
+    off_pixels: 0.088,
+    mean: 9.5,
+};
+const BASELINE_DIFFERENCE: &str = "The super and sub shifts use Parley's em fractions, with baseline rounding and line extents placing later lines one to two physical pixels higher";

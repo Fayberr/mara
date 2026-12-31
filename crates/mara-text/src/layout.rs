@@ -406,12 +406,23 @@ impl LayoutData {
     }
 
     fn visual_step(&self, pos: TextPosition, right: bool) -> TextPosition {
-        let cursor = self.cursor(pos);
-        self.to_user(if right {
-            cursor.next_visual(&self.layout)
-        } else {
-            cursor.previous_visual(&self.layout)
-        })
+        let mut cursor = self.cursor(pos);
+        loop {
+            let next = if right {
+                cursor.next_visual(&self.layout)
+            } else {
+                cursor.previous_visual(&self.layout)
+            };
+            let shown = self.to_user(next);
+            if self.boxes_map.display.is_empty()
+                || shown.index != pos.index
+                || next == cursor
+                || next.index() == cursor.index()
+            {
+                return shown;
+            }
+            cursor = next;
+        }
     }
 
     fn to_physical(&self, p: Point) -> (f32, f32) {
