@@ -81,11 +81,12 @@ impl LayoutTree<'_> {
             |known, available| match kind {
                 NodeKind::Text(text) => {
                     let style = &inherited.text;
-                    let max = match (known.width, available.width) {
-                        (Some(width), _) => Some(width),
-                        (None, AvailableSpace::Definite(width)) => Some(width),
-                        (None, AvailableSpace::MaxContent) => None,
-                        (None, AvailableSpace::MinContent) => {
+                    // A known width counts the padding and the border as well. The available
+                    // one is then the same without them.
+                    let max = match available.width {
+                        AvailableSpace::Definite(width) => Some(width),
+                        AvailableSpace::MaxContent => None,
+                        AvailableSpace::MinContent => {
                             Some(text.measure(system, style, None, scale).min_content_width())
                         }
                     };
@@ -103,10 +104,10 @@ impl LayoutTree<'_> {
                     }
                 }
                 NodeKind::Leaf(view) => {
-                    let max = match (known.width, available.width) {
-                        (Some(width), _) | (None, AvailableSpace::Definite(width)) => Some(width),
-                        (None, AvailableSpace::MaxContent) => None,
-                        (None, AvailableSpace::MinContent) => Some(0.0),
+                    let max = match available.width {
+                        AvailableSpace::Definite(width) => Some(width),
+                        AvailableSpace::MaxContent => None,
+                        AvailableSpace::MinContent => Some(0.0),
                     };
                     let mut cx = LeafCx::new(system, &inherited.text, scale, leaf_state);
                     let size = view.measure(&mut cx, max);

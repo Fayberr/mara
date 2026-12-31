@@ -394,3 +394,25 @@ fn focus_follows_the_code_where_a_dense_grid_moves_items() {
         assert_eq!(ui.ui.focused(), ui.ui.find(id), "{id}");
     }
 }
+
+#[test]
+fn a_grid_row_is_as_high_as_a_padded_text_that_wraps() {
+    let height = |padding: f32| {
+        let ui = Harness::new(move |_| {
+            let long = text("Train to the coast and back").padding(padding);
+            column().child(
+                grid()
+                    .grid_columns([156.0 + 2.0 * padding])
+                    .child(long.test_id("long"))
+                    .child(cell("next").height(10.0)),
+            )
+        });
+        let (long, next) = (ui.bounds("long"), ui.bounds("next"));
+        assert_eq!(long.bottom(), next.y);
+        long.height - 2.0 * padding
+    };
+    let plain = height(0.0);
+    assert!(plain > 30.0, "one line only: {plain}");
+    // Within the padding there is the same room, so there are the same lines.
+    assert_eq!(height(12.0), plain);
+}
