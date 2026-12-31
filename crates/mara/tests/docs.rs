@@ -21,6 +21,9 @@ mod guide_color;
 #[path = "../examples/guide_date.rs"]
 mod guide_date;
 #[allow(dead_code)]
+#[path = "../examples/guide_drawing.rs"]
+mod guide_drawing;
+#[allow(dead_code)]
 #[path = "../examples/guide_input.rs"]
 mod guide_input;
 #[allow(dead_code)]
@@ -439,4 +442,27 @@ fn own_look_example_behaves_like_the_themed_controls() {
     assert!(app.find("Version 1").is_some());
     assert!(app.find("Saved").is_none());
     assert!(app.diagnostics().is_empty());
+}
+
+#[test]
+fn guide_drawing_click_finds_the_shape() {
+    let mut app = TestApp::builder()
+        .size(300.0, 270.0)
+        .build(guide_drawing::view);
+    // The canvas starts at 16, the plan 20 further in, at a zoom of 1.5.
+    let at = |x: f32, y: f32| (36.0 + 1.5 * x, 36.0 + 1.5 * y);
+    for ((x, y), name) in [
+        (at(20.0, 10.0), "Hall"),
+        (at(110.0, 20.0), "Studio"),
+        // In the box of the hall, but not in the hall.
+        (at(45.0, 62.0), "Studio"),
+        (at(62.0, 5.0), "Nothing"),
+        // Beside the line, still close enough.
+        (at(50.0, 25.0), "Pipe"),
+        (at(20.0, 90.0), "Nothing"),
+    ] {
+        app.click_at(x, y);
+        let shown = format!("Picked: {name}");
+        assert!(app.find(shown.as_str()).is_some(), "{shown}");
+    }
 }

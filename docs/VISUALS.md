@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 176, missing 115, not tested 8, together 299.**
+**Works 186, missing 105, not tested 8, together 299.**
 
 ## Text
 
@@ -312,7 +312,7 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | Animated pictures | works | `images-animated-gif`, `crates/mara-visuals/tests/images.rs::gif_advances_to_distinct_frames_and_pauses` |
 | Fill, fit, stretch, own position | works | `images-fit-position` |
 | Original size, not scaled | works | `images-native-size` |
-| Sharp pixels when enlarged (pixel art) | missing | by hand with `leaf`, no simple call |
+| Sharp pixels when enlarged (pixel art) | works | `images-part-and-sharp`; in a `canvas` |
 | Clean when made much smaller | works | `images-heavy-minification` |
 | Round and cut pictures | works | `images-rounded-crop` |
 | Turned by camera data (EXIF) | works | `images-exif-turn` |
@@ -320,7 +320,7 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | Pictures made by the program, changing live | works | `images-live-pixels`, `crates/mara-visuals/tests/images.rs::live_image_revision_repaints_without_replacing_the_view` |
 | Stretchable frame (nine parts) | missing | no call |
 | Sharper file for sharper screens | works | `images-higher-density`, `images-standard-density`; chosen by the program; fine stripes come out a little paler at 1.25 |
-| Show only a part of a picture | missing | by hand with `leaf`, no simple call |
+| Show only a part of a picture | works | `images-part-and-sharp`; in a `canvas` |
 
 ## Vector drawing
 
@@ -329,24 +329,24 @@ Cases: `crates/mara-visuals/src/cases/vector.rs`
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | Paths with curves | works | `vector-curves-gradient` |
-| Fill rules: holes | missing | only in SVG icons |
+| Fill rules: holes | works | `vector-holes`; `fill_path_rule` in a `canvas` |
 | Lines: width, ends, corners | works | `vector-stroke-caps-joins` |
 | Dashed lines, moving dashes | works | `vector-moving-dashes-trace` |
 | Gradient fill on a shape | works | `vector-curves-gradient` |
-| Gradient or picture on a line | missing | by hand with `leaf`, no simple call |
+| Gradient or picture on a line | works | `vector-painted-lines`; a picture as a repeating `Pattern`, or fitted to the line's box |
 | Shape drawing itself (line grows) | works | `vector-moving-dashes-trace`; by dashes |
 | Shape turning into another shape | works | `vector-path-morph`; the program moves the points |
-| Text in a drawing | missing | by hand with `leaf`, no simple call |
-| Turn, scale, group and cut inside a drawing | missing | by hand with `leaf`, no simple call |
-| Blend and filters inside a drawing | missing | by hand with `leaf`, no simple call |
+| Text in a drawing | works | `vector-text`, `crates/mara-ui/tests/canvas_text.rs::text_is_drawn_exactly_as_an_element_draws_it`; cannot be selected or read aloud, use `aria_label` |
+| Turn, scale, group and cut inside a drawing | works | `vector-nested`, `vector-nested-in-turned`, `crates/mara-ui/tests/canvas.rs::a_partial_repaint_leaves_no_traces` |
+| Blend and filters inside a drawing | works | `vector-blend-filters`; blends with the drawing and what lies behind the canvas |
 | Thousands of shapes (charts) | works | `vector-many-marks` |
-| Click on a shape, not its box | missing | no call |
+| Click on a shape, not its box | works | `crates/mara/tests/docs.rs::guide_drawing_click_finds_the_shape`, `crates/mara-ui/tests/canvas.rs::a_point_is_on_a_stroke_where_the_stroke_is_drawn`; the program asks the path |
 | SVG symbols, markers, patterns | missing | skipped when reading an SVG |
 | Read pixels back, export a picture | missing | only in tests |
-| Line width that stays when zoomed | missing | no call |
+| Line width that stays when zoomed | works | `vector-fixed-line`, `crates/mara-ui/tests/canvas.rs::a_fixed_line_is_as_wide_at_every_zoom`; `stroke_fixed` in a `canvas` |
 | Hard edges without smoothing | missing | always smooth |
 | Raw pixels drawn by the program | works | `vector-program-pixels`; as a picture |
-| Pattern turned and scaled on its own | missing | by hand with `leaf`, no simple call |
+| Pattern turned and scaled on its own | works | `vector-turned-pattern`; in a `canvas` |
 
 ## Movement
 

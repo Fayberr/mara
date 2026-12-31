@@ -156,8 +156,12 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
     .item(cx, key, row, preview) -> Element | .area(list) -> Element
   menu(trigger) context_menu(area) | menu_item(label).icon(icons::..) | .icon_view(|| element); menus and menu_bar: .row_view(|MenuRow|) .popup_view .separator_view .heading_view .popup_inset
   icons::{CHECK,MINUS,PLUS,CLOSE,SEARCH,TRASH,ARROW_RIGHT}
-Painter (canvas): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .stroke .stroke_path .line .shadow .image
-Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds()
+Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .fill_path_rule(path, FillRule, fill) .stroke .stroke_fixed(path, Stroke, fill) .stroke_path .line .shadow .image
+  .translate(Point, |p| R) .rotate(degrees, around, |p| R) .scale(f32, |p| R) .transform(Affine, |p| R) .clip_rect(rect, |p| R) .clip_rounded(rect, radius, |p| R) .clip_path(path, FillRule, |p| R)
+  .group(opacity | BlendMode | Filter | DrawGroup::new().opacity().blend().filter().mask(rect, fill), |p| R)
+  .image_with(image, rect, DrawImage::new().part(rect).sharp().opacity().radius()) | Pattern::new(image).transform(Affine).sharp()
+  .text(text, Point) .text_with(text, Point, DrawText::new().size().weight().fill().width() .center|.end .middle|.baseline|.bottom) .measure(text, &DrawText) -> TextSize{width,height,baseline}
+Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds() .contains(point, FillRule) .stroke_contains(point, &Stroke, tolerance)
 ```
 
 ## Core Rules

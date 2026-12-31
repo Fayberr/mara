@@ -2510,6 +2510,107 @@ fn main() -> mara::Result<()> {
 }
 ```
 
+Every fill and line takes a color, a gradient, an `Image` or a repeating `Pattern`. What a call can do beyond the short form is in one options value:
+
+- **Nesting**: `p.translate(..)`, `p.rotate(degrees, around, ..)`, `p.scale(..)` and `p.transform(affine, ..)` move what their closure draws, `p.clip_rect`, `p.clip_rounded` and `p.clip_path` cut it, and `p.group(options, |p| ...)` puts it on the picture as a whole. A group takes an opacity (`0.5`), a `BlendMode`, a `Filter`, or a `DrawGroup` with several of them and a mask. They nest freely and end with their closure.
+- **Lines and holes**: `p.fill_path_rule(path, FillRule::EvenOdd, fill)` leaves holes. `p.stroke_fixed` draws a line that is as wide at every zoom.
+- **Pictures**: `p.image_with(image, rect, DrawImage::new().part(source).sharp())` shows a part of a picture, in its own pixels, with hard pixels. `.opacity` and `.radius` are there too. `Pattern::new(image).transform(affine)` repeats a picture, laid out from the origin of the drawing.
+- **Text**: `p.text("12:45", point)` draws in the inherited text style with the top left at the point. `DrawText` changes the size, weight, fill, width and which side of the text is on the point, for example `DrawText::new().center().baseline()`. `p.measure(text, &options)` returns the size and the baseline. Text in a drawing cannot be selected and is not read aloud, so describe the drawing with `aria_label`.
+
+A drawing has no elements inside, so a click finds its shape by asking the paths: take `e.local_position()`, undo the transform the drawing was made with, and ask `Path::contains`, or `Path::stroke_contains` for a line, from the top shape down. `local_position` counts from the corner of the element, so subtract its padding if it has any.
+
+```rust
+//! A drawing that is zoomed, labeled and clicked shape by shape.
+
+use mara::prelude::*;
+use mara::scene::Path;
+
+struct Room {
+    name: &'static str,
+    outline: Path,
+    label: Point,
+    color: Color,
+}
+
+fn rooms() -> Vec<Room> {
+    let room = |name, outline, x, color| Room {
+        name,
+        outline: Path::from_svg(outline).expect("a valid path"),
+        label: Point::new(x, 14.0),
+        color: Color::hex(color),
+    };
+    vec![
+        room("Hall", "M0 0H60V40H30V80H0Z", 24.0, 0x93c5fd),
+        room("Studio", "M64 0H140V80H34V44H64Z", 102.0, 0xfcd34d),
+    ]
+}
+
+/// From the coordinates of the plan to those of the canvas.
+fn placed(zoom: f32) -> Affine {
+    Affine::translate(20.0, 20.0) * Affine::scale(zoom, zoom)
+}
+
+pub fn view(cx: Scope) -> Element {
+    let zoom = cx.signal(1.5_f32);
+    let picked = cx.signal("Nothing");
+    let pipe = Path::from_svg("M10 70 L50 30 L130 70").expect("a valid path");
+    let (drawn_pipe, mut water) = (pipe.clone(), Stroke::new(4.0));
+    water.cap = LineCap::Round;
+    let drawn_water = water.clone();
+
+    let plan = canvas(move |p, _| {
+        p.transform(placed(zoom.get()), |p| {
+            for room in rooms() {
+                let chosen = picked.get() == room.name;
+                p.group(if chosen { 1.0 } else { 0.6 }, |p| {
+                    p.fill_path(room.outline.clone(), room.color);
+                });
+                // As wide at every zoom.
+                p.stroke_fixed(room.outline.clone(), Stroke::new(1.5), Color::hex(0x334155));
+                let label = DrawText::new().center().middle().size(9.0).weight(600);
+                p.text_with(room.name, room.label, label);
+            }
+            let flow = linear_gradient(90.0, [Color::hex(0x0ea5e9), Color::hex(0x7c3aed)]);
+            p.stroke(drawn_pipe.clone(), drawn_water.clone(), flow);
+        });
+    })
+    .width(260.0)
+    .height(170.0)
+    .aria_label("Floor plan")
+    .on_pointer_down(move |e| {
+        // Back through the transform the plan was drawn with.
+        let Some(back) = placed(zoom.get_untracked()).inverse() else {
+            return;
+        };
+        let at = back.transform_point(e.local_position());
+        // What was drawn last lies on top, so it is asked first. The line may be missed by 3.
+        let hit = if pipe.stroke_contains(at, &water, 3.0) {
+            Some("Pipe")
+        } else {
+            let mut found = rooms().into_iter().rev();
+            found
+                .find(|room| room.outline.contains(at, FillRule::NonZero))
+                .map(|room| room.name)
+        };
+        picked.set(hit.unwrap_or("Nothing"));
+    });
+
+    column()
+        .padding(16.0)
+        .gap(12.0)
+        .align(Align::Start)
+        .child(plan)
+        .child(text_rx(move || format!("Picked: {}", picked.get())))
+        .child(slider(zoom).range(0.5, 1.6).width(260.0))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Floor plan").size(300.0, 270.0), view)
+        .run()
+}
+```
+
 **Common mistake:** leaving a `canvas` without an explicit width/height or `grow(1.0)`. Its intrinsic size is zero, so the closure never runs.
 
 ## Images
