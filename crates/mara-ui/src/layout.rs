@@ -663,11 +663,11 @@ impl Tree {
             if node.computed.paint.stick_to_end && scrollable(overflow.y) {
                 sticking.push((id, old_max.y));
             }
-            if let NodeKind::Canvas { size, .. } = node.kind {
+            if let NodeKind::Canvas { canvas, .. } = node.kind {
                 let l = &node.layout;
                 let content = Size::new(l.content_box_width(), l.content_box_height());
-                if size.try_get().is_some_and(|old| old != content) {
-                    size.set(content);
+                if canvas.try_with(|old| old.size != content) == Some(true) {
+                    node.redraw_canvas(Some(content));
                 }
             }
         }

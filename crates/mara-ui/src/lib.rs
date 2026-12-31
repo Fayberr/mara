@@ -75,7 +75,7 @@ pub use leaf::{Leaf, LeafCx, leaf};
 pub use list::{ListExt, ListSignal};
 pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
-pub use paint::Painter;
+pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
 pub use port::{
     copy_to_clipboard, focus, high_contrast, reduced_motion, set_reduced_motion, set_zoom,
 };
@@ -105,9 +105,9 @@ pub use mara_scene::{
     VideoStats,
 };
 pub use mara_types::{
-    ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest, DragResult,
-    FileDropEvent, ImeEvent, Key, KeyCode, KeyEvent, Modifiers, Point, PointerButton, PointerType,
-    Rect, SharedStr, Size, Transform3d, WheelDelta,
+    Affine, ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest,
+    DragResult, FileDropEvent, ImeEvent, Key, KeyCode, KeyEvent, Modifiers, Point, PointerButton,
+    PointerType, Rect, SharedStr, Size, Transform3d, WheelDelta,
 };
 
 /// Everything a view function usually needs.
@@ -115,6 +115,7 @@ pub mod prelude {
     pub use crate::BoundsRef;
     pub use crate::TextStroke;
     pub use crate::font_families;
+    pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};
     pub use crate::{
         Align, Background, BlendMode, BorderStyle, ClipShape, ClipboardImage, Color, Corners,
         CursorIcon, DataDropEvent, DragData, DragRequest, DragResult, Edges, Element, Event,

@@ -62,12 +62,12 @@ fn most_retained(ui: &Ui) -> usize {
 fn resizing_shapes_nothing_again() {
     let mut ui = list();
     ui.frame(Instant::now());
-    let shaped = ui.text.shaped_count();
+    let shaped = ui.text.lock().shaped_count();
     assert!(shaped >= 2 * ROWS, "every text is shaped once: {shaped}");
     for width in [420.0, 910.0, 333.0, 1200.0, 640.5] {
         frame_at(&mut ui, width);
     }
-    assert_eq!(ui.text.shaped_count() - shaped, 0);
+    assert_eq!(ui.text.lock().shaped_count() - shaped, 0);
 }
 
 #[test]
@@ -558,7 +558,7 @@ fn changes_through_the_tree_leave_nothing_measured_before() {
         change(&mut look);
         if cause == "fonts" {
             fonts.push(MONO.to_vec());
-            old.ui.text.register_font(MONO.to_vec());
+            old.ui.text.lock().register_font(MONO.to_vec());
         }
         old.ui.handle(WindowEvent::ScaleFactorChanged(look.scale));
         (old.set)(look);
@@ -567,4 +567,44 @@ fn changes_through_the_tree_leave_nothing_measured_before() {
         assert_ne!(after, before, "{cause}: the change shows");
         assert_eq!(after, seen(&page(look, fonts.clone()).ui), "{cause}");
     }
+}
+
+#[test]
+fn a_drawing_with_text_is_drawn_again_when_fonts_are_added() {
+    use crate::prelude::canvas;
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = runs.clone();
+    let mut ui = crate::Ui::new(
+        move |_| {
+            canvas(move |p, _| {
+                count.set(count.get() + 1);
+                p.text("mono", mara_types::Point::ZERO);
+            })
+            .size(80.0)
+            .font_family("JetBrains Mono, sans-serif")
+        },
+        crate::UiConfig {
+            fonts: vec![INTER.to_vec()],
+            system_fonts: false,
+            ..crate::UiConfig::default()
+        },
+    );
+    let font = |ui: &crate::Ui| {
+        ui.scene()
+            .ops()
+            .iter()
+            .find_map(|op| match op {
+                mara_scene::Op::Glyphs(run) => Some(run.font),
+                _ => None,
+            })
+            .expect("text")
+    };
+    ui.frame(Instant::now());
+    let before = font(&ui);
+    ui.frame(Instant::now());
+    assert_eq!(runs.get(), 1);
+    ui.text.lock().register_font(MONO.to_vec());
+    ui.frame(Instant::now());
+    assert_eq!(runs.get(), 2);
+    assert_ne!(font(&ui), before);
 }

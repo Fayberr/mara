@@ -8,6 +8,7 @@ mod canvas;
 mod fragment;
 mod geom;
 mod layers;
+mod moved_brush;
 mod ops;
 mod popup;
 mod ramp;
@@ -15,7 +16,8 @@ mod sticky;
 mod text;
 mod video;
 
-pub use canvas::Painter;
+pub(crate) use canvas::Drawing;
+pub use canvas::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
 pub(crate) use fragment::Fragment;
 pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
@@ -29,7 +31,7 @@ use crate::tree::{NodeId, Tree};
 use fragment::{Geometry, blend_over, build, visual_bounds};
 use geom::{physical_affine, physical_homography};
 use layers::{PaddingClip, device_clip, effect_layer, filter_reach, needs_layer};
-use mara_scene::{Clip, FillRule, Filter, Layer, Op, Path, RectOp, Scene, Shape};
+use mara_scene::{Clip, FillRule, Layer, Op, Path, RectOp, Scene, Shape};
 use mara_types::{Affine, Color, Corners, Homography, Insets, Point, Rect, Size};
 use popup::PopupRoot;
 use std::sync::Arc;
@@ -581,6 +583,11 @@ impl Walker<'_> {
             {
                 area = area.union(popup::shadowed(rect, &list.0));
             }
+            // A drawing is not kept to its box.
+            if let crate::tree::NodeKind::Canvas { area: drawn, .. } = &node.kind {
+                let content = geometry.content.translate(lag);
+                area = area.union(drawn.translate(content.origin()));
+            }
             *ink = ink.union(place.affine.transform_rect(area));
         }
 
@@ -862,17 +869,7 @@ impl Walker<'_> {
                     for op in &fragment.ops {
                         let mut op = op.clone();
                         if matrix != Affine::IDENTITY {
-                            match &mut op {
-                                Op::PushLayer(layer) => {
-                                    layer.bounds = matrix.transform_rect(layer.bounds);
-                                    transform_filters(layer, matrix);
-                                    if let Some(Clip::Shape(shape)) = &mut layer.clip {
-                                        shape.rect = matrix.transform_rect(shape.rect);
-                                    }
-                                }
-                                Op::PopLayer => {}
-                                _ => ops::transform(&mut op, matrix),
-                            }
+                            ops::transform(&mut op, matrix);
                         }
                         self.ops.push(op);
                     }
@@ -1173,32 +1170,6 @@ impl Walker<'_> {
         }
         reach
     }
-}
-
-/// Blurs and shadow offsets of a node's own layers follow its transform.
-fn transform_filters(layer: &mut Layer, matrix: Affine) {
-    if layer.filters.is_empty() {
-        return;
-    }
-    let [a, b, c, d, _, _] = matrix.0;
-    let grow = (a * d - b * c).abs().sqrt();
-    layer.filters = layer
-        .filters
-        .iter()
-        .map(|&filter| match filter {
-            Filter::Blur(sigma) => Filter::Blur(sigma * grow),
-            Filter::DropShadow {
-                offset,
-                blur,
-                color,
-            } => Filter::DropShadow {
-                offset: Point::new(a * offset.x + c * offset.y, b * offset.x + d * offset.y),
-                blur: blur * grow,
-                color,
-            },
-            other => other,
-        })
-        .collect();
 }
 
 /// How many whole device pixels a scroll offset moves content, along one axis

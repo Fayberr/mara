@@ -26,9 +26,14 @@ fn scaled(filter: Filter, s: f32) -> Filter {
     }
 }
 
-/// How far filters spread content, in logical pixels.
+/// How far a node's filters spread content, in logical pixels.
 pub(crate) fn filter_reach(style: &PaintStyle) -> f32 {
-    style.filters.0.iter().fold(0.0, |reach, filter| {
+    filters_reach(&style.filters.0)
+}
+
+/// How far filters spread content, in the pixels they are given in.
+pub(crate) fn filters_reach(filters: &[Filter]) -> f32 {
+    filters.iter().fold(0.0, |reach, filter| {
         reach
             + match *filter {
                 Filter::Blur(sigma) => 3.0 * sigma,
@@ -166,6 +171,77 @@ pub(crate) fn round_out(rect: Rect) -> Rect {
     )
 }
 
+/// `shape` where `to` moves it, as a clip, with its bounds. It stays a shape if it can, which
+/// renderers cut faster and more exactly than a path.
+pub(crate) fn clip_shape(shape: Shape, to: Affine) -> (Clip, Rect) {
+    let [a, b, c, d, _, _] = to.0;
+    if shape.rect.is_empty() {
+        return (Clip::Shape(Shape::rect(Rect::ZERO)), Rect::ZERO);
+    }
+    let axis_aligned = b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0;
+    let uniform = (a - d).abs() <= 1e-4;
+    if axis_aligned && (uniform || shape.radii == Corners::ZERO) {
+        let rect = to.transform_rect(shape.rect);
+        let radii = if shape.radii == Corners::ZERO {
+            Corners::ZERO
+        } else {
+            scale_corners(shape.radii, a)
+        };
+        (Clip::Shape(Shape::new(rect, radii, shape.smoothing)), rect)
+    } else {
+        clip_path(&shape.to_path(), FillRule::NonZero, to)
+    }
+}
+
+/// `path` where `to` moves it, as a clip, with its bounds.
+pub(crate) fn clip_path(path: &Path, rule: FillRule, to: Affine) -> (Clip, Rect) {
+    let path = transform_path(path, to);
+    let bounds = path.bounds().unwrap_or(Rect::ZERO);
+    (Clip::Path(Arc::new(path), rule), bounds)
+}
+
+/// Moves a layer of a node's own operations with a transform. Its bounds become whole pixels
+/// again. A backdrop is left alone, as only elements have one.
+pub(crate) fn transform_layer(layer: &mut Layer, to: Affine) {
+    if let Some(mask) = &mut layer.mask {
+        super::moved_brush::transform_brush(&mut mask.brush, to, layer.bounds);
+    }
+    layer.bounds = round_out(to.transform_rect(layer.bounds));
+    transform_filters(layer, to);
+    if let Some(clip) = &mut layer.clip {
+        *clip = match clip {
+            Clip::Shape(shape) => clip_shape(*shape, to).0,
+            Clip::Path(path, rule) => clip_path(path, *rule, to).0,
+        };
+    }
+}
+
+/// Blurs and shadow offsets of a node's own layers follow its transform.
+pub(crate) fn transform_filters(layer: &mut Layer, matrix: Affine) {
+    if layer.filters.is_empty() || matrix == Affine::IDENTITY {
+        return;
+    }
+    let [a, b, c, d, _, _] = matrix.0;
+    let grow = (a * d - b * c).abs().sqrt();
+    layer.filters = layer
+        .filters
+        .iter()
+        .map(|&filter| match filter {
+            Filter::Blur(sigma) => Filter::Blur(sigma * grow),
+            Filter::DropShadow {
+                offset,
+                blur,
+                color,
+            } => Filter::DropShadow {
+                offset: Point::new(a * offset.x + c * offset.y, b * offset.x + d * offset.y),
+                blur: blur * grow,
+                color,
+            },
+            other => other,
+        })
+        .collect();
+}
+
 /// Converts a local logical [`ResolvedClip`] into a device-space [`Clip`] and
 /// its rounded-out integer device bounds.
 pub(crate) fn device_clip(
@@ -173,33 +249,14 @@ pub(crate) fn device_clip(
     to_device: Affine,
     reuse: Option<&Arc<Path>>,
 ) -> (Clip, Rect) {
-    let [a, b, c, d, _, _] = to_device.0;
-    let axis_aligned = b == 0.0 && c == 0.0 && a > 0.0 && d > 0.0;
-    let uniform = (a - d).abs() <= 1e-4;
     match resolved {
-        ResolvedClip::Shape(shape) => {
-            if shape.rect.is_empty() {
-                return (Clip::Shape(Shape::rect(Rect::ZERO)), Rect::ZERO);
+        ResolvedClip::Shape(shape) => match clip_shape(*shape, to_device) {
+            (Clip::Path(path, rule), bounds) => {
+                let path = reuse.filter(|p| **p == path).cloned().unwrap_or(path);
+                (Clip::Path(path, rule), round_out(bounds))
             }
-            if axis_aligned && (uniform || shape.radii == Corners::ZERO) {
-                let rect = to_device.transform_rect(shape.rect);
-                let radii = if shape.radii == Corners::ZERO {
-                    Corners::ZERO
-                } else {
-                    scale_corners(shape.radii, a)
-                };
-                let dev = Shape::new(rect, radii, shape.smoothing);
-                (Clip::Shape(dev), round_out(rect))
-            } else {
-                let path = transform_path(&shape.to_path(), to_device);
-                let dev_bounds = path.bounds().map_or(Rect::ZERO, round_out);
-                let arc = reuse
-                    .filter(|p| ***p == path)
-                    .cloned()
-                    .unwrap_or_else(|| Arc::new(path));
-                (Clip::Path(arc, FillRule::NonZero), dev_bounds)
-            }
-        }
+            (clip, bounds) => (clip, round_out(bounds)),
+        },
         ResolvedClip::Path(path, rule) => {
             let dev_path = transform_path(path, to_device);
             let dev_bounds = dev_path.bounds().map_or(Rect::ZERO, round_out);

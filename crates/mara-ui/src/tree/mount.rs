@@ -1,6 +1,8 @@
 //! Turning elements into nodes, applying updates, and unmounting.
 
-use super::{Interaction, MountCx, Node, NodeId, NodeKind, NodeUpdate, TextNode, Tree, VideoNode};
+use super::{
+    CanvasBox, Interaction, MountCx, Node, NodeId, NodeKind, NodeUpdate, TextNode, Tree, VideoNode,
+};
 use crate::element::{DrawFn, Element, Kind};
 use crate::paint::Painter;
 use crate::scroll::ScrollHandle;
@@ -9,7 +11,7 @@ use crate::text::RichText;
 use crate::virtual_list::VirtualState;
 use mara_reactive::Scope;
 use mara_scene::Op;
-use mara_types::{Point, SharedStr, Size};
+use mara_types::{Point, Rect, SharedStr};
 use rustc_hash::FxHashSet;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -146,8 +148,10 @@ impl Tree {
             Kind::Canvas(draw) => {
                 canvas = draw;
                 NodeKind::Canvas {
-                    size: scope.signal(Size::ZERO),
+                    canvas: scope.signal(CanvasBox::default()),
                     ops: Arc::default(),
+                    area: Rect::ZERO,
+                    text: false,
                 }
             }
             Kind::Leaf(view) => NodeKind::Leaf(view),
@@ -283,10 +287,10 @@ impl Tree {
     }
 
     fn start_canvas(&mut self, node: NodeId, scope: Scope, mut draw: DrawFn) {
-        let Some(NodeKind::Canvas { size, .. }) = self.nodes.get(node).map(|n| &n.kind) else {
+        let Some(NodeKind::Canvas { canvas, .. }) = self.nodes.get(node).map(|n| &n.kind) else {
             return;
         };
-        let size = *size;
+        let canvas = *canvas;
         let cx = MountCx {
             scope,
             node,
@@ -294,8 +298,8 @@ impl Tree {
         };
         let sink = cx.sink();
         scope.effect(move || {
-            let size = size.get();
-            let mut painter = Painter::new();
+            let size = canvas.with(|canvas| canvas.size);
+            let mut painter = Painter::new(canvas);
             // With no area there is nothing to draw, and old output must go.
             if size.width > 0.0 && size.height > 0.0 {
                 draw(&mut painter, size);
@@ -418,10 +422,35 @@ impl Tree {
                 self.invalidate_layout(id);
             }
             NodeUpdate::Canvas(new) => {
-                if let NodeKind::Canvas { ops, .. } = &mut node.kind
-                    && !(ops.is_empty() && new.is_empty())
-                {
-                    *ops = Arc::<[Op]>::from(new);
+                let NodeKind::Canvas {
+                    canvas,
+                    ops,
+                    area,
+                    text,
+                } = &mut node.kind
+                else {
+                    return;
+                };
+                *text = new.text;
+                // Its style is only kept up to date while there is text.
+                let old_style = new.text
+                    && canvas
+                        .try_with(|canvas| {
+                            canvas
+                                .inherited
+                                .as_ref()
+                                .is_some_and(|had| !Rc::ptr_eq(had, &node.inherited))
+                        })
+                        .unwrap_or(false);
+                let nothing = ops.is_empty() && new.ops.is_empty();
+                if !nothing {
+                    *ops = Arc::<[Op]>::from(new.ops);
+                    *area = new.area;
+                }
+                if new.starved || old_style {
+                    node.redraw_canvas(None);
+                }
+                if !nothing {
                     self.mark_paint(id);
                 }
             }

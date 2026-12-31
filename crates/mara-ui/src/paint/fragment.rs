@@ -156,10 +156,10 @@ pub(crate) fn visual_bounds(
         }
         // Carets and overhanging glyphs may leave the box.
         NodeKind::Leaf(_) => bounds = bounds.union(content.outset(inherited.text.size * 0.5)),
-        NodeKind::Canvas { ops, .. } => {
-            for area in ops.iter().filter_map(super::ops::bounds) {
-                bounds = bounds.union(area.translate(content.origin()));
-            }
+        NodeKind::Canvas { area, .. } if !area.is_empty() => {
+            // It is painted from a whole pixel, up to half a one away.
+            let slack = 0.5 / scale;
+            bounds = bounds.union(area.translate(content.origin()).outset(slack));
         }
         _ => {}
     }
@@ -416,11 +416,7 @@ pub(crate) fn build(
                 (content.x * s).round(),
                 (content.y * s).round(),
             );
-            for op in drawn.iter() {
-                let mut op = op.clone();
-                super::ops::transform(&mut op, place);
-                ops.push(op);
-            }
+            super::ops::place_drawing(drawn, place, &mut ops);
         }
         _ => {}
     }

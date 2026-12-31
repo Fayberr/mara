@@ -31,13 +31,14 @@ pub fn font_families() -> Vec<SharedStr> {
 impl Ui {
     /// The family names of the fonts given to this window.
     pub fn font_families(&self) -> &[SharedStr] {
-        self.text.registered_families()
+        &self.families
     }
 
     /// Says once for each font family name that no font has.
     pub(crate) fn report_unknown_families(&mut self) {
-        for name in self.text.take_unknown_families() {
-            let known = self.text.registered_families().join("\", \"");
+        let unknown = self.text.lock().take_unknown_families();
+        for name in unknown {
+            let known = self.families.join("\", \"");
             let given = if known.is_empty() {
                 String::new()
             } else {

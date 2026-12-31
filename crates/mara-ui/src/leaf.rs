@@ -40,8 +40,8 @@ pub trait Leaf: 'static {
     }
 
     /// Appends operations in physical pixels. `rect` is the content box, snapped
-    /// to whole pixels. Layer operations are not moved by the transforms of
-    /// ancestors, so clip with a parent element instead.
+    /// to whole pixels. Everything follows the transforms of ancestors except the
+    /// backdrop filters of layers.
     fn paint(&mut self, cx: &mut LeafCx<'_>, rect: Rect, out: &mut Scene);
 
     /// Optional native child hosted by this leaf. Read once at mount.

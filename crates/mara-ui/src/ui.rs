@@ -13,7 +13,7 @@ use crate::paint::{DisplayList, paint};
 use crate::port::{Command, Port};
 use crate::selection::SelectionState;
 use crate::style::Inherited;
-use crate::text::{TextStyle, TextSystem};
+use crate::text::{SharedText, TextStyle, TextSystem};
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::virtual_list::ViewReport;
 use mara_reactive::{Clock, Runtime, Scope, batch, untrack, with_owner};
@@ -134,7 +134,9 @@ const ROUNDS: usize = 8;
 pub struct Ui {
     pub(crate) tree: Tree,
     root_scope: Scope,
-    pub(crate) text: TextSystem,
+    pub(crate) text: SharedText,
+    /// The names of the fonts given to this window.
+    pub(crate) families: Vec<SharedStr>,
     scene: Scene,
     pub(crate) display: DisplayList,
     pub(crate) input: InputState,
@@ -225,7 +227,10 @@ impl Ui {
         } else {
             TextSystem::with_fonts_only(config.fonts)
         };
-        root_scope.provide_context(Registered(text.registered_families().to_vec()));
+        let families = text.registered_families().to_vec();
+        root_scope.provide_context(Registered(families.clone()));
+        let text = SharedText::new(text, valid_scale(config.scale));
+        root_scope.provide_context(text.clone());
         let base = Rc::new(Inherited {
             text: TextStyle {
                 color: config.text_color,
@@ -238,6 +243,7 @@ impl Ui {
             tree,
             root_scope,
             text,
+            families,
             scene: Scene::new((0, 0), config.clear),
             display: DisplayList::default(),
             input: InputState::default(),
@@ -401,19 +407,26 @@ impl Ui {
             self.touch_tick(now);
             self.select_autoscroll(now);
         }
+        if self.text.fonts_changed() {
+            self.redraw_canvas_texts();
+        }
         for _ in 0..ROUNDS {
             self.settle();
             self.overlay_remember();
             if self.tree.style_dirty || self.force_restyle {
                 let force = std::mem::take(&mut self.force_restyle);
                 self.stats.nodes_restyled += self.tree.restyle(&self.base, force, frame);
+                // Canvases with text draw again in the new style before they are painted.
+                if Runtime::has_pending_work() {
+                    continue;
+                }
             }
             if self.tree.sweep_exits() {
                 continue;
             }
             if self.tree.layout_dirty {
                 self.tree
-                    .compute_layout(&mut self.text, self.viewport, self.scale, frame);
+                    .compute_layout(&mut self.text.lock(), self.viewport, self.scale, frame);
                 self.stats.layout_passes += 1;
                 // Canvases learn their size here and draw in the next round.
                 if Runtime::has_pending_work() {
@@ -472,7 +485,7 @@ impl Ui {
                 if !limits.is_empty() {
                     self.tree.resize_overlays(
                         limits,
-                        &mut self.text,
+                        &mut self.text.lock(),
                         self.viewport,
                         self.scale,
                         frame,
@@ -491,7 +504,7 @@ impl Ui {
                 ops.clear();
                 let painted = paint(
                     &mut self.tree,
-                    &mut self.text,
+                    &mut self.text.lock(),
                     self.viewport,
                     self.scale,
                     self.clear,
@@ -581,6 +594,8 @@ impl Ui {
         // Line widths are snapped to device pixels in the style itself, and
         // text is shaped for them, so every style and measurement is stale.
         self.tree.scale = scale;
+        self.text.set_scale(scale);
+        self.redraw_canvas_texts();
         self.tree.style_dirty = true;
         for (_, node) in &mut self.tree.nodes {
             node.style_dirty = true;
@@ -592,6 +607,13 @@ impl Ui {
             }
         }
         self.tree.invalidate_layout(self.tree.root);
+    }
+
+    /// Has every canvas with text shape it again.
+    fn redraw_canvas_texts(&self) {
+        for (_, node) in &self.tree.nodes {
+            node.redraw_canvas_text();
+        }
     }
 
     /// Current counters.
@@ -763,7 +785,7 @@ impl WindowContent for Ui {
         self.sync_native_focus();
         self.update(Some(now));
         // Layout is done; drawing only needs the fonts already found.
-        self.text.release_font_database();
+        self.text.lock().release_font_database();
         Frame {
             scene: &self.scene,
             glyphs: &mut self.text,

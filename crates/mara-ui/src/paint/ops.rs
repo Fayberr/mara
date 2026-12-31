@@ -1,7 +1,7 @@
 //! Helpers over scene operations.
 
-use mara_scene::{Brush, Clip, Glyph, Op};
-use mara_types::{Affine, Point, Rect};
+use mara_scene::{Brush, Clip, Glyph, LineCap, LineJoin, Op, Stroke};
+use mara_types::{Affine, Point};
 use std::sync::Arc;
 
 /// Rounds glyph origins to the renderer's quarter pixel and whole rows, which
@@ -105,9 +105,15 @@ fn translate_brush(brush: &mut Brush, by: Point) {
     }
 }
 
-/// Applies `outer` after the operation's own transform. Layers are left alone.
+/// Applies `outer` after the operation's own transform. Layers have none, so what they cut
+/// and blur is moved.
 pub(crate) fn transform(op: &mut Op, outer: Affine) {
     let own = match op {
+        Op::PushLayer(_) if is_translation(outer) => {
+            return translate(op, Point::new(outer.0[4], outer.0[5]));
+        }
+        Op::PushLayer(layer) => return super::layers::transform_layer(layer, outer),
+        Op::PopLayer => return,
         Op::Rect(o) => &mut o.transform,
         Op::Border(o) => &mut o.transform,
         Op::Shadow(o) => &mut o.transform,
@@ -116,31 +122,61 @@ pub(crate) fn transform(op: &mut Op, outer: Affine) {
         Op::Image(o) => &mut o.transform,
         Op::Video(o) => &mut o.transform,
         Op::Shader(o) => &mut o.transform,
-        Op::PushLayer(_) | Op::PopLayer => return,
     };
     *own = outer * *own;
 }
 
-/// A generous estimate of where a painter operation draws, in its own space.
-pub(crate) fn bounds(op: &Op) -> Option<Rect> {
-    let (rect, transform) = match op {
-        Op::Rect(o) => (o.shape.rect, o.transform),
-        Op::Border(o) => (o.shape.rect, o.transform),
-        Op::Shadow(o) => {
-            let grow = (o.spread + o.blur).max(0.0);
-            (o.shape.rect.translate(o.offset).outset(grow), o.transform)
-        }
-        Op::Path(o) => {
-            let grow = match &o.paint {
-                mara_scene::PathPaint::Stroke(stroke) => stroke.width * stroke.miter_limit.max(1.0),
-                mara_scene::PathPaint::Fill(_) => 0.0,
-            };
-            (o.path.bounds()?.outset(grow), o.transform)
-        }
-        Op::Image(o) => (o.dest.rect, o.transform),
-        Op::Video(o) => (o.dest.rect, o.transform),
-        Op::Shader(o) => (o.shape.rect, o.transform),
-        Op::Glyphs(_) | Op::PushLayer(_) | Op::PopLayer => return None,
+fn is_translation(transform: Affine) -> bool {
+    transform.0[..4] == Affine::IDENTITY.0[..4]
+}
+
+/// How far a stroke reaches from its path, joins and caps included.
+pub(crate) fn stroke_reach(stroke: &Stroke) -> f32 {
+    let join = match stroke.join {
+        LineJoin::Miter => stroke.miter_limit.max(1.0),
+        LineJoin::Round | LineJoin::Bevel => 1.0,
     };
-    Some(transform.transform_rect(rect))
+    let cap = match stroke.cap {
+        LineCap::Square => std::f32::consts::SQRT_2,
+        LineCap::Butt | LineCap::Round => 1.0,
+    };
+    (stroke.width * 0.5 * join.max(cap)).max(0.0)
+}
+
+/// Appends what a canvas drew, moved to `place`, which scales evenly and moves by whole
+/// pixels.
+pub(crate) fn place_drawing(drawn: &[Op], place: Affine, out: &mut Vec<Op>) {
+    out.reserve(drawn.len());
+    for op in drawn {
+        let mut op = op.clone();
+        let settles = match &op {
+            Op::Glyphs(_) => true,
+            Op::Rect(rect) => rect.transform != Affine::IDENTITY,
+            _ => false,
+        };
+        transform(&mut op, place);
+        if settles {
+            settle(&mut op);
+        }
+        if let Op::PushLayer(layer) = &mut op {
+            layer.bounds = super::layers::round_out(layer.bounds);
+        }
+        out.push(op);
+    }
+}
+
+/// Text is laid out in device pixels and scaled back to the drawing's. Once it is only moved
+/// again it needs no transform, and is then drawn exactly as the text of an element is.
+fn settle(op: &mut Op) {
+    let own = match op {
+        Op::Rect(o) => &mut o.transform,
+        Op::Glyphs(o) => &mut o.transform,
+        _ => return,
+    };
+    let [a, b, c, d, e, f] = own.0;
+    let near = |v: f32, one: f32| (v - one).abs() <= 1e-6;
+    if near(a, 1.0) && near(d, 1.0) && near(b, 0.0) && near(c, 0.0) {
+        *own = Affine::IDENTITY;
+        translate(op, Point::new(e, f));
+    }
 }

@@ -322,6 +322,9 @@ impl Tree {
                 // Alignment moves inline elements, which only layout can do.
                 reshaped = resized || !text.content.boxes.is_empty();
             }
+            if text_changed {
+                node.redraw_canvas_text();
+            }
             if layout_changed || reshaped {
                 self.mark_layout(id);
             }

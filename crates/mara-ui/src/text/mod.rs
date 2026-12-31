@@ -6,6 +6,9 @@ pub use mara_text::{
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
+mod shared;
+pub(crate) use shared::SharedText;
+
 use mara_text::{Constraints, PlacedBox};
 use mara_types::Size;
 

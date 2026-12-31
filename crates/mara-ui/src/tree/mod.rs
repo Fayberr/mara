@@ -83,7 +83,7 @@ pub(crate) enum NodeUpdate {
     VideoFrame,
     /// The element now shows another source.
     VideoSource(VideoSource),
-    Canvas(Vec<Op>),
+    Canvas(crate::paint::Drawing),
     /// A leaf's state changed: measure and paint it again.
     Invalidate,
     /// The new children of a fragment, in order.
@@ -256,8 +256,13 @@ pub(crate) enum NodeKind {
     /// Its children are the placeholder.
     Video(Box<VideoNode>),
     Canvas {
-        size: Signal<Size>,
+        /// What the closure draws from. Setting it draws again.
+        canvas: Signal<CanvasBox>,
         ops: Arc<[Op]>,
+        /// Where the operations draw, in logical pixels from the content box.
+        area: Rect,
+        /// Whether there is text among them.
+        text: bool,
     },
     Leaf(Box<dyn crate::leaf::Leaf>),
     Spacer,
@@ -281,6 +286,36 @@ impl NodeKind {
             Self::Image { .. } | Self::Path(_) | Self::Canvas { .. } => true,
             Self::Leaf(view) => !view.holds_elements(),
             _ => false,
+        }
+    }
+}
+
+/// What a canvas is told about itself.
+#[derive(Default)]
+pub(crate) struct CanvasBox {
+    /// Of the content box.
+    pub size: Size,
+    /// Kept current only while the canvas draws text. Set once it has a size.
+    pub inherited: Option<Rc<Inherited>>,
+}
+
+impl Node {
+    /// Has the canvas draw again with the style this node has now.
+    pub fn redraw_canvas(&self, size: Option<Size>) {
+        if let NodeKind::Canvas { canvas, .. } = &self.kind
+            && let Some(old) = canvas.try_with(|canvas| canvas.size)
+        {
+            canvas.set(CanvasBox {
+                size: size.unwrap_or(old),
+                inherited: Some(self.inherited.clone()),
+            });
+        }
+    }
+
+    /// The same if its drawing depends on the text style, the scale or the fonts.
+    pub fn redraw_canvas_text(&self) {
+        if matches!(self.kind, NodeKind::Canvas { text: true, .. }) {
+            self.redraw_canvas(None);
         }
     }
 }
