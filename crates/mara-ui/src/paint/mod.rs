@@ -444,12 +444,10 @@ impl Walker<'_> {
         raised: &mut Vec<ZEntry>,
         clips: &mut Vec<PendingClip>,
     ) -> Option<Rect> {
-        match self
-            .tree
-            .nodes
-            .get(id)
-            .and_then(|n| n.computed.paint.z_index)
-        {
+        let (z_index, rare) = self.tree.nodes.get(id).map_or((None, false), |n| {
+            (n.computed.paint.z_index, n.computed.paint.rare.is_some())
+        });
+        match z_index {
             Some(z) => {
                 raised.push(ZEntry {
                     node: id,
@@ -459,7 +457,8 @@ impl Walker<'_> {
                 });
                 None
             }
-            None => match self.hold(id, &place) {
+            // Only a node with rare paint properties can be sticky.
+            None => match rare.then(|| self.hold(id, &place)).flatten() {
                 Some(reach) => reach,
                 None => self.node(id, place, raised, clips),
             },

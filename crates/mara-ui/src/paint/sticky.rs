@@ -113,7 +113,10 @@ impl Walker<'_> {
             place.origin.x + node.layout.location.x - stuck.shift.x / s,
             place.origin.y + node.layout.location.y - stuck.shift.y / s,
         );
-        Some(node.reach.map(|area| stuck.travel.widen(area.translate(at))))
+        Some(
+            node.reach
+                .map(|area| stuck.travel.widen(area.translate(at))),
+        )
     }
 
     /// Paints the elements put aside since there were `mark` of them.

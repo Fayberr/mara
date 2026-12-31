@@ -506,7 +506,12 @@ fn sticky_table(_: Scope) -> Element {
             .overflow(Overflow::Scroll)
             .scrollbar(false)
             .test_id("table")
-            .child(column().width(288.0).shrink(0.0).children((0..10).map(line))),
+            .child(
+                column()
+                    .width(288.0)
+                    .shrink(0.0)
+                    .children((0..10).map(line)),
+            ),
     )
 }
 
