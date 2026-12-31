@@ -1,6 +1,6 @@
 use mara_cpu::{CpuRenderer, Damage, Target};
 use mara_scene::{
-    Brush, ConicGradient, ExtendMode, GlyphSource, GradientStop, LinearGradient, Op,
+    Brush, ConicGradient, DamageTracker, ExtendMode, GlyphSource, GradientStop, LinearGradient, Op,
     RadialGradient, RectOp, Scene, Shape,
 };
 use mara_types::{Color, Point, Rect};
@@ -272,4 +272,43 @@ fn repeating_conic_and_seam_are_antialiased() {
         r > 40 && b > 40,
         "expected smoothed wrap seam pixel, got {seam:#010x}"
     );
+}
+
+#[test]
+fn hard_edges_between_two_circles_are_smooth_and_moving_them_leaves_no_traces() {
+    let scene = |x: f32| {
+        let white = GradientStop::new(0.0, Color::WHITE);
+        let black = GradientStop::new(1.0, Color::BLACK);
+        let mut g = RadialGradient::new(Point::new(40.0, 30.0), 10.0, [white, black]);
+        g.stops = [
+            white,
+            GradientStop::new(0.5, Color::WHITE),
+            GradientStop::new(0.5, Color::BLACK),
+            black,
+        ]
+        .into();
+        g.extend = ExtendMode::Repeat;
+        g.focus = Some((Point::new(x, 28.0), 1.0));
+        let mut s = Scene::new((80, 60), Color::hex(0x3b82f6));
+        s.push(Op::Rect(RectOp::new(
+            Shape::rect(Rect::new(4.0, 4.0, 70.0, 50.0)),
+            Brush::Radial(Arc::new(g)),
+        )));
+        s
+    };
+    let after = scene(37.0);
+    let mut kept = render(&scene(36.0));
+    let grays = kept
+        .iter()
+        .filter(|&&p| (40..216).contains(&(p & 0xff)) && p & 0xff == p >> 8 & 0xff)
+        .count();
+    assert!(grays > 100, "{grays} soft pixels");
+    let fresh = render(&after);
+    assert_ne!(kept, fresh);
+    let mut tracker = DamageTracker::new();
+    tracker.update(&scene(36.0));
+    let damage = tracker.update(&after);
+    let mut target = Target::new(&mut kept, 80, 60);
+    CpuRenderer::new().render(&after, &damage, &mut NoGlyphs, &mut target);
+    assert!(kept == fresh, "{damage:?}");
 }

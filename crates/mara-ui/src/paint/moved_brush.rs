@@ -76,6 +76,10 @@ pub(super) fn transform_brush(brush: &mut Brush, m: Affine, within: Rect) {
             g.center = m.transform_point(g.center);
             let across = a.hypot(b);
             g.radius *= across;
+            if let Some((from, start)) = &mut g.focus {
+                *from = m.transform_point(*from);
+                *start *= across;
+            }
             if g.aspect != 1.0 || similarity(m).is_none() {
                 g.aspect *= d / a;
             }
@@ -116,10 +120,11 @@ fn baked(brush: &Brush, m: Affine, within: Rect) -> Brush {
 
 /// Opacity is mixed the same way in every color space.
 fn alpha_at(brush: &Brush, at: Point) -> f32 {
-    place_in(brush, at).map_or(1.0, |(stops, _, t)| alpha_of(stops, t))
+    place_in(brush, at).map_or(0.0, |(stops, _, t)| alpha_of(stops, t))
 }
 
-/// The stops of a gradient and where between them a point is.
+/// The stops of a gradient and where between them a point is. `None` where a gradient paints
+/// nothing, and for what is no gradient.
 pub(super) fn place_in(brush: &Brush, at: Point) -> Option<(&[GradientStop], ColorSpace, f32)> {
     let (stops, space, extend, t) = match brush {
         Brush::Linear(g) => {
@@ -127,6 +132,10 @@ pub(super) fn place_in(brush: &Brush, at: Point) -> Option<(&[GradientStop], Col
             let along = (at.x - g.start.x) * x + (at.y - g.start.y) * y;
             let length2 = x * x + y * y;
             let t = if length2 > 0.0 { along / length2 } else { 1.0 };
+            (&g.stops, g.space, g.extend, t)
+        }
+        Brush::Radial(g) if g.focus.is_some() => {
+            let (t, _) = g.between_circles(at)?;
             (&g.stops, g.space, g.extend, t)
         }
         Brush::Radial(g) => {
@@ -214,7 +223,19 @@ mod tests {
         transform_brush(&mut brush, turn, within);
         assert!(matches!(&brush, Brush::Conic(g) if (g.start_angle - 0.5).abs() < 1e-5));
 
-        for original in [radial, conic] {
+        let mut g = RadialGradient::new(center, 10.0, stops());
+        g.focus = Some((Point::new(16.0, 7.0), 2.0));
+        let focused = Brush::Radial(Arc::new(g));
+        let at = Point::new(22.0, 13.0);
+        let share = |brush: &Brush, at| place_in(brush, at).expect("inside").2;
+        for m in [turn, Affine::new(3.0, 0.0, 0.0, 0.5, 4.0, 9.0)] {
+            let mut brush = focused.clone();
+            transform_brush(&mut brush, m, within);
+            let moved = share(&brush, m.transform_point(at));
+            assert!((moved - share(&focused, at)).abs() < 1e-4, "{m:?}");
+        }
+
+        for original in [radial, conic, focused] {
             let mut brush = original.clone();
             transform_brush(&mut brush, slant, within);
             let Brush::Image(pattern) = brush else {

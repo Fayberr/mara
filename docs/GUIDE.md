@@ -1161,6 +1161,7 @@ Border widths are whole device pixels, as in a browser: rounded down, and at lea
 `linear_gradient`, `radial_gradient`, and `conic_gradient` work everywhere a `Background` is accepted (backgrounds, `border_fill`, `Outline`, `text_fill`, `text_stroke`, `mask`, `canvas` fills, and `span(...).fill(...)`). Stops can be evenly spaced colors, `(share, Color)` pairs (0 to 1), or `(Length, Color)` pairs mixing logical pixels (`px(...)`) and percentages (`pct(...)`).
 
 - **Radial shape and size:** `.circle()` or `.ellipse()`, `.at(x, y)` in logical pixels or `pct(...)`, `.extent(RadialExtent::{ClosestSide, FarthestSide, ClosestCorner, FarthestCorner})`, `.circle_radius(r)`, or `.radii(rx, ry)`.
+- **Focus:** `.focus(x, y)` lets a radial gradient start at another point than its center, like the light on a ball. `.focus_circle(x, y, radius)` lets it start from a circle. If neither circle lies within the other, the colors fill the cone that touches both and the rest stays see-through.
 - **Conic center:** `.at(x, y)` moves the center; the start angle stays in CSS degrees (0 points up).
 - **Repeat and reflect:** `.repeat()` and `.reflect()` work on linear, radial, and conic gradients. Hard edges on repeating gradients are smoothed analytically at any scale.
 - **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)`. Like CSS color hints, `at` is a `Length` (`pct(25.0)` or `px(40.0)`) measured from the start of the gradient line, not relative to the two stops around it. Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
@@ -2820,6 +2821,122 @@ Layout runs one extra time when such a glide starts and whenever its goal may ha
 `isolate(true)` makes descendant blend modes use a transparent group. The group's own background is part of the group, and its own blend mode still controls how the finished group goes over the scene. The reactive form is `isolate_rx`.
 
 Use `filter(Filter::Sepia(amount))` to recolor the element and its contents, or `backdrop_filter(Filter::Sepia(amount))` to recolor pixels behind it. The amount ranges from 0 to 1. The filter preserves alpha and can transition through `Prop::Filter` or `Prop::BackdropFilter`.
+
+`filter(Filter::Matrix(RgbaMatrix::new(rows)))` mixes the channels freely, as SVG `feColorMatrix` does in sRGB: each row holds the shares of red, green, blue and alpha and an offset, for colors that are not multiplied by alpha. It works on `backdrop_filter` too and has transitions.
+
+### Cutting, adding and masks
+
+- **Between elements:** `blend(BlendMode::Erase)` takes an element out of what is below it, `Keep` leaves only what it covers, `In` and `Out` show the element only where something or nothing was below, `Atop` keeps it on what is there, `Xor` removes the overlap, and `PlusLighter` adds both as two lights do. Put the parts into an element with `isolate(true)`: otherwise they also cut what lies behind, down to the window itself. `In`, `Out` and `Keep` clear the whole group, also where the element is empty, out of view or has an opacity of 0.
+- **In a canvas:** `p.group(BlendMode::Erase, |p| ...)` works on the group around it, or on the whole drawing, and never on what lies behind the canvas. `DrawGroup::new().isolate(true)` makes a group for the other modes.
+- **Between backgrounds:** `BgLayer::blend(mode)` mixes a background with those after it in the list. What lies behind the element is not part of that, and the last one has nothing to mix with.
+- **Masks:** `mask` takes the same list of `BgLayer`s with sizes, places and repetitions. Together they show what any of them covers. `.blend(BlendMode::In)` keeps what a mask has in common with the ones after it, `Out` cuts these out of it and `Xor` leaves the overlap out. `.by_brightness()` reads a mask by how bright it is instead of how opaque.
+
+```rust
+//! Effects: a lit ball, a recolored picture, a mask of parts, an eraser and mixed backgrounds.
+
+use mara::prelude::*;
+
+/// The light comes from the upper left.
+fn ball() -> Element {
+    let blues = [Color::WHITE, Color::hex(0x3b82f6), Color::hex(0x172554)];
+    row().size(64.0).radius(32.0).bg(radial_gradient(blues)
+        .circle_radius(34.0)
+        .focus(pct(35.0), pct(30.0)))
+}
+
+fn sunset() -> Background {
+    linear_gradient(180.0, [Color::hex(0xf97316), Color::hex(0x7c3aed)]).into()
+}
+
+/// Red and blue trade places while `on`.
+fn recolored(on: Signal<bool>) -> Element {
+    let swapped = RgbaMatrix::new([
+        // Shares of red, green, blue and alpha, then an offset.
+        [0.0, 0.0, 1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ]);
+    row()
+        .size(64.0)
+        .bg(sunset())
+        .filter_rx(move || {
+            if on.get() {
+                Filters::from(Filter::Matrix(swapped))
+            } else {
+                Filters::default()
+            }
+        })
+        .transition(Transition::new([Prop::Filter], ms(300), Ease::OUT))
+}
+
+/// Dots that fade out: only what both masks have in common is kept.
+fn dotted() -> Element {
+    let clear = Color::TRANSPARENT;
+    let dot = radial_gradient([(px(3.0), Color::BLACK), (px(4.0), clear)]);
+    row().size(64.0).bg(sunset()).mask([
+        BgLayer::new(dot)
+            .size(8.0, 8.0)
+            .repeat(Repeat::Tile)
+            .blend(BlendMode::In),
+        BgLayer::new(linear_gradient(180.0, [Color::BLACK, clear])),
+    ])
+}
+
+/// `isolate` keeps the eraser from reaching what is behind.
+fn bitten() -> Element {
+    stack().size(64.0).isolate(true).child(ball()).child(
+        row()
+            .absolute()
+            .right(-8.0)
+            .top(-8.0)
+            .size(32.0)
+            .radius(16.0)
+            .bg(Color::BLACK)
+            .blend(BlendMode::Erase),
+    )
+}
+
+/// Each background mixes with those below it in the list.
+fn mixed() -> Element {
+    let stripes = linear_gradient(
+        90.0,
+        [
+            (px(0.0), Color::hex(0x64748b)),
+            (px(8.0), Color::hex(0x64748b)),
+            (px(8.0), Color::WHITE),
+            (px(16.0), Color::WHITE),
+        ],
+    );
+    row().size(64.0).bg([
+        BgLayer::new(stripes.repeat()).blend(BlendMode::Multiply),
+        BgLayer::new(sunset()),
+    ])
+}
+
+pub fn view(cx: Scope) -> Element {
+    let on = cx.signal(false);
+    column()
+        .padding(24.0)
+        .gap(16.0)
+        .child(
+            row()
+                .gap(16.0)
+                .child(ball())
+                .child(recolored(on))
+                .child(dotted())
+                .child(bitten())
+                .child(mixed()),
+        )
+        .child(button("Swap red and blue").on_click(move || on.update(|v| *v = !*v)))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Effects").size(440.0, 170.0), view)
+        .run()
+}
+```
 
 ### A card with two faces
 

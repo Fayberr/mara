@@ -88,7 +88,7 @@ Snapping: scroll_snap(Snap::{Always,Near}) on the scroller, snap_to(SnapAlign::{
 Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
 Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle::{Solid,Dashed,Dotted,Double,Groove,Ridge,Inset,Outset}) border_fill(Background: over all four sides as one) border_dash_offset(n: clockwise by n dashes, a loop 0..1 is seamless) shadow(Shadows)
-  BgLayer::new(paint) .size(w,h: px|pct|sum|auto()) .cover() .contain() .natural() .place(x,y: pct of the room beside it) .repeat(Repeat::{Once,Tile,Space,Round}) .repeat_xy(..) .area(BoxArea::{Border,Padding,Content}) .sharp()
+  BgLayer::new(paint) .size(w,h: px|pct|sum|auto()) .cover() .contain() .natural() .place(x,y: pct of the room beside it) .repeat(Repeat::{Once,Tile,Space,Round}) .repeat_xy(..) .area(BoxArea::{Border,Padding,Content}) .sharp() .blend(BlendMode: with the layers after it) .by_brightness() (masks)
   outline_with((w, Color) | Outline::new(w, paint) .offset(px) .style(BorderStyle) .dash_offset(n)): outside the box, takes no room, over its content
   frame(Frame::new(image, cut_px) .width(w) .repeat(Repeat) .repeat_xy(..) .hollow() .outset(px) .sharp()): nine parts in place of the border lines; None takes it away
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
@@ -103,13 +103,13 @@ Text (inherited): color font_size font_weight(u16) font_family italic line_heigh
   text_case(TextCase::{Original,Uppercase,Lowercase,Capitalize}); selection and copy use source bytes
 Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(Shadows; spread/inset ignored)
   TextStroke::new(width, paint).behind() | (f32, Color); span(..).fill(Background) for part of a paragraph
-Compositing: opacity blend(BlendMode) isolate(bool) filter(Filters) backdrop_filter(Filters) backdrop_blur(f32) glass(Glass) mask(Background); Filter::Sepia(0..=1) works in both filter chains
+Compositing: opacity blend(BlendMode) isolate(bool) filter(Filters) backdrop_filter(Filters) backdrop_blur(f32) glass(Glass) mask(Background | BgLayer | [BgLayer; N]); Filter::Sepia(0..=1) and Filter::Matrix(RgbaMatrix::new([[r,g,b,a,offset]; 4])) work in both filter chains. BlendMode::{PlusLighter,In,Out,Atop,Xor,Erase,Keep} go by coverage: put the parts into one isolate(true) element, or they cut the window
 Transform: translate(x,y) scale(f32) scale_xy(x,y) rotate skew(x_degrees,y_degrees) affine(Affine) rotate_x rotate_y perspective perspective_origin(x,y) backface_hidden(bool) transform(Transform3d) transform_origin(x,y)
   add_translate(x,y) add_scale(f32) add_rotate(f32) (every call counts, on top of the above; transitions leave them alone) along(&Route, 0..1) along_rx(&Route, source)
 Motion/Behavior/A11y: transition(Transition) cursor(CursorIcon) visible pointer_events disabled focusable test_id role(Role) aria_label aria_value aria_detail(AccessDetail: row/column count and index, sort, min/max/now)
 Shortcuts: .full() .center() .absolute() .bold() .rounded_full()
 Color: Color::{TRANSPARENT,BLACK,WHITE,new,rgb8,rgba8,hex(0xRRGGBB),parse("#.."),oklch(l,c,h)} .with_alpha .mix .mix_oklch
-Gradients: linear_gradient(deg, stops) radial_gradient(stops) conic_gradient(deg, stops)  // .oklch()
+Gradients: linear_gradient(deg, stops) radial_gradient(stops) conic_gradient(deg, stops)  // .oklch(); radial: .at(x,y) .circle_radius(r) .focus(x,y) .focus_circle(x,y,r)
 Shadow: Shadow::new(x, y, blur, color) .spread(f32) .inset()
 ```
 
@@ -181,7 +181,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
 With export feature: mara::export::element(view, UiConfig { size, scale, clear, .. }), png(&Image), clipboard_image(&Image), WindowHandle::export_picture(Options { scale, clear }, callback) for next content frame, Ui::export_picture(Options) for last painted frame
 Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .fill_path_rule(path, FillRule, fill) .stroke .stroke_fixed(path, Stroke, fill) .stroke_path .line .shadow .image
   .translate(Point, |p| R) .rotate(degrees, around, |p| R) .scale(f32, |p| R) .transform(Affine, |p| R) .clip_rect(rect, |p| R) .clip_rounded(rect, radius, |p| R) .clip_path(path, FillRule, |p| R)
-  .group(opacity | BlendMode | Filter | DrawGroup::new().opacity().blend().filter().mask(rect, fill), |p| R)
+  .group(opacity | BlendMode | Filter | DrawGroup::new().opacity().blend().isolate().filter().mask(rect, fill), |p| R)
   .image_with(image, rect, DrawImage::new().part(rect).sharp().opacity().radius()) | Pattern::new(image).transform(Affine).sharp()
   .text(text, Point) .text_with(text, Point, DrawText::new().size().weight().fill().width() .center|.end .middle|.baseline|.bottom) .measure(text, &DrawText) -> TextSize{width,height,baseline}
 Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds() .contains(point, FillRule) .stroke_contains(point, &Stroke, tolerance)

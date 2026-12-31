@@ -26,7 +26,7 @@ fn opaque(brush: &Brush) -> bool {
     match brush {
         Brush::Solid(color) => color.a >= 1.0,
         Brush::Linear(gradient) => all(&gradient.stops),
-        Brush::Radial(gradient) => all(&gradient.stops),
+        Brush::Radial(gradient) => all(&gradient.stops) && gradient.fills(),
         Brush::Conic(gradient) => all(&gradient.stops),
         Brush::Image(_) => false,
     }

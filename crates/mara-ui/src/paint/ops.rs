@@ -93,6 +93,9 @@ fn translate_brush(brush: &mut Brush, by: Point) {
         Brush::Radial(g) => {
             let g = Arc::make_mut(g);
             g.center = moved(g.center);
+            if let Some((from, _)) = &mut g.focus {
+                *from = moved(*from);
+            }
         }
         Brush::Conic(g) => {
             let g = Arc::make_mut(g);

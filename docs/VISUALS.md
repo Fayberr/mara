@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 257, missing 40, not tested 8, together 305.**
+**Works 258, missing 39, not tested 8, together 305.**
 
 ## Text
 
@@ -187,7 +187,7 @@ Cases: `crates/mara-visuals/src/cases/gradients.rs`
 | Stops in pixels instead of shares | works | `gradients-pixel-stops`, `gradients-pixel-stops-scaled` |
 | Several gradients layered | works | `gradients-layered`; by stacking |
 | Mesh gradient | missing | new for both renderers; the web only fakes it |
-| Focus off center, between two circles | missing | new for both renderers |
+| Focus off center, between two circles | works | `gradients-circles`, `gradients-circles-125`, `crates/mara-cpu/tests/gradients.rs::hard_edges_between_two_circles_are_smooth_and_moving_them_leaves_no_traces`; the edge of the cone between circles that lie apart is not smoothed, as in the browser |
 | Other color paths, the long way around, midpoints | works | `gradients-color-paths`, `gradients-reuse-dark`; OKLab, linear sRGB, HSL, OKLCH/HSL hue directions and midpoints |
 
 ## Cutting and masking

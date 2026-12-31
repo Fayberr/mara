@@ -63,6 +63,8 @@ pub(crate) enum GradientGeom {
         center: (Length, Length),
         shape: RadialShape,
         size: RadialSize,
+        /// The center and radius of the circle the stops start from.
+        focus: Option<((Length, Length), Length)>,
     },
     Conic {
         center: (Length, Length),
@@ -256,6 +258,38 @@ impl Gradient {
         self
     }
 
+    /// Start a radial gradient from another point than its center (logical pixels or
+    /// `pct(...)`), like the light on a ball. The colors still end on the same circle.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let ball = radial_gradient([Color::WHITE, Color::hex(0x2563eb), Color::hex(0x172554)])
+    ///     .circle_radius(40.0)
+    ///     .focus(pct(35.0), pct(30.0));
+    /// ```
+    pub fn focus(self, x: impl Into<Length>, y: impl Into<Length>) -> Self {
+        self.focus_circle(x, y, 0.0)
+    }
+
+    /// Start a radial gradient from a circle of its own, as SVG and canvas gradients between
+    /// two circles do. The radius is measured as in [`circle_radius`](Self::circle_radius);
+    /// in an ellipse it is the one across.
+    ///
+    /// Inside the first circle is the first color. If neither circle lies within the other,
+    /// the colors run in the cone that touches both and the rest stays see-through.
+    pub fn focus_circle(
+        mut self,
+        x: impl Into<Length>,
+        y: impl Into<Length>,
+        radius: impl Into<Length>,
+    ) -> Self {
+        let from = ((x.into(), y.into()), radius.into());
+        if let GradientGeom::Radial { focus, .. } = &mut self.ensure_detail().geom {
+            *focus = Some(from);
+        }
+        self
+    }
+
     /// Place a color transition midpoint between stop `after_stop` and the next stop.
     /// Like CSS color hints, `at` is measured from the start of the gradient line
     /// (the same coordinate as stop positions), not between the two stops.
@@ -285,6 +319,7 @@ impl Gradient {
                     } else {
                         RadialSize::Explicit(pct(*radius * 100.0), pct(*radius * 100.0))
                     },
+                    focus: None,
                 },
                 GradientKind::Conic { center, angle } => GradientGeom::Conic {
                     center: (pct(center.0 * 100.0), pct(center.1 * 100.0)),

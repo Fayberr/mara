@@ -32,6 +32,9 @@ mod guide_direction;
 #[allow(dead_code)]
 #[path = "../examples/guide_drawing.rs"]
 mod guide_drawing;
+#[allow(dead_code)]
+#[path = "../examples/guide_effects.rs"]
+mod guide_effects;
 #[cfg(feature = "export")]
 #[allow(dead_code)]
 #[path = "../examples/guide_export.rs"]
@@ -328,6 +331,17 @@ fn chapter_examples_run_headless() {
     let before = boxes.render().raw().to_vec();
     boxes.advance(200);
     assert_ne!(before, boxes.render().raw(), "the dashes move");
+
+    let mut effects = TestApp::builder()
+        .size(440.0, 170.0)
+        .build(guide_effects::view);
+    assert!(effects.diagnostics().is_empty());
+    let before = effects.render().rgb_at(130, 40);
+    effects.click("Swap red and blue");
+    effects.settle();
+    let after = effects.render().rgb_at(130, 40);
+    assert_eq!(before, [after[2], after[1], after[0]]);
+    effects.assert_idle();
 
     let mut sizes = TestApp::builder()
         .size(520.0, 200.0)

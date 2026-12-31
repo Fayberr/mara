@@ -123,7 +123,7 @@ fn covers(op: &RectOp, out: &mut Vec<IntRect>) {
     let opaque = match &op.brush {
         Brush::Solid(color) => color.a >= 1.0,
         Brush::Linear(g) => g.stops.iter().all(|s| s.color.a >= 1.0),
-        Brush::Radial(g) => g.stops.iter().all(|s| s.color.a >= 1.0),
+        Brush::Radial(g) => g.stops.iter().all(|s| s.color.a >= 1.0) && g.fills(),
         Brush::Conic(g) => g.stops.iter().all(|s| s.color.a >= 1.0),
         Brush::Image(_) => false,
     };

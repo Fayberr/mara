@@ -314,12 +314,18 @@ impl Content<'_> {
                     center,
                     radius,
                     aspect,
+                    focus,
                     stops,
                     space,
                     extend,
                 } = &**gradient;
                 self.point(*center);
                 self.floats([*radius, *aspect]);
+                focus.is_some().hash(self);
+                if let Some((from, start)) = focus {
+                    self.point(*from);
+                    self.floats([*start]);
+                }
                 self.stops(stops);
                 (space, extend).hash(self);
             }

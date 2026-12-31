@@ -690,11 +690,10 @@ impl Walker<'_> {
             return Some(reach);
         }
         // Children can add to this unless they are clipped to the box.
-        let mut covered = Some(match own_clip_logical {
+        let mut covered = (!clears).then(|| match own_clip_logical {
             Some(clip_bounds) if projection.is_none() => clip_bounds,
             _ => bounds.outset(reach),
-        })
-        .filter(|_| !clears);
+        });
 
         let layer = (layered || has_own_clip).then(|| {
             let area = if place.affine == Affine::IDENTITY {

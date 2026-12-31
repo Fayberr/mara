@@ -56,7 +56,8 @@ fn an_element_cuts_all_of_its_group_and_nothing_behind_it() {
             (BlendMode::PlusLighter, BLUE, [255, 0, 255], RED),
         ] {
             let mut app = app(scale, move |_| pair(|top| top.blend(mode)));
-            let found = [(8.0, 8.0), (30.0, 30.0), (50.0, 50.0)].map(|(x, y)| pixel(&mut app, x, y));
+            let found =
+                [(8.0, 8.0), (30.0, 30.0), (50.0, 50.0)].map(|(x, y)| pixel(&mut app, x, y));
             assert_eq!(found, [only_below, both, only_top], "{mode:?} at {scale}");
             assert_eq!(pixel(&mut app, 100.0, 70.0), WHITE, "{mode:?}");
         }

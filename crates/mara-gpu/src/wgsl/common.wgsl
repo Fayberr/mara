@@ -572,6 +572,44 @@ struct Sample {
     offset: vec2<i32>,
 }
 
+// `CirclePair::at` of mara-scene: the place between two circles, how fast it changes, and
+// whether there is one. `g` is the second center seen from the first, the first radius, and
+// how much larger the second one is.
+fn two_circles(g: vec4<f32>, q: vec2<f32>) -> vec4<f32> {
+    let dd = dot(g.xy, g.xy);
+    let a = dd - g.w * g.w;
+    let size = dd + g.w * g.w;
+    let b = dot(q, g.xy) + g.z * g.w;
+    let c = dot(q, q) - g.z * g.z;
+    let disc = b * b - a * c;
+    let sound = size > 0.0 && size - size == 0.0 && g.z >= 0.0 && g.z + g.w >= 0.0;
+    if (!sound || disc < 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let root = sqrt(disc);
+    let s = b + select(root, -root, b < 0.0);
+    var near = 0.0;
+    if (s != 0.0) {
+        near = c / s;
+    }
+    var far = near;
+    if (abs(a) > 0.000001 * size) {
+        far = s / a;
+    }
+    var t = max(near, far);
+    if (g.z + t * g.w < 0.0) {
+        t = min(near, far);
+    }
+    let radius = g.z + t * g.w;
+    let e = q - g.xy * t;
+    let run = dot(e, g.xy) + radius * g.w;
+    var slope = vec2<f32>(0.0);
+    if (run != 0.0) {
+        slope = e / run;
+    }
+    return vec4<f32>(t, slope, select(0.0, 1.0, radius >= 0.0));
+}
+
 // Premultiplied bytes of one paint at the device point `p`: the image `direct`
 // when `use_direct` is set, `inline_color` without a brush record, and the
 // record at `at` otherwise. One function so that the image sampler and the
@@ -620,6 +658,13 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
                         dt = vec2<f32>(dot(g, m.xy), dot(g, m.zw));
                     }
                 }
+            } else if (kind == 5u) {
+                let found = two_circles(geometry, q);
+                if (found.w == 0.0) {
+                    return vec4<u32>(0u);
+                }
+                t = found.x;
+                dt = vec2<f32>(dot(found.yz, m.xy), dot(found.yz, m.zw));
             } else {
                 let d = q - geometry.xy;
                 var angle = atan2(d.y, d.x);

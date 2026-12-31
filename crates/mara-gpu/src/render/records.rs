@@ -123,14 +123,20 @@ impl Records {
                 g.extend,
                 inverse,
             ),
-            Brush::Radial(g) => self.gradient(
-                2.0,
-                [g.center.x, g.center.y, g.radius, g.radius * g.aspect],
-                &g.stops,
-                g.space,
-                g.extend,
-                inverse,
-            ),
+            Brush::Radial(g) => {
+                let (mut kind, mut inverse) = (2.0, inverse);
+                let mut geometry = [g.center.x, g.center.y, g.radius, g.radius * g.aspect];
+                if let Some((from, start)) = g.focus {
+                    // Seen from the first center with the aspect taken out, so that the
+                    // record needs no more room than others.
+                    let y = 1.0 / g.aspect;
+                    let (dx, dy) = (g.center.x - from.x, (g.center.y - from.y) * y);
+                    kind = 5.0;
+                    geometry = [dx, dy, start, g.radius - start];
+                    inverse = Affine::new(1.0, 0.0, 0.0, y, -from.x, -from.y * y) * inverse;
+                }
+                self.gradient(kind, geometry, &g.stops, g.space, g.extend, inverse)
+            }
             Brush::Conic(g) => self.gradient(
                 3.0,
                 [g.center.x, g.center.y, g.start_angle, 0.0],

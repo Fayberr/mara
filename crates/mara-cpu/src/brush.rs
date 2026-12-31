@@ -451,7 +451,9 @@ impl<'a> Paint<'a> {
                 };
                 gradient_pad(t, &g.stops, g.space, x, y)
             }
-            Brush::Radial(g) if g.extend == ExtendMode::Pad && g.aspect == 1.0 => {
+            Brush::Radial(g)
+                if g.extend == ExtendMode::Pad && g.aspect == 1.0 && g.focus.is_none() =>
+            {
                 let t = if g.radius > 0.0 {
                     let (dx, dy) = (p.x - g.center.x, p.y - g.center.y);
                     (dx * dx + dy * dy).sqrt() / g.radius
@@ -488,6 +490,17 @@ impl<'a> Paint<'a> {
                 } else {
                     (0.0, 0.0)
                 };
+                gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
+            }
+            Brush::Radial(g) if g.focus.is_some() => {
+                let Some((t, slope)) = g.between_circles(p) else {
+                    return 0;
+                };
+                if g.extend == ExtendMode::Pad {
+                    return gradient_pad(t, &g.stops, g.space, x, y);
+                }
+                let [a, b, c, d, _, _] = self.inverse.0;
+                let (dt_dx, dt_dy) = (slope.x * a + slope.y * b, slope.x * c + slope.y * d);
                 gradient_aa(t, dt_dx, dt_dy, &g.stops, g.space, g.extend, x, y)
             }
             Brush::Radial(g) => {

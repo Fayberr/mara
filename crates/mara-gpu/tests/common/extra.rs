@@ -245,8 +245,48 @@ fn many() -> Scene {
     s
 }
 
-pub(super) fn scenes() -> [(&'static str, Scene); 5] {
+/// Gradients with a focus and between two circles, upright, stretched and turned.
+fn circles() -> Scene {
+    let mut s = Scene::new((400, 300), Color::hex(0xe2e8f0));
+    let stops: Arc<[GradientStop]> = [
+        GradientStop::new(0.0, Color::hex(0xfef08a)),
+        GradientStop::new(0.6, Color::hex(0xdc2626)),
+        GradientStop::new(1.0, Color::hex(0x1e1b4b).with_alpha(0.7)),
+    ]
+    .into();
+    // Within, touching from inside, apart, equally large, and the first one larger.
+    let pairs = [
+        ((26.0, 22.0), 0.0, 30.0),
+        ((28.0, 35.0), 6.0, 18.0),
+        ((8.0, 60.0), 5.0, 14.0),
+        ((12.0, 20.0), 12.0, 12.0),
+        ((50.0, 40.0), 28.0, 6.0),
+    ];
+    for (i, ((x, y), start, radius)) in pairs.into_iter().enumerate() {
+        let spreads = [ExtendMode::Pad, ExtendMode::Repeat, ExtendMode::Reflect];
+        for (k, extend) in spreads.into_iter().enumerate() {
+            let center = Point::new(40.0, 35.0);
+            let aspect = if i == 0 && k == 1 { 0.6 } else { 1.0 };
+            let mut g = RadialGradient::ellipse(center, radius, radius * aspect, stops.clone());
+            g.focus = Some((Point::new(x, y), start));
+            g.extend = extend;
+            if k == 2 {
+                g.space = ColorSpace::Oklch;
+            }
+            let shape = round(0.0, 0.0, 72.0, 80.0, 9.0);
+            let mut op = RectOp::new(shape, Brush::Radial(Arc::new(g)));
+            let turn = if i % 2 == 1 { 0.2 } else { 0.0 };
+            op.transform = Affine::translate(6.0 + i as f32 * 78.0, 8.0 + k as f32 * 96.0)
+                * Affine::rotate(turn);
+            s.push(Op::Rect(op));
+        }
+    }
+    s
+}
+
+pub(super) fn scenes() -> [(&'static str, Scene); 6] {
     [
+        ("circles", circles()),
         ("transforms", transformed()),
         ("groups", groups()),
         ("cover-modes", cover_modes()),

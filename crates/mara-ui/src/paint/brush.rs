@@ -145,13 +145,20 @@ fn gradient_brush(gradient: &Gradient, rect: Rect, scale: f32) -> Brush {
         linear.extend = gradient.extend;
         Brush::Linear(Arc::new(linear))
     };
-    let make_radial = |c: Point, rx: f32, ry: f32, midpoints: &[crate::style::Midpoint]| {
+    let make_radial = |c: Point,
+                       (rx, ry): (f32, f32),
+                       focus: Option<(Point, f32)>,
+                       midpoints: &[crate::style::Midpoint]| {
+        // From one circle to the other, for stops in pixels.
+        let length = focus.map_or(rx, |(from, start)| {
+            (rx - start).abs().max((c.x - from.x).hypot(c.y - from.y))
+        });
         let (stops, space) = build_ramp(
             &gradient.stops.0,
             midpoints,
             gradient.space,
             gradient.hue,
-            rx,
+            length,
             scale,
         );
         let mut radial = if rx == ry {
@@ -159,6 +166,7 @@ fn gradient_brush(gradient: &Gradient, rect: Rect, scale: f32) -> Brush {
         } else {
             RadialGradient::ellipse(c, rx, ry, stops)
         };
+        radial.focus = focus;
         radial.space = space;
         radial.extend = gradient.extend;
         Brush::Radial(Arc::new(radial))
@@ -186,7 +194,7 @@ fn gradient_brush(gradient: &Gradient, rect: Rect, scale: f32) -> Brush {
             let dx = (c.x - rect.x).max(rect.right() - c.x);
             let dy = (c.y - rect.y).max(rect.bottom() - c.y);
             let r = dx.hypot(dy) * *radius;
-            make_radial(c, r, r, &[])
+            make_radial(c, (r, r), None, &[])
         }
         GradientKind::Conic { center, angle } => make_conic(at(*center), *angle, &[]),
         GradientKind::Custom(detail) => match detail.geom {
@@ -195,10 +203,16 @@ fn gradient_brush(gradient: &Gradient, rect: Rect, scale: f32) -> Brush {
                 center,
                 shape,
                 size,
+                focus,
             } => {
                 let c = resolve_pos(center, rect, scale);
-                let (rx, ry) = resolve_radii(c, rect, shape, size, scale);
-                make_radial(c, rx, ry, &detail.midpoints)
+                let radii = resolve_radii(c, rect, shape, size, scale);
+                let focus = focus.map(|(from, radius)| {
+                    let size = RadialSize::Explicit(radius, radius);
+                    let start = resolve_radii(c, rect, RadialShape::Circle, size, scale).0;
+                    (resolve_pos(from, rect, scale), start)
+                });
+                make_radial(c, radii, focus, &detail.midpoints)
             }
             GradientGeom::Conic { center, angle } => {
                 make_conic(resolve_pos(center, rect, scale), angle, &detail.midpoints)

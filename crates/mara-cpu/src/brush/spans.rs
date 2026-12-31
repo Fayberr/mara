@@ -20,7 +20,7 @@ impl Paint<'_> {
         match self.brush {
             Brush::Solid(color) => color.a >= 1.0,
             Brush::Linear(g) => opaque(&g.stops),
-            Brush::Radial(g) => opaque(&g.stops),
+            Brush::Radial(g) => opaque(&g.stops) && g.fills(),
             Brush::Conic(g) => opaque(&g.stops),
             Brush::Image(_) => false,
         }
@@ -61,6 +61,7 @@ impl Paint<'_> {
                     }
                 }
             }
+            Brush::Radial(g) if g.focus.is_some() => self.each(x, y, out),
             Brush::Radial(g) if g.extend == ExtendMode::Pad && g.aspect == 1.0 => {
                 let cy = c * (y as f32 + 0.5);
                 let dy_y = d * (y as f32 + 0.5);

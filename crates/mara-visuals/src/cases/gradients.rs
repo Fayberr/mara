@@ -3,7 +3,71 @@ use mara_ui::{Gradient, prelude::*};
 
 const EDGE: &str = "Mara and Skia compute the coverage of curved edges slightly differently; the outlines match at 8x";
 
+const CIRCLES: &str = r##"
+<svg width="240" height="136" style="display:block">
+  <defs>
+    <radialGradient id="a" gradientUnits="userSpaceOnUse" cx="36" cy="28" r="28" fx="26" fy="16"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#2563eb"/><stop offset="1" stop-color="#172554"/></radialGradient>
+    <radialGradient id="b" gradientUnits="userSpaceOnUse" cx="36" cy="28" r="28" fx="30" fy="24" fr="8"><stop offset="0" stop-color="#fef08a"/><stop offset=".6" stop-color="#dc2626"/><stop offset="1" stop-color="#dc262600"/></radialGradient>
+    <radialGradient id="c" cx=".5" cy=".5" r=".5" fx=".3" fy=".25"><stop offset="0" stop-color="#ecfccb"/><stop offset="1" stop-color="#15803d"/></radialGradient>
+    <radialGradient id="d" gradientUnits="userSpaceOnUse" cx="48" cy="24" r="16" fx="10" fy="36" fr="4"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#7c3aed"/></radialGradient>
+    <radialGradient id="e" gradientUnits="userSpaceOnUse" cx="36" cy="28" r="16" fx="28" fy="28" spreadMethod="repeat"><stop offset="0" stop-color="#0f766e"/><stop offset=".5" stop-color="#fef9c3"/><stop offset="1" stop-color="#0f766e"/></radialGradient>
+    <radialGradient id="f" gradientUnits="userSpaceOnUse" cx="36" cy="28" r="14" fx="30" fy="22" fr="2" spreadMethod="reflect"><stop offset="0" stop-color="#1e1b4b"/><stop offset="1" stop-color="#f0abfc"/></radialGradient>
+  </defs>
+  <g transform="translate(8 8)"><rect width="72" height="56" fill="url(#a)"/></g>
+  <g transform="translate(88 8)"><rect width="72" height="56" fill="url(#b)"/></g>
+  <g transform="translate(168 8)"><rect width="72" height="56" fill="url(#c)"/></g>
+  <g transform="translate(8 72)"><rect width="72" height="56" fill="url(#d)"/></g>
+  <g transform="translate(88 72)"><rect width="72" height="56" fill="url(#e)"/></g>
+  <g transform="translate(168 72)"><rect width="72" height="56" fill="url(#f)"/></g>
+</svg>
+"##;
+
+fn circles(_: Scope) -> Element {
+    let hex = Color::hex;
+    let round = |x: f32, y: f32, r: f32, stops: Vec<(f32, Color)>| {
+        radial_gradient(stops).at(x, y).circle_radius(r)
+    };
+    let ends = |from, to| vec![(0.0, from), (1.0, to)];
+    let red = Color::rgba8(0xdc, 0x26, 0x26, 0);
+    let blues = vec![
+        (0.0, Color::WHITE),
+        (0.5, hex(0x2563eb)),
+        (1.0, hex(0x172554)),
+    ];
+    let fires = vec![(0.0, hex(0xfef08a)), (0.6, hex(0xdc2626)), (1.0, red)];
+    let rings = vec![
+        (0.0, hex(0x0f766e)),
+        (0.5, hex(0xfef9c3)),
+        (1.0, hex(0x0f766e)),
+    ];
+    let fills = [
+        round(36.0, 28.0, 28.0, blues).focus(26.0, 16.0),
+        round(36.0, 28.0, 28.0, fires).focus_circle(30.0, 24.0, 8.0),
+        radial_gradient(ends(hex(0xecfccb), hex(0x15803d)))
+            .radii(36.0, 28.0)
+            .focus(pct(30.0), pct(25.0)),
+        round(48.0, 24.0, 16.0, ends(hex(0xf97316), hex(0x7c3aed))).focus_circle(10.0, 36.0, 4.0),
+        round(36.0, 28.0, 16.0, rings).focus(28.0, 28.0).repeat(),
+        round(36.0, 28.0, 14.0, ends(hex(0x1e1b4b), hex(0xf0abfc)))
+            .focus_circle(30.0, 22.0, 2.0)
+            .reflect(),
+    ];
+    stack().children(fills.into_iter().enumerate().map(|(i, fill)| {
+        row()
+            .absolute()
+            .left(8.0 + (i % 3) as f32 * 80.0)
+            .top(8.0 + (i / 3) as f32 * 64.0)
+            .width(72.0)
+            .height(56.0)
+            .bg(fill)
+    }))
+}
+
 pub const CASES: &[Case] = &[
+    case("gradients-circles", circles, CIRCLES).size(240, 136),
+    case("gradients-circles-125", circles, CIRCLES)
+        .size(240, 136)
+        .scale(1.25),
     case(
         "linear-gradient",
         view,
