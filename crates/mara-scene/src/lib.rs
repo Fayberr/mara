@@ -9,6 +9,7 @@ mod image;
 mod layer;
 mod path;
 mod path_geom;
+mod path_stroke;
 mod scene;
 mod shape;
 mod svg;

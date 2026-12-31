@@ -1,4 +1,4 @@
-use crate::{FillRule, Shape, SvgPathError};
+use crate::{FillRule, Shape, Stroke, SvgPathError};
 use mara_types::{Point, Rect};
 
 /// A single path command. Curves store control points followed by the endpoint.
@@ -109,6 +109,23 @@ impl Path {
     /// Tests whether `point` lies inside the filled region using `rule`.
     pub fn contains(&self, point: Point, rule: FillRule) -> bool {
         crate::path_geom::contains(self, point, rule)
+    }
+
+    /// Tests whether `point` lies on the line that `stroke` draws along this path, or within
+    /// `tolerance` of it. Width, caps and joins count as they are drawn; the gaps of a dashed
+    /// line count as line, since a pointer aims at the whole of it.
+    ///
+    /// ```
+    /// use mara_scene::{Path, Stroke};
+    /// use mara_types::Point;
+    /// let line = Path::from_svg("M0 0 H100")?;
+    /// let stroke = Stroke::new(2.0);
+    /// assert!(!line.stroke_contains(Point::new(50.0, 4.0), &stroke, 0.0));
+    /// assert!(line.stroke_contains(Point::new(50.0, 4.0), &stroke, 3.0));
+    /// # Ok::<(), mara_scene::SvgPathError>(())
+    /// ```
+    pub fn stroke_contains(&self, point: Point, stroke: &Stroke, tolerance: f32) -> bool {
+        crate::path_stroke::contains(self, point, stroke, tolerance)
     }
 
     /// Returns a matching [`Shape`] if this path is a single closed axis-aligned
