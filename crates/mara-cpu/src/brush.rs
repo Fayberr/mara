@@ -945,7 +945,10 @@ mod tests {
                 let (got, exact) = (oklch_ramp(a, b, u), premul(a.mix_oklch(b, u)));
                 for c in 0..4 {
                     // Under one byte step even at the kinks where a channel leaves the gamut.
-                    assert!((got[c] - exact[c]).abs() < 1.0 / 255.0, "{u}: {got:?} {exact:?}");
+                    assert!(
+                        (got[c] - exact[c]).abs() < 1.0 / 255.0,
+                        "{u}: {got:?} {exact:?}"
+                    );
                 }
             }
         }
