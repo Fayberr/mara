@@ -64,6 +64,7 @@ pub(crate) struct Field {
     /// Start the blink over, so the caret shows right after input.
     pub restart_blink: bool,
     pub blink_since: Option<Instant>,
+    pub caret: super::Caret,
     /// The layout on screen, of [`Self::shown`].
     pub layout: Option<TextLayout>,
     pub view: Size,
@@ -97,6 +98,7 @@ impl Field {
             follow_caret: false,
             restart_blink: false,
             blink_since: None,
+            caret: super::Caret::new(),
             layout: None,
             view: Size::ZERO,
             origin: Point::ZERO,

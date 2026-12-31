@@ -172,6 +172,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
+  .caret(Caret::new().color(Color).width(px).shape(CaretShape::{Line,Block,Underline}).blink(None | Some(Duration))) | .caret_rx(..) on text_input and text_area
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)
   card().child(..).children(..) | label(text) -> Element | link(text) | divider() -> Element
   Reorder::new(cx, order: impl Reactive<Vec<K>>)   // drag to reorder: .can_drag(|&K|) .accepts(|&K, Option<&K>|) .on_move(|Move{key, before}|)

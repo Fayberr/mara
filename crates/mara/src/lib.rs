@@ -77,13 +77,13 @@ pub mod prelude {
     // Named one by one so that the themed `divider` takes the place of the
     // plain one.
     pub use mara_widgets::{
-        ButtonVariant, Combobox, Confirm, ContextMenu, ControlSize, Dialog, Document, EmptyState,
-        ListItem, Menu, MenuItem, MenuItems, Move, Popover, Reorder, Select, SpellCheck,
-        Suggestion, Suggestions, TextHandle, TextHandleExt, TextObject, Theme, Toast, ToastId,
-        Toasts, Tone, avatar, badge, button, card, checkbox, combobox, confirm, context_menu,
-        dialog, divider, empty_state, icon_button, icons, kbd, label, link, list_item, menu,
-        menu_item, menu_items, popover, progress, provide_theme, radio_group, rich_text_area,
-        segmented, select, sidebar_item, slider, spinner, switch, tabs, text_area, text_input,
-        themed, toast, toaster, tooltip, tooltip_with_keys, use_theme,
+        ButtonVariant, Caret, CaretShape, Combobox, Confirm, ContextMenu, ControlSize, Dialog,
+        Document, EmptyState, ListItem, Menu, MenuItem, MenuItems, Move, Popover, Reorder, Select,
+        SpellCheck, Suggestion, Suggestions, TextHandle, TextHandleExt, TextObject, Theme, Toast,
+        ToastId, Toasts, Tone, avatar, badge, button, card, checkbox, combobox, confirm,
+        context_menu, dialog, divider, empty_state, icon_button, icons, kbd, label, link,
+        list_item, menu, menu_item, menu_items, popover, progress, provide_theme, radio_group,
+        rich_text_area, segmented, select, sidebar_item, slider, spinner, switch, tabs, text_area,
+        text_input, themed, toast, toaster, tooltip, tooltip_with_keys, use_theme,
     };
 }

@@ -101,11 +101,12 @@ impl IntoElement for TextArea {
         let theme = self.parts.theme;
         let view = self.parts.object_view.take();
         let (root, mut text, link) = self.parts.build();
+        let caret = link.field.borrow().caret;
         if rich {
             // After the completion's anchor, which the leaf expects first.
             let view = view.unwrap_or_else(|| Rc::new(move |o| objects::pill(theme, o)));
             text = text.child(objects::list(theme, link.objects, view));
         }
-        root.child(super::clip(text))
+        root.child(super::clip(text, caret))
     }
 }

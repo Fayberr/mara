@@ -60,6 +60,31 @@ macro_rules! common_methods {
                 self
             }
 
+            /// The look of the text cursor: its color, width and shape, and how it
+            /// blinks.
+            ///
+            /// ```
+            /// use mara_reactive::Scope;
+            /// use mara_widgets::{Caret, CaretShape, text_input};
+            /// let cx = Scope::new_root();
+            /// # mara_reactive::with_owner(cx, || {
+            /// let command = cx.signal(String::new());
+            /// let field = text_input(command)
+            ///     .caret(Caret::new().shape(CaretShape::Underline).width(2.0).blink(None));
+            /// # });
+            /// ```
+            pub fn caret(mut self, caret: crate::Caret) -> Self {
+                self.parts.caret = Some(Rc::new(move || caret));
+                self
+            }
+
+            /// A [`caret`](Self::caret) that follows a signal, memo or closure, such as
+            /// another shape for each mode of an editor.
+            pub fn caret_rx(mut self, caret: impl Reactive<crate::Caret>) -> Self {
+                self.parts.caret = Some(Rc::new(move || caret.get()));
+                self
+            }
+
             /// Offers suggestions in a popup at the caret after `sign` starts a
             /// word, such as `@` for people or `:` for emoji. `provide` gets the
             /// word typed after the sign and answers with a list, or with

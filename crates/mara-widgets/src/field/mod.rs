@@ -2,6 +2,7 @@
 //! rich one bound to a `Signal<Document>`.
 
 mod area;
+mod caret;
 mod clipboard;
 mod completion;
 mod handle;
@@ -15,6 +16,7 @@ mod spelling;
 mod view;
 
 pub use area::{TextArea, rich_text_area, text_area};
+pub use caret::{Caret, CaretShape};
 pub use completion::{Insertion, Suggestion, SuggestionReply, Suggestions};
 pub use handle::{TextHandle, TextHandleExt};
 pub(crate) use look::framed;
@@ -41,6 +43,7 @@ use std::sync::Arc;
 use view::FieldView;
 
 type TextRun = Rc<RefCell<Option<Box<dyn FnMut(&str)>>>>;
+type CaretSource = Rc<dyn Fn() -> Caret>;
 type Flag = Rc<RefCell<Option<Box<dyn Fn() -> bool>>>>;
 
 /// What a field reads its content from and writes it to.
@@ -78,6 +81,8 @@ struct Parts {
     suggestion_view: Option<RowView>,
     spelling: Option<Arc<dyn SpellCheck>>,
     handle: Option<TextHandle>,
+    /// For a caret of its own.
+    caret: Option<CaretSource>,
 }
 
 /// What makes any element take the keyboard and be read as a text field.
@@ -121,6 +126,7 @@ fn bare(value: Bound, root: Element, multiline: bool) -> Parts {
         suggestion_view: None,
         spelling: None,
         handle: None,
+        caret: None,
     }
 }
 
@@ -141,7 +147,7 @@ pub(crate) fn edit_on(
     let parts = bare(Bound::Text(text), root, false);
     *parts.on_submit.borrow_mut() = Some(Box::new(move |_| submit()));
     let (root, text, link) = parts.build();
-    (root, clip(text), link.focus)
+    (root, clip(text, Caret::new()), link.focus)
 }
 
 /// [`edit_on`] with a placeholder, telling `changed` about what the user did.
@@ -155,7 +161,7 @@ pub(crate) fn edit_with(
     parts.placeholder = placeholder;
     *parts.on_change.borrow_mut() = Some(Box::new(move |_| changed()));
     let (root, text, link) = parts.build();
-    (root, clip(text), link.focus)
+    (root, clip(text, Caret::new()), link.focus)
 }
 
 /// Everything a handler needs to act on the field.
@@ -352,6 +358,7 @@ impl Parts {
             suggestion_view,
             spelling,
             handle: app_handle,
+            caret,
         } = self;
         let document = match value {
             Bound::Text(value) => Document::from(value.get_untracked()),
@@ -367,6 +374,10 @@ impl Parts {
         field.highlighter = highlight.map(highlight::Highlighter::new);
         field.placeholder = placeholder;
         field.rows = rows;
+        field.caret = caret
+            .as_ref()
+            .map(|caret| untrack(|| caret()))
+            .unwrap_or_default();
         let scope = Scope::current();
         let needs_ref = completer.is_some() || speller.is_some();
         let field_ref = scope.map(OverlayExt::node_ref).filter(|_| needs_ref);
@@ -416,6 +427,15 @@ impl Parts {
                 from_app.redraw();
             }
         });
+        if let Some(caret) = caret {
+            let (field, revision) = (link.field.clone(), link.revision);
+            effect(move || {
+                let caret = caret();
+                if std::mem::replace(&mut field.borrow_mut().caret, caret) != caret {
+                    revision.update(|r| *r = r.wrapping_add(1));
+                }
+            });
+        }
         link.redraw();
         // Highlight colors may come from the theme, so a new one asks again.
         // Created before the leaf, so that it has run when that redraws.
@@ -804,7 +824,8 @@ impl IntoElement for TextInput {
             suffix,
         } = self;
         let theme = parts.theme;
-        let (root, text, _) = parts.build();
+        let (root, text, link) = parts.build();
+        let caret = link.field.borrow().caret;
         let beside = |element: Option<Element>| {
             element.map(|element| {
                 row()
@@ -815,17 +836,17 @@ impl IntoElement for TextInput {
         };
         root.child(beside(prefix))
             // Clips the text while it scrolls sideways.
-            .child(clip(text).grow(1.0).min_width(0.0))
+            .child(clip(text, caret).grow(1.0).min_width(0.0))
             .child(beside(suffix))
     }
 }
 
 /// The box that hides scrolled away text. It is wider than the text by the
 /// room the caret needs, without moving anything.
-fn clip(text: Element) -> Element {
+fn clip(text: Element, caret: Caret) -> Element {
     column()
-        .padding_x(view::CARET_ROOM)
-        .margin_x(-view::CARET_ROOM)
+        .padding_x(caret.room())
+        .margin_x(-caret.room())
         .overflow(Overflow::Hidden)
         .child(text)
 }

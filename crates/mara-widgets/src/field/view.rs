@@ -4,9 +4,11 @@
 use super::completion::Completer;
 use super::model::Field;
 use super::spelling::{Speller, underline};
+use super::{Caret, CaretShape};
 use crate::theme::{Palette, Theme};
+use icu_segmenter::GraphemeClusterSegmenter;
 use mara_reactive::Signal;
-use mara_scene::{Op, RectOp, Scene};
+use mara_scene::{Clip, Layer, Op, RectOp, Scene, Shape};
 use mara_text::{Constraints, PaintLayer, TextLayout, TextPosition, TextStyle, TextWrap};
 use mara_types::{Color, Point, Rect, Size};
 use mara_ui::{Leaf, LeafCx};
@@ -15,16 +17,10 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long the caret stays on, and off.
-pub(super) const BLINK: Duration = Duration::from_millis(530);
 /// After this long without input the caret stops blinking, and the app sleeps.
 pub(super) const BLINK_FOR: Duration = Duration::from_secs(10);
 /// Width of a single line field that nothing stretches.
 const PREFERRED_WIDTH: f32 = 180.0;
-const CARET_WIDTH: f32 = 1.5;
-/// How far the clip reaches past the text on both sides, so that the caret of an
-/// empty field can stand beside the placeholder instead of on its first letter.
-pub(super) const CARET_ROOM: f32 = 3.0;
 
 pub(super) struct FieldView {
     pub field: Rc<RefCell<Field>>,
@@ -192,6 +188,7 @@ impl Leaf for FieldView {
         // Where the caret goes while the placeholder is up, beside its first
         // letter rather than on it.
         let mut beside_hint = None;
+        let mut hint_layout = None;
         if !empty {
             rows(PaintLayer::Backgrounds, &layout, out);
         }
@@ -233,6 +230,7 @@ impl Leaf for FieldView {
                 .first()
                 .is_some_and(|l| start > l.x + l.width * 0.5);
             beside_hint = Some(((origin.x + start * scale).round(), rtl));
+            hint_layout = Some(hint);
         } else {
             rows(PaintLayer::Text, &layout, out);
         }
@@ -244,15 +242,45 @@ impl Leaf for FieldView {
             let since = field.blink_since.map_or(cx.now, |s| s.min(cx.now));
             field.blink_since = Some(since);
             let idle = cx.now.saturating_duration_since(since);
-            let phase = idle.as_millis() / BLINK.as_millis();
-            let blinking = cx.window_focused && idle < BLINK_FOR;
-            if blinking {
-                cx.wake_at(since + BLINK * (phase as u32 + 1));
+            let look = field.caret;
+            let turn = look
+                .blink
+                .filter(|_| cx.window_focused && idle < BLINK_FOR)
+                .map(|every| (every, idle.as_nanos() / every.as_nanos().max(1)));
+            if let Some((every, phase)) = turn {
+                cx.wake_at(since + every * (phase as u32 + 1));
             }
-            let lit = cx.window_focused && (!blinking || phase.is_multiple_of(2));
+            let lit = cx.window_focused && turn.is_none_or(|(_, phase)| phase.is_multiple_of(2));
             if lit && field.editor.selection().is_empty() || field.editor.preedit().is_some() {
+                let color = look.color.unwrap_or(colors.accent_text);
+                let thick = (look.width * scale).round().max(1.0);
+                if look.shape != CaretShape::Line {
+                    let (over, at) = match &hint_layout {
+                        Some(hint) => (hint, TextPosition::downstream(0)),
+                        None => (&layout, field.shown_caret()),
+                    };
+                    let mut bar = place(letter_at(over, at, cx.style.size));
+                    bar.x = bar.x.min(rect.right() - bar.width).max(rect.x);
+                    if look.shape == CaretShape::Block {
+                        out.push(Op::Rect(RectOp::new(bar, color)));
+                        let on = readable_on(color);
+                        letters_in(over, origin, bar, scale, Some(on), out);
+                    } else {
+                        let line = over.lines().iter().rfind(|l| l.top <= caret.y + 0.5);
+                        // Below the tails of the letters where the line is tall enough.
+                        let under = line.map_or(bar.bottom(), |l| {
+                            let y = l.baseline + cx.style.size * 0.22;
+                            (origin.y + y * scale).round()
+                        });
+                        bar.y = under.min(rect.bottom() - thick);
+                        bar.height = thick;
+                        out.push(Op::Rect(RectOp::new(bar, color)));
+                        // A tail that reaches it stays whole.
+                        letters_in(over, origin, bar, scale, None, out);
+                    }
+                }
                 let mut bar = place(caret);
-                bar.width = (CARET_WIDTH * scale).round().max(1.0);
+                bar.width = thick;
                 // Keep a caret at the very end inside the field.
                 bar.x = bar.x.min(rect.right() - bar.width).max(rect.x);
                 if let Some((start, rtl)) = beside_hint {
@@ -260,10 +288,12 @@ impl Leaf for FieldView {
                     bar.x = if rtl {
                         start + 1.0
                     } else {
-                        (start - bar.width - 1.0).max(rect.x - (CARET_ROOM * scale).floor())
+                        (start - bar.width - 1.0).max(rect.x - (look.room() * scale).floor())
                     };
                 }
-                out.push(Op::Rect(RectOp::new(bar, colors.accent_text)));
+                if look.shape == CaretShape::Line {
+                    out.push(Op::Rect(RectOp::new(bar, color)));
+                }
             }
             // Passwords are typed without an input method, which would show them.
             if !field.options.password {
@@ -277,6 +307,63 @@ impl Leaf for FieldView {
         }
         field.layout = Some(layout);
     }
+}
+
+/// The box of the letter behind a caret position, or half a letter's worth of room where a
+/// line ends.
+fn letter_at(layout: &TextLayout, at: TextPosition, size: f32) -> Rect {
+    let mut caret = layout.caret_rect(at);
+    let rest = layout.text().get(at.index..).unwrap_or_default();
+    let next = GraphemeClusterSegmenter::new().segment_str(rest).nth(1);
+    if let Some(end) = next.filter(|_| !rest.starts_with(['\n', '\r'])) {
+        let rects = layout.selection_rects(at.index..at.index + end);
+        // Not one at the start of the next line, while the caret is at the end of this.
+        if let Some(letter) = rects
+            .first()
+            .filter(|r| (r.y - caret.y).abs() < 1.0 && r.width >= 1.0)
+        {
+            return *letter;
+        }
+    }
+    caret.width = size * 0.5;
+    if layout.is_rtl_at(at.index) {
+        caret.x -= caret.width;
+    }
+    caret
+}
+
+/// Black or white, whichever is easier to read on `color`.
+fn readable_on(color: Color) -> Color {
+    if color.luminance() > 0.179 {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    }
+}
+
+/// The letters inside `bar` once more, in `color` or their own.
+fn letters_in(
+    layout: &TextLayout,
+    origin: Point,
+    bar: Rect,
+    scale: f32,
+    color: Option<Color>,
+    out: &mut Scene,
+) {
+    let mut clip = Layer::new(bar);
+    clip.clip = Some(Clip::Shape(Shape::rect(bar)));
+    out.push(Op::PushLayer(clip));
+    let mut letters = Scene::new((0, 0), Color::TRANSPARENT);
+    paint_visible(layout, origin, bar, scale, PaintLayer::Text, &mut letters);
+    for mut op in letters.into_ops() {
+        if let Op::Glyphs(run) = &mut op {
+            if let Some(color) = color {
+                run.brush = color.into();
+            }
+            out.push(op);
+        }
+    }
+    out.push(Op::PopLayer);
 }
 
 /// The bytes of the lines that show in a view `height` tall, scrolled by `top`.
@@ -294,14 +381,26 @@ fn visible_bytes(layout: &TextLayout, top: f32, height: f32) -> Range<usize> {
 /// How far the text is scrolled in a view of this size. The same answer before
 /// painting, where the objects are placed, and while painting.
 fn scroll_for(field: &Field, layout: &TextLayout, view: Size) -> Point {
-    let caret = field.caret_rect(layout);
+    let mut caret = field.caret_rect(layout);
+    // At the end of the text there is no letter to stand on, but the caret has a width.
+    let width = match field.caret.shape {
+        CaretShape::Line => field.caret.width.max(1.0),
+        _ => caret.height * 0.5,
+    };
+    // A thin caret is moved inwards instead, so that text that just fits does not scroll.
+    let end = if width > Caret::new().width {
+        caret.x + width
+    } else {
+        caret.right()
+    };
+    caret.width = width;
     let mut scroll = field.scroll;
     let follow_resize = field.view != view && (!field.options.multiline || field.focused);
     if field.follow_caret || follow_resize {
         keep_visible(&mut scroll, caret, view);
     }
     let content = layout.size();
-    let max_x = (content.width.max(caret.right()) - view.width).max(0.0);
+    let max_x = (content.width.max(end) - view.width).max(0.0);
     let max_y = (content.height - view.height).max(0.0);
     Point::new(
         if field.options.multiline {
@@ -317,8 +416,8 @@ fn scroll_for(field: &Field, layout: &TextLayout, view: Size) -> Point {
 fn keep_visible(scroll: &mut Point, caret: Rect, view: Size) {
     if caret.x < scroll.x {
         scroll.x = caret.x;
-    } else if caret.x + CARET_WIDTH > scroll.x + view.width {
-        scroll.x = caret.x + CARET_WIDTH - view.width;
+    } else if caret.right() > scroll.x + view.width {
+        scroll.x = caret.right() - view.width;
     }
     if caret.y < scroll.y {
         scroll.y = caret.y;

@@ -1,7 +1,9 @@
 //! Elements inside lines, where lines break, how they end, and text in and around boxes.
 
 use crate::{Case, case};
+use mara_testing::TestApp;
 use mara_ui::prelude::*;
+use mara_widgets::{Caret, CaretShape, text_input};
 
 pub const CASES: &[Case] = &[
     case("text-inline-baseline", inline_baseline, INLINE_BASELINE).text(),
@@ -28,6 +30,23 @@ pub const CASES: &[Case] = &[
     case("text-cut-to-height-125", cut_to_height, CUT_TO_HEIGHT)
         .scale(1.25)
         .text(),
+    case("text-caret-line", caret_line, "")
+        .size(200, 60)
+        .prepare(focused)
+        .own(CARET),
+    case("text-caret-block", caret_block, "")
+        .size(200, 60)
+        .prepare(to_the_g)
+        .own(CARET),
+    case("text-caret-block-125", caret_block, "")
+        .size(200, 60)
+        .scale(1.25)
+        .prepare(to_the_g)
+        .own(CARET),
+    case("text-caret-underline", caret_underline, "")
+        .size(200, 60)
+        .prepare(to_the_g)
+        .own(CARET),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -232,4 +251,39 @@ fn cut_to_height(_: Scope) -> Element {
             .cut_to_height(true)
             .ellipsis(true),
     )
+}
+
+const CARET: &str = "the headless browser draws no blinking caret and knows no other shape";
+
+fn with_caret(cx: Scope, caret: Caret) -> Element {
+    let value = cx.signal(String::from("Text cursor, gypsy"));
+    column()
+        .padding(12.0)
+        .child(text_input(value).caret(caret.blink(None)).autofocus())
+}
+
+fn caret_line(cx: Scope) -> Element {
+    with_caret(cx, Caret::new().width(3.0).color(Color::hex(0xdc2626)))
+}
+
+fn caret_block(cx: Scope) -> Element {
+    let green = Color::hex(0x166534);
+    with_caret(cx, Caret::new().shape(CaretShape::Block).color(green))
+}
+
+fn caret_underline(cx: Scope) -> Element {
+    with_caret(cx, Caret::new().shape(CaretShape::Underline).width(2.0))
+}
+
+/// Until the ring around the field has faded in.
+fn focused(app: &mut TestApp) {
+    app.advance(400);
+}
+
+fn to_the_g(app: &mut TestApp) {
+    app.key("End");
+    for _ in 0..5 {
+        app.key("Left");
+    }
+    focused(app);
 }
