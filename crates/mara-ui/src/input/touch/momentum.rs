@@ -116,6 +116,12 @@ impl Ui {
             if room(overflow.x, travel.x, at.x, max.x) || room(overflow.y, travel.y, at.y, max.y) {
                 return node.computed.paint.snap.is_some().then_some(id);
             }
+            let along = |scrolls: Overflow, by: f32| scrolls == Overflow::Scroll && by != 0.0;
+            if node.computed.paint.contain_scroll
+                && (along(overflow.x, travel.x) || along(overflow.y, travel.y))
+            {
+                return None;
+            }
             next = node.parent;
         }
         None

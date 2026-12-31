@@ -123,6 +123,8 @@ pub(crate) struct PaintStyle {
     pub scrollbar: bool,
     /// Room is kept free for the scrollbars.
     pub scrollbar_gutter: bool,
+    /// Scrolling that has reached its end here does not go on outside.
+    pub contain_scroll: bool,
     pub stick_to_end: bool,
     pub snap: Option<Snap>,
     pub snap_to: Option<SnapAlign>,
@@ -155,6 +157,7 @@ impl Default for PaintStyle {
             z_index: None,
             scrollbar: true,
             scrollbar_gutter: false,
+            contain_scroll: false,
             stick_to_end: false,
             snap: None,
             snap_to: None,

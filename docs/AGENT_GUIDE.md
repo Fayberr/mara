@@ -83,6 +83,7 @@ Flex: grow shrink basis wrap reverse align(Align) justify(Justify) align_self ju
 Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
 Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scrollbar_style(ScrollbarStyle::new() .thickness .hover_thickness .inset .radius .min_length .color .hover_color .track .always(bool))
+Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one
 Snapping: scroll_snap(Snap::{Always,Near}) on the scroller, snap_to(SnapAlign::{Start,Center,End}) on the items (in a virtual_list: on the element each row returns)
 Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
 Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)

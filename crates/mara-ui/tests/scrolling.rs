@@ -316,3 +316,98 @@ fn hidden_scrollbars_and_reduced_motion() {
     app.scroll(test_id("list"), Point::new(0.0, -10.0));
     assert_eq!(app.pixels().rgb_at(95, 10), [255, 255, 255]);
 }
+
+/// A list of 100 by 100 with `inner` of content, in one of 200 by 200 that has
+/// 600 of its own.
+fn nested(inner: f32, contained: bool) -> TestApp {
+    app(move |_| {
+        column().align(Align::Start).child(
+            column()
+                .width(200.0)
+                .height(200.0)
+                .overflow_y(Overflow::Scroll)
+                .test_id("outer")
+                .child(
+                    column()
+                        .width(100.0)
+                        .height(100.0)
+                        .shrink(0.0)
+                        .overflow_y(Overflow::Scroll)
+                        .contain_scroll(contained)
+                        .focusable(true)
+                        .test_id("inner")
+                        .child(row().height(inner).shrink(0.0)),
+                )
+                .child(row().height(500.0).shrink(0.0)),
+        )
+    })
+}
+
+#[test]
+fn a_contained_list_at_its_end_leaves_the_outer_one_alone() {
+    for (contained, moves) in [(false, true), (true, false)] {
+        for inner in [150.0, 50.0] {
+            let end = (inner - 100.0_f32).max(0.0);
+            let check = |app: &TestApp, how: &str| {
+                assert_eq!(offset(app, "inner"), end, "{how} {inner}");
+                assert_eq!(
+                    offset(app, "outer") > 0.0,
+                    moves,
+                    "{how} {inner} {contained}"
+                );
+            };
+            let mut app = nested(inner, contained);
+            for _ in 0..4 {
+                wheel(&mut app, 50.0, WheelDelta::Lines(0.0, -1.0));
+                app.advance(500);
+            }
+            check(&app, "wheel");
+
+            let mut app = nested(inner, contained);
+            for _ in 0..4 {
+                wheel(&mut app, 50.0, WheelDelta::Pixels(0.0, -30.0));
+            }
+            check(&app, "touchpad");
+
+            let mut app = nested(inner, contained);
+            app.swipe(Point::new(50.0, 90.0), Point::new(50.0, 20.0), 60);
+            app.advance(5000);
+            check(&app, "finger");
+            app.assert_idle();
+
+            // Keys go to what has something to scroll.
+            if inner > 100.0 {
+                let mut app = nested(inner, contained);
+                app.key("Tab");
+                for _ in 0..4 {
+                    app.key("ArrowDown");
+                    app.advance(500);
+                }
+                check(&app, "keys");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_directions_a_list_scrolls_in_are_contained() {
+    let mut app = app(|_| {
+        column().align(Align::Start).child(
+            row()
+                .width(200.0)
+                .height(200.0)
+                .overflow_x(Overflow::Scroll)
+                .test_id("outer")
+                .child(
+                    list()
+                        .shrink(0.0)
+                        .overflow_x(Overflow::Hidden)
+                        .contain_scroll(true),
+                )
+                .child(row().width(400.0).shrink(0.0)),
+        )
+    });
+    wheel(&mut app, 100.0, WheelDelta::Pixels(-50.0, 0.0));
+    let outer = app.ui().scroll_offset(node(&app, "outer")).expect("node");
+    assert_eq!(outer.x, 50.0);
+}

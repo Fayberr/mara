@@ -26,7 +26,8 @@ impl Ui {
     }
 
     /// Moves toward the end for positive values. Each axis goes to the first
-    /// container from `target` upward that has room left that way.
+    /// container from `target` upward that has room left that way, but not past
+    /// one that keeps scrolling to itself.
     pub(crate) fn chain_scroll(&mut self, target: NodeId, delta: Point, smooth: bool) -> bool {
         let (mut x, mut y) = (delta.x, delta.y);
         let mut moved = false;
@@ -40,6 +41,7 @@ impl Ui {
             // A step goes to an item. What follows a hand settles later.
             let snaps = smooth && node.computed.paint.snap.is_some();
             let (sx, sy) = self.scrolls(id);
+            let contained = node.computed.paint.contain_scroll;
             let at = self.tree.scroll_target(id);
             let mut to = at;
             let (mut stepped_x, mut stepped_y) = (0.0, 0.0);
@@ -65,10 +67,12 @@ impl Ui {
                     // No item that way, so the step is for the next container.
                     (x, y) = (x + stepped_x, y + stepped_y);
                 }
-                continue;
-            }
-            if to != at {
+            } else if to != at {
                 moved |= self.tree.scroll_to(id, to, smooth);
+            }
+            if contained {
+                x = if sx { 0.0 } else { x };
+                y = if sy { 0.0 } else { y };
             }
         }
         moved

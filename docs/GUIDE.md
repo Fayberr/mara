@@ -941,6 +941,10 @@ fn main() -> mara::Result<()> {
 - Where a container scrolls both ways, both bars get room, and they do not meet in the corner.
 - `scrollbar(false)` draws none and keeps no room. For a thumb with a picture or text in it, use that and draw your own from `ScrollHandle::info`.
 
+### Scrolling inside scrolling
+
+An inner scrolled area that is at its end hands the wheel, the finger and the keys on to the next one around it. `contain_scroll(true)` on the inner one keeps them there, as in a side panel over a map or a long menu over a page. It holds for the directions the element scrolls in, so a list that scrolls up and down still lets a sideways swipe turn the page around it. It also holds while the list is short and has nothing to scroll. A `ScrollHandle` and moving the focus still scroll everything that is needed to show an element.
+
 ### Sticky elements
 
 `sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.

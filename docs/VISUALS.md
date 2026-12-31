@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 216, missing 75, not tested 8, together 299.**
+**Works 217, missing 74, not tested 8, together 299.**
 
 ## Text
 
@@ -296,7 +296,7 @@ Cases: `crates/mara-visuals/src/cases/scrolling.rs`
 | Pull past the end (bounce) | missing | stops hard at the end |
 | Keep the place when content above grows | works | `scroll-virtual-append`; tried in the virtual list only |
 | Space kept free for the scrollbar | works | `scroll-bar-look`, `crates/mara-ui/tests/scrollbars.rs::kept_room_is_there_before_and_after_content_needs_a_bar`, `crates/mara-ui/tests/scrollbars.rs::content_ends_where_the_kept_room_starts` |
-| Inner area does not move the outer one | missing | no switch |
+| Inner area does not move the outer one | works | `crates/mara-ui/tests/scrolling.rs::a_contained_list_at_its_end_leaves_the_outer_one_alone` |
 | Page dots and arrows | works | `scroll-pager-in-flight`; built from parts |
 | Appear when scrolled into view | works | `scroll-linked-effects`; the program compares the scroll position |
 

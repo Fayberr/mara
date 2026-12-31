@@ -459,6 +459,11 @@ style_table! {
     /// over it. The room is there whether or not there is anything to scroll, so
     /// nothing moves when content grows. It belongs to the axes that scroll.
     ScrollbarGutter: val scrollbar_gutter / scrollbar_gutter_rx bool => |s, v| { s.paint.scrollbar_gutter = v; s.keep_scrollbar_room() };
+    /// Keeps scrolling to itself: a wheel, touchpad, finger or key that has
+    /// reached the end here does not go on to the scroll containers around it,
+    /// as CSS `overscroll-behavior: contain` does. It holds for the directions
+    /// this element scrolls in, also while there is nothing to scroll.
+    ContainScroll: val contain_scroll / contain_scroll_rx bool => |s, v| s.paint.contain_scroll = v;
     /// Stay at the end while content is added there, as a chat does. Scrolling
     /// away lets go; scrolling back to the end holds on again.
     StickToEnd: val stick_to_end / stick_to_end_rx bool => |s, v| s.paint.stick_to_end = v;
