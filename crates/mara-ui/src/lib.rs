@@ -87,7 +87,7 @@ pub use style::{
 };
 pub use text::{
     BoxAlign, DecorationStyle, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign,
-    TextBaseline, TextDecoration, TextStyle, TextWrap, WrapStyle,
+    TextBaseline, TextDecoration, TextIndent, TextStyle, TextWrap, WrapStyle,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -133,8 +133,8 @@ pub mod prelude {
         animated, ms,
     };
     pub use crate::{
-        DecorationStyle, RichText, Span, SpanStyle, TextBaseline, TextDecoration, TextStyle,
-        TextWrap, WrapStyle,
+        DecorationStyle, RichText, Span, SpanStyle, TextBaseline, TextDecoration, TextIndent,
+        TextStyle, TextWrap, WrapStyle,
     };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};

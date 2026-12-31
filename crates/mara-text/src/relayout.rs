@@ -53,10 +53,11 @@ impl TextSystem {
                     && data.style.same_shaping(style)
                     && same_shaped_text(&data.input, text)
                     && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
-                        || (!style
-                            .options
-                            .as_ref()
-                            .is_some_and(|o| o.small_caps == Some(true))
+                        || (data.boxes_map.tabs.is_empty()
+                            && !style
+                                .options
+                                .as_ref()
+                                .is_some_and(|o| o.small_caps == Some(true))
                             && !text.spans.iter().any(|s| {
                                 s.style
                                     .options
@@ -187,5 +188,66 @@ mod baseline_tests {
         assert_eq!(caret.y, after.lines()[0].top);
         assert_eq!(caret.height, after.lines()[0].height);
         assert_eq!(after.selection_rects(1..2).len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use crate::{Constraints, TextIndent, TextOptions, TextPosition, TextStyle, TextSystem};
+    use std::sync::Arc;
+
+    #[test]
+    fn tab_stops_align_carets_and_selections_after_different_prefixes() {
+        let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let style = TextStyle {
+            options: Some(Arc::new(TextOptions {
+                tab_width: Some(64.0),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let text = "a\tX\tY\nabc\tX\tY".into();
+        for scale in [1.0, 1.25] {
+            let layout = system.layout(
+                &text,
+                &style,
+                Constraints {
+                    max_width: Some(200.0),
+                    scale,
+                },
+            );
+            for byte in [2, 10] {
+                assert!((layout.caret_rect(TextPosition::downstream(byte)).x - 64.0).abs() < 0.1);
+                assert!(layout.selection_rects(byte - 1..byte)[0].width > 30.0);
+            }
+            for byte in [4, 12] {
+                assert!((layout.caret_rect(TextPosition::downstream(byte)).x - 128.0).abs() < 0.1);
+            }
+            assert!(layout.boxes().is_empty());
+        }
+    }
+
+    #[test]
+    fn indents_take_width_and_word_spacing_changes_advance() {
+        let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let c = Constraints::width(90.0);
+        let text = "one two three four".into();
+        let base = TextStyle::default();
+        let plain = system.layout(&text, &base, c);
+        let hanging = TextStyle {
+            options: Some(Arc::new(TextOptions {
+                word_spacing: Some(5.0),
+                indent: Some(TextIndent::Hanging(15.0)),
+                ..Default::default()
+            })),
+            ..base
+        };
+        let layout = system.relayout(plain, &text, &hanging, c);
+        assert_eq!(system.shaped_count(), 2);
+        assert_eq!(layout.lines()[0].x, 0.0);
+        assert_eq!(layout.lines()[1].x, 15.0);
+        assert!(layout.size().width <= 90.01);
     }
 }

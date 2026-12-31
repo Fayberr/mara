@@ -23,7 +23,7 @@ pub(crate) struct Truncated {
 pub(crate) fn line_width(layout: &ParleyLayout, line: usize) -> f32 {
     layout.get(line).map_or(0.0, |line| {
         let m = line.metrics();
-        m.advance - m.hanging_advance
+        m.advance - m.hanging_advance + m.indent.max(0.0)
     })
 }
 
@@ -79,8 +79,9 @@ fn clamp_lines(
     let boundaries = graphemes(&source.text[..end]);
     let mut candidate = |cut: usize| {
         let cut = source.text[..cut].trim_end().len();
-        let mut layout = shaper.shape(&source.slice(0..cut, true), direction);
-        shaper.break_lines(&mut layout, max_width);
+        let slice = source.slice(0..cut, true);
+        let mut layout = shaper.shape(&slice, direction);
+        shaper.break_source(&mut layout, &slice, max_width);
         let fits = layout.len() <= limit
             && max_width.is_none_or(|max| {
                 (0..layout.len()).all(|i| line_width(&layout, i) <= max + FIT_EPSILON)
@@ -96,7 +97,7 @@ fn clamp_lines(
         None => {
             let part = source.slice(0..0, true);
             let mut layout = shaper.shape(&part, direction);
-            shaper.break_lines(&mut layout, max_width);
+            shaper.break_source(&mut layout, &part, max_width);
             Truncated {
                 layout,
                 cuts: Cuts(vec![(0..source.text.len(), true)]),
@@ -126,7 +127,7 @@ fn per_line(
         let last = number + 1 >= limit && newline.is_some_and(|n| n + 1 < source.text.len());
         let whole = source.slice(start..end, false);
         let mut uncut = shaper.shape(&whole, direction);
-        shaper.break_lines(&mut uncut, max_width);
+        shaper.break_source(&mut uncut, &whole, max_width);
         let too_wide = max_width.is_some_and(|max| line_width(&uncut, 0) > max + FIT_EPSILON);
 
         if last || too_wide {
@@ -147,7 +148,7 @@ fn per_line(
                 let cut = start + source.text[start..cut].trim_end().len();
                 let part = source.slice(start..cut, true);
                 let mut layout = shaper.shape(&part, direction);
-                shaper.break_lines(&mut layout, max_width);
+                shaper.break_source(&mut layout, &part, max_width);
                 max_width
                     .is_none_or(|max| line_width(&layout, 0) <= max + FIT_EPSILON)
                     .then_some((cut, part))
@@ -181,7 +182,7 @@ fn per_line(
         }
     }
     let mut layout = shaper.shape(&out, direction);
-    shaper.break_lines(&mut layout, max_width);
+    shaper.break_source(&mut layout, &out, max_width);
     Truncated {
         layout,
         cuts: Cuts(cuts),

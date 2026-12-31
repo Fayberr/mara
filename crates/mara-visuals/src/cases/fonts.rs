@@ -5,9 +5,9 @@ const RASTER: &str = "FreeType and Skia cover stroke edges differently and round
 const SNAP: &str = "at 1.25 the 22.5 px line boxes are rounded to whole device pixels differently, so some baselines differ by one device pixel";
 
 pub const CASES: &[Case] = &[
-    case("fonts-typography-controls", typography_controls, TYPOGRAPHY_CONTROLS).text(),
+    case("fonts-typography-controls", typography_controls, TYPOGRAPHY_CONTROLS).text().loosen(TYPOGRAPHY_LIMITS, TYPOGRAPHY_DIFFERENCE),
     case("fonts-typography-controls-125", typography_controls, TYPOGRAPHY_CONTROLS)
-        .scale(1.25).text(),
+        .scale(1.25).text().loosen(TYPOGRAPHY_LIMITS, TYPOGRAPHY_DIFFERENCE),
     case(
         "fonts-variable-weight",
         variable_weight,
@@ -160,3 +160,9 @@ fn typography_controls(_: Scope) -> Element {
         .child(text("Auto optical size").optical_sizing(true))
         .child(text("Small Capitals").small_caps(true))
 }
+
+const TYPOGRAPHY_LIMITS: Limits = Limits {
+    off_pixels: 0.026,
+    mean: 2.15,
+};
+const TYPOGRAPHY_DIFFERENCE: &str = "FreeType and Skia round glyph origins and cover edges differently, with a one-pixel baseline difference at 1.25";

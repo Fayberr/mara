@@ -12,6 +12,8 @@ const EMOJI: &str =
     "color glyph curves are antialiased differently; positions and colors match at 4x";
 
 pub const CASES: &[Case] = &[
+    case("text-paragraph-spacing", paragraph_spacing, PARAGRAPH_SPACING).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
+    case("text-paragraph-spacing-125", paragraph_spacing, PARAGRAPH_SPACING).scale(1.25).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
     case("text-decoration-patterns", decoration_patterns, DECORATION_PATTERNS)
         .text().loosen(DECORATION_LIMITS, DECORATION_DIFFERENCE),
     case("text-decoration-patterns-125", decoration_patterns, DECORATION_PATTERNS)
@@ -1277,3 +1279,40 @@ const BASELINE_LIMITS: Limits = Limits {
     mean: 9.5,
 };
 const BASELINE_DIFFERENCE: &str = "The super and sub shifts use Parley's em fractions, with baseline rounding and line extents placing later lines one to two physical pixels higher";
+
+const PARAGRAPH_SPACING: &str = r#"
+<div style="padding: 8px; font-size: 16px; line-height: 23px">
+  <div style="width: 170px; word-spacing: 5px; text-indent: 18px">One two three four five six seven eight.</div>
+  <div style="width: 170px; text-indent: 18px hanging">One two three four five six seven eight.</div>
+  <div style="white-space: pre; tab-size: 54px">i&#9;six&#9;nine</div>
+  <div style="white-space: pre; tab-size: 54px">One&#9;two&#9;three</div>
+</div>
+"#;
+
+fn paragraph_spacing(_: Scope) -> Element {
+    const SAMPLE: &str = "One two three four five six seven eight.";
+    column()
+        .padding(8.0)
+        .font_size(16.0)
+        .line_height(LineHeight::Px(23.0))
+        .child(
+            text(SAMPLE)
+                .width(170.0)
+                .word_spacing(5.0)
+                .text_indent(TextIndent::FirstLine(18.0)),
+        )
+        .child(
+            text(SAMPLE)
+                .width(170.0)
+                .text_indent(TextIndent::Hanging(18.0)),
+        )
+        .child(text("i\tsix\tnine").tab_width(54.0).text_wrap(false))
+        .child(rich_text([span("One\ttwo\tthree").tab_width(54.0)]).text_wrap(false))
+}
+
+const SPACING_LIMITS: Limits = Limits {
+    off_pixels: 0.054,
+    mean: 4.3,
+};
+const SPACING_DIFFERENCE: &str =
+    "Word positions and tab columns agree, with cumulative baseline rounding at 1.25";

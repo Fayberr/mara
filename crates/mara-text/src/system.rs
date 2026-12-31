@@ -276,6 +276,20 @@ impl TextSystem {
         for family in std::iter::once(&style.family).chain(spans) {
             self.families.check(&mut self.fcx.collection, family);
         }
+        if (style
+            .options
+            .as_ref()
+            .is_some_and(|o| o.tab_width.is_some())
+            || source.segments.iter().any(|s| {
+                s.style
+                    .options
+                    .as_ref()
+                    .is_some_and(|o| o.tab_width.is_some())
+            }))
+            && source.text.contains('\t')
+        {
+            source.prepare_tabs(style, &mut boxes);
+        }
         let empty = source.text.is_empty();
         if empty {
             source.text.push(' ');
@@ -294,7 +308,7 @@ impl TextSystem {
         };
         let mut layout = shaper.shape(&source, direction);
         if !empty {
-            boxes.display = shaper.small_caps(&mut source, direction, &mut layout);
+            boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
         }
         let min_content = if empty {
             0.0
@@ -341,6 +355,7 @@ impl TextSystem {
             empty,
             source,
         } = paragraph;
+        shaper.adjust_tabs(&mut layout, max_px, &boxes.tabs);
         // Cutting and pretty wrapping read the text as it was shaped. Breaking lines again
         // does not have it, and preparing it shapes nothing.
         let reads_text = !empty && (style.ellipsis || style.wrap_style == WrapStyle::Pretty);
@@ -423,6 +438,7 @@ impl TextSystem {
         let boxes = paint
             .boxes
             .iter()
+            .filter(|(id, _)| a.boxes.tabs.binary_search_by_key(id, |t| t.0).is_err())
             .map(|&(id, rect)| PlacedBox {
                 id,
                 rect: to_logical(rect),

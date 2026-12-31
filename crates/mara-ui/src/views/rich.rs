@@ -247,6 +247,22 @@ impl TextRun {
         })
     }
 
+    /// Extra space between words in this run.
+    pub fn word_spacing(self, px: f32) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).word_spacing =
+                Some(px);
+        })
+    }
+
+    /// Distance between tab stops for tabs in this run.
+    pub fn tab_width(self, px: f32) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).tab_width =
+                Some(px);
+        })
+    }
+
     pub fn letter_spacing(self, spacing: f32) -> Self {
         self.styled(|s| s.letter_spacing = Some(spacing))
     }

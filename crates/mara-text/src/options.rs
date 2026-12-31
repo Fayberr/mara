@@ -106,6 +106,24 @@ pub type FeatureSettings = Arc<[([u8; 4], u16)]>;
 /// Variable font axes paired with values in the font's design units.
 pub type VariationSettings = Arc<[([u8; 4], f32)]>;
 
+/// Paragraph indentation, measured inward from the reading-side edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextIndent {
+    /// Indent the first line.
+    FirstLine(f32),
+    /// Indent the lines after the first.
+    Hanging(f32),
+}
+
+impl TextIndent {
+    pub(crate) fn parts(self) -> (f32, bool) {
+        match self {
+            Self::FirstLine(px) => (px, false),
+            Self::Hanging(px) => (px, true),
+        }
+    }
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -121,6 +139,12 @@ pub struct TextOptions {
     /// Sets the optical size axis from the logical font size when enabled.
     pub optical_sizing: Option<bool>,
     pub small_caps: Option<bool>,
+    /// Additional space between words, in logical pixels.
+    pub word_spacing: Option<f32>,
+    /// Distance between tab stops in logical pixels. Zero uses the default tab behavior.
+    pub tab_width: Option<f32>,
+    /// Indentation for the paragraph. This property applies to the element.
+    pub indent: Option<TextIndent>,
 }
 
 impl TextOptions {
@@ -142,6 +166,9 @@ impl TextOptions {
                     .or_else(|| p.font_variations.clone()),
                 optical_sizing: l.optical_sizing.or(p.optical_sizing),
                 small_caps: l.small_caps.or(p.small_caps),
+                word_spacing: l.word_spacing.or(p.word_spacing),
+                tab_width: l.tab_width.or(p.tab_width),
+                indent: l.indent.or(p.indent),
             })),
         }
     }
@@ -153,6 +180,9 @@ impl TextOptions {
             || self.font_variations.is_some()
             || self.optical_sizing.is_some()
             || self.small_caps.is_some()
+            || self.word_spacing.is_some()
+            || self.tab_width.is_some()
+            || self.indent.is_some()
     }
 
     pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
@@ -160,6 +190,14 @@ impl TextOptions {
             return;
         }
         self.font_width.map(f32::to_bits).hash(h);
+        self.word_spacing.map(f32::to_bits).hash(h);
+        self.tab_width.map(f32::to_bits).hash(h);
+        self.indent
+            .map(|indent| {
+                let (px, hanging) = indent.parts();
+                (px.to_bits(), hanging)
+            })
+            .hash(h);
         self.font_features.hash(h);
         if let Some(axes) = &self.font_variations {
             for &(tag, value) in axes.iter() {
@@ -184,6 +222,9 @@ impl TextOptions {
                     && a.font_variations == b.font_variations
                     && a.optical_sizing == b.optical_sizing
                     && a.small_caps == b.small_caps
+                    && a.word_spacing == b.word_spacing
+                    && a.tab_width == b.tab_width
+                    && a.indent == b.indent
             }
             _ => false,
         }

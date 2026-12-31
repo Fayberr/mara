@@ -6,6 +6,7 @@ use crate::source::Segment;
 use crate::source::Source;
 use crate::types::{LineHeight, SpanStyle, TextAlign, TextStyle, TextWrap, WrapStyle};
 use mara_types::Color;
+use parley::layout::IndentOptions;
 use parley::setting::Tag;
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, Cursor, FontContext, FontFamily, FontFeature,
@@ -64,7 +65,13 @@ impl Shaper<'_> {
         let placed: Vec<_> = source
             .boxes
             .iter()
-            .map(|b| self.place_box(b, &source.style_at(b.at)))
+            .map(|b| {
+                if b.tab.is_some() {
+                    (Some(0.0), VerticalAlign::BASELINE)
+                } else {
+                    self.place_box(b, &source.style_at(b.at))
+                }
+            })
             .collect();
         let style = self.style;
         let scale = self.scale;
@@ -119,6 +126,14 @@ impl Shaper<'_> {
             if style.options.is_some() || s.options.is_some() {
                 apply_font_options(&mut builder, s, style, size, range.clone());
             }
+            if let Some(px) = s
+                .options
+                .as_ref()
+                .and_then(|o| o.word_spacing)
+                .or_else(|| style.options.as_ref().and_then(|o| o.word_spacing))
+            {
+                builder.push(StyleProperty::WordSpacing(spacing(px)), range.clone());
+            }
             let baseline = s
                 .options
                 .as_ref()
@@ -169,7 +184,18 @@ impl Shaper<'_> {
                 vertical_align,
             });
         }
-        builder.build(&source.text)
+        let mut layout = builder.build(&source.text);
+        if let Some(indent) = style.options.as_ref().and_then(|o| o.indent) {
+            let (px, hanging) = indent.parts();
+            layout.set_text_indent(
+                spacing(px) * scale,
+                IndentOptions {
+                    hanging,
+                    ..Default::default()
+                },
+            );
+        }
+        layout
     }
 
     /// Small capitals use the selected face's feature when available. Resolve fallback
@@ -257,6 +283,79 @@ impl Shaper<'_> {
         };
         layout.set_alignment(align, AlignmentOptions::default());
         layout.break_all_lines(max_width);
+    }
+
+    /// Breaks a freshly shaped candidate, including any tabs that survived the cut.
+    pub fn break_source(&self, layout: &mut ParleyLayout, source: &Source, max_width: Option<f32>) {
+        self.break_lines(layout, max_width);
+        if source.boxes.iter().any(|b| b.tab.is_some()) {
+            self.adjust_tabs(layout, max_width, &source.tab_stops());
+        }
+    }
+
+    /// Fits invisible tab objects to their visual positions using the shaped advances.
+    /// Rebreaks only the lines when a tab moves a following word across a wrap.
+    pub(crate) fn adjust_tabs(
+        &self,
+        layout: &mut ParleyLayout,
+        max: Option<f32>,
+        tabs: &[(u64, f32)],
+    ) {
+        if tabs.is_empty() {
+            return;
+        }
+        let search = |id| tabs.binary_search_by_key(&id, |t| t.0).ok();
+        let rtl = layout.is_rtl();
+        let mut widths = vec![None; tabs.len()];
+        // Near a wrap boundary, moving a tab can change its line. Keep the work
+        // bounded even for paragraphs whose candidate breaks alternate.
+        for _ in 0..8 {
+            widths.fill(None);
+            for line in layout.lines() {
+                let metrics = line.metrics();
+                let mut boxes: Vec<_> = line
+                    .items()
+                    .filter_map(|item| match item {
+                        parley::PositionedLayoutItem::InlineBox(b) => search(b.id).map(|i| (i, b)),
+                        _ => None,
+                    })
+                    .collect();
+                if rtl {
+                    boxes.reverse();
+                }
+                let mut correction = 0.0;
+                for (i, b) in boxes {
+                    let step = (tabs[i].1 * self.scale).max(0.01);
+                    let left = metrics.offset + metrics.inline_min_coord;
+                    let prefix = if rtl {
+                        left + metrics.advance - b.x - b.width
+                    } else {
+                        b.x - left
+                    };
+                    let at = prefix + metrics.indent + correction;
+                    let mut width = step - at.rem_euclid(step);
+                    if width < 0.01 {
+                        width = step;
+                    }
+                    correction += width - b.width;
+                    if (width - b.width).abs() >= 0.01 {
+                        widths[i] = Some(width);
+                    }
+                }
+            }
+            if widths.iter().all(Option::is_none) {
+                break;
+            }
+            let edits: Vec<_> = layout
+                .inline_boxes()
+                .enumerate()
+                .filter_map(|(i, b)| Some((i, widths[search(b.id)?]?)))
+                .collect();
+            for (i, width) in edits {
+                layout.edit_inline_box(i, |b| b.width = width);
+            }
+            self.break_lines(layout, max);
+        }
     }
 
     /// Refines greedy line breaks for [`WrapStyle::Balance`] and [`WrapStyle::Pretty`].

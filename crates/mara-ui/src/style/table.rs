@@ -14,7 +14,7 @@ use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, 
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, BorderStyle, Glass};
-use mara_text::{FeatureSettings, TextBaseline, TextDecoration, VariationSettings};
+use mara_text::{FeatureSettings, TextBaseline, TextDecoration, TextIndent, VariationSettings};
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::sync::Arc;
 use taffy::style as ts;
@@ -482,6 +482,12 @@ style_table! {
     OpticalSizing: val optical_sizing / optical_sizing_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).optical_sizing = Some(v);
     /// Draw lowercase letters as small capitals.
     SmallCaps: val small_caps / small_caps_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).small_caps = Some(v);
+    /// Extra space between words in logical pixels.
+    WordSpacing: val word_spacing / word_spacing_rx f32 => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).word_spacing = Some(v);
+    /// Distance between tab stops in logical pixels.
+    TabWidth: val tab_width / tab_width_rx f32 => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).tab_width = Some(v);
+    /// First-line or hanging indentation for this paragraph.
+    TextIndent: val text_indent / text_indent_rx TextIndent => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).indent = Some(v);
     /// Cut the text after this many lines.
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.

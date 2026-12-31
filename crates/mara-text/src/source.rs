@@ -25,6 +25,7 @@ pub(crate) struct BoxAt {
     pub width: f32,
     pub height: f32,
     pub align: BoxAlign,
+    pub tab: Option<f32>,
 }
 
 /// Text ready to shape: segments are sorted, disjoint and cover all of it.
@@ -41,7 +42,8 @@ pub(crate) struct Source {
 pub(crate) struct BoxMap {
     /// User indices of the boxes, sorted.
     user: Vec<usize>,
-    pub(crate) display: Vec<Replacement>,
+    pub(crate) display: Vec<Vec<Replacement>>,
+    pub(crate) tabs: std::sync::Arc<[(u64, f32)]>,
 }
 
 impl BoxMap {
@@ -50,7 +52,9 @@ impl BoxMap {
             Affinity::Downstream => self.user.partition_point(|&at| at <= index),
             Affinity::Upstream => self.user.partition_point(|&at| at < index),
         };
-        to_display(&self.display, index + before * BOX_LEN)
+        self.display
+            .iter()
+            .fold(index + before * BOX_LEN, |i, map| to_display(map, i))
     }
 
     pub fn to_user(&self, index: usize) -> usize {
@@ -66,18 +70,22 @@ impl BoxMap {
     }
 
     pub(crate) fn untransform(&self, index: usize) -> usize {
-        let i = self.display.partition_point(|r| r.shown.end <= index);
-        if let Some(r) = self.display.get(i)
-            && r.shown.contains(&index)
-        {
-            return if index - r.shown.start <= r.shown.end - index {
-                r.original.start
-            } else {
-                r.original.end
-            };
+        self.display.iter().rev().fold(index, |index, map| {
+            let i = map.partition_point(|r| r.shown.end <= index);
+            if let Some(r) = map.get(i)
+                && r.shown.contains(&index)
+            {
+                return r.original.start;
+            }
+            let prior = i.checked_sub(1).map(|p| &map[p]);
+            prior.map_or(index, |r| r.original.end + index - r.shown.end)
+        })
+    }
+
+    pub(crate) fn push_display(&mut self, map: Vec<Replacement>) {
+        if !map.is_empty() {
+            self.display.push(map);
         }
-        let prior = i.checked_sub(1).map(|p| &self.display[p]);
-        prior.map_or(index, |r| r.original.end + index - r.shown.end)
     }
 }
 
@@ -122,7 +130,7 @@ pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
             .filter(|(_, _, replaces)| !replaces)
             .map(|&(_, at, _)| at)
             .collect(),
-        display: Vec::new(),
+        ..BoxMap::default()
     };
 
     let mut full = String::with_capacity(text.len() + order.len() * BOX_LEN);
@@ -137,6 +145,7 @@ pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
             id: b.id,
             width: sane(b.width),
             height: sane(b.height),
+            tab: None,
             align: match b.align {
                 BoxAlign::OwnBaseline(at) => BoxAlign::OwnBaseline(sane(at)),
                 other => other,
@@ -256,6 +265,51 @@ impl Source {
         self.text = output;
         self.segments = segments;
         changes
+    }
+
+    /// Creates invisible inline objects for set-width tabs and returns their stop intervals.
+    pub(crate) fn prepare_tabs(&mut self, base: &crate::TextStyle, map: &mut BoxMap) {
+        if !self.text.contains('\t') {
+            return;
+        }
+        let default = base.options.as_ref().and_then(|o| o.tab_width);
+        let mut tabs = Vec::new();
+        let used: std::collections::HashSet<_> = self.boxes.iter().map(|b| b.id).collect();
+        let mut ids = (0..=u64::MAX).rev().filter(|id| !used.contains(id));
+        let changes = self.rewrite(|at, ch, span| {
+            let width = span
+                .options
+                .as_ref()
+                .and_then(|o| o.tab_width)
+                .or(default)?;
+            if ch != '\t' || !width.is_finite() || width <= 0.0 {
+                return None;
+            }
+            tabs.push((at, ids.next()?, width.clamp(1.0, 4096.0)));
+            Some((BOX_CHAR.to_string(), None))
+        });
+        self.boxes
+            .extend(tabs.into_iter().map(|(at, id, width)| BoxAt {
+                at: to_display(&changes, at),
+                id,
+                width,
+                height: 0.0,
+                align: BoxAlign::Baseline,
+                tab: Some(width),
+            }));
+        self.boxes.sort_unstable_by_key(|b| b.at);
+        map.push_display(changes);
+        map.tabs = self.tab_stops().into();
+    }
+
+    pub(crate) fn tab_stops(&self) -> Vec<(u64, f32)> {
+        let mut tabs: Vec<_> = self
+            .boxes
+            .iter()
+            .filter_map(|b| Some((b.id, b.tab?)))
+            .collect();
+        tabs.sort_unstable_by_key(|&(id, _)| id);
+        tabs
     }
 
     /// The part of the source in `range`, optionally followed by an ellipsis that takes the
