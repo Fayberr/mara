@@ -267,7 +267,8 @@ fn virtual_rows() {
 /// the canvas changes. Count it with `perf stat -e instructions:u <test binary> --ignored
 /// --exact canvas_marks_redraw`, and once with `canvas_marks_mount` to take off the start.
 fn marks(redraws: u32, neighbors: u32) {
-    let handle: Rc<Cell<Option<(Signal<f32>, Signal<bool>)>>> = Rc::default();
+    type Handles = Rc<Cell<Option<(Signal<f32>, Signal<bool>)>>>;
+    let handle = Handles::default();
     let out = handle.clone();
     let mut ui = Harness::new(move |cx| {
         let shift = cx.signal(0.0_f32);

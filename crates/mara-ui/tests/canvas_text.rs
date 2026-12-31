@@ -13,6 +13,9 @@ use pictures::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// A signal handed out of a view.
+type Slot<T> = Rc<Cell<Option<T>>>;
+
 #[test]
 fn text_is_drawn_exactly_as_an_element_draws_it() {
     for scale in SCALES {
@@ -190,7 +193,7 @@ fn text_is_shaped_again_for_a_new_style_scale_or_inherited_color() {
     let runs = Rc::new(Cell::new(0));
     let plain_runs = Rc::new(Cell::new(0));
     let widths: Rc<RefCell<Vec<f32>>> = Rc::default();
-    let handle: Rc<Cell<Option<(Signal<f32>, Signal<Color>)>>> = Rc::default();
+    let handle: Slot<(Signal<f32>, Signal<Color>)> = Rc::default();
     let (count, plain, seen, out) = (
         runs.clone(),
         plain_runs.clone(),
@@ -244,7 +247,7 @@ fn text_is_shaped_again_for_a_new_style_scale_or_inherited_color() {
 
 #[test]
 fn a_canvas_that_starts_to_draw_text_uses_the_style_of_now() {
-    let handle: Rc<Cell<Option<(Signal<f32>, Signal<bool>)>>> = Rc::default();
+    let handle: Slot<(Signal<f32>, Signal<bool>)> = Rc::default();
     let widths: Rc<RefCell<Vec<f32>>> = Rc::default();
     let (out, seen) = (handle.clone(), widths.clone());
     let mut app = TestApp::builder().size(240.0, 160.0).build(move |cx| {
@@ -289,7 +292,7 @@ impl Leaf for Nudge {
 
 #[test]
 fn text_drawn_in_the_middle_of_layout_is_drawn_afterwards() {
-    let handle: Rc<Cell<Option<Signal<f32>>>> = Rc::default();
+    let handle: Slot<Signal<f32>> = Rc::default();
     let widths: Rc<RefCell<Vec<f32>>> = Rc::default();
     let (out, seen) = (handle.clone(), widths.clone());
     let mut ui = Harness::sized(
@@ -317,4 +320,32 @@ fn text_drawn_in_the_middle_of_layout_is_drawn_afterwards() {
     let pixels = ui.render();
     assert!(*widths.borrow().last().expect("measured") > 20.0);
     assert!(pixels.any(Rect::new(0.0, 0.0, 60.0, 20.0), 1.0, |[r, ..]| r < 90));
+}
+
+#[test]
+fn text_turned_in_the_drawing_looks_like_a_turned_element() {
+    for scale in SCALES {
+        let element = picture(scale, |_| {
+            let turned = text("Turned").width(80.0).height(20.0).rotate(-20.0);
+            stack().child(column().absolute().left(60.0).top(50.0).child(turned))
+        });
+        let drawn = picture(scale, move |_| {
+            sheet(
+                &(Rc::new(move |p: &mut Painter| {
+                    p.rotate(-20.0, Point::new(100.0, 60.0), |p| {
+                        // An element puts its baseline on a whole pixel before it is turned.
+                        let down = p.measure("Turned", &DrawText::new()).baseline;
+                        let line = ((50.0 + down) * scale).round() / scale;
+                        let look = DrawText::new().baseline();
+                        p.text_with("Turned", Point::new(60.0, line), look);
+                    });
+                }) as Draw),
+                240.0,
+                160.0,
+            )
+        });
+        let (largest, off) = difference(&element, &drawn, 32);
+        assert!(off == 0, "at {scale}: {off} off, {largest} at most");
+        assert!(colors(&drawn) > 8);
+    }
 }

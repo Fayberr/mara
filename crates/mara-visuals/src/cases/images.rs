@@ -84,6 +84,17 @@ pub const CASES: &[Case] = &[
   <img src="assets/images-tile.png" style="height:56px;object-fit:none;object-position:100% 0" alt="">
 </div>
 "##).prepare(|app| wait_for(app, &[(15, 15), (124, 20), (16, 88), (136, 88)])),
+    case("images-part-and-sharp", part_and_sharp, r##"
+<style>.part { position:absolute; overflow:hidden } .part img { position:absolute; display:block }</style>
+<img src="assets/vector-tile.png" style="position:absolute;left:12px;top:12px;width:64px;height:64px;image-rendering:pixelated" alt="">
+<img src="assets/vector-tile.png" style="position:absolute;left:88px;top:12px;width:64px;height:64px" alt="">
+<div class="part" style="left:164px;top:12px;width:64px;height:64px">
+  <img src="assets/vector-tile.png" style="left:-32px;top:-32px;width:128px;height:128px;image-rendering:pixelated" alt=""></div>
+<div class="part" style="left:12px;top:88px;width:96px;height:64px;border-radius:20px;opacity:.6">
+  <img src="assets/vector-tile.png" style="left:-32px;top:0;width:128px;height:128px;image-rendering:pixelated" alt=""></div>
+<div class="part" style="left:120px;top:88px;width:64px;height:64px">
+  <img src="assets/vector-tile.png" style="left:-32px;top:-32px;width:128px;height:128px" alt=""></div>
+"##).scale(1.25),
 ];
 
 // Used by the flaw-sheet registry when the case groups are combined.
@@ -335,4 +346,22 @@ fn density(scale: f32) -> Element {
             .bg(Color::hex(0xf4e3ba))
             .child(raster(selected, 60.0, 40.0)),
     )
+}
+
+fn part_and_sharp(_: Scope) -> Element {
+    canvas(|p, _| {
+        let tile = super::vector::tile();
+        let mut show = |x, y, w, look| {
+            p.image_with(tile.clone(), Rect::new(x, y, w, 64.0), look);
+        };
+        let middle = Rect::new(4.0, 4.0, 8.0, 8.0);
+        show(12.0, 12.0, 64.0, DrawImage::new().sharp());
+        show(88.0, 12.0, 64.0, DrawImage::new());
+        show(164.0, 12.0, 64.0, DrawImage::new().part(middle).sharp());
+        let wide = DrawImage::new().part(Rect::new(4.0, 0.0, 12.0, 8.0));
+        show(12.0, 88.0, 96.0, wide.sharp().radius(20.0).opacity(0.6));
+        show(120.0, 88.0, 64.0, DrawImage::new().part(middle));
+    })
+    .width(240.0)
+    .height(160.0)
 }

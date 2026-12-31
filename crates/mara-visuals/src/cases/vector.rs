@@ -1,4 +1,4 @@
-use crate::{Case, case};
+use crate::{Case, Limits, case};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
 
@@ -62,6 +62,102 @@ pub const CASES: &[Case] = &[
   <img src="assets/vector-pixels.png" style="display:block;width:48px;height:32px" alt="">
 </div>
 "##),
+    case("vector-holes", holes, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <path fill-rule="evenodd" fill="#2f6091" d="M56 8 L88 112 L4 44 H108 L24 112 Z"/>
+  <path fill-rule="evenodd" fill="#b74546" d="M116 20H196V110H116ZM132 36V94H180V36ZM144 48H168V82H144Z"/>
+</svg>
+"##).scale(1.25),
+    case("vector-painted-lines", painted_lines, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs>
+    <linearGradient id="warm" gradientUnits="userSpaceOnUse" x1="12" x2="188"><stop stop-color="#b74546"/><stop offset="1" stop-color="#2f6091"/></linearGradient>
+    <pattern id="tile" width="16" height="16" patternUnits="userSpaceOnUse"><image href="assets/vector-tile.png" width="16" height="16"/></pattern>
+  </defs>
+  <g fill="none" stroke-width="16">
+    <path d="M20 50 C60 -20 120 100 180 30" stroke="url(#warm)" stroke-linecap="round"/>
+    <path d="M24 112 H96 V80 H184" stroke="url(#tile)"/>
+  </g>
+</svg>
+"##),
+    case("vector-fixed-line", fixed_line, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <g fill="none" stroke="#2f6091" stroke-width="3">
+    <g transform="translate(10 12)"><path vector-effect="non-scaling-stroke" d="M0 0H20L10 16Z"/></g>
+    <g transform="translate(46 12) scale(2.5)"><path vector-effect="non-scaling-stroke" d="M0 0H20L10 16Z"/></g>
+    <g transform="translate(116 12) scale(4 7)"><path vector-effect="non-scaling-stroke" stroke-dasharray="9 5" d="M0 0H20L10 16Z"/></g>
+  </g>
+</svg>
+"##).scale(1.25),
+    case("vector-nested", nested, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs><clipPath id="ring"><path clip-rule="evenodd" d="M0 0H60V60H0ZM18 18V42H42V18Z"/></clipPath>
+    <clipPath id="plate"><rect width="70" height="40" rx="14"/></clipPath></defs>
+  <g transform="translate(14 14) rotate(12 30 30)" clip-path="url(#ring)">
+    <rect width="60" height="30" fill="#b74546"/><circle cx="30" cy="44" r="26" fill="#2f6091"/>
+  </g>
+  <g transform="translate(110 16) scale(1.2 .9)" opacity=".6">
+    <g clip-path="url(#plate)"><rect width="70" height="40" fill="#55834d"/><circle cx="66" cy="36" r="20" fill="#202632"/></g>
+  </g>
+  <g transform="matrix(1 .2 -.4 1 120 74)" opacity=".5">
+    <rect width="40" height="40" fill="#b74546"/><rect x="20" y="12" width="50" height="20" fill="#2f6091"/>
+  </g>
+</svg>
+"##).scale(1.25),
+    case("vector-nested-in-turned", nested_in_turned, r##"
+<div style="transform:rotate(-14deg) scale(.8)"><svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs><clipPath id="ring"><path clip-rule="evenodd" d="M0 0H60V60H0ZM18 18V42H42V18Z"/></clipPath>
+    <clipPath id="plate"><rect width="70" height="40" rx="14"/></clipPath></defs>
+  <g transform="translate(14 14) rotate(12 30 30)" clip-path="url(#ring)">
+    <rect width="60" height="30" fill="#b74546"/><circle cx="30" cy="44" r="26" fill="#2f6091"/>
+  </g>
+  <g transform="translate(110 16) scale(1.2 .9)" opacity=".6">
+    <g clip-path="url(#plate)"><rect width="70" height="40" fill="#55834d"/><circle cx="66" cy="36" r="20" fill="#202632"/></g>
+  </g>
+  <g transform="matrix(1 .2 -.4 1 120 74)" opacity=".5">
+    <rect width="40" height="40" fill="#b74546"/><rect x="20" y="12" width="50" height="20" fill="#2f6091"/>
+  </g>
+</svg></div>
+"##).scale(1.25),
+    case("vector-blend-filters", blend_filters, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs>
+    <linearGradient id="away"><stop/><stop offset="1" stop-opacity="0"/></linearGradient>
+    <mask id="fade" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="112" y="76" width="84" height="48"><rect x="112" y="76" width="84" height="48" fill="url(#away)"/></mask>
+  </defs>
+  <g style="isolation:isolate">
+    <rect width="208" height="136" fill="#edf0e9"/>
+    <circle cx="40" cy="36" r="26" fill="#e7b44b"/>
+    <circle cx="68" cy="36" r="26" fill="#2f6091" style="mix-blend-mode:multiply"/>
+  </g>
+  <g style="filter:drop-shadow(5px 6px 3px rgb(0 0 0 / .5))">
+    <path d="M150 10 L186 58 H114 Z" fill="#b74546"/><circle cx="180" cy="22" r="10" fill="#55834d"/>
+  </g>
+  <g style="filter:blur(4px)"><rect x="20" y="82" width="70" height="34" fill="#55834d"/></g>
+  <g mask="url(#fade)"><rect x="104" y="70" width="100" height="60" rx="10" fill="#202632"/></g>
+</svg>
+"##),
+    case("vector-text", labels, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs><linearGradient id="ink"><stop stop-color="#b74546"/><stop offset="1" stop-color="#2f6091"/></linearGradient></defs>
+  <g font-family="Inter" font-size="14">
+    <path d="M36 8V104H200" fill="none" stroke="#202632"/>
+    <text x="118" y="124" text-anchor="middle">Seconds</text>
+    <text transform="translate(24 56) rotate(-90)" text-anchor="middle" fill="#55834d">Height</text>
+    <text x="196" y="34" text-anchor="end" font-size="24" font-weight="700" fill="url(#ink)">Gradient</text>
+    <text transform="translate(48 60) scale(1.5)" font-size="12">Scaled</text>
+    <text transform="translate(120 92) rotate(-20)">Turned</text>
+  </g>
+</svg>
+"##).scale(1.25).text().loosen(Limits { off_pixels: 0.032, mean: 1.35 },
+        "Mara puts upright baselines on whole pixels, where Chromium leaves the text of an SVG between them. Turned letters are smoothed a little more, as in turned elements."),
+    case("vector-turned-pattern", turned_pattern, r##"
+<svg width="208" height="136" viewBox="0 0 208 136" style="display:block;margin:8px;background:#edf0e9">
+  <defs><pattern id="turned" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="translate(20 10) rotate(30) scale(1.5)"><image href="assets/vector-tile.png" width="16" height="16"/></pattern></defs>
+  <g fill="url(#turned)"><rect x="10" y="10" width="88" height="116" rx="16"/><circle cx="152" cy="68" r="48"/></g>
+</svg>
+"##).loosen(Limits { off_pixels: 0.001, mean: 0.67 },
+        "The two filter the enlarged pixels of the turned picture with different rounding, at most 42 levels apart along the edges between colors."),
 ];
 
 fn drawing(view: impl FnMut(&mut Painter, Size) + 'static, w: f32, h: f32) -> Element {
@@ -258,4 +354,177 @@ fn pixels(_: Scope) -> Element {
                     .height(32.0),
             ),
     )
+}
+
+/// The same pixels as `assets/vector-tile.png`.
+pub(super) fn tile() -> Image {
+    let data = (0..16)
+        .flat_map(|y| {
+            (0..16).map(move |x| {
+                if (2..6).contains(&x) && (2..6).contains(&y) {
+                    0xffe7_b44b
+                } else if (x / 8 + y / 8) % 2 == 0 {
+                    0xffb7_4546
+                } else {
+                    0xff2f_6091
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    Image::new(ImageId(19), (16, 16), 1, data)
+}
+
+const RED: Color = Color::hex(0xb74546);
+const BLUE: Color = Color::hex(0x2f6091);
+const GREEN: Color = Color::hex(0x55834d);
+const DARK: Color = Color::hex(0x202632);
+
+fn board(mut draw: impl FnMut(&mut Painter) + 'static) -> Element {
+    drawing(move |p, _| draw(p), 208.0, 136.0)
+}
+
+fn holes(_: Scope) -> Element {
+    board(|p| {
+        let star = parsed("M56 8 L88 112 L4 44 H108 L24 112 Z");
+        p.fill_path_rule(star, FillRule::EvenOdd, BLUE);
+        let frames = parsed("M116 20H196V110H116ZM132 36V94H180V36ZM144 48H168V82H144Z");
+        p.fill_path_rule(frames, FillRule::EvenOdd, RED);
+    })
+}
+
+fn painted_lines(_: Scope) -> Element {
+    board(|p| {
+        let mut stroke = Stroke::new(16.0);
+        let steps = parsed("M24 112 H96 V80 H184");
+        p.stroke(steps, stroke.clone(), Pattern::new(tile()));
+        stroke.cap = LineCap::Round;
+        let wave = parsed("M20 50 C60 -20 120 100 180 30");
+        p.stroke(wave, stroke, linear_gradient(90.0, [RED, BLUE]));
+    })
+}
+
+fn fixed_line(_: Scope) -> Element {
+    board(|p| {
+        let shape = parsed("M0 0H20L10 16Z");
+        let mut stroke = Stroke::new(3.0);
+        for (x, zoom, dashes) in [
+            (10.0, Affine::IDENTITY, vec![]),
+            (46.0, Affine::scale(2.5, 2.5), vec![]),
+            (116.0, Affine::scale(4.0, 7.0), vec![9.0, 5.0]),
+        ] {
+            stroke.dashes = dashes.into();
+            p.transform(Affine::translate(x, 12.0) * zoom, |p| {
+                p.stroke_fixed(shape.clone(), stroke.clone(), BLUE);
+            });
+        }
+    })
+}
+
+fn nested(_: Scope) -> Element {
+    board(nest)
+}
+
+fn nested_in_turned(_: Scope) -> Element {
+    column().align(Align::Start).child(
+        column()
+            .width(240.0)
+            .rotate(-14.0)
+            .scale(0.8)
+            .child(board(nest)),
+    )
+}
+
+fn nest(p: &mut Painter) {
+    p.translate(Point::new(14.0, 14.0), |p| {
+        p.rotate(12.0, Point::new(30.0, 30.0), |p| {
+            let ring = parsed("M0 0H60V60H0ZM18 18V42H42V18Z");
+            p.clip_path(ring, FillRule::EvenOdd, |p| {
+                p.fill_rect(Rect::new(0.0, 0.0, 60.0, 30.0), RED);
+                p.circle(Point::new(30.0, 44.0), 26.0, BLUE);
+            });
+        });
+    });
+    p.transform(
+        Affine::translate(110.0, 16.0) * Affine::scale(1.2, 0.9),
+        |p| {
+            p.group(0.6, |p| {
+                let plate = Rect::new(0.0, 0.0, 70.0, 40.0);
+                p.clip_rounded(plate, 14.0, |p| {
+                    p.fill_rect(plate, GREEN);
+                    p.circle(Point::new(66.0, 36.0), 20.0, DARK);
+                });
+            });
+        },
+    );
+    p.transform(Affine::new(1.0, 0.2, -0.4, 1.0, 120.0, 74.0), |p| {
+        p.group(0.5, |p| {
+            p.fill_rect(Rect::new(0.0, 0.0, 40.0, 40.0), RED);
+            p.fill_rect(Rect::new(20.0, 12.0, 50.0, 20.0), BLUE);
+        });
+    });
+}
+
+fn blend_filters(_: Scope) -> Element {
+    board(|p| {
+        p.circle(Point::new(40.0, 36.0), 26.0, Color::hex(0xe7b44b));
+        p.group(BlendMode::Multiply, |p| {
+            p.circle(Point::new(68.0, 36.0), 26.0, BLUE);
+        });
+        let shadow = Filter::DropShadow {
+            offset: Point::new(5.0, 6.0),
+            blur: 3.0,
+            color: Color::BLACK.with_alpha(0.5),
+        };
+        p.group(shadow, |p| {
+            p.fill_path(parsed("M150 10 L186 58 H114 Z"), RED);
+            p.circle(Point::new(180.0, 22.0), 10.0, GREEN);
+        });
+        p.group(Filter::Blur(4.0), |p| {
+            p.fill_rect(Rect::new(20.0, 82.0, 70.0, 34.0), GREEN);
+        });
+        let fade = linear_gradient(90.0, [Color::BLACK, Color::BLACK.with_alpha(0.0)]);
+        let fade = DrawGroup::new().mask(Rect::new(112.0, 76.0, 84.0, 48.0), fade);
+        p.group(fade, |p| {
+            p.fill_rounded(Rect::new(104.0, 70.0, 100.0, 60.0), 10.0, DARK);
+        });
+    })
+}
+
+fn labels(_: Scope) -> Element {
+    board(|p| {
+        let label = DrawText::new().baseline();
+        p.stroke(parsed("M36 8V104H200"), Stroke::new(1.0), DARK);
+        p.text_with("Seconds", Point::new(118.0, 124.0), label.clone().center());
+        p.translate(Point::new(24.0, 56.0), |p| {
+            p.rotate(-90.0, Point::ZERO, |p| {
+                p.text_with("Height", Point::ZERO, label.clone().center().fill(GREEN));
+            });
+        });
+        let title = label.clone().end().size(24.0).weight(700);
+        let title = title.fill(linear_gradient(90.0, [RED, BLUE]));
+        p.text_with("Gradient", Point::new(196.0, 34.0), title);
+        p.transform(
+            Affine::translate(48.0, 60.0) * Affine::scale(1.5, 1.5),
+            |p| {
+                p.text_with("Scaled", Point::ZERO, label.clone().size(12.0));
+            },
+        );
+        p.translate(Point::new(120.0, 92.0), |p| {
+            p.rotate(-20.0, Point::ZERO, |p| {
+                p.text_with("Turned", Point::ZERO, label);
+            });
+        });
+    })
+}
+
+fn turned_pattern(_: Scope) -> Element {
+    board(|p| {
+        let pattern = Pattern::new(tile()).transform(
+            Affine::translate(20.0, 10.0)
+                * Affine::rotate(30_f32.to_radians())
+                * Affine::scale(1.5, 1.5),
+        );
+        p.fill_rounded(Rect::new(10.0, 10.0, 88.0, 116.0), 16.0, pattern.clone());
+        p.circle(Point::new(152.0, 68.0), 48.0, pattern);
+    })
 }

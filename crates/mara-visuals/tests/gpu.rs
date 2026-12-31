@@ -35,6 +35,10 @@ fn tolerance(case: &Case) -> (u8, f32) {
         // Six corner pixels of a focus ring: the shader multiplies the ring's
         // coverage by the box's, the CPU subtracts the areas.
         "controls-tabs" => (10, 0.012),
+        // Single pixels at the corners of turned and slanted boxes: the shader
+        // multiplies the distances to two edges, the CPU takes the exact area.
+        "vector-nested" => (24, 0.009),
+        "vector-nested-in-turned" => (20, 0.019),
         _ => (2, 0.0),
     }
 }

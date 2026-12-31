@@ -84,6 +84,7 @@ images-heavy-minification d2898e55395a0cb7
 images-higher-density 0a8a0ac8337263f8
 images-live-pixels 43587b1450d8593d
 images-native-size 93b3554f95001071
+images-part-and-sharp fd19aa090e61069d
 images-rounded-crop 7f18ceaa4d0d844c
 images-standard-density c58f1326ab8b7ef3
 images-svg-icon 806b5eb8a24781c7
@@ -163,9 +164,17 @@ transforms-origin 93fa89cc2b8c3656
 transforms-scaled-text 0482bf981e6c5b70
 transforms-shift-scale-rotate a6e98e716730d0dd
 transforms-tilt-3d 7e9cb6fa27d4803a
+vector-blend-filters af7f0d48f07863df
 vector-curves-gradient 197c541b9beb597a
+vector-fixed-line d60c90796d3db64f
+vector-holes d220adf5b3d43e40
 vector-many-marks e3e83f67335747a3
 vector-moving-dashes-trace a9ded31971aff208
+vector-nested 747919f3f8c60663
+vector-nested-in-turned efa83546ab129787
+vector-painted-lines 4be990b1fe5d8d7d
 vector-path-morph 30e295360b3cdfb2
 vector-program-pixels ef3cafca7dc4ba18
 vector-stroke-caps-joins 134522bf5fdd50a2
+vector-text 1a6fbba653dbd8ab
+vector-turned-pattern 3ffa4999e1c232df
