@@ -352,6 +352,10 @@ fn item_row(
 /// The panel for `entries`. `first` highlights its first item, as when the
 /// menu was opened from the keyboard. A submenu reports its rectangle into
 /// `report`, for the safe pointer path.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is what one open panel differs in from the next"
+)]
 pub(super) fn panel(
     cx: Scope,
     entries: Rc<Vec<Entry>>,
