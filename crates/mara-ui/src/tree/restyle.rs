@@ -32,7 +32,9 @@ fn initial(kind: &NodeKind) -> Computed {
         });
     }
     match kind {
-        NodeKind::Box(BoxLayout::Column) => COLUMN.with(Clone::clone),
+        NodeKind::Box(BoxLayout::Column | BoxLayout::ByWidth | BoxLayout::BySize) => {
+            COLUMN.with(Clone::clone)
+        }
         NodeKind::Box(BoxLayout::Stack | BoxLayout::Grid) => GRID.with(Clone::clone),
         NodeKind::Spacer => SPACER.with(Clone::clone),
         NodeKind::VirtualList(_) => with_layout(|layout| {

@@ -173,6 +173,8 @@ impl LayoutTree<'_> {
             NodeKind::Leaf(view) if node.inherited.visible && !node.suppressed => {
                 view.size_pending()
             }
+            // Its content is built once its width is known.
+            NodeKind::Box(_) if self.container_pending(id) => true,
             _ => node
                 .layout_children
                 .iter()

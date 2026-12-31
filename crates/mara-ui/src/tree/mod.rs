@@ -93,6 +93,8 @@ pub(crate) enum NodeUpdate {
     Overlay(OverlayUpdate),
     /// What a scroll handle asked for.
     Scroll(Command),
+    /// Sent to the fragment in a container: where to tell its size.
+    Container(Signal<Option<Size>>),
     /// Sent to the rows fragment of a virtual list.
     Virtual(VirtualUpdate),
 }
@@ -433,6 +435,10 @@ pub(crate) struct Tree {
     pub fits: crate::layout::Fits,
     /// The styles layout reads for nodes with [`Node::sized`] set.
     pub sized: crate::layout::SizedStyles,
+    /// Elements whose content depends on their size, and where they tell it.
+    pub containers: FxHashMap<NodeId, Signal<Option<Size>>>,
+    /// Some of them may have another size than they told.
+    pub containers_stale: bool,
     /// Nodes with [`Node::driven`] set.
     driven: FxHashSet<NodeId>,
     /// Fragments with children on their way out.

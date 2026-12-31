@@ -24,6 +24,10 @@ pub(crate) enum BoxLayout {
     Column,
     Stack,
     Grid,
+    /// A column whose width does not come from its content.
+    ByWidth,
+    /// The same for both sides.
+    BySize,
 }
 
 pub(crate) type DrawFn = Box<dyn FnMut(&mut Painter, Size)>;
@@ -343,6 +347,8 @@ impl Kind {
             Kind::Box(BoxLayout::Column) => "column",
             Kind::Box(BoxLayout::Stack) => "stack",
             Kind::Box(BoxLayout::Grid) => "grid",
+            Kind::Box(BoxLayout::ByWidth) => "by_width",
+            Kind::Box(BoxLayout::BySize) => "by_size",
             Kind::Text(_) => "text",
             Kind::Image { .. } => "image",
             Kind::Video(_) => "video",

@@ -37,6 +37,8 @@ impl Tree {
             animating: Default::default(),
             fits: Default::default(),
             sized: Default::default(),
+            containers: Default::default(),
+            containers_stale: false,
             driven: Default::default(),
             leaving: Default::default(),
             sticky: false,
@@ -460,6 +462,7 @@ impl Tree {
                 }
             }
             NodeUpdate::Slots(slots) => self.apply_slots(id, slots),
+            NodeUpdate::Container(size) => self.add_container(id, size),
             NodeUpdate::Overlay(update) => self.apply_overlay(update),
             NodeUpdate::Virtual(update) => self.apply_virtual(id, update),
             NodeUpdate::Scroll(command) => {
@@ -528,6 +531,7 @@ impl Tree {
             self.clip_cache.remove(&id);
             self.sized.remove(&crate::layout::sized_key(id));
             self.bounded.remove(&id);
+            self.containers.remove(&id);
             node.bounds.iter().for_each(|b| b.set(None));
             stack.extend(node.children);
         }

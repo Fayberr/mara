@@ -107,6 +107,42 @@ pub const CASES: &[Case] = &[case(
   <div style="height:calc(100% - 100px);width:40px;flex-shrink:0;border:2px solid #202632;box-sizing:border-box;background:#78629c"></div>
 </div>
 "#).scale(1.25),
+    case("layout-container-width", container_width, r#"
+<style>
+  .room { container-type:inline-size; background:#ebeff2; border:1px solid #202632; padding:5px; box-sizing:border-box }
+  .room > div { display:flex; flex-direction:column; gap:4px }
+  .room i { height:12px; width:40px; background:#b74546 } .room i + i { background:#2f6091 }
+  .room i + i + i { display:none; background:#55834d }
+  @container (min-width:120px) { .room > div { flex-direction:row } }
+  @container (min-width:180px) { .room > div { gap:20px } .room i + i + i { display:block } }
+</style>
+<div style="margin:10px;width:220px;display:flex;flex-direction:column;gap:8px">
+  <div class="room"><div><i></i><i></i><i></i></div></div>
+  <div class="room" style="width:70%"><div><i></i><i></i><i></i></div></div>
+  <div style="display:flex;gap:8px;align-items:start">
+    <div class="room" style="flex:1 1 0"><div><i></i><i></i><i></i></div></div>
+    <div style="width:101px;height:20px;background:#bc9f57"></div>
+  </div>
+</div>
+"#),
+    case("layout-container-width-125", container_width, r#"
+<style>
+  .room { container-type:inline-size; background:#ebeff2; border:1px solid #202632; padding:5px; box-sizing:border-box }
+  .room > div { display:flex; flex-direction:column; gap:4px }
+  .room i { height:12px; width:40px; background:#b74546 } .room i + i { background:#2f6091 }
+  .room i + i + i { display:none; background:#55834d }
+  @container (min-width:120px) { .room > div { flex-direction:row } }
+  @container (min-width:180px) { .room > div { gap:20px } .room i + i + i { display:block } }
+</style>
+<div style="margin:10px;width:220px;display:flex;flex-direction:column;gap:8px">
+  <div class="room"><div><i></i><i></i><i></i></div></div>
+  <div class="room" style="width:70%"><div><i></i><i></i><i></i></div></div>
+  <div style="display:flex;gap:8px;align-items:start">
+    <div class="room" style="flex:1 1 0"><div><i></i><i></i><i></i></div></div>
+    <div style="width:101px;height:20px;background:#bc9f57"></div>
+  </div>
+</div>
+"#).scale(1.25),
     case("layout-content-sizes", content_sizes, r#"
 <style>
   .sizes { margin:10px; width:120px; display:flex; flex-direction:column; gap:5px; background:#ebeff2 }
@@ -327,6 +363,44 @@ fn calculated_sizes(_: Scope) -> Element {
                     .height(pct(100.0) - 100.0)
                     .shrink(0.0)
                     .border(2.0, Color::hex(0x202632)),
+            ),
+    )
+}
+
+fn container_width(_: Scope) -> Element {
+    let room = || {
+        by_width(|width| {
+            let bars = move |bars: Element| {
+                bars.gap_rx(move || if width.get() >= 180.0 { 20.0 } else { 4.0 })
+                    .child(tile(40.0, 12.0, 0xb74546))
+                    .child(tile(40.0, 12.0, 0x2f6091))
+                    .child(show(
+                        move || width.get() >= 180.0,
+                        |_| tile(40.0, 12.0, 0x55834d),
+                    ))
+            };
+            show_else(
+                move || width.get() >= 120.0,
+                move |_| bars(row()),
+                move |_| bars(column()),
+            )
+        })
+        .padding(5.0)
+        .border(1.0, Color::hex(0x202632))
+        .bg(Color::hex(0xebeff2))
+    };
+    column().padding(10.0).child(
+        column()
+            .width(220.0)
+            .gap(8.0)
+            .child(room())
+            .child(room().width(pct(70.0)))
+            .child(
+                row()
+                    .gap(8.0)
+                    .align(Align::Start)
+                    .child(room().grow(1.0).basis(0.0))
+                    .child(tile(101.0, 20.0, 0xbc9f57)),
             ),
     )
 }

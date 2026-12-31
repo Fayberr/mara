@@ -776,6 +776,54 @@ fn main() -> mara::Result<()> {
 - With a `transition` on `Prop::Width` or `Prop::Height`, all of these glide, as `auto()` does.
 - Plain pixels and percent cost what they always did. An element with a range or a size by content keeps a second style, and a size by content is measured, which takes one more pass of layout when the content changes.
 
+### Content that depends on its container
+
+`by_width` is a column that tells its content how wide it got, so that the same card can stand in a sidebar and across a page:
+
+```rust
+//! Content that depends on the room its container has.
+
+use mara::prelude::*;
+
+fn card(title: &'static str) -> Element {
+    by_width(move |width| {
+        let wide = move || width.get() >= 260.0;
+        row()
+            .gap_rx(move || if wide() { 16.0 } else { 6.0 })
+            .align(Align::Center)
+            .child(row().size(32.0).radius(8.0).bg(Color::hex(0x2563eb)))
+            .child(text(title).grow(1.0))
+            // Only where there is room for it.
+            .child(show(wide, |_| text("Updated today").text_wrap(false)))
+    })
+    .padding(12.0)
+    .radius(10.0)
+    .bg(Color::hex(0xf1f5f9))
+}
+
+pub fn view(_cx: Scope) -> Element {
+    row()
+        .full()
+        .padding(16.0)
+        .gap(12.0)
+        .align(Align::Start)
+        .child(card("Plenty of room").grow(1.0))
+        .child(card("Little room").width(180.0))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Containers").size(560.0, 120.0), view)
+        .run()
+}
+```
+
+- **The rule:** the content may depend on the size of its container, and the container never gets that size from its content. So a `by_width` needs its width from outside: a parent that stretches it, `width` or `grow`. Without one it is zero wide.
+- The height of a `by_width` is that of its content, as usual. `by_size` tells both sides, and then the height has to come from outside too.
+- What is told is the room inside the padding and border, in logical pixels. The closure runs once. Read the value in `_rx` setters, `show` or `dynamic`, and state inside is kept while the size changes.
+- Everything settles before a frame is painted, also with containers inside containers. Nobody sees the old arrangement at the new size.
+- A program that sets the width of a container from what the container told is stopped after a few turns, and `Ui::diagnostics` says so.
+
 ### Sticky elements
 
 `sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.

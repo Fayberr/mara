@@ -34,6 +34,7 @@
 mod access;
 mod anim;
 mod bounds;
+mod container;
 mod element;
 mod events;
 mod file_drop;
@@ -69,6 +70,7 @@ pub use anim::{
     Transition, animated, ms,
 };
 pub use bounds::BoundsRef;
+pub use container::{by_size, by_width};
 pub use element::{Element, Interactive, IntoElement};
 pub use events::{Event, FocusExt, FocusHandle};
 pub use fonts::font_families;
@@ -147,6 +149,7 @@ pub mod prelude {
     pub use crate::{RowAlign, RowsInView, ScrollExt, ScrollHandle, ScrollInfo, virtual_list};
     pub use crate::{Sizing, fit_content, max_content, min_content};
     pub use crate::{VideoFrame, VideoPlane, VideoSource};
+    pub use crate::{by_size, by_width};
     pub use mara_reactive::{
         Memo, Reactive, Scope, Signal, SignalSender, TimerHandle, batch, channel, effect, memo,
         on_cleanup, oneshot, provide_context, signal, sleep, spawn, untrack, use_context,

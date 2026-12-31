@@ -9,7 +9,7 @@ use crate::tree::{MountCx, NodeUpdate, Slot};
 use mara_reactive::{Reactive, Scope, with_owner};
 use std::rc::Rc;
 
-pub(super) fn fragment(start: impl FnOnce(&MountCx) + 'static) -> Element {
+pub(crate) fn fragment(start: impl FnOnce(&MountCx) + 'static) -> Element {
     let mut element = Element::new(Kind::Fragment);
     element.inits.push(Box::new(start));
     element

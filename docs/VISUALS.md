@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 210, missing 81, not tested 8, together 299.**
+**Works 213, missing 78, not tested 8, together 299.**
 
 ## Text
 
@@ -269,7 +269,7 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`
 | Min, max, percent, aspect ratio | works | `layout-sizing-limits`, `crates/mara-ui/tests/sizing.rs::a_column_is_as_tall_as_its_boxes_with_bounded_ratios` |
 | Size by content, clamp and calculated sizes | works | `layout-calculated-sizes`, `layout-calculated-sizes-125`, `layout-content-sizes`, `layout-content-sizes-125`, `crates/mara-ui/tests/sizing.rs::bounds_by_content_follow_the_content`; widths, heights and their bounds; sums of pixels and percent only |
 | Change by window size | works | `layout-grid-resize`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program reads the window size |
-| Change by the size of a parent (container query) | missing | the size cannot drive a style |
+| Change by the size of a parent (container query) | works | `layout-container-width`, `layout-container-width-125`, `crates/mara-ui/tests/container.rs::nested_containers_settle_in_one_update_without_sizes_that_do_not_last`; the size of the container never comes from its content |
 | Right to left layout | missing | no call |
 | Tables with column widths by content | missing | no table layout |
 | Overlap with negative margins | works | `layout-overlap-order` |

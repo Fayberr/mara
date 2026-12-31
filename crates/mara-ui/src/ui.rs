@@ -111,6 +111,10 @@ pub struct UiStats {
 /// Rounds of effects, layout and paint one update may take to settle.
 const ROUNDS: usize = 8;
 
+/// How often containers may tell their size in one update. Only a program that
+/// sets the size of a container from what the container told gets there.
+const CONTAINER_ROUNDS: usize = 32;
+
 /// A mounted element tree. It implements [`WindowContent`], which a window or a
 /// test drives.
 ///
@@ -410,7 +414,10 @@ impl Ui {
         if self.text.fonts_changed() {
             self.redraw_canvas_texts();
         }
-        for _ in 0..ROUNDS {
+        let mut rounds = 0;
+        let mut nested = 0;
+        while rounds < ROUNDS {
+            rounds += 1;
             self.settle();
             self.overlay_remember();
             if self.tree.style_dirty || self.force_restyle {
@@ -435,6 +442,13 @@ impl Ui {
                 if Runtime::has_pending_work() {
                     continue;
                 }
+            }
+            // What depends on the size of a container is built for it before
+            // anything is painted. One round per level of nesting.
+            if nested < CONTAINER_ROUNDS && self.tree.report_containers(false) {
+                nested += 1;
+                rounds -= 1;
+                continue;
             }
             // With styles and layout known: what was hidden or disabled cannot
             // keep the keyboard or the pointer, and cannot be given them.
@@ -495,6 +509,11 @@ impl Ui {
                     );
                     self.tree.place_overlays(self.viewport);
                 }
+                if nested < CONTAINER_ROUNDS && self.tree.report_containers(true) {
+                    nested += 1;
+                    rounds -= 1;
+                    continue;
+                }
                 // An overlay suppressed here must drop focus and captures before painting.
                 if self.revalidate_input() {
                     continue;
@@ -541,6 +560,9 @@ impl Ui {
             if !self.tree.is_dirty() && !Runtime::has_pending_work() {
                 break;
             }
+        }
+        if nested == CONTAINER_ROUNDS {
+            self.tree.stop_containers();
         }
         // Nothing took its place in time.
         self.lost_focus = None;

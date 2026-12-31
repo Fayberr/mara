@@ -18,6 +18,9 @@ mod guide_canvas;
 #[path = "../examples/guide_color.rs"]
 mod guide_color;
 #[allow(dead_code)]
+#[path = "../examples/guide_container.rs"]
+mod guide_container;
+#[allow(dead_code)]
 #[path = "../examples/guide_date.rs"]
 mod guide_date;
 #[allow(dead_code)]
@@ -269,6 +272,13 @@ fn chapter_examples_run_headless() {
     assert!(layout.diagnostics().is_empty());
     assert!(layout.find("Main area spanning two columns").is_some());
     layout.assert_idle();
+
+    let mut container = TestApp::builder()
+        .size(560.0, 120.0)
+        .build(guide_container::view);
+    assert!(container.diagnostics().is_empty());
+    assert_eq!(container.find_all("Updated today").len(), 1);
+    container.assert_idle();
 
     let mut sizes = TestApp::builder()
         .size(520.0, 200.0)

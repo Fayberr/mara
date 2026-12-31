@@ -1,6 +1,7 @@
 //! Taffy's layout algorithms running directly on the node tree.
 
 use crate::anim::NodeAnim;
+use crate::element::BoxLayout;
 use crate::leaf::LeafCx;
 use crate::style::ImageFit;
 use crate::text::{BoxAlign, InlineBox, TextSystem};
@@ -510,13 +511,20 @@ impl LayoutPartialTree for LayoutTree<'_> {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, id);
         }
-        compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+        compute_cached_layout(self, id, inputs, |tree, id, mut inputs| {
             #[cfg(test)]
             tests::MISSES.set(tests::MISSES.get() + 1);
             let node = tree.node(id);
             if matches!(node.kind, NodeKind::VirtualList(_)) {
                 return tree.virtual_list(id, inputs);
             }
+            if matches!(
+                node.kind,
+                NodeKind::Box(BoxLayout::ByWidth | BoxLayout::BySize)
+            ) {
+                tree.hold_container(id, &mut inputs);
+            }
+            let node = tree.node(id);
             let display = node.computed.layout.display;
             // Text is a leaf even with inline elements inside: it places them, and so
             // does a leaf that holds elements.
@@ -670,6 +678,7 @@ impl Tree {
     /// Scroll ranges, canvas sizes and glides, after sizes are known.
     pub(crate) fn finish_layout(&mut self, now: Option<Instant>) {
         let reduced = self.reduced_motion;
+        self.containers_stale = !self.containers.is_empty();
         let mut sticking = Vec::new();
         let mut gliding = Vec::new();
         for (id, node) in &mut self.nodes {
