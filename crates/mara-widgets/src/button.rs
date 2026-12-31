@@ -3,7 +3,8 @@
 use crate::display::spinner;
 use crate::style::{glyph, interactive, shared, token};
 use crate::theme::{Theme, use_theme};
-use mara_reactive::{Reactive, Signal};
+use crate::watch::Watch;
+use mara_reactive::{Reactive, Signal, effect, signal};
 use mara_types::{Color, SharedStr};
 use mara_ui::{
     Element, Interactive, IntoElement, Role, Shadow, StyleParts, Styled, row, show, text, weight,
@@ -100,6 +101,51 @@ fn ink(theme: &Theme, variant: ButtonVariant) -> Color {
 
 type Flag = Rc<dyn Fn() -> bool>;
 
+/// The state of a button of the app's own, for [`custom_button`]. Reactive.
+#[derive(Clone, Debug)]
+pub struct ButtonState {
+    label: SharedStr,
+    icon: Signal<Option<&'static str>>,
+    loading: Signal<bool>,
+    disabled: Signal<bool>,
+    watch: Watch,
+}
+
+impl ButtonState {
+    pub fn label(&self) -> SharedStr {
+        self.label.clone()
+    }
+
+    /// The path data given to [`Button::icon`].
+    pub fn icon(&self) -> Option<&'static str> {
+        self.icon.get()
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading.get()
+    }
+
+    /// Whether it, or anything around it, is disabled. A loading button is
+    /// not, though it takes no clicks either.
+    pub fn disabled(&self) -> bool {
+        self.disabled.get() || (self.watch.disabled() && !self.loading.get())
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.watch.hovered()
+    }
+
+    /// Whether the pointer is holding it down.
+    pub fn pressed(&self) -> bool {
+        self.watch.pressed()
+    }
+
+    /// Whether it has the keyboard and should show it.
+    pub fn focused(&self) -> bool {
+        self.watch.focused()
+    }
+}
+
 /// A button. Built by [`button`] and [`icon_button`].
 pub struct Button {
     root: Element,
@@ -109,6 +155,9 @@ pub struct Button {
     icon: Option<&'static str>,
     loading: Option<Flag>,
     disabled: Option<Flag>,
+    prefix: Option<Element>,
+    suffix: Option<Element>,
+    custom: Option<ButtonState>,
 }
 
 impl std::fmt::Debug for Button {
@@ -175,6 +224,9 @@ fn base(label: Option<SharedStr>, icon: Option<&'static str>, variant: ButtonVar
         icon,
         loading: None,
         disabled: None,
+        prefix: None,
+        suffix: None,
+        custom: None,
     }
 }
 
@@ -187,6 +239,59 @@ fn base(label: Option<SharedStr>, icon: Option<&'static str>, variant: ButtonVar
 /// ```
 pub fn button(label: impl Into<SharedStr>) -> Button {
     base(Some(label.into()), None, ButtonVariant::Secondary)
+}
+
+/// A button that looks as `view` says and behaves like any other: clicks,
+/// keys, [`loading`](Button::loading) and [`disabled`](Button::disabled).
+/// The view's element gets the button's role, focus and name, and has to be a
+/// container. It gets no look, so show the keyboard focus yourself. Variants
+/// and sizes do not apply to it.
+///
+/// ```
+/// use mara_ui::prelude::*;
+/// use mara_widgets::custom_button;
+///
+/// let save = custom_button("Save", |state| {
+///     let name = state.label();
+///     row()
+///         .padding(8.0)
+///         .bg_rx(move || {
+///             if state.pressed() {
+///                 Color::hex(0x1b5e20)
+///             } else {
+///                 Color::hex(0x2b8a3e)
+///             }
+///         })
+///         .color(Color::WHITE)
+///         .child(text(name))
+/// })
+/// .on_click(|| println!("saved"));
+/// ```
+pub fn custom_button<E: IntoElement>(
+    label: impl Into<SharedStr>,
+    view: impl FnOnce(ButtonState) -> E,
+) -> Button {
+    let label = label.into();
+    let state = ButtonState {
+        label: label.clone(),
+        icon: signal(None),
+        loading: signal(false),
+        disabled: signal(false),
+        watch: Watch::new(),
+    };
+    let root = view(state.clone()).into_element();
+    Button {
+        root,
+        look: Rc::default(),
+        theme: use_theme(),
+        label: Some(label),
+        icon: None,
+        loading: None,
+        disabled: None,
+        prefix: None,
+        suffix: None,
+        custom: Some(state),
+    }
 }
 
 /// A square ghost button showing only an icon. `name` is what assistive
@@ -245,6 +350,19 @@ impl Button {
         self
     }
 
+    /// Something of your own before the icon and label, such as a picture or a
+    /// count.
+    pub fn prefix(mut self, content: impl IntoElement) -> Self {
+        self.prefix = Some(content.into_element());
+        self
+    }
+
+    /// Something of your own after the label.
+    pub fn suffix(mut self, content: impl IntoElement) -> Self {
+        self.suffix = Some(content.into_element());
+        self
+    }
+
     /// Shows a spinner in place of the icon and ignores clicks while true.
     pub fn loading(mut self, loading: impl Reactive<bool>) -> Self {
         self.loading = Some(shared(loading));
@@ -286,7 +404,13 @@ impl IntoElement for Button {
             icon,
             loading,
             disabled,
+            prefix,
+            suffix,
+            custom,
         } = self;
+        if let Some(state) = custom {
+            return own(root, state, icon, loading, disabled, [prefix, suffix]);
+        }
         if label.is_some() {
             root = root.padding_x(look.size.get().padding());
         }
@@ -296,6 +420,7 @@ impl IntoElement for Button {
                 l.as_ref().is_some_and(|f| f()) || d.as_ref().is_some_and(|f| f())
             });
         }
+        root = root.child(prefix);
         let symbol = move || icon.map(|data| glyph(data, 16.0));
         match loading {
             Some(busy) => {
@@ -319,5 +444,42 @@ impl IntoElement for Button {
             }
         }
         root.child(label.map(|label| text(label).text_wrap(false)))
+            .child(suffix)
     }
+}
+
+/// The behaviour of a button on the app's own element.
+fn own(
+    root: Element,
+    state: ButtonState,
+    icon: Option<&'static str>,
+    loading: Option<Flag>,
+    disabled: Option<Flag>,
+    content: [Option<Element>; 2],
+) -> Element {
+    state.icon.set(icon);
+    let watch = state.watch;
+    let mut root = root
+        .role(Role::Button)
+        .focusable(true)
+        .aria_label(state.label.clone());
+    if loading.is_some() || disabled.is_some() {
+        let (busy, off) = (loading.clone(), disabled.clone());
+        root = root.disabled_rx(move || {
+            busy.as_ref().is_some_and(|f| f()) || off.as_ref().is_some_and(|f| f())
+        });
+    }
+    let (busy, off) = (state.loading, state.disabled);
+    effect(move || {
+        busy.set(loading.as_ref().is_some_and(|f| f()));
+        off.set(disabled.as_ref().is_some_and(|f| f()));
+    });
+    let [prefix, suffix] = content;
+    if let Some(prefix) = prefix {
+        root = root.child(prefix);
+    }
+    if let Some(suffix) = suffix {
+        root = root.child(suffix);
+    }
+    watch.keyboard(watch.pointer(root)).child(watch.probe())
 }

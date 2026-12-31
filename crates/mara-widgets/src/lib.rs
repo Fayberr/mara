@@ -33,7 +33,9 @@ mod tooltip;
 mod tree;
 mod watch;
 
-pub use button::{Button, ButtonVariant, ControlSize, button, icon_button};
+pub use button::{
+    Button, ButtonState, ButtonVariant, ControlSize, button, custom_button, icon_button,
+};
 pub use color::{
     ColorFieldState, ColorNames, ColorPicker, PickerPart, SwatchState, ThumbState, TrackState,
     color_picker,
