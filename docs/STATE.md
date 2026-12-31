@@ -6,6 +6,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
 - **Boxes:** several backgrounds with own size, place, repetition and area, gradient borders, double and carved border styles, dashes that move, an outline that takes no room, oval corners and ellipses, and stretchable frames cut from a picture.
 - **Text:** styled text, underlines, overlines and strikethroughs in five patterns with own color and place, raised and lowered text, small capitals, display-only case, tab stops, indents, font features and axes, wrapping, color glyphs, input methods, selection across elements, undo, and spelling marks (the app provides the checker).
+- **Text in layouts:** elements and pictures standing on the baseline or elsewhere in a line, choosing where lines break, soft hyphens, own endings and fades for cut text, no blank space above and below, columns, text that flows around boxes at its sides, and an own text cursor in fields.
 - **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
 - **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line.
 - **Movement:** transitions and springs that can be interrupted, scripts with stops that can be paused, moved, reversed and run at another speed, steps, several movements added up, movement along a path, and gliding to and from the size of the content.
@@ -37,6 +38,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
 - The two renderers differ on edge pixels of oval glass, by up to 5 of 255 levels.
 - A frame cut from a picture was not checked for seams while turned or scaled.
+- Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Turned text is a little softer than in Chromium.
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
