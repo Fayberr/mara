@@ -312,6 +312,7 @@ impl Tree {
                 self.clip_cache.remove(&id);
             }
             force_children = inherited != node.inherited;
+            self.sticky |= computed.paint.sticky().is_some();
             node.computed = computed;
             node.inherited = inherited;
 

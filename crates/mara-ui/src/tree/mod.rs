@@ -386,6 +386,8 @@ pub(crate) struct Tree {
     /// Physical pixels per logical pixel, which line widths are snapped to.
     pub scale: f32,
     pub reduced_motion: bool,
+    /// Some element has been sticky. Until then painting keeps no views for them.
+    pub sticky: bool,
     /// Nodes with something running.
     pub animating: FxHashSet<NodeId>,
     /// Fragments with children on their way out.

@@ -34,6 +34,7 @@ impl Tree {
             reduced_motion: false,
             animating: Default::default(),
             leaving: Default::default(),
+            sticky: false,
             scrolling: Default::default(),
             virtual_lists: Default::default(),
             bounded: Default::default(),

@@ -16,6 +16,13 @@ pub(super) fn view(outer: Rect, border: Insets, shift: Point, scale: f32) -> Rec
         .inset(snap_widths(border, scale))
 }
 
+/// A sticky element put aside, with where it goes.
+pub(super) struct Held {
+    id: NodeId,
+    place: Place,
+    view: Rect,
+}
+
 /// What sticking does to one element.
 pub(super) struct Stuck {
     /// Replaces the shift of its place.
@@ -49,7 +56,7 @@ impl Walker<'_> {
     /// edge keeps its pixel while the content scrolls and meets the edge of the
     /// view and of its parent without a gap.
     pub(super) fn stick(&self, id: NodeId, place: &Place) -> Option<Stuck> {
-        let view = place.view?;
+        let view = self.view?;
         let node = self.tree.nodes.get(id)?;
         let Sticky(insets) = node.computed.paint.sticky()?;
         let parent = self.tree.box_parent(id)?;
@@ -97,7 +104,12 @@ impl Walker<'_> {
     /// Returns what it may reach, if that is known without painting it.
     pub(super) fn hold(&mut self, id: NodeId, place: &Place) -> Option<Option<Rect>> {
         let stuck = self.stick(id, place)?;
-        self.held.push((id, *place));
+        let view = self.view?;
+        self.held.push(Held {
+            id,
+            place: *place,
+            view,
+        });
         let node = self.tree.nodes.get(id)?;
         let s = self.scale;
         let at = Point::new(
@@ -115,9 +127,20 @@ impl Walker<'_> {
         if self.held.len() <= mark {
             return;
         }
-        for (id, place) in self.held.split_off(mark) {
-            // Each is a stacking context, so nothing in it is raised past it.
-            self.node(id, place, &mut Vec::new(), &mut Vec::new());
+        let view = self.view;
+        for held in self.held.split_off(mark) {
+            self.view = Some(held.view);
+            self.node_stuck(held.id, held.place);
         }
+        self.view = view;
+    }
+
+    /// Paints a node that was set aside, held where it sticks if it does. It is
+    /// a stacking context, so nothing in it is raised past it.
+    pub(super) fn node_stuck(&mut self, id: NodeId, mut place: Place) {
+        if let Some(stuck) = self.stick(id, &place) {
+            place.shift = stuck.shift;
+        }
+        self.node(id, place, &mut Vec::new(), &mut Vec::new());
     }
 }
