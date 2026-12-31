@@ -9,6 +9,7 @@ pub fn view(cx: Scope) -> Element {
         .padding(24.0)
         .gap(12.0)
         .child(headline())
+        .child(notes())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)
@@ -47,6 +48,24 @@ fn headline() -> Element {
                 .text_stroke(TextStroke::new(3.0, Color::hex(0x1e293b)).behind())
                 .text_shadow(Shadow::new(0.0, 3.0, 6.0, Color::rgba8(0, 0, 0, 90))),
         )
+}
+
+/// A wavy underline in its own color, a raised footnote mark and small capitals.
+fn notes() -> Element {
+    column()
+        .child(rich_text([
+            span("Search ").overline(),
+            span("agian")
+                .underline_with(
+                    TextDecoration::new(DecorationStyle::Wavy)
+                        .color(Color::hex(0x9c1760))
+                        .thickness(1.5)
+                        .offset(3.0),
+                )
+                .link(3),
+            span("2").text_baseline(TextBaseline::Superscript),
+        ]))
+        .child(text("Small Capitals").small_caps(true))
 }
 
 fn main() -> mara::Result<()> {

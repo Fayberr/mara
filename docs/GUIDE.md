@@ -1884,19 +1884,23 @@ Use `.underline()`, `.strikethrough()` or `.overline()` on text or on a span. Th
 `TextDecoration` so each line can have its own pattern, color, thickness and offset.
 
 ```rust
-use mara::prelude::*;
-
-let line = rich_text([
-    span("Search ").overline(),
-    span("again")
-        .underline_with(
-            TextDecoration::new(DecorationStyle::Wavy)
-                .color(Color::hex(0x9c1760))
-                .thickness(1.5)
-                .offset(3.0),
-        )
-        .link(7),
-]);
+/// A wavy underline in its own color, a raised footnote mark and small capitals.
+fn notes() -> Element {
+    column()
+        .child(rich_text([
+            span("Search ").overline(),
+            span("agian")
+                .underline_with(
+                    TextDecoration::new(DecorationStyle::Wavy)
+                        .color(Color::hex(0x9c1760))
+                        .thickness(1.5)
+                        .offset(3.0),
+                )
+                .link(3),
+            span("2").text_baseline(TextBaseline::Superscript),
+        ]))
+        .child(text("Small Capitals").small_caps(true))
+}
 ```
 
 Patterns are `Solid`, `Double`, `Dotted`, `Dashed` and `Wavy`. Use `DecorationStyle::None` to turn
