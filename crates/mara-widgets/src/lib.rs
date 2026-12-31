@@ -67,7 +67,7 @@ pub use popover::{Popover, popover};
 pub use reorder::{Move, Reorder};
 pub use section::{Section, SectionHeader, section};
 pub use select::{Combobox, ComboboxState, Select, SelectButton, SelectOption, combobox, select};
-pub use slider::{Slider, SliderMark, SliderState, slider};
+pub use slider::{RangeSlider, Slider, SliderMark, SliderState, range_slider, slider};
 pub use split::{Pane, PaneSize, Split, SplitAxis, SplitDivider, pane, split_column, split_row};
 pub use table::{
     Column, ColumnWidth, SelectMode, SortDirection, Table, TableGrip, TableHeader, TableRow, table,

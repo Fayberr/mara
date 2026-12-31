@@ -8,6 +8,7 @@ use mara_reactive::Signal;
 #[derive(Clone, Copy, Debug)]
 pub struct SliderState {
     value: Signal<f32>,
+    upper: Option<Signal<f32>>,
     range: Range,
     dragging: Option<Signal<bool>>,
     watch: Watch,
@@ -17,6 +18,7 @@ pub struct SliderState {
 impl SliderState {
     pub(super) fn new(
         value: Signal<f32>,
+        upper: Option<Signal<f32>>,
         range: Range,
         dragging: Option<Signal<bool>>,
         watch: Watch,
@@ -24,6 +26,7 @@ impl SliderState {
     ) -> SliderState {
         SliderState {
             value,
+            upper,
             range,
             dragging,
             watch,
@@ -38,6 +41,19 @@ impl SliderState {
     /// Where the value lies in the range, from 0 to 1.
     pub fn share(&self) -> f32 {
         self.share_of(self.value.get())
+    }
+
+    pub(super) fn fill_start(&self) -> f32 {
+        if self.upper.is_some() {
+            self.share()
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn fill_end(&self) -> f32 {
+        self.upper
+            .map_or_else(|| self.share(), |v| self.share_of(v.get()))
     }
 
     pub(super) fn share_of(&self, value: f32) -> f32 {
@@ -101,6 +117,6 @@ impl SliderMark {
 
     /// Whether the filled part has reached it.
     pub fn filled(&self) -> bool {
-        self.slider.share() >= self.share()
+        (self.slider.fill_start()..=self.slider.fill_end()).contains(&self.share())
     }
 }

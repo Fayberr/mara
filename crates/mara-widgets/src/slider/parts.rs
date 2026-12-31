@@ -45,11 +45,20 @@ pub(super) struct Layers<'a> {
 }
 
 impl Layers<'_> {
-    pub fn build(&self, knob: Element) -> Vec<Element> {
-        let mut layers = vec![self.state.watch().probe(), self.track(), self.fill()];
+    pub fn build(&self, knob: Element, upper: Option<(SliderState, Element)>) -> Vec<Element> {
+        let mut layers = vec![
+            self.state.watch().probe(),
+            self.track(),
+            self.fill(upper.is_some()),
+        ];
         layers.extend(self.marks());
         let state = self.state;
-        layers.push(self.at_thumb(knob));
+        layers.push(self.at_thumb(state, knob));
+        if let Some((state, knob)) = upper {
+            layers.push(state.watch().probe());
+            layers.push(self.at_thumb(state, knob));
+            layers.extend(self.bubble(state));
+        }
         if let Some(bubble) = self.bubble(state) {
             layers.push(bubble);
         }
@@ -88,7 +97,7 @@ impl Layers<'_> {
 
     /// From the start to the thumb's middle: the two boxes share the travel
     /// after half a thumb each.
-    fn fill(&self) -> Element {
+    fn fill(&self, two: bool) -> Element {
         let theme = self.theme;
         let state = self.state;
         let vertical = state.vertical();
@@ -97,12 +106,22 @@ impl Layers<'_> {
             None => self.themed_bar().bg_rx(token(theme, |t| t.colors.accent)),
         };
         let half = self.thumb / 2.0;
-        let filled = self.across_box(fill).grow_rx(move || state.share());
-        let rest = column().grow_rx(move || 1.0 - state.share()).basis(half);
-        let both = if vertical {
-            column().children([rest, filled.basis(half)])
+        let filled = self
+            .across_box(fill)
+            .grow_rx(move || (state.fill_end() - state.fill_start()).max(0.0));
+        let rest = column().grow_rx(move || 1.0 - state.fill_end()).basis(half);
+        let mut sections = Vec::new();
+        if two {
+            sections.push(column().grow_rx(move || state.fill_start()).basis(half));
+            sections.push(filled.basis(0.0));
         } else {
-            row().children([filled.basis(half), rest])
+            sections.push(filled.basis(half));
+        }
+        sections.push(rest);
+        let both = if vertical {
+            column().children(sections.into_iter().rev().collect::<Vec<_>>())
+        } else {
+            row().children(sections)
         };
         both.absolute().inset(0.0).pointer_events(false)
     }
@@ -184,8 +203,7 @@ impl Layers<'_> {
         Some(self.travel().children(marks.collect::<Vec<_>>()))
     }
 
-    fn at_thumb(&self, knob: Element) -> Element {
-        let state = self.state;
+    fn at_thumb(&self, state: SliderState, knob: Element) -> Element {
         self.travel()
             .child(self.point(move || state.share(), self.centered(knob)))
     }

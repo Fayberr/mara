@@ -1,5 +1,6 @@
 //! A slider over a range of numbers.
 
+mod input;
 mod parts;
 mod state;
 
@@ -9,18 +10,12 @@ use crate::part::part;
 use crate::style::{focus_ring, token};
 use crate::theme::{Theme, use_theme};
 use crate::watch::Watch;
-use mara_reactive::{Scope, Signal, signal};
-use mara_types::{Color, CursorIcon, Key, PointerButton, SharedStr};
-use mara_ui::{
-    Element, Event, FocusExt, Interactive, IntoElement, PointerType, Role, Shadow, StyleParts,
-    Styled, TouchAction, column, pct,
-};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use mara_reactive::{Signal, signal};
+use mara_types::{Color, SharedStr};
+use mara_ui::{Element, Interactive, IntoElement, Shadow, StyleParts, Styled, column, pct};
+type Changed = Box<dyn FnMut(f32, f32)>;
 
 const KNOB: f32 = 16.0;
-
-type Changed = Rc<RefCell<Option<Box<dyn FnMut(f32)>>>>;
 
 #[derive(Clone, Copy, Debug)]
 struct Range {
@@ -62,18 +57,20 @@ impl Range {
 }
 
 /// A slider. Built by [`slider`].
-pub struct Slider {
+pub struct Slider<const TWO_HANDLES: bool = false> {
     root: Element,
     value: Signal<f32>,
     range: Range,
-    changed: Changed,
+    to: Option<Signal<f32>>,
+    min_distance: f32,
+    changed: Option<Changed>,
     looks: parts::Looks,
     marks: Vec<f32>,
     thumb: f32,
     vertical: bool,
 }
 
-impl std::fmt::Debug for Slider {
+impl<const TWO: bool> std::fmt::Debug for Slider<TWO> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Slider").finish_non_exhaustive()
     }
@@ -92,6 +89,19 @@ impl std::fmt::Debug for Slider {
 /// # });
 /// ```
 pub fn slider(value: Signal<f32>) -> Slider {
+    make_slider(value, None)
+}
+
+/// A slider with independently focusable lower and upper handles.
+/// Initialize the signals in ascending order, within the configured range.
+pub fn range_slider(from: Signal<f32>, to: Signal<f32>) -> RangeSlider {
+    make_slider(from, Some(to))
+}
+
+/// The two-handle slider built by [`range_slider`].
+pub type RangeSlider = Slider<true>;
+
+fn make_slider<const TWO: bool>(value: Signal<f32>, to: Option<Signal<f32>>) -> Slider<TWO> {
     Slider {
         root: column().height(20.0).min_width(120.0),
         value,
@@ -100,7 +110,9 @@ pub fn slider(value: Signal<f32>) -> Slider {
             max: 1.0,
             step: 0.0,
         },
-        changed: Rc::default(),
+        to,
+        min_distance: 0.0,
+        changed: None,
         looks: parts::Looks::default(),
         marks: Vec::new(),
         thumb: KNOB,
@@ -109,23 +121,42 @@ pub fn slider(value: Signal<f32>) -> Slider {
 }
 
 impl Slider {
+    /// Runs after the user changed the value.
+    pub fn on_change<R>(mut self, mut run: impl FnMut(f32) -> R + 'static) -> Self {
+        self.changed = Some(Box::new(move |value, _| {
+            run(value);
+        }));
+        self
+    }
+}
+
+impl RangeSlider {
+    /// Runs after either handle changes, with the current lower and upper values.
+    pub fn on_change<R>(mut self, mut run: impl FnMut(f32, f32) -> R + 'static) -> Self {
+        self.changed = Some(Box::new(move |from, to| {
+            run(from, to);
+        }));
+        self
+    }
+
+    /// The minimum gap between handles, capped at the span of the slider.
+    pub fn min_distance(mut self, distance: f32) -> Self {
+        self.min_distance = distance.max(0.0);
+        self
+    }
+}
+
+impl<const TWO: bool> Slider<TWO> {
+    /// Sets the limits. A two-handle slider orders the limits from low to high.
     pub fn range(mut self, min: f32, max: f32) -> Self {
         self.range.min = min;
         self.range.max = max;
         self
     }
 
-    /// Values snap to `min` plus a multiple of this. 0 is continuous.
+    /// Values snap to the lower limit plus a multiple of this. 0 is continuous.
     pub fn step(mut self, step: f32) -> Self {
-        self.range.step = step.max(0.0);
-        self
-    }
-
-    /// Runs after the user changed the value.
-    pub fn on_change<R>(self, mut run: impl FnMut(f32) -> R + 'static) -> Self {
-        *self.changed.borrow_mut() = Some(Box::new(move |v| {
-            run(v);
-        }));
+        self.range.step = if step.is_finite() { step.max(0.0) } else { 0.0 };
         self
     }
 
@@ -192,8 +223,8 @@ impl Slider {
         self
     }
 
-    /// Replaces the filled part, from the smallest value to the thumb. The
-    /// slider sets its length; give it a thickness.
+    /// Replaces the filled part. It spans the selected range on a two-handle
+    /// slider. The slider sets its length; give it a thickness.
     pub fn fill_view<E: IntoElement>(mut self, view: impl Fn(SliderState) -> E + 'static) -> Self {
         self.looks.fill = Some(part(view));
         self
@@ -234,193 +265,87 @@ fn knob_look(theme: Signal<Theme>) -> Element {
         .shadow(Shadow::new(0.0, 1.0, 3.0, Color::rgba8(0, 0, 0, 60)))
 }
 
-impl Styled for Slider {
+impl<const TWO: bool> Styled for Slider<TWO> {
     fn style_parts(&mut self) -> &mut StyleParts {
         self.root.style_parts()
     }
 }
 
-impl Interactive for Slider {
+impl<const TWO: bool> Interactive for Slider<TWO> {
     fn element_mut(&mut self) -> &mut Element {
         self.root.element_mut()
     }
 }
 
-impl IntoElement for Slider {
+impl<const TWO: bool> IntoElement for Slider<TWO> {
     fn into_element(self) -> Element {
         let Slider {
             root,
             value,
-            range,
+            mut range,
+            to,
+            min_distance,
             changed,
             looks,
             marks,
             thumb,
             vertical,
         } = self;
-        let theme = use_theme();
-        let apply = Rc::new(move |next: f32| {
-            let next = range.snap(next);
-            if next != value.get_untracked() {
-                value.set(next);
-                if let Some(run) = changed.borrow_mut().as_mut() {
-                    run(next);
-                }
-            }
-        });
-        let at = move |e: &Event| {
-            let (length, along) = if vertical {
-                (e.size().height, e.size().height - e.local_position().y)
-            } else {
-                (e.size().width, e.local_position().x)
-            };
-            let travel = length - thumb;
-            if travel > 0.0 {
-                let t = ((along - thumb / 2.0) / travel).clamp(0.0, 1.0);
-                Some(range.min + t * (range.max - range.min))
-            } else {
-                None
-            }
-        };
-        let knob_focus = Scope::current()
-            .expect("slider requires an active scope")
-            .focus_handle();
-        let layered = vertical || !marks.is_empty() || looks.any();
-        let watch = layered.then(Watch::new);
-        let dragging = Dragging {
-            now: Rc::default(),
-            seen: layered.then(|| signal(false)),
-        };
-
-        // Role, value and focus, for whichever element is the thumb.
-        let take = move |knob: Element| {
-            knob.role(Role::Slider)
-                .focusable(true)
-                .focus_handle(knob_focus)
-                .aria_value_rx(move || SharedStr::from(format!("{}", value.get())))
-        };
-        let (root, track) = match watch {
-            Some(watch) => {
-                let state = SliderState::new(value, range, dragging.seen, watch, vertical);
-                let knob = match &looks.thumb {
-                    Some(view) => view(state),
-                    None => focus_ring(knob_look(theme), theme),
-                };
-                let layers = parts::Layers {
-                    theme,
-                    state,
-                    looks: &looks,
-                    marks: &marks,
-                    thumb,
-                };
-                let content = layers.build(watch.keyboard(take(knob)));
-                (watch.pointer(root).children(content), None)
-            }
-            None => {
-                let place = move || pct(range.fraction(value.get()) * 100.0);
-                let knob = take(
-                    knob_look(theme)
-                        .absolute()
-                        .top(-6.0)
-                        .margin_left(-KNOB / 2.0)
-                        .left_rx(place),
-                );
-                (root, Some(themed_track(theme, knob, place)))
-            }
-        };
-        let (down, drag, up, key) = (
-            apply.clone(),
-            apply.clone(),
-            dragging.clone(),
-            apply.clone(),
-        );
-        let tapped = apply;
-        let cancelled = dragging.clone();
-        let pressed = dragging.clone();
-        root.cursor(CursorIcon::Pointer)
-            // Drags along the track slide; across it they still scroll the page.
-            .touch_action(if vertical {
-                TouchAction::PanX
-            } else {
-                TouchAction::PanY
-            })
-            .disabled_style(|s| s.opacity(0.45).cursor(CursorIcon::Default))
-            .on_pointer_down(move |e| {
-                if e.button() != Some(PointerButton::Primary) {
-                    return;
-                }
-                pressed.set(true);
-                e.capture_pointer();
-                // A finger may be about to scroll: nothing moves until it
-                // goes sideways or lifts.
-                if e.pointer_type() != PointerType::Mouse {
-                    return;
-                }
-                e.focus(knob_focus);
-                if let Some(next) = at(e) {
-                    down(next);
-                }
-            })
-            .on_pointer_move(move |e| {
-                if dragging.now.get()
-                    && let Some(next) = at(e)
-                {
-                    drag(next);
-                }
-            })
-            .on_pointer_up(move |e| {
-                if e.button() != Some(PointerButton::Primary) {
-                    return;
-                }
-                if e.pointer_type() != PointerType::Mouse && up.now.get() {
-                    e.focus(knob_focus);
-                    if let Some(next) = at(e) {
-                        tapped(next);
-                    }
-                }
-                up.set(false);
-            })
-            .on_pointer_cancel(move |_| cancelled.set(false))
-            .on_key_down(move |e| {
-                let Some(event) = e.key() else {
-                    return;
-                };
-                if event.modifiers.control || event.modifiers.alt || event.modifiers.super_key {
-                    return;
-                }
-                let now = value.get_untracked();
-                let step = range.key_step();
-                let direction = (range.max - range.min).signum();
-                let next = match event.key {
-                    Key::ArrowRight | Key::ArrowUp => now + step * direction,
-                    Key::ArrowLeft | Key::ArrowDown => now - step * direction,
-                    Key::PageUp => now + step * 10.0 * direction,
-                    Key::PageDown => now - step * 10.0 * direction,
-                    Key::Home => range.min,
-                    Key::End => range.max,
-                    _ => return,
-                };
-                e.prevent_default();
-                e.stop_propagation();
-                key(next);
-            })
-            .children(track)
-    }
-}
-
-/// Whether the pointer is sliding, also for the parts that ask.
-#[derive(Clone)]
-struct Dragging {
-    now: Rc<Cell<bool>>,
-    seen: Option<Signal<bool>>,
-}
-
-impl Dragging {
-    fn set(&self, on: bool) {
-        self.now.set(on);
-        if let Some(seen) = self.seen {
-            seen.set(on);
+        if to.is_some() && range.min > range.max {
+            std::mem::swap(&mut range.min, &mut range.max);
         }
+        let theme = use_theme();
+        let layered = TWO || vertical || !marks.is_empty() || looks.any() || thumb != KNOB;
+        let lower_dragging = layered.then(|| signal(false));
+        let upper_dragging = to.map(|_| signal(false));
+        let input = input::Input::new(
+            range,
+            value,
+            to,
+            min_distance,
+            changed,
+            [lower_dragging, upper_dragging],
+        );
+        let root = input.pointer(root, vertical, thumb);
+        if !layered {
+            let place = move || pct(range.fraction(value.get()) * 100.0);
+            let knob = input.knob(
+                0,
+                knob_look(theme)
+                    .absolute()
+                    .top(-6.0)
+                    .margin_left(-KNOB / 2.0)
+                    .left_rx(place),
+            );
+            return root.child(themed_track(theme, knob, place));
+        }
+
+        let watch = Watch::new();
+        let state = SliderState::new(value, to, range, lower_dragging, watch, vertical);
+        let layers = parts::Layers {
+            theme,
+            state,
+            looks: &looks,
+            marks: &marks,
+            thumb,
+        };
+        let knob = |index, state: SliderState| {
+            let watch = state.watch();
+            let element = match &looks.thumb {
+                Some(view) => view(state),
+                None => focus_ring(knob_look(theme).size(thumb), theme),
+            };
+            let element = input.knob(index, watch.keyboard(element));
+            if TWO { watch.pointer(element) } else { element }
+        };
+        let upper = to.map(|upper| {
+            let state =
+                SliderState::new(upper, None, range, upper_dragging, Watch::new(), vertical);
+            (state, knob(1, state))
+        });
+        let content = layers.build(knob(0, state), upper);
+        let root = if TWO { root } else { watch.pointer(root) };
+        root.children(content)
     }
 }
 
