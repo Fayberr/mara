@@ -754,3 +754,72 @@ fn cpu_mip_cache_serves_stale_pixels_when_image_ids_collide() {
         Image::new(ImageId::unique(), (16, 16), 1, vec![0xff00_ff00; 256]).with_opaque(true);
     assert_eq!(draw(&mut renderer, unique_green), 0xff00_ff00);
 }
+
+#[test]
+fn a_clip_changes_nothing_where_it_is_full() {
+    let stops = [
+        GradientStop::new(0.0, Color::hex(0x23306b)),
+        GradientStop::new(0.4, Color::hex(0x2fb8a4)),
+        GradientStop::new(1.0, Color::hex(0xf6c98b).with_alpha(0.6)),
+    ];
+    let slanted = |extend| {
+        let mut g = LinearGradient::new(Point::new(30.0, 40.0), Point::new(90.0, 75.0), stops);
+        g.extend = extend;
+        Brush::Linear(Arc::new(g))
+    };
+    let draw = |clipped: bool| {
+        let mut scene = Scene::new((200, 200), Color::WHITE);
+        let mut layer = Layer::new(rect(0.0, 0.0, 200.0, 200.0));
+        if clipped {
+            layer.clip = Some(Clip::Shape(Shape::rounded(
+                rect(0.0, 0.0, 200.0, 200.0),
+                100.0,
+            )));
+        }
+        scene.push_layer(layer);
+        fill(
+            &mut scene,
+            rect(0.0, 0.0, 200.0, 200.0),
+            slanted(ExtendMode::Reflect),
+        );
+        let card = Shape::rounded(rect(50.5, 60.0, 90.0, 60.0), 14.0);
+        let shadow = ShadowOp::new(
+            card,
+            Color::BLACK.with_alpha(0.5),
+            Point::new(3.0, 9.0),
+            20.0,
+        );
+        scene.push(Op::Shadow(shadow));
+        fill(&mut scene, card, slanted(ExtendMode::Pad));
+        scene.push(Op::Path(PathOp::new(
+            Path::circle(Point::new(120.0, 120.0), 31.3),
+            PathPaint::Fill(FillRule::NonZero),
+            slanted(ExtendMode::Repeat),
+        )));
+        let mut faded = Layer::new(rect(40.0, 90.0, 100.0, 60.0));
+        faded.opacity = 0.7;
+        faded.mask = Some(Mask::new(slanted(ExtendMode::Pad), MaskMode::Alpha));
+        scene.push_layer(faded);
+        fill(
+            &mut scene,
+            rect(45.5, 95.0, 80.0, 40.0),
+            Color::hex(0xe0607a),
+        );
+        scene.pop_layer();
+        scene.pop_layer();
+        render(&scene)
+    };
+    let (with, without) = (draw(true), draw(false));
+    let mut compared = 0;
+    for y in 0..200 {
+        for x in 0..200 {
+            let (dx, dy) = (x as f32 - 99.5, y as f32 - 99.5);
+            if dx * dx + dy * dy < 97.0 * 97.0 {
+                assert_eq!(px(&with, 200, x, y), px(&without, 200, x, y), "{x},{y}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 29_000);
+    assert_ne!(px(&with, 200, 0, 0), px(&without, 200, 0, 0));
+}

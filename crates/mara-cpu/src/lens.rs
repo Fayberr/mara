@@ -508,4 +508,49 @@ mod tests {
         }
         eprintln!("Largest adjacent displacement change: {largest:.4} × refraction strength");
     }
+
+    #[test]
+    fn a_scrolled_panel_keeps_its_lens() {
+        let glass = Glass {
+            refraction: 16.0,
+            thickness: 20.0,
+            dispersion: 2.0,
+            rim_light: 0.7,
+            noise: 0.0,
+        };
+        let shape = |y| Shape::rounded(Rect::new(7.25, y, 120.0, 80.0), 18.0);
+        // A picture that moves with the panel.
+        let pixels: Vec<Pixel> = (0..160 * 120u32)
+            .map(|i| 0xff00_0000 | i.wrapping_mul(0x0001_3f1d) & 0x00ff_ffff)
+            .collect();
+        let mut cache = cache();
+        let mut picture = |y: f32| {
+            let lens = Lens::get(&mut cache, shape(y), glass);
+            let view = View {
+                rect: IntRect::new(-10, y.floor() as i32 - 20, 160, 120),
+                pixels: &pixels,
+                stride: 160,
+            };
+            let mut out = vec![0; 122 * 82];
+            for (row, out) in out.chunks_mut(122).enumerate() {
+                let line = y.floor() as i32 + row as i32;
+                if line < bounds(shape(y).rect).bottom() {
+                    lens.draw(Round::new(shape(y)), glass, view, 7, line, out);
+                }
+            }
+            out
+        };
+        let first = picture(30.5);
+        assert!(first.iter().any(|&p| p != 0));
+        // Where a bent ray lands is worked out in device coordinates, whose last
+        // bits depend on the position.
+        for (a, b) in first.iter().zip(picture(-23.5)) {
+            for (a, b) in a.to_le_bytes().into_iter().zip(b.to_le_bytes()) {
+                assert!(a.abs_diff(b) <= 2, "{a} {b}");
+            }
+        }
+        let bytes = cache.bytes();
+        Lens::get(&mut cache, shape(500.5), glass);
+        assert_eq!(bytes, cache.bytes(), "the lens was built again");
+    }
 }

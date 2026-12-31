@@ -401,4 +401,40 @@ mod tests {
         .expect("visible fractional translation");
         assert_ne!(second.alpha, fractional.alpha);
     }
+
+    #[test]
+    fn a_path_built_anew_or_scrolled_keeps_its_coverage() {
+        let build = || {
+            let mut path = Path::new();
+            path.move_to(Point::new(3.0, 5.0))
+                .line_to(Point::new(400.5, 20.0))
+                .line_to(Point::new(180.0, 330.25))
+                .close();
+            Arc::new(path)
+        };
+        let paint = PathPaint::Fill(FillRule::NonZero);
+        let mut cache = PathCache::new(1024 * 1024);
+        let viewport = IntRect::new(0, 0, 900, 900);
+        let mut mask = |path: &Arc<Path>, y: f32| {
+            path_mask(
+                &mut cache,
+                path,
+                &paint,
+                Affine::translate(10.0, y),
+                viewport,
+            )
+            .expect("visible path")
+        };
+        let (path, again) = (build(), build());
+        let first = mask(&path, 20.0);
+        let anew = mask(&again, 20.0);
+        assert!(Arc::ptr_eq(&first.alpha, &anew.alpha));
+        // They are still two shapes: one drawn inside the other as a clip is
+        // cut by it, instead of counting as the clip itself.
+        assert_ne!(first.identity(), anew.identity());
+        assert_eq!(first.identity(), mask(&path, 20.0).identity());
+        let scrolled = mask(&path, 74.0);
+        assert!(Arc::ptr_eq(&first.alpha, &scrolled.alpha));
+        assert_eq!(scrolled.rect.y - first.rect.y, 54);
+    }
 }
