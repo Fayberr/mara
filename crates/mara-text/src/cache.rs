@@ -163,6 +163,9 @@ fn key(text: &RichText, style: &TextStyle, scale: u32, fit: Fit) -> u64 {
         s.size.map(f32::to_bits).hash(&mut h);
         s.letter_spacing.map(f32::to_bits).hash(&mut h);
         s.family.hash(&mut h);
+        if let Some(options) = &s.options {
+            options.hash_shaping(&mut h);
+        }
     }
     for b in &text.boxes {
         (b.index, b.id, b.width.to_bits(), b.height.to_bits()).hash(&mut h);

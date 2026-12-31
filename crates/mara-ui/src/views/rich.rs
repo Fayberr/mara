@@ -2,7 +2,7 @@
 
 use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
-use crate::text::{BoxAlign, InlineBox, RichText, Span, SpanStyle, TextDecoration};
+use crate::text::{BoxAlign, InlineBox, RichText, Span, SpanStyle, TextBaseline, TextDecoration};
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
 use mara_types::{Color, SharedStr};
@@ -196,6 +196,14 @@ impl TextRun {
         self.styled(|s| {
             std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).overline =
                 Some(decoration);
+        })
+    }
+
+    /// Raises, lowers or scales this span relative to the line baseline.
+    pub fn text_baseline(self, baseline: TextBaseline) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).baseline =
+                Some(baseline);
         })
     }
 

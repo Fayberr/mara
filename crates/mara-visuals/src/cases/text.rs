@@ -12,6 +12,14 @@ const EMOJI: &str =
     "color glyph curves are antialiased differently; positions and colors match at 4x";
 
 pub const CASES: &[Case] = &[
+    case("text-decoration-patterns", decoration_patterns, DECORATION_PATTERNS)
+        .text().loosen(DECORATION_LIMITS, DECORATION_DIFFERENCE),
+    case("text-decoration-patterns-125", decoration_patterns, DECORATION_PATTERNS)
+        .scale(1.25)
+        .text().loosen(DECORATION_LIMITS, DECORATION_DIFFERENCE),
+    case("text-baseline-positions", baseline_positions, BASELINE_POSITIONS).text(),
+    case("text-baseline-positions-125", baseline_positions, BASELINE_POSITIONS)
+        .scale(1.25).text(),
     case(
         "text-sizes",
         sizes,
@@ -1197,4 +1205,69 @@ fn quotes(_: Scope) -> Element {
         .child(text("1. One").tabular_nums(true))
         .child(text("1.1 Below one").tabular_nums(true).padding_left(16.0))
         .child(text("1.2 Also below").tabular_nums(true).padding_left(16.0))
+}
+
+const DECORATION_PATTERNS: &str = r#"
+<div style="padding: 10px; font-size: 19px; line-height: 28px">
+  <div style="text-decoration: underline double #8a1b47 2px">Jump gaps</div>
+  <div style="text-decoration: underline dotted #285e91 2px">Jump gaps</div>
+  <div>Before <span style="text-decoration: overline dashed #285e91 2px">and after</span></div>
+  <div style="text-decoration: line-through wavy #8a1b47 2px">Jump gaps</div>
+</div>
+"#;
+
+fn decoration_patterns(_: Scope) -> Element {
+    let line = |pattern, color| {
+        TextDecoration::new(pattern)
+            .color(Color::hex(color))
+            .thickness(2.0)
+    };
+    column()
+        .padding(10.0)
+        .font_size(19.0)
+        .line_height(LineHeight::Px(28.0))
+        .child(text("Jump gaps").underline_with(line(DecorationStyle::Double, 0x8a1b47)))
+        .child(text("Jump gaps").underline_with(line(DecorationStyle::Dotted, 0x285e91)))
+        .child(rich_text([
+            span("Before "),
+            span("and after").overline_with(line(DecorationStyle::Dashed, 0x285e91)),
+        ]))
+        .child(text("Jump gaps").strikethrough_with(line(DecorationStyle::Wavy, 0x8a1b47)))
+}
+
+const DECORATION_LIMITS: Limits = Limits {
+    off_pixels: 0.036,
+    mean: 3.9,
+};
+const DECORATION_DIFFERENCE: &str = "Font-derived offsets and Mara's dash and wave periods differ from Chromium's; dot edges are rounded and the descender gaps are wider";
+
+const BASELINE_POSITIONS: &str = r#"
+<div style="padding: 10px; font-size: 24px; line-height: 28px">
+  <div>H<sub>2</sub>O and x<sup>2</sup></div>
+  <div>Left <span style="vertical-align: 7px">raised</span> right</div>
+  <div>Left <span style="vertical-align: -4px">lower</span> right</div>
+</div>
+"#;
+
+fn baseline_positions(_: Scope) -> Element {
+    column()
+        .padding(10.0)
+        .font_size(24.0)
+        .line_height(LineHeight::Px(28.0))
+        .child(rich_text([
+            span("H"),
+            span("2").text_baseline(TextBaseline::Subscript),
+            span("O and x"),
+            span("2").text_baseline(TextBaseline::Superscript),
+        ]))
+        .child(rich_text([
+            span("Left "),
+            span("raised").text_baseline(TextBaseline::Shift(7.0)),
+            span(" right"),
+        ]))
+        .child(rich_text([
+            span("Left "),
+            span("lower").text_baseline(TextBaseline::Shift(-4.0)),
+            span(" right"),
+        ]))
 }

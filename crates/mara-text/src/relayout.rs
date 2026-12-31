@@ -144,3 +144,37 @@ mod tests {
         assert_eq!(next.lines().len(), 2);
     }
 }
+
+#[cfg(test)]
+mod baseline_tests {
+    use crate::{
+        Constraints, RichText, SpanStyle, TextBaseline, TextOptions, TextPosition, TextStyle,
+        TextSystem,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn baseline_changes_are_shaped_and_carets_stay_on_the_line() {
+        let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
+        let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
+        let style = TextStyle::default();
+        let c = Constraints::default();
+        let plain = RichText::from("H2O x2");
+        let before = system.layout(&plain, &style, c);
+        let rise = SpanStyle {
+            options: Some(Arc::new(TextOptions {
+                baseline: Some(TextBaseline::Superscript),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let styled = plain.with_span(1..2, rise.clone()).with_span(5..6, rise);
+        let after = system.relayout(before.clone(), &styled, &style, c);
+        assert_eq!(system.shaped_count(), 2);
+        assert!(after.size().width < before.size().width);
+        let caret = after.caret_rect(TextPosition::downstream(1));
+        assert_eq!(caret.y, after.lines()[0].top);
+        assert_eq!(caret.height, after.lines()[0].height);
+        assert_eq!(after.selection_rects(1..2).len(), 1);
+    }
+}

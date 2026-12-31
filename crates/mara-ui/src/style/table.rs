@@ -14,7 +14,7 @@ use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, 
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, BorderStyle, Glass};
-use mara_text::TextDecoration;
+use mara_text::{TextBaseline, TextDecoration};
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::sync::Arc;
 use taffy::style as ts;
@@ -470,6 +470,8 @@ style_table! {
     Strikethrough: val strikethrough_with / strikethrough_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).strikethrough = Some(v);
     /// Configures the line above text.
     Overline: val overline_with / overline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).overline = Some(v);
+    /// Raises, lowers or scales text relative to the line baseline.
+    TextBaseline: val text_baseline / text_baseline_rx TextBaseline => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).baseline = Some(v);
     /// Cut the text after this many lines.
     MaxLines: val max_lines / max_lines_rx u32 => |s, v| s.text.max_lines = Some(v);
     /// End cut text with an ellipsis.

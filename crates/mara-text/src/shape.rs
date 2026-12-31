@@ -1,5 +1,6 @@
 //! Feeds a [`Source`] to Parley.
 
+use crate::TextBaseline;
 use crate::boxes::LineBoxes;
 use crate::source::Segment;
 use crate::source::Source;
@@ -9,7 +10,7 @@ use parley::setting::Tag;
 use parley::{
     Alignment, AlignmentOptions, BaseDirection, Cursor, FontContext, FontFamily, FontFeature,
     FontFeatures, FontStyle, FontWeight, InlineBox, LayoutContext, OverflowWrap, StyleProperty,
-    TextWrapMode,
+    TextWrapMode, VerticalAlign,
 };
 
 const TABULAR_NUMS: &[FontFeature] = &[FontFeature::new(Tag::new(b"tnum"), 1)];
@@ -115,7 +116,19 @@ impl Shaper<'_> {
                     range.clone(),
                 );
             }
-            if let Some(px) = s.size {
+            let baseline = s
+                .options
+                .as_ref()
+                .and_then(|o| o.baseline)
+                .or_else(|| style.options.as_ref().and_then(|o| o.baseline))
+                .unwrap_or_default();
+            if let Some((align, factor)) = baseline_style(baseline) {
+                builder.push(StyleProperty::VerticalAlign(align), range.clone());
+                builder.push(
+                    StyleProperty::FontSize(size(s.size.unwrap_or(style.size) * factor)),
+                    range.clone(),
+                );
+            } else if let Some(px) = s.size {
                 builder.push(StyleProperty::FontSize(size(px)), range.clone());
             }
             if let Some(weight) = s.weight {
@@ -350,5 +363,16 @@ fn line_height(height: LineHeight) -> parley::LineHeight {
         LineHeight::Factor(f) if f.is_finite() => parley::LineHeight::FontSizeRelative(f.max(0.0)),
         LineHeight::Px(px) if px.is_finite() => parley::LineHeight::Absolute(px.max(0.0)),
         _ => parley::LineHeight::NORMAL,
+    }
+}
+
+fn baseline_style(baseline: TextBaseline) -> Option<(VerticalAlign, f32)> {
+    match baseline {
+        TextBaseline::Shift(px) if px.is_finite() && px != 0.0 => {
+            Some((VerticalAlign::length(px.clamp(-MAX_SIZE, MAX_SIZE)), 1.0))
+        }
+        TextBaseline::Superscript => Some((VerticalAlign::SUPER, 5.0 / 6.0)),
+        TextBaseline::Subscript => Some((VerticalAlign::SUB, 5.0 / 6.0)),
+        _ => None,
     }
 }

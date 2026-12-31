@@ -118,6 +118,7 @@ impl SpanStyle {
             || self.letter_spacing.is_some()
             || self.link.is_some()
             || self.paint_group.is_some()
+            || self.options.as_ref().is_some_and(|o| o.has_shaping())
     }
 
     pub(crate) fn same_shaping(&self, other: &Self) -> bool {
@@ -130,6 +131,7 @@ impl SpanStyle {
             && self.letter_spacing == other.letter_spacing
             && self.link == other.link
             && self.paint_group == other.paint_group
+            && TextOptions::same_shaping(self.options.as_deref(), other.options.as_deref())
     }
 }
 
@@ -247,6 +249,9 @@ impl TextStyle {
         self.letter_spacing.to_bits().hash(state);
         hash_color(self.color, state);
         (self.wrap, self.tabular_nums).hash(state);
+        if let Some(options) = &self.options {
+            options.hash_shaping(state);
+        }
     }
 
     pub(crate) fn same_shaping(&self, other: &Self) -> bool {
@@ -259,6 +264,7 @@ impl TextStyle {
             && self.color == other.color
             && self.wrap == other.wrap
             && self.tabular_nums == other.tabular_nums
+            && TextOptions::same_shaping(self.options.as_deref(), other.options.as_deref())
     }
 }
 

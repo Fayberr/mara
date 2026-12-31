@@ -185,6 +185,15 @@ impl DecorationSource<'_> {
         for run in line.runs() {
             let metrics = run.font_metrics();
             let size = run.font_size();
+            let baselines: Vec<_> = line
+                .items()
+                .filter_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(g) if g.run().index() == run.index() => {
+                        Some((g.style_index(), g.baseline()))
+                    }
+                    _ => None,
+                })
+                .collect();
             for cluster in run.visual_clusters() {
                 let x0 = x.max(left);
                 x += cluster.advance();
@@ -223,6 +232,10 @@ impl DecorationSource<'_> {
                     }
                 }
                 let ink = cluster.style().brush;
+                let baseline = baselines
+                    .iter()
+                    .find(|(i, _)| *i == cluster.style_index())
+                    .map_or(m.baseline, |(_, baseline)| *baseline);
                 for (n, (spec, kind)) in specs
                     .into_iter()
                     .zip([Kind::Underline, Kind::Overline, Kind::Strikethrough])
@@ -240,7 +253,7 @@ impl DecorationSource<'_> {
                         kind,
                         x0,
                         x1,
-                        baseline: m.baseline,
+                        baseline,
                         top: spec
                             .offset
                             .filter(|v| v.is_finite())
@@ -274,6 +287,7 @@ impl DecorationSource<'_> {
                             && last.group == d.group
                             && last.color == d.color
                             && last.size == d.size
+                            && last.baseline == d.baseline
                             && (last.x1 - d.x0).abs() < 0.01
                     }) {
                         last.x1 = d.x1;

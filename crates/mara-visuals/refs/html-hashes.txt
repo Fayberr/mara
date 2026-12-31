@@ -121,7 +121,11 @@ shadows-several a112c30017ec5f8e
 text-align f1554d73d36d4d18
 text-arabic 7f4955c491dba406
 text-balance-pretty d3865b59c94298d3
+text-baseline-positions 5a1ace877faad188
+text-baseline-positions-125 2f75588740d71069
 text-bidi 31fe6ee7c52d3866
+text-decoration-patterns e3bd2805ad2784a5
+text-decoration-patterns-125 246d876a1db8c2cc
 text-decorations 73d59d9a881cbce4
 text-ellipsis-line 10b3b53ed2e80a01
 text-ellipsis-lines e4c5045a6465c76d

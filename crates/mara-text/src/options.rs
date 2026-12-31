@@ -1,4 +1,5 @@
 use mara_types::Color;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 /// The stroke pattern of one text decoration.
@@ -76,6 +77,29 @@ impl TextDecoration {
     }
 }
 
+/// How a run stands relative to its line's baseline.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum TextBaseline {
+    /// Keep the normal baseline.
+    #[default]
+    Normal,
+    /// Raise by this many logical pixels. A negative value lowers the run.
+    Shift(f32),
+    /// Use a smaller font raised above the normal baseline.
+    Superscript,
+    /// Use a smaller font lowered below the normal baseline.
+    Subscript,
+}
+
+impl TextBaseline {
+    pub(crate) fn hash(self, h: &mut impl Hasher) {
+        std::mem::discriminant(&self).hash(h);
+        if let Self::Shift(px) = self {
+            px.to_bits().hash(h);
+        }
+    }
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -83,6 +107,7 @@ pub struct TextOptions {
     pub underline: Option<TextDecoration>,
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
+    pub baseline: Option<TextBaseline>,
 }
 
 impl TextOptions {
@@ -95,8 +120,23 @@ impl TextOptions {
                 underline: l.underline.or(p.underline),
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
+                baseline: l.baseline.or(p.baseline),
             })),
         }
+    }
+
+    pub(crate) fn has_shaping(&self) -> bool {
+        self.baseline.is_some()
+    }
+
+    pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
+        if let Some(baseline) = self.baseline {
+            baseline.hash(h);
+        }
+    }
+
+    pub(crate) fn same_shaping(a: Option<&Self>, b: Option<&Self>) -> bool {
+        a.and_then(|o| o.baseline) == b.and_then(|o| o.baseline)
     }
 
     pub(crate) fn decorations(&self) -> [Option<TextDecoration>; 3] {
