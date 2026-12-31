@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 219, missing 73, not tested 8, together 300.**
+**Works 220, missing 72, not tested 8, together 300.**
 
 ## Text
 
@@ -147,7 +147,7 @@ Cases: `crates/mara-visuals/src/cases/borders.rs`
 | Double, groove, ridge, inset, outset | missing | no call |
 | Gradient border | missing | by hand with `leaf`, no simple call |
 | Picture border | missing | no call |
-| Outline outside the box with distance | missing | no call |
+| Outline outside the box with distance | works | `borders-outline`, `borders-outline-125`, `crates/mara-ui/tests/edges.rs::an_outline_lies_over_the_content_and_fades_in_and_out`; takes no room, follows round corners, any border style, color or gradient |
 | Hairline of one real pixel | works | `borders-hairline` |
 | Children and lines meet borders without a gap at fractional scales | works | `borders-meet-light`, `borders-meet-dark`, `crates/mara-ui/tests/border_snap.rs::a_child_meets_its_parents_border_at_every_position`; widths are whole device pixels, rounded down, as in Chromium |
 | See-through border over a background | works | `borders-see-through` |

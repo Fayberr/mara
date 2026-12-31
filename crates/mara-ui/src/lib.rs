@@ -86,9 +86,9 @@ pub use port::{
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{
-    Background, BorderColors, ClipShape, Filters, Gradient, HueArc, ImageFit, RadialExtent, Role,
-    Shadow, Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke, TouchAction,
-    conic_gradient, linear_gradient, radial_gradient, weight,
+    Background, BorderColors, BorderStyle, ClipShape, Filters, Gradient, HueArc, ImageFit, Outline,
+    RadialExtent, Role, Shadow, Shadows, StateStyle, Stops, StyleParts, Styled, TextStroke,
+    TouchAction, conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
     BoxAlign, DecorationStyle, FeatureSettings, InlineBox, LineHeight, RichText, Span, SpanStyle,
@@ -105,10 +105,9 @@ pub use virtual_list::{RowAlign, RowsInView, virtual_list};
 #[cfg(unix)]
 pub use mara_scene::DmaBufPlane;
 pub use mara_scene::{
-    BlendMode, BorderStyle, ColorMatrix, ColorRange, FillRule, Filter, Glass, Image, ImageId,
-    LineCap, LineJoin, Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke,
-    VideoColor, VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource,
-    VideoStats,
+    BlendMode, ColorMatrix, ColorRange, FillRule, Filter, Glass, Image, ImageId, LineCap, LineJoin,
+    Path, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor, VideoError,
+    VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
 };
 pub use mara_types::{
     Affine, ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest,
@@ -119,6 +118,7 @@ pub use mara_types::{
 /// Everything a view function usually needs.
 pub mod prelude {
     pub use crate::BoundsRef;
+    pub use crate::Outline;
     pub use crate::TextStroke;
     pub use crate::font_families;
     pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};

@@ -5,13 +5,16 @@
 
 mod brush;
 mod canvas;
+mod contour;
 mod fragment;
 mod geom;
 mod layers;
 mod moved_brush;
 mod ops;
+mod outline;
 mod popup;
 mod ramp;
+mod rim;
 mod scrollbars;
 mod sticky;
 mod text;
@@ -540,6 +543,9 @@ impl Walker<'_> {
             {
                 area = area.union(popup::shadowed(rect, &list.0));
             }
+            if let Some(outline) = node.computed.paint.outline() {
+                area = area.union(rect.outset(outline.reach()));
+            }
             // A drawing is not kept to its box.
             if let crate::tree::NodeKind::Canvas { area: drawn, .. } = &node.kind {
                 let content = geometry.content.translate(lag);
@@ -564,6 +570,7 @@ impl Walker<'_> {
         let hittable = visible && node.inherited.pointer_events;
         let reach = filter_reach(style);
         let has_backdrop = visible && style.has_backdrop();
+        let outlined = !suppress_chrome && visible && style.outline().is_some();
         let own_clip_def = style.clip().cloned();
         let own_clip = own_clip_def.as_ref().and_then(|c| {
             let dev_rect = geometry
@@ -1001,6 +1008,9 @@ impl Walker<'_> {
 
         if visible && clipping {
             self.scrollbars(id, unscrolled, rect, place);
+        }
+        if outlined && on_screen {
+            self.outline(id, &geometry, place);
         }
 
         place.clip = saved_clip;

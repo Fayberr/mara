@@ -3,6 +3,7 @@
 mod clip;
 mod clip_place;
 mod computed;
+mod edges;
 mod parts;
 mod shared;
 mod table;
@@ -11,6 +12,8 @@ mod types;
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};
+pub(crate) use edges::Decor;
+pub use edges::{BorderStyle, Outline};
 pub use parts::StyleParts;
 pub(crate) use shared::Shared;
 pub(crate) use table::Setting;

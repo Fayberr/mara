@@ -2,7 +2,7 @@
 
 use super::Prop;
 use super::value::{Shape, Unit, Value, color_from};
-use crate::style::{Computed, Inherited, Shadows, TextStroke};
+use crate::style::{Computed, Inherited, Outline, PaintStyle, Shadows, TextStroke};
 use mara_scene::Glass;
 use mara_types::{Color, Corners, Point};
 use taffy::style as ts;
@@ -61,7 +61,9 @@ fields!(
     TextFill,
     TextStrokeWidth,
     TextStrokePaint,
-    TextShadow
+    TextShadow,
+    OutlineLine,
+    OutlinePaint
 );
 
 /// The bit of [`Prop::Position`], which is not a style field.
@@ -82,6 +84,7 @@ pub(crate) fn mask(prop: Prop) -> u64 {
         Prop::Border => &[F::BorderColor, F::BorderWidth],
         Prop::Radius => &[F::Radius, F::Smoothing],
         Prop::Shadow => &[F::Shadow, F::TextShadow],
+        Prop::Outline => &[F::OutlineLine, F::OutlinePaint],
         Prop::Opacity => &[F::Opacity],
         Prop::Transform => &[
             F::Translate,
@@ -198,6 +201,18 @@ fn stroke_of(c: &mut Computed) -> &mut TextStroke {
         .get_or_insert_with(|| TextStroke::new(0.0, Color::TRANSPARENT))
 }
 
+/// Width, distance and the way of the dashes. No outline has none of it.
+fn outline_line(p: &PaintStyle) -> [f32; 3] {
+    p.outline().map_or([0.0; 3], |o| {
+        [o.width, o.offset, o.dash_offset.unwrap_or(0.0)]
+    })
+}
+
+/// What an outline is drawn with while it goes away.
+fn no_outline() -> Outline {
+    Outline::new(0.0, Color::TRANSPARENT)
+}
+
 impl Field {
     pub fn bit(self) -> u64 {
         1 << self as u64
@@ -246,7 +261,7 @@ impl Field {
     pub fn rest(self) -> f32 {
         match self {
             Self::Bg | Self::TextColor | Self::BorderColor | Self::Mask => 0.002,
-            Self::TextFill | Self::TextStrokePaint => 0.002,
+            Self::TextFill | Self::TextStrokePaint | Self::OutlinePaint => 0.002,
             Self::Opacity | Self::Smoothing | Self::Origin => 0.002,
             Self::Scale => 0.001,
             Self::Perspective => 1e-6,
@@ -305,6 +320,8 @@ impl Field {
                 a.look.stroke.as_ref().map(|s| &s.paint) != b.look.stroke.as_ref().map(|s| &s.paint)
             }
             Self::TextShadow => a.look.shadows != b.look.shadows,
+            Self::OutlineLine => outline_line(p) != outline_line(q),
+            Self::OutlinePaint => p.outline().map(|o| &o.paint) != q.outline().map(|o| &o.paint),
         }
     }
 
@@ -413,6 +430,11 @@ impl Field {
                     .or(parent.look.shadows.as_ref())
                     .unwrap_or(&Shadows::default()),
             ),
+            Self::OutlineLine => Value::numbers(outline_line(p)),
+            Self::OutlinePaint => p.outline().map_or_else(
+                || Value::colors([Color::TRANSPARENT]),
+                |o| Value::background(&o.paint),
+            ),
         }
     }
 
@@ -512,6 +534,17 @@ impl Field {
             Self::TextShadow => {
                 if let Some(shadows) = v.to_shadows() {
                     c.look.shadows = Some(shadows);
+                }
+            }
+            Self::OutlineLine => c.paint.set_decor(|d| {
+                let outline = d.outline.get_or_insert_with(no_outline);
+                (outline.width, outline.offset) = (at(0).max(0.0), at(1));
+                outline.dash_offset = outline.dash_offset.map(|_| at(2));
+            }),
+            Self::OutlinePaint => {
+                if let Some(paint) = v.to_background() {
+                    c.paint
+                        .set_decor(|d| d.outline.get_or_insert_with(no_outline).paint = paint);
                 }
             }
         }

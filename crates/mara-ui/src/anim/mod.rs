@@ -41,6 +41,8 @@ pub enum Prop {
     /// Corner radius and smoothing.
     Radius,
     Shadow,
+    /// Width, distance and paint of the outline, also to and from none.
+    Outline,
     Opacity,
     /// Translate, scale, rotate, 3D rotation, perspective and origin.
     Transform,

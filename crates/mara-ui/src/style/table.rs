@@ -6,6 +6,7 @@
 
 use super::ClipShape;
 use super::computed::Computed;
+use super::edges::{BorderStyle, Outline};
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
@@ -15,7 +16,7 @@ use crate::text::{LineHeight, TextAlign, WrapStyle};
 use crate::units::{Align, Edges, GridSpan, Justify, Length, Overflow, Position, Tracks};
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
-use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_scene::{BlendMode, Glass};
 use mara_text::{
     FeatureSettings, TextBaseline, TextCase, TextDecoration, TextIndent, VariationSettings,
 };
@@ -575,8 +576,19 @@ style_table! {
     BorderWidth: into border_width / border_width_rx Edges => |s, v| s.layout.border = taffy::geometry::Rect { left: v.left.lp(), right: v.right.lp(), top: v.top.lp(), bottom: v.bottom.lp() };
     /// Border colors: one, or top, right, bottom, left.
     BorderColor: into border_color / border_color_rx BorderColors => |s, v| s.paint.border_colors = v.0.map(Some);
-    /// Solid, dashed or dotted.
-    BorderStyle: val border_style / border_style_rx BorderStyle => |s, v| s.paint.border_style = v;
+    /// Solid, dashed, dotted, double, or one of the styles that look carved.
+    BorderStyle: into border_style / border_style_rx BorderStyle => |s, v| s.paint.border_style = v;
+    /// A line around the outside of the box that takes no room: `(width, color)` or an
+    /// [`Outline`] with a distance, a style and any paint. A width of 0 takes it away.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let tile = row()
+    ///     .size(64.0)
+    ///     .transition(Transition::new([Prop::Outline], ms(120), Ease::OUT))
+    ///     .hover(|s| s.outline(Outline::new(2.0, Color::hex(0x2563eb)).offset(2.0)));
+    /// ```
+    Outline: into outline / outline_rx Outline => |s, v| s.paint.set_decor(|d| d.outline = (v.width > 0.0).then_some(v));
     /// Box shadows, first one on top.
     Shadow: into shadow / shadow_rx Shadows => |s, v| s.paint.shadows = v;
 

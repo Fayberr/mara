@@ -1,17 +1,16 @@
 //! The operations one node draws by itself, in untransformed physical pixels.
 
 use super::brush::brush_for;
+use super::contour::Contour;
 use super::geom::{snap_rect, snap_width, snap_widths};
+use super::rim::Rim;
 use super::text::TextPaint;
 use crate::layout::fit_image;
 use crate::leaf::{LeafCx, LeafState};
-use crate::style::Background;
+use crate::style::{Background, BorderStyle};
 use crate::text::TextSystem;
 use crate::tree::{Node, NodeId, NodeKind};
-use mara_scene::{
-    BorderOp, BorderStyle, Brush, FillRule, ImageOp, Op, PathOp, PathPaint, RectOp, Scene,
-    ShadowOp, Shape,
-};
+use mara_scene::{Brush, FillRule, ImageOp, Op, PathOp, PathPaint, RectOp, Scene, ShadowOp, Shape};
 use mara_types::{Affine, Color, Corners, Insets, Point, Rect, Size};
 
 /// What a fragment was built from, apart from style and content. A node whose
@@ -123,6 +122,9 @@ pub(crate) fn visual_bounds(
                 let grow = (s.spread + 3.0 * s.blur).max(0.0);
                 bounds.union(rect.translate(s.offset).outset(grow))
             });
+    if let Some(outline) = computed.paint.outline() {
+        bounds = bounds.union(rect.outset(outline.reach()));
+    }
     match kind {
         NodeKind::Text(text) => {
             let layout = text.fit(system, &inherited.text, content.width, scale);
@@ -198,6 +200,12 @@ pub(crate) fn build(
     let radii =
         Shape::new(rect, scale_corners(style.radius, s), style.smoothing).normalized_radii();
     let outer = Shape::new(rect, radii, style.smoothing);
+    let corners = [
+        radii.top_left,
+        radii.top_right,
+        radii.bottom_right,
+        radii.bottom_left,
+    ];
     let mut ops = Vec::new();
     let colors: [Color; 4] =
         std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color));
@@ -296,10 +304,19 @@ pub(crate) fn build(
         && !rect.is_empty()
         && colors.iter().any(|c| c.a > 0.0)
     {
-        let mut op = BorderOp::new(outer, border, colors[0]);
-        op.brushes = colors.map(Into::into);
-        op.style = style.border_style;
-        ops.push(Op::Border(op));
+        Rim {
+            outer: Contour {
+                rect,
+                rx: corners,
+                ry: corners,
+                smoothing: style.smoothing,
+            },
+            widths: border,
+            brushes: colors.map(Brush::Solid),
+            style: style.border_style,
+            dash_offset: None,
+        }
+        .draw(&mut ops);
     }
 
     let content = geometry.content;

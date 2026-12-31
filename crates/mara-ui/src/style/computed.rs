@@ -1,6 +1,7 @@
 //! The result of applying an element's properties: what layout and paint read.
 
 use super::clip::ClipShape;
+use super::edges::{BorderStyle, Decor, Outline};
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
@@ -10,7 +11,7 @@ use crate::sizing::Held;
 use crate::sticky::Sticky;
 use crate::text::{LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
-use mara_scene::{BlendMode, BorderStyle, Glass};
+use mara_scene::{BlendMode, Glass};
 use mara_text::TextOptions;
 use mara_types::{Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -66,12 +67,14 @@ impl Default for Computed {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RarePaint {
     pub mask: Option<Background>,
-    pub clip: Option<ClipShape>,
+    /// None unless it cuts something.
+    pub clip: ClipShape,
     pub sticky: Option<Sticky>,
     pub added: Option<Added>,
     /// Sizes held between two others, which the layout style has no room for.
     pub ranges: Option<Box<Ranges>>,
     pub scroll: Option<Box<ScrollPaint>>,
+    pub decor: Option<Box<Decor>>,
 }
 
 /// What only some scroll containers and their items say about themselves.
@@ -246,7 +249,8 @@ impl PaintStyle {
     }
 
     pub fn clip(&self) -> Option<&ClipShape> {
-        self.rare.as_ref().and_then(|r| r.clip.as_ref())
+        let clip = &self.rare.as_ref()?.clip;
+        (!clip.is_none()).then_some(clip)
     }
 
     pub fn sticky(&self) -> Option<Sticky> {
@@ -278,6 +282,24 @@ impl PaintStyle {
         rare.ranges.get_or_insert_default()[property] = Some(range);
     }
 
+    pub fn decor(&self) -> Option<&Decor> {
+        self.rare.as_ref()?.decor.as_deref()
+    }
+
+    pub fn outline(&self) -> Option<&Outline> {
+        self.decor()?.outline.as_ref()
+    }
+
+    pub fn set_decor(&mut self, set: impl FnOnce(&mut Decor)) {
+        let mut decor = self.decor().cloned().unwrap_or_default();
+        set(&mut decor);
+        let decor = (decor != Decor::default()).then(|| Box::new(decor));
+        if decor.is_some() || self.rare.is_some() {
+            self.rare.get_or_insert_with(Box::default).decor = decor;
+            self.drop_unused_rare();
+        }
+    }
+
     pub fn set_mask(&mut self, mask: Option<Background>) {
         if mask.is_some() || self.rare.is_some() {
             self.rare.get_or_insert_with(Box::default).mask = mask;
@@ -287,7 +309,7 @@ impl PaintStyle {
 
     pub fn set_clip(&mut self, clip: Option<ClipShape>) {
         if clip.is_some() || self.rare.is_some() {
-            self.rare.get_or_insert_with(Box::default).clip = clip;
+            self.rare.get_or_insert_with(Box::default).clip = clip.unwrap_or_default();
             self.drop_unused_rare();
         }
     }

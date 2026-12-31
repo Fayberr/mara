@@ -24,6 +24,8 @@ borders-dashed-dotted f4e51e71ea2d643e
 borders-hairline dc3c8d30d504493c
 borders-meet-dark 3ae916565a91ffef
 borders-meet-light 0926975be14e1715
+borders-outline 69df968698e2ecb3
+borders-outline-125 b2058ebfbcc73cf6
 borders-per-side 1db763bb0f3611e1
 borders-see-through 1e41e1e00cec17e9
 borders-single-sides 8a99c1a974f15dda
