@@ -13,7 +13,7 @@ gpu = ["dep:mara-gpu", "dep:mara-scene"]
 [dependencies]
 mara-testing.workspace = true
 mara-types.workspace = true
-mara-ui.workspace = true
+mara-ui = { workspace = true, features = ["export"] }
 mara-picture = { path = "../mara-picture" }
 mara-widgets.workspace = true
 mara-gpu = { workspace = true, optional = true }

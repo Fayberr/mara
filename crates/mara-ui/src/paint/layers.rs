@@ -268,6 +268,31 @@ pub(crate) fn transform_layer(layer: &mut Layer, to: Affine) {
     }
 }
 
+/// Rescales a painted layer without changing what it clips or reads.
+#[cfg(feature = "export")]
+pub(super) fn scale_for_export(layer: &mut Layer, scale: f32, to: Affine) {
+    if let Some(backdrop) = &mut layer.backdrop {
+        let backdrop = Arc::make_mut(backdrop);
+        backdrop.shape.rect = to.transform_rect(backdrop.shape.rect);
+        backdrop.shape.radii = scale_corners(backdrop.shape.radii, scale);
+        backdrop.radii_down = backdrop.radii_down.map(|r| scale_corners(r, scale));
+        backdrop.filters = backdrop.filters.iter().map(|&f| scaled(f, scale)).collect();
+        if let Some(glass) = &mut backdrop.glass {
+            glass.refraction *= scale;
+            glass.thickness *= scale;
+            glass.dispersion *= scale;
+        }
+    }
+    if let Some(projection) = &mut layer.projection {
+        *projection = super::geom::physical_homography(*projection, scale);
+    }
+    let bounds = to.transform_rect(layer.bounds);
+    transform_layer(layer, to);
+    // Transforming a canvas layer rounds its extent. A scaled picture should
+    // preserve any fractional hard bounds in the source scene.
+    layer.bounds = bounds;
+}
+
 /// Blurs and shadow offsets of a node's own layers follow its transform.
 pub(crate) fn transform_filters(layer: &mut Layer, matrix: Affine) {
     if layer.filters.is_empty() || matrix == Affine::IDENTITY {

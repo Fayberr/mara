@@ -1,5 +1,8 @@
 //! Window state signals, native window actions, and frameless title bar helpers.
 
+#[cfg(feature = "export")]
+mod export;
+
 use mara_platform::{WindowId, WindowOptions};
 use mara_reactive::{Scope, Signal, on_cleanup};
 use mara_scene::host::{
@@ -182,6 +185,8 @@ struct WindowState {
     monitors_requested: Cell<bool>,
     unsupported: Signal<Option<(WindowSetting, SharedStr)>>,
     requests: RefCell<Vec<HostRequest>>,
+    #[cfg(feature = "export")]
+    pictures: RefCell<Option<Vec<export::PictureRequest>>>,
     titlebar: RefCell<TitlebarRegistry>,
     click_regions: RefCell<ClickRegionRegistry>,
     waker: WakerSlot,
@@ -216,6 +221,8 @@ impl WindowState {
             monitors_requested: Cell::new(false),
             unsupported: cx.signal(None),
             requests: RefCell::new(Vec::new()),
+            #[cfg(feature = "export")]
+            pictures: RefCell::new(Some(Vec::new())),
             titlebar: RefCell::new(TitlebarRegistry::default()),
             click_regions: RefCell::new(ClickRegionRegistry::default()),
             waker: Rc::new(RefCell::new(None)),
@@ -742,6 +749,11 @@ impl WindowContent for WindowHost {
         // A zoom change takes effect here; views that follow the size need it.
         let _ = self.ui.frame(now);
         self.sync_size();
+        #[cfg(feature = "export")]
+        if self.picture_requested() {
+            self.ui.frame(now);
+            self.export_pictures();
+        }
         self.ui.frame(now)
     }
 
@@ -751,6 +763,10 @@ impl WindowContent for WindowHost {
     }
 
     fn next_wakeup(&self) -> Wakeup {
+        #[cfg(feature = "export")]
+        if self.picture_requested() {
+            return Wakeup::NextFrame;
+        }
         self.ui.next_wakeup()
     }
 

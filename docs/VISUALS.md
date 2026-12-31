@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 249, missing 47, not tested 8, together 304.**
+**Works 250, missing 46, not tested 8, together 304.**
 
 ## Text
 
@@ -324,6 +324,7 @@ Cases: `crates/mara-visuals/src/cases/images.rs`
 | Stretchable frame (nine parts) | works | `borders-frame`, `borders-frame-125` |
 | Sharper file for sharper screens | works | `images-higher-density`, `images-standard-density`; chosen by the program; fine stripes come out a little paler at 1.25 |
 | Show only a part of a picture | works | `images-part-and-sharp`; in a `canvas` |
+| Read pixels back, export a picture | works | `images-export`, `images-export-125`; CPU export of an element or a window content frame into an image or PNG |
 
 ## Vector drawing
 
@@ -345,7 +346,6 @@ Cases: `crates/mara-visuals/src/cases/vector.rs`
 | Thousands of shapes (charts) | works | `vector-many-marks` |
 | Click on a shape, not its box | works | `crates/mara/tests/docs.rs::guide_drawing_click_finds_the_shape`, `crates/mara-ui/tests/canvas.rs::a_point_is_on_a_stroke_where_the_stroke_is_drawn`; the program asks the path |
 | SVG symbols, markers, patterns | missing | skipped when reading an SVG |
-| Read pixels back, export a picture | missing | only in tests |
 | Line width that stays when zoomed | works | `vector-fixed-line`, `crates/mara-ui/tests/canvas.rs::a_fixed_line_is_as_wide_at_every_zoom`; `stroke_fixed` in a `canvas` |
 | Hard edges without smoothing | missing | always smooth |
 | Raw pixels drawn by the program | works | `vector-program-pixels`; as a picture |

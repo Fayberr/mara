@@ -29,6 +29,10 @@ mod guide_date;
 #[allow(dead_code)]
 #[path = "../examples/guide_drawing.rs"]
 mod guide_drawing;
+#[cfg(feature = "export")]
+#[allow(dead_code)]
+#[path = "../examples/guide_export.rs"]
+mod guide_export;
 #[allow(dead_code)]
 #[path = "../examples/guide_flip_card.rs"]
 mod guide_flip_card;
@@ -583,4 +587,15 @@ fn guide_card_flips_at_both_scales() {
         }
         assert_eq!(app.render().rgb_at(sample, sample), [133, 77, 14]);
     }
+}
+
+#[cfg(feature = "export")]
+#[test]
+fn guide_thumbnail_exports_a_transparent_image() {
+    let image = guide_export::thumbnail().expect("guide thumbnail");
+    assert_eq!(image.size, (70, 70));
+    assert_eq!(image.pixels[0], 0);
+    assert_eq!(image.pixels[35 * 70 + 35], 0xff155e75);
+    let png = mara::export::png(&image).expect("guide PNG");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
 }

@@ -15,6 +15,7 @@ update = ["desktop", "mara-desktop/update"]
 update-http = ["update", "mara-desktop/update-http"]
 gpu = ["mara-platform/gpu", "mara-headless?/gpu"]
 headless = ["dep:mara-headless"]
+export = ["mara-ui/export"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
 default = ["media"]
 media = ["dep:mara-picture", "mara-dylib?/media"]
@@ -162,3 +163,9 @@ required-features = ["webview"]
 name = "showcase"
 path = "examples/showcase/main.rs"
 test = true
+
+
+[[example]]
+name = "guide_export"
+path = "examples/guide_export.rs"
+required-features = ["export"]

@@ -14,7 +14,20 @@ const SHRINK: &[u8] = include_bytes!("../../assets/images-downscale.png");
 const LOW_DENSITY: &[u8] = include_bytes!("../../assets/images-density-1x.png");
 const HIGH_DENSITY: &[u8] = include_bytes!("../../assets/images-density-2x.png");
 
+const EXPORT: &str = r#"
+<style>
+  .tile { position:absolute; left:12px; top:12px; width:104px; height:72px; background:#24354a }
+  .tile b { position:absolute; left:12px; top:12px; width:56px; height:40px;
+            border-radius:8px; background:#69d2b380 }
+  .tile i { position:absolute; left:52px; top:32px; width:36px; height:24px;
+            border-radius:4px; background:#edb979 }
+</style>
+<div class="tile"><b></b><i></i></div>
+"#;
+
 pub const CASES: &[Case] = &[
+    case("images-export", |_| exported(1.0), EXPORT).size(128, 96),
+    case("images-export-125", |_| exported(1.25), EXPORT).size(128, 96).scale(1.25),
     case("images-four-formats", formats, r##"
 <style>
   .formats { margin:12px; display:grid; grid-template-columns:repeat(2,80px); gap:8px }
@@ -364,4 +377,46 @@ fn part_and_sharp(_: Scope) -> Element {
     })
     .width(240.0)
     .height(160.0)
+}
+
+fn exported(scale: f32) -> Element {
+    let exported = mara_ui::export::element(
+        |_| {
+            stack()
+                .child(
+                    row()
+                        .absolute()
+                        .left(12.0)
+                        .top(12.0)
+                        .width(56.0)
+                        .height(40.0)
+                        .radius(8.0)
+                        .bg(Color::rgba8(105, 210, 179, 128)),
+                )
+                .child(
+                    row()
+                        .absolute()
+                        .left(52.0)
+                        .top(32.0)
+                        .width(36.0)
+                        .height(24.0)
+                        .radius(4.0)
+                        .bg(Color::hex(0xedb979)),
+                )
+        },
+        mara_ui::UiConfig {
+            size: Size::new(104.0, 72.0),
+            clear: Color::TRANSPARENT,
+            system_fonts: false,
+            scale,
+            ..Default::default()
+        },
+    )
+    .expect("view exports");
+    column().padding(12.0).child(
+        image(exported)
+            .width(104.0)
+            .height(72.0)
+            .bg(Color::hex(0x24354a)),
+    )
 }

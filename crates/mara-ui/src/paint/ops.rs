@@ -126,6 +126,15 @@ pub(crate) fn transform(op: &mut Op, outer: Affine) {
     *own = outer * *own;
 }
 
+/// Replays scene coordinates at the physical scale of the exported picture.
+#[cfg(feature = "export")]
+pub(crate) fn scale_for_export(op: &mut Op, scale: f32, to: Affine) {
+    match op {
+        Op::PushLayer(layer) => super::layers::scale_for_export(layer, scale, to),
+        op => transform(op, to),
+    }
+}
+
 pub(crate) fn is_translation(transform: Affine) -> bool {
     transform.0[..4] == Affine::IDENTITY.0[..4]
 }

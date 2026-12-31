@@ -29,6 +29,8 @@ pub(crate) use contour::Contour;
 pub(crate) use fragment::{Fragment, scale_corners};
 pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
+#[cfg(feature = "export")]
+pub(crate) use ops::scale_for_export;
 
 use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
