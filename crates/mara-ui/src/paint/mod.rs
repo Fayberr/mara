@@ -869,24 +869,20 @@ impl Walker<'_> {
                     self.ops.push(bg_op);
                     self.add(place.affine.transform_rect(bounds));
                 } else {
-                    // Lines under a text stay with its letters.
-                    let text = matches!(node.kind, crate::tree::NodeKind::Text(_));
-                    let letters = if place.moving && shifted {
-                        geom::glyph_steps(matrix)
-                    } else {
-                        matrix
-                    };
-                    for op in &fragment.ops {
-                        let mut op = op.clone();
-                        let matrix = match op {
-                            Op::Glyphs(_) => letters,
-                            _ if text => letters,
-                            _ => matrix,
+                    let from = self.ops.len();
+                    self.ops.extend_from_slice(&fragment.ops);
+                    if matrix != Affine::IDENTITY {
+                        // Lines under a text stay with its letters.
+                        let text = matches!(node.kind, crate::tree::NodeKind::Text(_));
+                        let letters = if place.moving && shifted {
+                            geom::glyph_steps(matrix)
+                        } else {
+                            matrix
                         };
-                        if matrix != Affine::IDENTITY {
-                            ops::transform(&mut op, matrix);
+                        for op in &mut self.ops[from..] {
+                            let with_letters = text || matches!(op, Op::Glyphs(_));
+                            ops::transform(op, if with_letters { letters } else { matrix });
                         }
-                        self.ops.push(op);
                     }
                     self.add(place.affine.transform_rect(bounds));
                 }
