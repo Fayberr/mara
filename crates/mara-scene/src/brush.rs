@@ -135,12 +135,9 @@ impl RadialGradient {
         let Some((from, start)) = self.focus else {
             return true;
         };
-        let (x, y) = (
-            self.center.x - from.x,
-            (self.center.y - from.y) / self.aspect,
-        );
         // Not at the very edge, where rounding decides.
-        x.hypot(y) < (self.radius - start).abs() * 0.999
+        CirclePair::new(self, from, start)
+            .is_some_and(|pair| pair.x.hypot(pair.y) < pair.grow.abs() * 0.999)
     }
 
     /// Where a point lies between the circle of [`focus`](Self::focus) and the end circle, and

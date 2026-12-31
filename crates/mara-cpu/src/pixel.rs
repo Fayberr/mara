@@ -37,7 +37,7 @@ pub(crate) fn paint(row: &mut [Pixel], src: Pixel) {
         _ => {
             let sources = [src; 32];
             for chunk in row.chunks_mut(sources.len()) {
-                crate::simd::over_span(chunk, &sources[..chunk.len()]);
+                crate::simd::over_span_here(chunk, &sources[..chunk.len()]);
             }
         }
     }
