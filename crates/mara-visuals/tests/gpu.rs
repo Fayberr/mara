@@ -31,9 +31,6 @@ fn tolerance(case: &Case) -> (u8, f32) {
         "borders-carved" => (3, 0.005),
         "borders-carved-125" => (6, 0.002),
         "borders-fill-125" => (3, 0.004),
-        // Only the edge pixels: the shader has the exact area of a circular corner and
-        // follows an elliptical one by its tangent and curvature. The lens is the same.
-        "boxes-oval-glass" => (5, 0.31),
         // Thousands of translucent dots over each other add up the one level
         // each blend may round differently.
         "animation-particles" => (3, 0.021),

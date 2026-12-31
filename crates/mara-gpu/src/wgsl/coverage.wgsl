@@ -63,16 +63,13 @@ fn corner_control(smoothness: f32) -> f32 {
     return 0.5522848 + (0.9090571 - 0.5522848) * smoothness;
 }
 
+// The nearest edge at a squircle's corner.
 fn corner_edge(s: Shape, c: Corner) -> Edge {
     let rx = s.rx[c.i];
     let ry = s.ry[c.i];
     let sign = corner_sign(c.i);
     let x = c.x;
     let y = c.y;
-    if (s.smoothness == 0.0 && rx == ry) {
-        let len = sqrt(x * x + y * y);
-        return Edge(len - rx, vec2<f32>(sign.x * x / len, sign.y * y / len), 1.0 / rx);
-    }
     let u = x / rx;
     let v = y / ry;
     let k = corner_control(s.smoothness);
@@ -350,30 +347,34 @@ fn shape_coverage(s: Shape, p: vec2<f32>, m: vec4<f32>) -> f32 {
     if (limit == 0.0 || is_rect(s)) {
         return limit;
     }
-    let c = corner_of(s, p);
-    if (c.i < 0 && !(s.smoothness == 0.0 && all(s.rx == s.ry))) {
-        return limit;
-    }
-    let radius = s.rx[max(c.i, 0)];
-    let hx = c.x + abs(m.x) * 0.5;
-    let hy = c.y + abs(m.w) * 0.5;
-    if (c.i >= 0 && radius == s.ry[max(c.i, 0)] && cx == 1.0 && cy == 1.0 && hx * hx + hy * hy < radius * radius) {
-        return 1.0;
-    }
-    // Circle corners on an unrotated box have an exact area.
-    if (s.smoothness == 0.0 && all(s.rx == s.ry)) {
-        let half = 0.5 * vec2<f32>(abs(m.x), abs(m.w));
+    // Round corners on an unrotated box have an exact area, an ellipse as the circle it is
+    // when stretched down.
+    if (s.smoothness == 0.0) {
+        let half = 0.5 * abs(m.xw);
+        let low = p - s.rect.xy;
+        let high = s.rect.zw - low;
+        // The pixel out from the center of each corner's curve.
+        let x = s.rx - vec4<f32>(low.x, high.x, high.x, low.x);
+        let y = s.ry - vec4<f32>(low.y, low.y, high.y, high.y);
+        let far_x = max(x + vec4<f32>(half.x), vec4<f32>(0.0)) * s.ry;
+        let far_y = max(y + vec4<f32>(half.y), vec4<f32>(0.0)) * s.rx;
+        let edge = s.rx * s.ry;
+        let crossed = (far_x > vec4<f32>(0.0)) & (far_y > vec4<f32>(0.0)) & (far_x * far_x + far_y * far_y > edge * edge);
+        if (!any(crossed)) {
+            return limit;
+        }
         var cut = 0.0;
         for (var i = 0; i < 4; i = i + 1) {
-            let r = s.rx[i];
-            if (r > 0.0) {
-                let sign = corner_sign(i);
-                let center = s.rect.xy + select(vec2<f32>(r), s.rect.zw - vec2<f32>(r), sign > vec2<f32>(0.0));
-                let at = (p - center) * sign;
-                cut = cut + corner_cut(at - half, at + half, r);
+            if (crossed[i]) {
+                let stretch = vec2<f32>(1.0, s.rx[i] / s.ry[i]);
+                let at = vec2<f32>(x[i], y[i]);
+                cut = cut + corner_cut((at - half) * stretch, (at + half) * stretch, s.rx[i]) / stretch.y;
             }
         }
         return clamp(limit - cut / (4.0 * half.x * half.y), 0.0, 1.0);
+    }
+    if (corner_of(s, p).i < 0) {
+        return limit;
     }
     return min(edge_coverage(shape_edge(s, p), m), limit);
 }
