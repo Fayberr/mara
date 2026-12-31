@@ -426,7 +426,7 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |
 | Pick a color from the screen | missing | no call |
-| VR and AR | missing | no call |
+| VR and AR | missing | not planned |
 
 ## Pointer, window and page
 
