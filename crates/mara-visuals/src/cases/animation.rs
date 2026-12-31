@@ -159,30 +159,6 @@ pub const CASES: &[Case] = &[
         )
         .prepare(to_500)
         .animation(),
-    case("animation-to-content-size", to_content, GROW_HTML)
-        .prepare(click_and_half)
-        .animation(),
-];
-
-/// A fixed box growing to the height of its five rows, halfway.
-const GROW_HTML: &str = r#"
-    <style>
-      :root { interpolate-size: allow-keywords }
-      @keyframes g { from { height: 20px } to { height: auto } }
-      .f { width: 80px; overflow: hidden; background: #e2e8f0; animation: g 1s linear -500ms both paused }
-      .r { height: 14px; margin: 3px 6px; background: #334155 }
-    </style>
-    <div style="padding: 16px">
-      <div class="f"><div style="display: flex; flex-direction: column"><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div></div></div>
-    </div>
-"#;
-
-/// Real differences, kept out of the green run.
-#[allow(
-    dead_code,
-    reason = "listed by the sheet command once it can show flaws"
-)]
-pub const FLAWS: &[Case] = &[
     case("animation-keyframes", keyframes, r#"
     <style>
       div div { animation: 1s linear -450ms both paused }
@@ -219,10 +195,131 @@ pub const FLAWS: &[Case] = &[
 "#)
     .prepare(to_700)
     .animation(),
+    case("animation-to-content-size", to_content, GROW_HTML)
+        .prepare(click_and_half)
+        .animation(),
     case("animation-to-auto-height", to_auto, GROW_HTML)
         .prepare(click_and_half)
         .animation(),
+    case("animation-to-auto-width", to_auto_width, r#"
+    <style>
+      :root { interpolate-size: allow-keywords }
+      @keyframes open { from { width: 30px } to { width: auto } }
+      @keyframes shut { from { width: auto } to { width: 30px } }
+      .f { height: 30px; overflow: hidden; background: #c7d2fe; display: flex; animation: 1s linear -500ms both paused }
+      .f div { width: 26px; height: 18px; margin: 6px 4px; background: #4338ca; flex: none }
+    </style>
+    <div style="padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+      <div class="f" style="animation-name: open"><div></div><div></div><div></div><div></div></div>
+      <div class="f" style="animation-name: shut"><div></div><div></div><div></div><div></div></div>
+    </div>
+"#)
+    .scale(1.25)
+    .prepare(click_and_half)
+    .animation(),
+    case("animation-steps", steps, r#"
+    <style>
+      .b { width: 24px; height: 16px; background: #b45309; margin-bottom: 8px; animation: m 1s -620ms both paused }
+      @keyframes m { from { transform: translateX(0) } to { transform: translateX(160px) } }
+    </style>
+    <div style="padding: 10px 14px">
+      <div class="b" style="animation-timing-function: steps(4)"></div>
+      <div class="b" style="animation-timing-function: steps(4, start)"></div>
+      <div class="b" style="animation-timing-function: steps(1)"></div>
+      <div class="b" style="animation-timing-function: steps(1, start)"></div>
+      <div class="b" style="animation-timing-function: steps(10)"></div>
+      <div class="b" style="animation-timing-function: steps(7, start)"></div>
+    </div>
+"#)
+    .prepare(to_620)
+    .animation(),
+    case("animation-part-curves", part_curves, r#"
+    <style>
+      .b { width: 24px; height: 16px; background: #0e7490; margin-bottom: 8px; animation: m 1s linear both paused }
+      @keyframes m {
+        0% { transform: translateX(0); animation-timing-function: ease-in }
+        40% { transform: translateX(160px); animation-timing-function: steps(3) }
+        70% { transform: translateX(40px) }
+        100% { transform: translateX(120px) }
+      }
+    </style>
+    <div style="padding: 10px 14px">
+      <div class="b" style="animation-delay: -100ms"></div>
+      <div class="b" style="animation-delay: -250ms"></div>
+      <div class="b" style="animation-delay: -450ms"></div>
+      <div class="b" style="animation-delay: -560ms"></div>
+      <div class="b" style="animation-delay: -650ms"></div>
+      <div class="b" style="animation-delay: -870ms"></div>
+    </div>
+"#)
+    .prepare(last_10)
+    .animation(),
+    case("animation-playback", playback, r#"
+    <style>.b { width: 24px; height: 16px; background: #9d174d; margin-bottom: 8px }</style>
+    <div style="padding: 10px 14px">
+      <div class="b" style="transform: translateX(80px)"></div>
+      <div class="b" style="transform: translateX(32px)"></div>
+      <div class="b" style="transform: translateX(96px)"></div>
+      <div class="b" style="transform: translateX(48px)"></div>
+      <div class="b" style="transform: translateX(32px)"></div>
+      <div class="b" style="transform: translateX(160px)"></div>
+    </div>
+"#)
+    .prepare(play_by_hand)
+    .animation(),
+    case("animation-added", added, r#"
+    <style>
+      .b { width: 36px; height: 24px; border-radius: 6px; background: #15803d; animation-play-state: paused;
+           animation-fill-mode: both; animation-timing-function: linear; animation-composition: replace, add }
+      @keyframes glide { from { transform: translate(0, 0) } to { transform: translate(150px, 0) } }
+      @keyframes shake { from { transform: translate(0, -9px) } to { transform: translate(0, 9px) } }
+      @keyframes sway { from { transform: rotate(-20deg) } to { transform: rotate(20deg) } }
+    </style>
+    <div style="padding: 24px 16px; display: flex; flex-direction: column; gap: 24px; align-items: flex-start">
+      <div class="b" style="animation-name: glide, shake; animation-duration: 1s, 400ms; animation-delay: -500ms, -100ms"></div>
+      <div class="b" style="animation-name: glide, sway; animation-duration: 1s, 2s; animation-delay: -500ms"></div>
+    </div>
+"#)
+    .scale(1.25)
+    .prepare(click_and_half)
+    .animation(),
+    case("animation-path", along_path, r##"
+    <style>
+      .b { position: absolute; width: 24px; height: 16px; background: #1d4ed8; offset-rotate: 0deg;
+           animation: go 1s linear both paused }
+      .t { background: #dc2626; offset-rotate: auto }
+      @keyframes go { from { offset-distance: 0% } to { offset-distance: 100% } }
+    </style>
+    <div style="position: relative; width: 240px; height: 160px">
+      <svg style="position: absolute; left: 0; top: 0" width="240" height="160" fill="none" stroke="#cbd5e1" stroke-width="2">
+        <path d="M20 40 C60 -20 100 -20 120 40 S200 100 220 40"/><path d="M20 130 H120 V90 H220"/></svg>
+      <div class="b" style="offset-path: path('M20 40 C60 -20 100 -20 120 40 S200 100 220 40'); animation-delay: -50ms"></div>
+      <div class="b t" style="offset-path: path('M20 40 C60 -20 100 -20 120 40 S200 100 220 40'); animation-delay: -300ms"></div>
+      <div class="b" style="offset-path: path('M20 40 C60 -20 100 -20 120 40 S200 100 220 40'); animation-delay: -560ms"></div>
+      <div class="b t" style="offset-path: path('M20 40 C60 -20 100 -20 120 40 S200 100 220 40'); animation-delay: -820ms"></div>
+      <div class="b" style="offset-path: path('M20 130 H120 V90 H220'); animation-delay: -120ms"></div>
+      <div class="b t" style="offset-path: path('M20 130 H120 V90 H220'); animation-delay: -350ms"></div>
+      <div class="b" style="offset-path: path('M20 130 H120 V90 H220'); animation-delay: -520ms"></div>
+      <div class="b t" style="offset-path: path('M20 130 H120 V90 H220'); animation-delay: -900ms"></div>
+    </div>
+"##)
+    .scale(1.25)
+    .prepare(last_10)
+    .animation(),
 ];
+
+/// A fixed box growing to the height of its five rows, halfway.
+const GROW_HTML: &str = r#"
+    <style>
+      :root { interpolate-size: allow-keywords }
+      @keyframes g { from { height: 20px } to { height: auto } }
+      .f { width: 80px; overflow: hidden; background: #e2e8f0; animation: g 1s linear -500ms both paused }
+      .r { height: 14px; margin: 3px 6px; background: #334155 }
+    </style>
+    <div style="padding: 16px">
+      <div class="f"><div style="display: flex; flex-direction: column"><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div></div></div>
+    </div>
+"#;
 
 fn view(_: Scope) -> Element {
     let motion = Keyframes::new(ms(1000), [(0.0, 0.0), (1.0, 80.0)]).play();
@@ -378,7 +475,7 @@ fn curves(cx: Scope) -> Element {
         }))
 }
 
-/// The same curves played as keyframe scripts, for the flaw case.
+/// The same curves played as keyframe scripts.
 fn scripted_curves(_: Scope) -> Element {
     column()
         .padding((10.0, 14.0))
@@ -752,3 +849,211 @@ fn to_auto(cx: Scope) -> Element {
             .child(grow_rows()),
     )
 }
+
+/// Two strips opening to and closing from the width of what is in them.
+fn to_auto_width(cx: Scope) -> Element {
+    let flipped = cx.signal(false);
+    let strip = move |opens: bool| {
+        row()
+            .height(30.0)
+            .overflow(Overflow::Hidden)
+            .bg(Color::hex(0xc7d2fe))
+            .width_rx(move || {
+                if flipped.get() == opens {
+                    auto()
+                } else {
+                    px(30.0)
+                }
+            })
+            .transition(linear([Prop::Width]))
+            .children((0..4).map(|_| {
+                row()
+                    .width(26.0)
+                    .height(18.0)
+                    .shrink(0.0)
+                    .margin((6.0, 4.0))
+                    .bg(Color::hex(0x4338ca))
+            }))
+    };
+    column()
+        .width(240.0)
+        .height(160.0)
+        .padding(16.0)
+        .gap(12.0)
+        .align(Align::Start)
+        .on_click(move || flipped.set(true))
+        .child(strip(true))
+        .child(strip(false))
+}
+
+fn to_620(app: &mut TestApp) {
+    app.advance(620);
+}
+
+fn steps(_: Scope) -> Element {
+    let eases = [
+        Ease::steps(4),
+        Ease::steps_start(4),
+        Ease::steps(1),
+        Ease::steps_start(1),
+        Ease::steps(10),
+        Ease::steps_start(7),
+    ];
+    column()
+        .padding((10.0, 14.0))
+        .gap(8.0)
+        .children(eases.map(|ease| {
+            let x = Keyframes::new(ms(1000), [(0.0, 0.0), (1.0, 160.0)])
+                .ease(ease)
+                .play();
+            row()
+                .width(24.0)
+                .height(16.0)
+                .bg(Color::hex(0xb45309))
+                .translate_rx(move || (x.get(), 0.0))
+        }))
+}
+
+/// The rest of the way for scripts that were put 10 ms before their place, so
+/// that they are caught moving.
+fn last_10(app: &mut TestApp) {
+    app.advance(10);
+}
+
+/// One script at several places at once.
+fn part_curves(cx: Scope) -> Element {
+    column()
+        .padding((10.0, 14.0))
+        .gap(8.0)
+        .children([100, 250, 450, 560, 650, 870].map(|at| {
+            let play = cx.playback();
+            play.seek(ms(at - 10));
+            let stops = [(0.0, 0.0), (0.4, 160.0), (0.7, 40.0), (1.0, 120.0)];
+            let x = Keyframes::new(ms(1000), stops)
+                .ease_at(0.0, Ease::IN)
+                .ease_at(0.4, Ease::steps(3))
+                .play_on(play);
+            row()
+                .width(24.0)
+                .height(16.0)
+                .bg(Color::hex(0x0e7490))
+                .translate_rx(move || (x.get(), 0.0))
+        }))
+}
+
+/// Six bars, each handled differently after 200 ms and again after 100 more.
+fn playback(cx: Scope) -> Element {
+    let bars: Vec<Playback> = (0..6).map(|_| cx.playback()).collect();
+    let round = cx.signal(0);
+    let handles = bars.clone();
+    column()
+        .width(240.0)
+        .height(160.0)
+        .padding((10.0, 14.0))
+        .gap(8.0)
+        .on_click(move || {
+            round.update(|r| *r += 1);
+            if let [_, paused, fast, back, again, seeked] = handles[..] {
+                if round.get_untracked() == 1 {
+                    paused.pause();
+                    fast.set_speed(3.0);
+                    back.reverse();
+                    again.pause();
+                    seeked.seek(ms(900));
+                } else {
+                    fast.set_speed(0.5);
+                    back.reverse();
+                    again.restart();
+                }
+            }
+        })
+        .children(bars.into_iter().map(|play| {
+            let x = Keyframes::new(ms(1000), [(0.0, 0.0), (1.0, 160.0)]).play_on(play);
+            row()
+                .width(24.0)
+                .height(16.0)
+                .bg(Color::hex(0x9d174d))
+                .translate_rx(move || (x.get(), 0.0))
+        }))
+}
+
+fn play_by_hand(app: &mut TestApp) {
+    app.advance(200);
+    app.click_at(5.0, 5.0);
+    app.advance(100);
+    app.click_at(5.0, 5.0);
+    app.advance(200);
+}
+
+/// A shake and a sway on top of a glide.
+fn added(cx: Scope) -> Element {
+    let on = cx.signal(false);
+    let shake = Keyframes::new(ms(400), [(0.0, -9.0), (1.0, 9.0)]);
+    let shake = shake.forever().play();
+    let sway = Keyframes::new(ms(2000), [(0.0, -20.0), (1.0, 20.0)]).play();
+    let gliding = move || {
+        row()
+            .width(36.0)
+            .height(24.0)
+            .radius(6.0)
+            .bg(Color::hex(0x15803d))
+            .translate_rx(move || (if on.get() { 150.0 } else { 0.0 }, 0.0))
+            .transition(linear([Prop::Transform]))
+    };
+    column()
+        .width(240.0)
+        .height(160.0)
+        .padding((24.0, 16.0))
+        .gap(24.0)
+        .align(Align::Start)
+        .on_click(move || on.set(true))
+        .child(gliding().add_translate_rx(move || (0.0, shake.get())))
+        .child(gliding().add_rotate_rx(sway))
+}
+
+const WAVE: &str = "M20 40 C60 -20 100 -20 120 40 S200 100 220 40";
+const STAIR: &str = "M20 130 H120 V90 H220";
+
+/// Boxes at even distances along a curve and around corners, every other one
+/// turned into the direction it goes.
+fn along_path(cx: Scope) -> Element {
+    let line = |data| {
+        svg_path(data)
+            .absolute()
+            .view_box(0.0, 0.0, 240.0, 160.0)
+            .width(240.0)
+            .height(160.0)
+            .stroke(2.0, Color::hex(0xcbd5e1))
+    };
+    let mut page = stack()
+        .width(240.0)
+        .height(160.0)
+        .child(line(WAVE))
+        .child(line(STAIR));
+    for (data, places) in ROUTES {
+        let Ok(path) = data.parse::<Path>() else {
+            continue;
+        };
+        let way = Route::new(&path);
+        for (i, at) in places.into_iter().enumerate() {
+            let play = cx.playback();
+            play.seek(ms(at - 10));
+            let done = Keyframes::new(ms(1000), [(0.0, 0.0), (1.0, 1.0)]).play_on(play);
+            let (way, color) = match i % 2 {
+                0 => (way.clone(), 0x1d4ed8),
+                _ => (way.clone().turning(), 0xdc2626),
+            };
+            // The middle of the box goes along the line.
+            let block = row()
+                .absolute()
+                .left(-12.0)
+                .top(-8.0)
+                .width(24.0)
+                .height(16.0);
+            page = page.child(block.bg(Color::hex(color)).along_rx(&way, done));
+        }
+    }
+    page
+}
+
+const ROUTES: [(&str, [u64; 4]); 2] = [(WAVE, [50, 300, 560, 820]), (STAIR, [120, 350, 520, 900])];

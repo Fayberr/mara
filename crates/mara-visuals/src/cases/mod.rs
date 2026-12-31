@@ -27,7 +27,6 @@ mod vector;
 pub fn flaws() -> Result<Vec<&'static Case>, String> {
     // A group that gets a FLAWS slice adds its line here.
     let groups = [
-        animation::FLAWS,
         borders::FLAWS,
         boxes::FLAWS,
         clipping::FLAWS,
