@@ -612,3 +612,34 @@ fn rtl_columns_resize_and_reorder_from_the_reading_start() {
         assert_eq!(m.app.ui().aria_label(focus).as_deref(), Some("Size"));
     }
 }
+
+#[test]
+fn rtl_frozen_columns_stay_while_the_header_and_rows_scroll_together() {
+    use mara_ui::Direction;
+
+    let mut m = mount_with(TestApp::builder().size(300.0, 340.0), |cx| {
+        let s = state(cx, 50);
+        s.widths.set(vec![ColumnWidth::Px(150.0); 3]);
+        (
+            s,
+            files(s)
+                .frozen(1)
+                .height(301.0)
+                .direction(Direction::RightToLeft)
+                .into_element(),
+        )
+    });
+    let top = header(&m.app, "Name");
+    let frozen = bounds(&m.app, "file 0");
+    let start = header(&m.app, "Size").x;
+    let under = |app: &TestApp| bounds(app, "0").x - header(app, "Size").x;
+    assert_eq!(under(&m.app), 10.0);
+    m.app.click("file 0");
+    m.app.key("Left");
+    m.app.key("Left");
+    common::settle(&mut m.app);
+    assert_eq!(bounds(&m.app, "file 0"), frozen);
+    assert_eq!(header(&m.app, "Name"), top);
+    assert!(header(&m.app, "Size").x > start);
+    assert_eq!(under(&m.app), 10.0);
+}

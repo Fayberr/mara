@@ -901,3 +901,63 @@ fn rtl_submenu_opens_and_closes_in_reading_order() {
         assert_eq!(menus(&m.app), 2);
     }
 }
+
+#[test]
+fn rtl_context_menu_uses_its_local_direction_in_a_left_to_right_window() {
+    use mara_ui::{Direction, IntoElement, text};
+    use mara_widgets::context_menu;
+
+    let mut m = mount_with(TestApp::builder().size(600.0, 360.0), |_| {
+        let local = context_menu(text("מסמכים").width(200.0))
+            .item(menu_item("שיתוף").submenu(menu_items().item(menu_item("העתקת קישור"))))
+            .into_element()
+            .direction(Direction::RightToLeft);
+        ((), column().padding_left(300.0).child(local))
+    });
+    let text = m.app.find("מסמכים").expect("context target");
+    let x = m
+        .app
+        .ui()
+        .bounds(text)
+        .expect("context target bounds")
+        .center()
+        .x;
+    m.app.right_click("מסמכים");
+    m.app.settle();
+    let share = item(&m.app, "שיתוף");
+    assert!(share.right() <= x, "{share:?} versus {x}");
+    m.app.hover(role_name(Role::MenuItem, "שיתוף"));
+    m.app.settle();
+    assert!(item(&m.app, "העתקת קישור").right() < share.x);
+}
+
+#[test]
+fn rtl_menu_bar_keys_follow_the_titles_when_open_and_closed() {
+    use mara_ui::{Direction, IntoElement};
+    use mara_widgets::menu_bar;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(600.0, 360.0), move |_| {
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            let bar = menu_bar()
+                .menu("קובץ", menu_items().item(menu_item("שמירה")))
+                .menu("עריכה", menu_items().item(menu_item("העתקה")));
+            ((), bar.direction(dir).into_element())
+        });
+        let (forward, back) = if rtl {
+            ("Left", "Right")
+        } else {
+            ("Right", "Left")
+        };
+        m.app.key("Tab");
+        m.app.key(forward);
+        m.app.key("Down");
+        assert!(m.app.find(role_name(Role::MenuItem, "העתקה")).is_some());
+        m.app.key(back);
+        assert!(m.app.find(role_name(Role::MenuItem, "שמירה")).is_some());
+    }
+}

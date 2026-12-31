@@ -188,8 +188,7 @@ fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'static>(
             .shrink(0.0)
             .z_index(1)
             .bg_rx(token(rows.theme, |t| t.colors.surface))
-            .translate_rx(move || (across.get(), 0.0))
-            .in_rtl(|s| s.translate_rx(move || (-across.get(), 0.0)))
+            .translate_inline_rx(move || across.get())
             .child(segment(true))
     });
     let place = cx.node_ref();

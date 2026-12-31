@@ -366,8 +366,7 @@ pub(super) fn header<T: 'static>(
             .shrink(0.0)
             .z_index(1)
             .bg_rx(token(theme, |t| t.colors.surface))
-            .translate_rx(move || (across.get(), 0.0))
-            .in_rtl(|s| s.translate_rx(move || (-across.get(), 0.0)))
+            .translate_inline_rx(move || across.get())
             .child(group(true))
     });
     let wide = grid.clone();
@@ -378,8 +377,7 @@ pub(super) fn header<T: 'static>(
         .aria_detail(heading)
         .shrink(0.0)
         .width_rx(move || wide.columns.with(|c| c.row))
-        .translate_rx(move || (-across.get(), 0.0))
-        .in_rtl(|s| s.translate_rx(move || (across.get(), 0.0)))
+        .translate_inline_rx(move || -across.get())
         .child(held)
         .child(group(false).grow(1.0));
     let scroll = grid.scroll;

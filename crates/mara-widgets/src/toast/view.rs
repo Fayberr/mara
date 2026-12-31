@@ -293,7 +293,7 @@ fn themed(state: &ToastState, action: Option<Element>, close: Element) -> Elemen
         .padding_x(14.0)
         .padding_y(10.0)
         .enter(|s| s.opacity(0.0).translate(0.0, 12.0))
-        .exit(|s| s.opacity(0.0).translate(24.0, 0.0))
+        .exit(|s| s.opacity(0.0).translate_inline(24.0))
         .transition(motion(
             theme,
             [Prop::Opacity, Prop::Transform, Prop::Position],

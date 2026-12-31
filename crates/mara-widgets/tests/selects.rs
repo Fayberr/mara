@@ -250,3 +250,68 @@ fn the_arrow_opens_a_combobox_and_leaving_closes_it() {
     settle(&mut m.app);
     assert_eq!(lists(&m.app), 0);
 }
+
+#[test]
+fn rtl_select_and_combobox_pick_from_popups_at_their_reading_start() {
+    use mara_ui::{Align, Direction};
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(500.0, 360.0), move |cx| {
+            let city = cx.signal(0);
+            let search = cx.signal(String::new());
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            let view = column()
+                .align(Align::Center)
+                .gap(80.0)
+                .direction(dir)
+                .child(
+                    select(city, ["ירושלים", "חיפה", "תל אביב"])
+                        .width(200.0)
+                        .popup_width(240.0),
+                )
+                .child(
+                    combobox(search, ["ירושלים", "חיפה", "תל אביב"])
+                        .width(200.0)
+                        .popup_width(240.0),
+                );
+            ((city, search), view)
+        });
+        let (city, search) = m.state;
+        let bounds = |app: &TestApp, role| {
+            app.ui()
+                .bounds(app.find(mara_testing::role(role)).expect("control"))
+                .expect("bounds")
+        };
+        let aligned = |trigger: mara_types::Rect, list: mara_types::Rect| {
+            let gap = if rtl {
+                trigger.right() - list.right()
+            } else {
+                list.x - trigger.x
+            };
+            assert!(gap.abs() <= 5.0, "{trigger:?} {list:?}");
+        };
+        m.app.click(role(Role::ComboBox));
+        settle(&mut m.app);
+        aligned(
+            bounds(&m.app, Role::ComboBox),
+            bounds(&m.app, Role::ListBox),
+        );
+        m.app.click(role_name(Role::ListOption, "תל אביב"));
+        assert_eq!(city.get(), 2);
+
+        m.app.click(role(Role::TextInput));
+        m.app.type_text("ח");
+        settle(&mut m.app);
+        aligned(
+            bounds(&m.app, Role::TextInput),
+            bounds(&m.app, Role::ListBox),
+        );
+        assert_eq!(options(&m.app), ["חיפה"]);
+        m.app.key("Enter");
+        assert_eq!(search.get(), "חיפה");
+    }
+}

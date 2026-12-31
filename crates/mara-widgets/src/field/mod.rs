@@ -31,7 +31,7 @@ use mara_text::Document;
 use mara_types::{CursorIcon, Key, Point, PointerButton, SharedStr};
 use mara_ui::{
     Element, Event, FocusExt, FocusHandle, Interactive, IntoElement, NodeRef, Overflow, Overlay,
-    OverlayExt, Placement, PointerType, Role, StyleParts, Styled, column, leaf, row,
+    OverlayExt, PointerType, Role, StyleParts, Styled, column, leaf, row,
 };
 use methods::common_methods;
 use model::{Field, Options};
@@ -311,13 +311,11 @@ impl Link {
                 link.redraw();
             }));
         let mut options = Overlay::at(found.at);
-        if found.by_key
-            && let Some(field_ref) = self.field_ref
-        {
-            options = options
-                .vertical_anchor(field_ref)
-                .placement(Placement::BottomStart)
-                .gap(6.0);
+        if let Some(field_ref) = self.field_ref {
+            options = options.direction_from(field_ref);
+            if found.by_key {
+                options = options.vertical_anchor(field_ref).gap(6.0);
+            }
         }
         open_with(scope, items, options, found.by_key);
     }

@@ -150,3 +150,43 @@ fn a_leaving_toast_does_not_move_the_focus() {
         "focus stays where it was left"
     );
 }
+
+#[test]
+fn rtl_toast_is_at_the_reading_end_and_its_action_receives_pointer_events() {
+    use mara_ui::Direction;
+
+    for rtl in [false, true] {
+        let mut m = mount_with(TestApp::builder().size(640.0, 480.0), move |cx| {
+            let toasts = Toasts::new(cx);
+            let clicked = cx.signal(false);
+            let dir = if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            };
+            let area = column()
+                .direction(dir)
+                .child(button("Archive").on_click(move || {
+                    toasts.show(toast("Archived").action("Undo", move || clicked.set(true)));
+                }))
+                .child(toaster(toasts));
+            (clicked, column().child(area))
+        });
+        m.app.click("Archive");
+        m.app.advance(400);
+        let id = m
+            .app
+            .find(role_name(Role::Status, "Archived"))
+            .expect("toast");
+        let bounds = m.app.ui().bounds(id).expect("toast bounds");
+        assert!(if rtl {
+            (bounds.x - 16.0).abs() < 1.0
+        } else {
+            (bounds.right() - 624.0).abs() < 1.0
+        });
+        m.app.click("Undo");
+        assert!(m.state.get());
+        m.app.advance(400);
+        assert_eq!(shown(&m.app), 0);
+    }
+}

@@ -313,16 +313,6 @@ pub(crate) fn open_with(
     open_entries_with(scope, Rc::new(items.0), options, by_key, Looks::default())
 }
 
-fn open_entries(
-    scope: Scope,
-    entries: Rc<Vec<Entry>>,
-    at: Point,
-    by_key: bool,
-    looks: Looks,
-) -> OverlayHandle {
-    open_entries_with(scope, entries, Overlay::at(at), by_key, looks)
-}
-
 fn open_entries_with(
     scope: Scope,
     entries: Rc<Vec<Entry>>,
@@ -389,15 +379,17 @@ impl IntoElement for ContextMenu {
         // Menus open in this view's scope, so they go when it does.
         let scope = Scope::current();
         let current: Rc<Cell<Option<OverlayHandle>>> = Rc::default();
+        let Some(scope) = scope else {
+            return root;
+        };
+        let source = scope.node_ref();
         let place = Rc::new(Cell::new(None));
         let show = Rc::new(move |at: Point, by_key: bool| {
-            let Some(scope) = scope else {
-                return;
-            };
             if let Some(old) = current.take() {
                 old.close();
             }
-            let opened = open_entries(scope, entries.clone(), at, by_key, looks.clone());
+            let options = Overlay::at(at).direction_from(source);
+            let opened = open_entries_with(scope, entries.clone(), options, by_key, looks.clone());
             current.set(Some(opened));
         });
         let (by_key, area) = (show.clone(), place.clone());
@@ -416,11 +408,16 @@ impl IntoElement for ContextMenu {
                 && wanted
             {
                 let area: mara_types::Rect = area;
-                by_key(Point::new(area.x + 8.0, area.y + 8.0), true);
+                let x = if e.is_rtl() {
+                    area.right() - 8.0
+                } else {
+                    area.x + 8.0
+                };
+                by_key(Point::new(x, area.y + 8.0), true);
                 e.prevent_default();
                 e.stop_propagation();
             }
         })
-        .child(crate::surface::probe(place))
+        .child(crate::surface::probe(place).node_ref(source))
     }
 }
