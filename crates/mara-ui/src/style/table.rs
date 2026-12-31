@@ -8,6 +8,7 @@ use super::ClipShape;
 use super::backgrounds::Backgrounds;
 use super::computed::Computed;
 use super::edges::{BorderStyle, Outline, OvalCorners};
+use super::frame::Frame;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
@@ -347,6 +348,7 @@ fn wrap_reverse(now: ts::FlexWrap, on: bool) -> ts::FlexWrap {
 
 /// Helper aliases so `style_table!` can match `$ty:tt`.
 type SharedBar = Rc<ScrollbarStyle>;
+type OptFrame = Option<Frame>;
 type OptSnap = Option<Snap>;
 type OptSnapAlign = Option<SnapAlign>;
 type OptSelection = Option<(usize, usize)>;
@@ -622,8 +624,9 @@ style_table! {
     BorderFill: into border_fill / border_fill_rx Background => |s, v| s.paint.set_decor(|d| d.border_fill = Some(v));
     /// Solid, dashed, dotted, double, or one of the styles that look carved.
     BorderStyle: into border_style / border_style_rx BorderStyle => |s, v| s.paint.border_style = v;
-    /// Moves the dashes or dots of a border clockwise by logical pixels, for example from
-    /// [`Keyframes`](crate::Keyframes). With it, even with 0, they run around the box as one
+    /// Moves the dashes or dots of a border clockwise. It counts in dashes: 1 puts each one
+    /// where the next one was, so a script from 0 to 1 that starts over shows no jump,
+    /// whatever the size of the box. With it, even with 0, they run around the box as one
     /// line from its top left corner. Without it every side has its own, so that dashes meet
     /// in the corners. A value that is not finite goes back to that.
     ///
@@ -632,7 +635,7 @@ style_table! {
     /// use mara_ui::prelude::*;
     ///
     /// fn drop_zone(_: Scope) -> Element {
-    ///     let way = Keyframes::new(ms(600), [(0.0, 0.0), (1.0, 12.0)]).forever().play();
+    ///     let way = Keyframes::new(ms(600), [(0.0, 0.0), (1.0, 1.0)]).forever().play();
     ///     column()
     ///         .size(120.0)
     ///         .border(4.0, Color::hex(0x2563eb))
@@ -642,6 +645,9 @@ style_table! {
     /// # let ui = Ui::new(drop_zone, UiConfig::default());
     /// ```
     BorderDashOffset: val border_dash_offset / border_dash_offset_rx f32 => |s, v| s.paint.set_decor(|d| d.dash_offset = v.is_finite().then_some(v));
+    /// A picture cut into nine parts as a frame, in place of the lines of the border. Its
+    /// corners keep their size however large the box is. See [`Frame`]. `None` takes it away.
+    Frame: into frame / frame_rx OptFrame => |s, v| s.paint.set_decor(|d| d.frame = v);
     /// A line around the outside of the box that takes no room: `(width, color)` or an
     /// [`Outline`] with a distance, a style and any paint. A width of 0 takes it away.
     ///

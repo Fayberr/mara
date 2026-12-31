@@ -263,7 +263,11 @@ fn one(layer: &BgLayer, place: Rect, area: &Contour, scale: f32, ops: &mut Vec<O
     single(Brush::Image(Arc::new(pattern)), ops);
 }
 
-fn each(across: &Run, down: &Run, tile: impl Fn(f32, f32) -> Rect) -> impl Iterator<Item = Rect> {
+pub(super) fn each(
+    across: &Run,
+    down: &Run,
+    tile: impl Fn(f32, f32) -> Rect,
+) -> impl Iterator<Item = Rect> {
     let (columns, rows) = (across.count as u32, down.count as u32);
     (0..rows).flat_map(move |j| {
         (0..columns)

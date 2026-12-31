@@ -29,10 +29,12 @@ borders-dashed-corner e5a5edb2fad18697
 borders-dashed-dotted f4e51e71ea2d643e
 borders-fill a048a905c4dbcf92
 borders-fill-125 13732d46dda505f3
+borders-frame 1ecbc7d5c2bad244
+borders-frame-125 a941b1995c82188f
 borders-hairline dc3c8d30d504493c
 borders-meet-dark 3ae916565a91ffef
 borders-meet-light 0926975be14e1715
-borders-moved-dashes 024a3d5e668219f5
+borders-moved-dashes d4f5a954b42f5d3d
 borders-outline 69df968698e2ecb3
 borders-outline-125 b2058ebfbcc73cf6
 borders-per-side 1db763bb0f3611e1

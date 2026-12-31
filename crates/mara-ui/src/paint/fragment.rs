@@ -126,6 +126,10 @@ pub(crate) fn visual_bounds(
     if let Some(outline) = computed.paint.outline() {
         bounds = bounds.union(rect.outset(outline.reach()));
     }
+    if let Some(frame) = computed.paint.frame() {
+        // It is moved to whole pixels.
+        bounds = bounds.union(rect.outset(frame.outset.max(0.0) + 1.0 / scale));
+    }
     match kind {
         NodeKind::Text(text) => {
             let layout = text.fit(system, &inherited.text, content.width, scale);
@@ -217,6 +221,7 @@ pub(crate) fn build(
     let border_fill = style.border_fill();
     // An opaque solid rim hides whatever stops at its middle.
     let rimmed = border_fill.is_none()
+        && style.frame().is_none()
         && style.border_style == BorderStyle::Solid
         && [border.top, border.right, border.bottom, border.left]
             .into_iter()
@@ -355,7 +360,12 @@ pub(crate) fn build(
         }
     }
 
+    let frame = style.frame().filter(|_| !geometry.suppress_chrome);
+    if let Some(frame) = frame {
+        super::frame::draw(frame, rect, border, s, &mut ops);
+    }
     if !geometry.suppress_chrome
+        && frame.is_none()
         && border != Insets::ZERO
         && !rect.is_empty()
         && (border_fill.is_some() || colors.iter().any(|c| c.a > 0.0))
@@ -376,7 +386,7 @@ pub(crate) fn build(
                 None => colors.map(Brush::Solid),
             },
             style: style.border_style,
-            dash_offset: style.dash_offset().map(|by| by * s),
+            dash_offset: style.dash_offset(),
         }
         .draw(&mut ops);
     }

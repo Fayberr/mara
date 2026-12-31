@@ -28,7 +28,22 @@ def blob(x, y):
         alpha = 255 if y < 40 else 110
     return (0, 0, 0, alpha)
 
+def frame(x, y):
+    # Nine parts of 10 pixels: round corners, notched edges, a see-through middle.
+    cx, cy = min(x, 29 - x), min(y, 29 - y)
+    if cx < 10 and cy < 10:
+        d = ((9.5 - cx) ** 2 + (9.5 - cy) ** 2) ** 0.5
+        color = (190, 60, 70) if d > 6 else (250, 210, 90)
+        return color + (max(0, min(255, int((10 - d) * 255))),)
+    if cx >= 10 and cy >= 10:
+        return (60, 110, 200, 150)
+    along, across = (x - 10, cy) if cy < 10 else (y - 10, cx)
+    if across < 3 and 3 <= along < 7:
+        return (0, 0, 0, 0)
+    return (190, 60, 70, 255) if across < 6 else (250, 210, 90, 255)
+
 folder = sys.argv[1]
 png(folder + '/boxes-photo.png', 64, 48, photo)
 png(folder + '/boxes-dusk.png', 64, 48, dusk)
 png(folder + '/clipping-mask.png', 64, 64, blob)
+png(folder + '/borders-frame.png', 30, 30, frame)

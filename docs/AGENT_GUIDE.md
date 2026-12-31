@@ -86,8 +86,11 @@ Scrollbars: scrollbar(bool) scrollbar_gutter(bool: room beside the content) scro
 Nested scrolling: contain_scroll(bool): at its end the inner scroller does not move the outer one
 Snapping: scroll_snap(Snap::{Always,Near}) on the scroller, snap_to(SnapAlign::{Start,Center,End}) on the items (in a virtual_list: on the element each row returns)
 Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
-Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
-  border_width(Edges) border_color(BorderColors) border_style(BorderStyle) shadow(Shadows)
+Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
+  border_width(Edges) border_color(BorderColors) border_style(BorderStyle::{Solid,Dashed,Dotted,Double,Groove,Ridge,Inset,Outset}) border_fill(Background: over all four sides as one) border_dash_offset(n: clockwise by n dashes, a loop 0..1 is seamless) shadow(Shadows)
+  BgLayer::new(paint) .size(w,h: px|pct|sum|auto()) .cover() .contain() .natural() .place(x,y: pct of the room beside it) .repeat(Repeat::{Once,Tile,Space,Round}) .repeat_xy(..) .area(BoxArea::{Border,Padding,Content}) .sharp()
+  outline((w, Color) | Outline::new(w, paint) .offset(px) .style(BorderStyle) .dash_offset(n)): outside the box, takes no room, over its content
+  frame(Frame::new(image, cut_px) .width(w) .repeat(Repeat) .repeat_xy(..) .hollow() .outset(px) .sharp()): nine parts in place of the border lines; None takes it away
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
   letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)
   underline_with strikethrough_with overline_with (TextDecoration); .underline() .strikethrough() .overline() use browser placement, thickness = size / 10
@@ -128,7 +131,7 @@ Selection: .selectable() .unselectable() .selection_color(Color) .copy_text(impl
 ```text
 Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier,steps(n),steps_start(n)} | Spring::new(stiffness, damping)
   Transition::new(props, dur, ease) | Transition::spring(props, spring) | Transition::timed(props, timing) | .delay(dur)
-  Prop::{Bg,Color,Border,Radius,Shadow,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All,Content}  // Width/Height also to and from auto(); Content: an auto size glides whenever the content changes it (not in All)
+  Prop::{Bg,Color,Border,Radius,Shadow,Outline,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All,Content}  // Width/Height also to and from auto(); Content: an auto size glides whenever the content changes it (not in All)
   animated<T: Animatable>(impl Reactive<T>, impl Into<Timing>) -> Animated<T>
   Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .ease_at(offset, Ease) .play() | .play_on(Playback) -> Animated<T>
   cx.playback() -> Playback (Copy; one clock for all its scripts): .pause() .resume() .seek(Duration) .reverse() .set_speed(f32) .restart() .speed() .time() | reactive: .is_paused() .ended()

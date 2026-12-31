@@ -1083,12 +1083,128 @@ Border widths are whole device pixels, as in a browser: rounded down, and at lea
 
 ### Gradients
 
-`linear_gradient`, `radial_gradient`, and `conic_gradient` work everywhere a `Background` is accepted (backgrounds, `text_fill`, `text_stroke`, `mask`, `canvas` fills, and `span(...).fill(...)`). Stops can be evenly spaced colors, `(share, Color)` pairs (0 to 1), or `(Length, Color)` pairs mixing logical pixels (`px(...)`) and percentages (`pct(...)`).
+`linear_gradient`, `radial_gradient`, and `conic_gradient` work everywhere a `Background` is accepted (backgrounds, `border_fill`, `Outline`, `text_fill`, `text_stroke`, `mask`, `canvas` fills, and `span(...).fill(...)`). Stops can be evenly spaced colors, `(share, Color)` pairs (0 to 1), or `(Length, Color)` pairs mixing logical pixels (`px(...)`) and percentages (`pct(...)`).
 
 - **Radial shape and size:** `.circle()` or `.ellipse()`, `.at(x, y)` in logical pixels or `pct(...)`, `.extent(RadialExtent::{ClosestSide, FarthestSide, ClosestCorner, FarthestCorner})`, `.circle_radius(r)`, or `.radii(rx, ry)`.
 - **Conic center:** `.at(x, y)` moves the center; the start angle stays in CSS degrees (0 points up).
 - **Repeat and reflect:** `.repeat()` and `.reflect()` work on linear, radial, and conic gradients. Hard edges on repeating gradients are smoothed analytically at any scale.
 - **Color paths and midpoints:** `.oklch()`, `.oklab()`, `.linear_srgb()`, `.hsl()`, `.hue(HueArc::{Shorter, Longer, Increasing, Decreasing})`, and `.midpoint(after_stop, at)`. Like CSS color hints, `at` is a `Length` (`pct(25.0)` or `px(40.0)`) measured from the start of the gradient line, not relative to the two stops around it. Midpoints, hue directions, and non-native color spaces are expanded into ordinary stops when the ramp is built.
+
+### Backgrounds, borders and outlines
+
+`.bg(...)` takes a color, a gradient, a picture, or a list of `BgLayer`s with the first one on top. A `BgLayer` fills the box until it gets a size: `.size(w, h)` in logical pixels, `pct(...)` or a sum such as `pct(100.0) - 8.0`, where `auto()` keeps the proportions of a picture, or `.cover()`, `.contain()` and `.natural()`. `.place(x, y)` says where the tile lies; percent counts the room beside it, so `pct(100.0)` is at the far edge, and it starts in the middle. `.repeat(...)` goes on beside it: `Repeat::Tile` cuts tiles off at the edge, `Space` spreads whole tiles, `Round` resizes them until they fit. `.area(BoxArea::{Border, Padding, Content})` says which part of the box is filled. Tiles with `Space` are drawn one by one, so prefer large ones there.
+
+- **Border:** `border_fill(...)` paints all four sides as one with a gradient or picture and follows round corners. `border_style(...)` also knows `Double`, `Groove`, `Ridge`, `Inset` and `Outset`. `border_dash_offset(n)` moves dashes and dots clockwise by `n` of them, so a script from 0 to 1 loops without a jump; with it they run around the box as one line.
+- **Outline:** `outline((width, color))` or an `Outline` with `.offset(px)`, `.style(...)` and any paint. It takes no room, lies over the content of the box, and moves with `Prop::Outline`.
+- **Oval corners:** `radius_xy((across, down))` in pixels or percent, and `ellipse()`. Clicks, clipping, shadows, borders and glass follow.
+- **Frame:** `frame(Frame::new(picture, cut))` cuts a picture into nine parts, whose corners keep their size. It is as wide as the border, or without one as in the picture or as `.width(...)` says. `.repeat(...)` repeats the edges instead of stretching them and `.hollow()` leaves the middle out.
+
+```rust
+//! Boxes: layered backgrounds, a gradient border, moving dashes, an ellipse and a frame.
+
+use mara::prelude::*;
+
+/// Dotted paper with a border that runs from blue to violet.
+fn paper() -> Element {
+    let dot = Color::hex(0x94a3b8);
+    let dots = radial_gradient([(px(1.0), dot), (px(1.8), dot.with_alpha(0.0))]);
+    let blend = [Color::hex(0x38bdf8), Color::hex(0xa855f7)];
+    row()
+        .width(130.0)
+        .height(90.0)
+        .center()
+        .radius(16.0)
+        .border_width(3.0)
+        .border_fill(linear_gradient(135.0, blend))
+        // The first one is on top.
+        .bg([
+            BgLayer::new(dots)
+                .size(14.0, 14.0)
+                .repeat(Repeat::Round)
+                .area(BoxArea::Padding),
+            BgLayer::new(Color::hex(0xf8fafc)),
+        ])
+        .child("Paper")
+}
+
+/// The dashes move while the pointer is over it.
+fn drop_zone(cx: Scope) -> Element {
+    let clock = cx.playback();
+    clock.pause();
+    let way = Keyframes::new(ms(700), [(0.0, 0.0), (1.0, 1.0)])
+        .forever()
+        .play_on(clock);
+    row()
+        .width(130.0)
+        .height(90.0)
+        .center()
+        .radius(16.0)
+        .border(4.0, Color::hex(0x2563eb))
+        .border_style(BorderStyle::Dashed)
+        .border_dash_offset_rx(way)
+        .on_pointer_enter(move |_| clock.resume())
+        .on_pointer_leave(move |_| clock.pause())
+        .child("Drop here")
+}
+
+/// Only the ellipse can be clicked, and the line around it takes no room.
+fn ellipse(cx: Scope) -> Element {
+    let clicks = cx.signal(0);
+    let ring = |distance| Outline::new(2.0, Color::hex(0xf59e0b)).offset(distance);
+    row()
+        .width(130.0)
+        .height(70.0)
+        .center()
+        .ellipse()
+        .bg(Color::hex(0xfde68a))
+        .transition(Transition::new([Prop::Outline], ms(120), Ease::OUT))
+        .hover(move |s| s.outline(ring(3.0)))
+        .on_click(move || clicks.update(|n| *n += 1))
+        .child(text_rx(move || format!("{} clicks", clicks.get())))
+}
+
+/// The corners of the picture keep their size, however long the text is.
+fn bubble(words: &'static str) -> Element {
+    // Nine by nine pixels, drawn here instead of loaded: two tones and cut corners.
+    let pixels: Vec<u32> = (0..81)
+        .map(|i| {
+            let (x, y) = (i % 9, i / 9);
+            let edge = |v: u32| v.min(8 - v);
+            match edge(x) + edge(y) {
+                0..=2 => 0,
+                _ if edge(x) == 0 || edge(y) == 0 || edge(x) + edge(y) == 3 => 0xff16_6534,
+                _ => 0xffbb_f7d0,
+            }
+        })
+        .collect();
+    let picture = Image::new(ImageId::unique(), (9, 9), 0, pixels);
+    row()
+        .padding((8.0, 14.0))
+        .frame(Frame::new(picture, 4.0).width(8.0).sharp())
+        .child(words)
+}
+
+pub fn view(cx: Scope) -> Element {
+    row()
+        .full()
+        .wrap(true)
+        .center()
+        .align_content(Justify::Center)
+        .gap(24.0)
+        .bg(Color::WHITE)
+        .child(paper())
+        .child(drop_zone(cx))
+        .child(ellipse(cx))
+        .child(bubble("Hi!"))
+        .child(bubble("Corners stay as they are."))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Boxes").size(520.0, 260.0), view)
+        .run()
+}
+```
 
 ### Clipping shapes
 

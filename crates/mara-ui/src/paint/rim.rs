@@ -19,7 +19,7 @@ pub(crate) struct Rim {
     /// Top, right, bottom, left.
     pub brushes: [Brush; 4],
     pub style: BorderStyle,
-    /// How far the dashes have moved, clockwise. With it they run around the box as one
+    /// How far the dashes have moved, clockwise, counted in dashes. With it they run around the box as one
     /// line instead of starting anew on every side.
     pub dash_offset: Option<f32>,
 }
@@ -218,7 +218,7 @@ impl Rim {
             let fit = length / (count * (dash + gap));
             stroke.dashes = [dash * fit, gap * fit].into();
             let period = (dash + gap) * fit;
-            stroke.dash_offset = -(self.dash_offset.unwrap_or(0.0) % period);
+            stroke.dash_offset = -(self.dash_offset.unwrap_or(0.0) % 1.0) * period;
             if dotted {
                 stroke.cap = LineCap::Round;
             }

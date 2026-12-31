@@ -158,21 +158,20 @@ fn dashes_run_around_the_box_and_come_back() {
             .map(|i| pixels.at(i % 200, i / 200))
             .collect::<Vec<_>>()
     };
-    // The middle of the line is 184 px long, which makes 15 dashes.
-    let period = 184.0 / 15.0;
     let rest = dashed(0.0);
-    assert_ne!(rest, dashed(period / 2.0));
-    // To a level, because the offset is not a whole number.
+    assert_ne!(rest, dashed(0.5));
+    // To a level, because dashes end within pixels.
     let same = |a: &[[u8; 3]], b: &[[u8; 3]]| {
         let near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 2;
         a.iter().zip(b).all(|(a, b)| a.iter().zip(b).all(near))
     };
-    assert!(same(&rest, &dashed(period)));
-    assert!(same(&rest, &dashed(-3.0 * period)));
+    assert!(same(&rest, &dashed(1.0)));
+    assert!(same(&rest, &dashed(-3.0)));
     // Forward is clockwise: the first dash starts at the corner and moves right.
     let row = |all: &[[u8; 3]], x: usize| all[42 * 200 + x] == [0x25, 0x63, 0xeb];
     assert!(row(&rest, 43) && !row(&rest, 52));
-    let moved = dashed(4.0);
+    // A dash and its gap are 12.3 px long here.
+    let moved = dashed(0.33);
     assert!(row(&moved, 47) && row(&moved, 52) && !row(&moved, 44));
 }
 

@@ -54,18 +54,43 @@ const CARVED: &str = r#"
     </div>
 "#;
 
+const SQUEEZED: &str = "where a part is made smaller the browser blends other pixels of the picture; at 1.25 the hard pixels of one frame are 2.5 wide and those that fall on a half go the other way, and tiles lie on whole pixels";
+const HALVES: Limits = Limits {
+    off_pixels: 0.0125,
+    mean: 0.7,
+};
+
+const FRAMES: &str = r#"
+    <style>.b { position: absolute; box-sizing: border-box; border: 10px solid #0000; border-image: url(assets/borders-frame.png) 10 fill }</style>
+    <div style="position: relative; width: 240px; height: 140px; background: #ffffff">
+      <div class="b" style="left: 8px; top: 8px; width: 68px; height: 52px"></div>
+      <div class="b" style="left: 88px; top: 8px; width: 68px; height: 52px; border-image-repeat: repeat"></div>
+      <div class="b" style="left: 168px; top: 12px; width: 60px; height: 44px; background: #dcfce7; border-image: url(assets/borders-frame.png) 10 / 10px / 4px"></div>
+      <div class="b" style="left: 8px; top: 72px; width: 64px; height: 56px; border-width: 20px; image-rendering: pixelated"></div>
+      <div class="b" style="left: 88px; top: 72px; width: 68px; height: 56px; border-width: 4px 12px 20px 8px"></div>
+      <div class="b" style="left: 168px; top: 72px; width: 64px; height: 60px; border-image: url(assets/borders-frame.png) 10 round"></div>
+    </div>
+"#;
+
 /// The browser cannot move the dashes of a border, so it draws them as lines around a
 /// rectangle.
 const DASHES: &str = r##"
     <svg width="240" height="76" viewBox="0 0 240 76" fill="none" style="display: block">
       <rect x="14" y="12" width="96" height="52" stroke="#2563eb" stroke-width="4" pathLength="300"
-        stroke-dasharray="8 4" stroke-dashoffset="-5.068"/>
+        stroke-dasharray="8 4" stroke-dashoffset="-5"/>
       <rect x="132" y="12" width="96" height="52" rx="12" stroke="#2563eb" stroke-width="4" pathLength="276"
-        stroke-dasharray="8 4" stroke-dashoffset="-5.011"/>
+        stroke-dasharray="8 4" stroke-dashoffset="-5"/>
     </svg>
 "##;
 
 pub const CASES: &[Case] = &[
+    case("borders-frame", frames, FRAMES)
+        .size(240, 140)
+        .loosen(CURVES, SQUEEZED),
+    case("borders-frame-125", frames, FRAMES)
+        .size(240, 140)
+        .scale(1.25)
+        .loosen(HALVES, SQUEEZED),
     case("borders-fill", fills, FILLS)
         .size(240, 76)
         .loosen(CURVES, EDGE),
@@ -215,7 +240,7 @@ fn moved_dashes(_: Scope) -> Element {
         at(left, 10.0, 100.0, 56.0)
             .border(4.0, Color::hex(0x2563eb))
             .border_style(BorderStyle::Dashed)
-            .border_dash_offset(5.0)
+            .border_dash_offset(5.0 / 12.0)
             .radius(radius)
     };
     stack()
@@ -223,4 +248,34 @@ fn moved_dashes(_: Scope) -> Element {
         .height(76.0)
         .child(tile(12.0, 0.0))
         .child(tile(130.0, 14.0))
+}
+
+fn frames(_: Scope) -> Element {
+    let path = crate::reference::root().join("assets/borders-frame.png");
+    let picture = crate::image::Picture::load(&path).unwrap_or_else(|error| panic!("{error}"));
+    let picture = Image::new(ImageId(1), picture.size, 0, picture.pixels);
+    let frame = || Frame::new(picture.clone(), 10.0);
+    let tile = |left, top, width, height| at(left, top, width, height);
+    stack()
+        .width(240.0)
+        .height(140.0)
+        .bg(Color::WHITE)
+        .child(tile(8.0, 8.0, 68.0, 52.0).frame(frame()))
+        .child(tile(88.0, 8.0, 68.0, 52.0).frame(frame().repeat(Repeat::Tile)))
+        .child(
+            tile(168.0, 12.0, 60.0, 44.0)
+                .bg(Color::hex(0xdcfce7))
+                .frame(frame().hollow().outset(4.0)),
+        )
+        .child(
+            tile(8.0, 72.0, 64.0, 56.0)
+                .border_width(20.0)
+                .frame(frame().sharp()),
+        )
+        .child(
+            tile(88.0, 72.0, 68.0, 56.0)
+                .border_width((4.0, 12.0, 20.0, 8.0))
+                .frame(frame()),
+        )
+        .child(tile(168.0, 72.0, 64.0, 60.0).frame(frame().hollow().repeat(Repeat::Round)))
 }

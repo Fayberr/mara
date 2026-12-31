@@ -7,6 +7,7 @@ mod brush;
 mod canvas;
 mod contour;
 mod fragment;
+mod frame;
 mod geom;
 mod layers;
 mod moved_brush;
@@ -548,6 +549,9 @@ impl Walker<'_> {
             }
             if let Some(outline) = node.computed.paint.outline() {
                 area = area.union(rect.outset(outline.reach()));
+            }
+            if let Some(frame) = node.computed.paint.frame() {
+                area = area.union(rect.outset(frame.outset.max(0.0)));
             }
             // A drawing is not kept to its box.
             if let crate::tree::NodeKind::Canvas { area: drawn, .. } = &node.kind {

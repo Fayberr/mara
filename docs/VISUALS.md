@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 230, missing 62, not tested 8, together 300.**
+**Works 231, missing 61, not tested 8, together 300.**
 
 ## Text
 
@@ -146,7 +146,7 @@ Cases: `crates/mara-visuals/src/cases/borders.rs` and `edges.rs`
 | Dashed and dotted | works | `borders-dashed-corner`, `borders-dashed-dotted`; spacing around curves differs slightly |
 | Double, groove, ridge, inset, outset | works | `borders-carved`, `borders-carved-125`; the same shades as the browser, also for the outline |
 | Gradient border | works | `borders-fill`, `borders-fill-125`, `crates/mara-ui/tests/edges.rs::a_border_fill_blends_with_a_color_and_gives_way_to_a_later_one`; follows round corners |
-| Picture border | missing | no call |
+| Picture border | works | `borders-frame`, `borders-frame-125`, `crates/mara-ui/tests/frame.rs::corners_keep_their_size_and_no_seam_shows_at_any_scale`; nine parts, stretched or repeated, also without a border as a bubble or button |
 | Outline outside the box with distance | works | `borders-outline`, `borders-outline-125`, `crates/mara-ui/tests/edges.rs::an_outline_lies_over_the_content_and_fades_in_and_out`; takes no room, follows round corners, any border style, color or gradient |
 | Hairline of one real pixel | works | `borders-hairline` |
 | Children and lines meet borders without a gap at fractional scales | works | `borders-meet-light`, `borders-meet-dark`, `crates/mara-ui/tests/border_snap.rs::a_child_meets_its_parents_border_at_every_position`; widths are whole device pixels, rounded down, as in Chromium |

@@ -3,6 +3,7 @@
 use super::backgrounds::{Backgrounds, BgLayer, Paints};
 use super::clip::ClipShape;
 use super::edges::{BorderStyle, Decor, Outline, OvalCorners};
+use super::frame::Frame;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
@@ -310,6 +311,10 @@ impl PaintStyle {
 
     pub fn border_fill(&self) -> Option<&Background> {
         self.decor()?.border_fill.as_ref()
+    }
+
+    pub fn frame(&self) -> Option<&Frame> {
+        self.decor()?.frame.as_ref()
     }
 
     pub fn dash_offset(&self) -> Option<f32> {

@@ -12,6 +12,9 @@ mod guide_animation;
 #[path = "../examples/guide_async.rs"]
 mod guide_async;
 #[allow(dead_code)]
+#[path = "../examples/guide_boxes.rs"]
+mod guide_boxes;
+#[allow(dead_code)]
 #[path = "../examples/guide_canvas.rs"]
 mod guide_canvas;
 #[allow(dead_code)]
@@ -288,6 +291,19 @@ fn chapter_examples_run_headless() {
     assert!(container.diagnostics().is_empty());
     assert_eq!(container.find_all("Updated today").len(), 1);
     container.assert_idle();
+
+    let mut boxes = TestApp::builder()
+        .size(520.0, 260.0)
+        .build(guide_boxes::view);
+    assert!(boxes.diagnostics().is_empty());
+    boxes.click("0 clicks");
+    assert!(boxes.find("1 clicks").is_some());
+    boxes.settle();
+    boxes.assert_idle();
+    boxes.hover("Drop here");
+    let before = boxes.render().raw().to_vec();
+    boxes.advance(200);
+    assert_ne!(before, boxes.render().raw(), "the dashes move");
 
     let mut sizes = TestApp::builder()
         .size(520.0, 200.0)

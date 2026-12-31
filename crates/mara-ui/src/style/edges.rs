@@ -1,6 +1,7 @@
 //! Values for the lines around a box.
 
 use super::backgrounds::BgLayer;
+use super::frame::Frame;
 use super::types::Background;
 use crate::paint::Contour;
 use crate::units::Length;
@@ -59,7 +60,7 @@ pub struct Outline {
     /// The distance from the box in logical pixels. A negative one goes inside.
     pub offset: f32,
     pub style: BorderStyle,
-    /// How far dashes or dots have moved clockwise, in logical pixels.
+    /// How far dashes or dots have moved clockwise, counted in dashes.
     pub dash_offset: Option<f32>,
 }
 
@@ -87,8 +88,8 @@ impl Outline {
 
     /// Moves dashes or dots clockwise, see
     /// [`border_dash_offset`](crate::Styled::border_dash_offset).
-    pub fn dash_offset(mut self, distance: f32) -> Self {
-        self.dash_offset = Some(distance);
+    pub fn dash_offset(mut self, dashes: f32) -> Self {
+        self.dash_offset = Some(dashes);
         self
     }
 
@@ -115,6 +116,7 @@ pub(crate) struct Decor {
     /// What the border is painted with instead of its colors.
     pub border_fill: Option<Background>,
     pub dash_offset: Option<f32>,
+    pub frame: Option<Frame>,
     /// In place of the circular radii.
     pub oval: Option<OvalCorners>,
     /// Several backgrounds, or one that does not simply fill the box.
