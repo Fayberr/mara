@@ -732,6 +732,78 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** forgetting `.min_height(0.0)` (or `.min_width(0.0)` in a row) on a growing scroll container. Without it, flex minimum sizing prevents the box from shrinking to trigger scrolling.
 
+### Sticky elements
+
+`sticky_top(px)`, `sticky_bottom(px)`, `sticky_left(px)` and `sticky_right(px)` do what `position: sticky` does in a browser, each with an `_rx` twin. Layout places the element as usual. While its nearest scrolling ancestor scrolls it past that edge of the view, it is held at least that many logical pixels inside it, but it never leaves the content box of its own parent: the end of the parent pushes it out. Clicks, hover, focus, the accessibility tree, `scroll_into_view` and `bounds_into` all see it where it is held.
+
+```rust
+//! Sticky section headers and a pinned first column, as `position: sticky`.
+
+use mara::prelude::*;
+
+pub fn view(_cx: Scope) -> Element {
+    let mut list = column()
+        .height(280.0)
+        .overflow(Overflow::Scroll)
+        .border(1.0, Color::hex(0x94a3b8))
+        .radius(10.0)
+        .bg(Color::WHITE)
+        // Keeps the header's z_index inside, below the scrollbar.
+        .z_index(0)
+        .text_wrap(false);
+    for team in ["Design", "Platform", "Support"] {
+        // Each header stays inside its section: the next one pushes it out.
+        let mut section = column().shrink(0.0).child(
+            row()
+                .width(560.0)
+                .shrink(0.0)
+                .padding((6.0, 12.0))
+                .sticky_top(0.0)
+                // Above the pinned cells that scroll up beneath it.
+                .z_index(1)
+                .bg(Color::hex(0x1e293b))
+                .color(Color::WHITE)
+                .child(text(team).bold()),
+        );
+        for n in 1..=8 {
+            section = section.child(
+                row()
+                    .width(560.0)
+                    .shrink(0.0)
+                    .border_bottom(1.0, Color::hex(0xe2e8f0))
+                    .child(
+                        // Stays at the left while the row scrolls sideways.
+                        text(format!("Person {n}"))
+                            .width(110.0)
+                            .shrink(0.0)
+                            .padding((6.0, 12.0))
+                            .sticky_left(0.0)
+                            .bg(Color::hex(0xf1f5f9)),
+                    )
+                    .child(text(format!("works on {team}, desk {}", n * 7)).padding((6.0, 12.0)))
+                    .child(text("reachable on weekdays from nine").padding((6.0, 12.0))),
+            );
+        }
+        list = list.child(section);
+    }
+    column().padding(16.0).child(list)
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Sticky").size(420.0, 312.0), view)
+        .run()
+}
+```
+
+- The parent decides how far an element can be held. A header in a `column()` of its section leaves with the section; a header that is itself a child of the scrolling element stays through all of its content.
+- A held element is painted above its siblings, in tree order, as in a browser. Give a header that other sticky elements pass beneath a `z_index`, as above and as the corner of a table.
+- The distance counts from inside the scrolling element's border. Its padding is scrolled past like content; Chromium takes it off the view, so add it to the inset to match.
+- An element with `overflow` other than visible on either axis is the one its sticky descendants stick to, as in CSS: a box that only scrolls sideways takes them away from an outer list that scrolls down. Without such an ancestor nothing happens.
+- A sticky element inside a row of a `virtual_list` stays within that row. The row itself is not held.
+- A value that is not finite turns an edge off, so `sticky_top_rx` can switch it with `f32::NAN`.
+- As with any element raised by `z_index`, a sticky one with a `z_index` also lies over the scrollbar, unless the scrolling element is a stacking context of its own (`z_index(0)` on it).
+
 ## Styling and state styles
 
 Every element and widget implements `Styled` and `Interactive`. Static setters (`bg`) and reactive setters (`bg_rx`) are separate. Later calls override earlier ones. State styles (`hover`, `active`, `focus`, `focus_visible`, `disabled_style`) take a closure transforming `StateStyle`.

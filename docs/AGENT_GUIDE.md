@@ -80,6 +80,7 @@ Spacing: padding padding_{x,y,top,right,bottom,left} margin margin_{x,y,top,righ
 Flex: grow shrink basis wrap reverse align(Align) justify(Justify) align_self justify_self justify_items align_content
 Grid: grid_columns grid_rows grid_auto_columns grid_auto_rows grid_column grid_row
 Pos/Scroll: position(Position) inset top right bottom left overflow overflow_x overflow_y scrollbar stick_to_end z_index
+Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sticky: held that far inside the nearest scroller's border, never leaves the parent's content box; NAN: off)
 Paint: bg(Background) radius(Corners) smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle) shadow(Shadows)
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)

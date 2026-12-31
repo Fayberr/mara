@@ -100,3 +100,18 @@ fn a_large_list_retains_its_row_anchor_through_growth_and_loading() {
     app.advance(100);
     assert!(app.find(test_id("entry-10099")).is_some());
 }
+
+#[test]
+fn sticky_cases_scroll_both_ways_and_hold_their_edges() {
+    let cases = cases::all().expect("cases");
+    for (id, name, offset_wanted) in [
+        ("scroll-sticky-sections", "sticky", Point::new(40.0, 108.0)),
+        ("scroll-sticky-table", "table", Point::new(30.0, 52.0)),
+    ] {
+        let mut app = cases.iter().find(|c| c.id == id).expect("case").mount();
+        app.settle();
+        let node = app.find(test_id(name)).expect("area");
+        let max = app.ui().scroll_max(node).expect("max");
+        assert_eq!(offset(&app, name), offset_wanted, "{id}, range {max:?}");
+    }
+}

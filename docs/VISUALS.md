@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 175, missing 116, not tested 8, together 299.**
+**Works 176, missing 115, not tested 8, together 299.**
 
 ## Text
 
@@ -263,7 +263,7 @@ Cases: `crates/mara-visuals/src/cases/layout.rs`
 | Masonry | missing | no call |
 | Free placement over other content | works | `layout-overlap-order` |
 | Stays at a screen edge while scrolling (`fixed`) | works | `layout-fixed-edge`; placed outside the scrolled part |
-| Sticks to the edge of a scrolled area (`sticky`) | missing | no call |
+| Sticks to the edge of a scrolled area (`sticky`) | works | `scroll-sticky-sections`, `scroll-sticky-table`, `crates/mara-ui/tests/sticky.rs::a_header_is_held_until_the_end_of_its_section_pushes_it_out`; the padding of the scrolled area is not taken off the view as in Chromium; a row of a virtual list cannot itself be held |
 | Placed next to another element (anchor) | works | `layout-anchors` |
 | Layers with order | works | `layout-overlap-order` |
 | Min, max, percent, aspect ratio | missing | flawed: a column of boxes sized by aspect ratio comes out about 11 px too tall (`layout-sizing-limits`) |

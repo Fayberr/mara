@@ -1,4 +1,4 @@
-use crate::{Case, case};
+use crate::{Case, Limits, case};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
 
@@ -50,6 +50,66 @@ pub const CASES: &[Case] = &[
   <div style="margin-left:36px;width:120px;height:100px;background:#78629c"></div>
 </div>
 "#).prepare(scroll_nested),
+    case("scroll-sticky-sections", sticky_sections, r#"
+<style>
+  .scene { margin:12px; width:200px; height:136px; border:2px solid #4a4f5c; border-radius:12px; overflow:auto;
+    scroll-snap-type:both mandatory; scrollbar-width:none; line-height:normal }
+  .content { position:relative; width:300px; background:#ffffff }
+  .head { position:sticky; top:0; z-index:1; height:24px; padding:3px 10px; color:#ffffff }
+  .line { display:flex; height:24px; align-items:center; border-bottom:1px solid #d6d9e0 }
+  .pin { position:sticky; left:0; flex:none; width:48px; height:100%; display:flex; align-items:center; justify-content:center;
+    background:#e8d8b0; margin-right:8px }
+  .total { position:sticky; bottom:4px; left:6px; z-index:2; width:120px; height:22px; padding:2px 10px; border-radius:11px;
+    background:#2f7d4f; color:#ffffff }
+  .mark { position:absolute; left:40px; top:109px; width:1px; height:1px; scroll-snap-align:start }
+</style>
+<div class="scene"><div class="content">
+    <div><div class="head" style="background:#b74546">Section A</div>
+      <div class="line"><div class="pin">A1</div>row 1 of section A</div>
+      <div class="line"><div class="pin">A2</div>row 2 of section A</div>
+      <div class="line"><div class="pin">A3</div>row 3 of section A</div>
+      <div class="line"><div class="pin">A4</div>row 4 of section A</div>
+    </div>
+    <div><div class="head" style="background:#2f6091">Section B</div>
+      <div class="line"><div class="pin">B1</div>row 1 of section B</div>
+      <div class="line"><div class="pin">B2</div>row 2 of section B</div>
+      <div class="line"><div class="pin">B3</div>row 3 of section B</div>
+      <div class="line"><div class="pin">B4</div>row 4 of section B</div>
+    </div>
+  <div class="total">8 rows</div>
+  <div class="mark"></div>
+</div></div>
+"#).text().loosen(Limits { off_pixels: 0.009, mean: 0.65 },
+    "Every box edge coincides. Inter's glyph coverage and the smoothing of the rounded clip corners differ.")
+    .prepare(scroll_sticky_sections),
+    case("scroll-sticky-table", sticky_table, r#"
+<style>
+  .scene { margin:12px; width:200px; height:136px; border:1px solid #4a4f5c; overflow:auto;
+    scroll-snap-type:both mandatory; scrollbar-width:none; line-height:normal }
+  .table { position:relative; width:288px }
+  .tr { display:flex; height:22px; background:#ffffff }
+  .tr > div { flex:none; width:48px; height:22px; padding:2px 6px; border-right:1px solid #c9cdd6; border-bottom:1px solid #c9cdd6; background:#ffffff }
+  .top, .bottom { position:sticky; z-index:2 }
+  .top { top:0 } .bottom { bottom:0 }
+  .top > div, .bottom > div { background:#d7deea }
+  .tr > .first, .tr > .last { position:sticky; z-index:1; background:#f0e6cc }
+  .first { left:0 } .last { right:0 }
+  .mark { position:absolute; left:30px; top:52px; width:1px; height:1px; scroll-snap-align:start }
+</style>
+<div class="scene"><div class="table">
+  <div class="tr top"><div class="first">A0</div><div class="">B0</div><div class="">C0</div><div class="">D0</div><div class="">E0</div><div class="last">F0</div></div>
+  <div class="tr "><div class="first">A1</div><div class="">B1</div><div class="">C1</div><div class="">D1</div><div class="">E1</div><div class="last">F1</div></div>
+  <div class="tr "><div class="first">A2</div><div class="">B2</div><div class="">C2</div><div class="">D2</div><div class="">E2</div><div class="last">F2</div></div>
+  <div class="tr "><div class="first">A3</div><div class="">B3</div><div class="">C3</div><div class="">D3</div><div class="">E3</div><div class="last">F3</div></div>
+  <div class="tr "><div class="first">A4</div><div class="">B4</div><div class="">C4</div><div class="">D4</div><div class="">E4</div><div class="last">F4</div></div>
+  <div class="tr "><div class="first">A5</div><div class="">B5</div><div class="">C5</div><div class="">D5</div><div class="">E5</div><div class="last">F5</div></div>
+  <div class="tr "><div class="first">A6</div><div class="">B6</div><div class="">C6</div><div class="">D6</div><div class="">E6</div><div class="last">F6</div></div>
+  <div class="tr "><div class="first">A7</div><div class="">B7</div><div class="">C7</div><div class="">D7</div><div class="">E7</div><div class="last">F7</div></div>
+  <div class="tr "><div class="first">A8</div><div class="">B8</div><div class="">C8</div><div class="">D8</div><div class="">E8</div><div class="last">F8</div></div>
+  <div class="tr bottom"><div class="first">A9</div><div class="">B9</div><div class="">C9</div><div class="">D9</div><div class="">E9</div><div class="last">F9</div></div>
+  <div class="mark"></div>
+</div></div>
+"#).text().prepare(scroll_sticky_table),
     case("scroll-pager-in-flight", pager, "")
         .own("The frame is taken 64 ms into Mara's scroll easing after an arrow press.")
         .animation().prepare(start_paging),
@@ -328,5 +388,131 @@ fn update_long_list(app: &mut TestApp) {
     app.scroll(test_id("virtual-entries"), -8.0);
     app.click(test_id("grow-above"));
     app.click(test_id("append"));
+    app.settle();
+}
+
+fn sticky_sections(_: Scope) -> Element {
+    let head = |title: &'static str, color: u32| {
+        row()
+            .height(24.0)
+            .shrink(0.0)
+            .padding((3.0, 10.0))
+            .sticky_top(0.0)
+            .z_index(1)
+            .bg(Color::hex(color))
+            .color(Color::WHITE)
+            .child(text(title))
+    };
+    let section = |letter: &'static str, color: u32, title: &'static str| {
+        column()
+            .shrink(0.0)
+            .child(head(title, color))
+            .children((1..5).map(move |n| {
+                row()
+                    .height(24.0)
+                    .shrink(0.0)
+                    .align(Align::Center)
+                    .border_bottom(1.0, Color::hex(0xd6d9e0))
+                    .child(
+                        row()
+                            .width(48.0)
+                            .shrink(0.0)
+                            .align_self(Align::Stretch)
+                            .center()
+                            .margin_right(8.0)
+                            .sticky_left(0.0)
+                            .bg(Color::hex(0xe8d8b0))
+                            .child(text(format!("{letter}{n}"))),
+                    )
+                    .child(text(format!("row {n} of section {letter}")))
+            }))
+    };
+    column().padding(12.0).child(
+        column()
+            .width(200.0)
+            .height(136.0)
+            .border(2.0, Color::hex(0x4a4f5c))
+            .radius(12.0)
+            .overflow(Overflow::Scroll)
+            .scrollbar(false)
+            .test_id("sticky")
+            .child(
+                column()
+                    .width(300.0)
+                    .shrink(0.0)
+                    .bg(Color::WHITE)
+                    .child(section("A", 0xb74546, "Section A"))
+                    .child(section("B", 0x2f6091, "Section B"))
+                    .child(
+                        row()
+                            .width(120.0)
+                            .height(22.0)
+                            .shrink(0.0)
+                            .padding((2.0, 10.0))
+                            .radius(11.0)
+                            .sticky_bottom(4.0)
+                            .sticky_left(6.0)
+                            .z_index(2)
+                            .bg(Color::hex(0x2f7d4f))
+                            .color(Color::WHITE)
+                            .child(text("8 rows")),
+                    ),
+            ),
+    )
+}
+
+fn scroll_sticky_sections(app: &mut TestApp) {
+    // One axis at a time: a mostly vertical gesture keeps to its rail.
+    app.scroll(test_id("sticky"), Point::new(-40.0, 0.0));
+    app.scroll(test_id("sticky"), Point::new(0.0, -108.0));
+    app.settle();
+}
+
+fn sticky_table(_: Scope) -> Element {
+    let line = |r: u32| {
+        let ends = r == 0 || r == 9;
+        let mut line = row().height(22.0).shrink(0.0).bg(Color::WHITE);
+        for (c, letter) in ["A", "B", "C", "D", "E", "F"].into_iter().enumerate() {
+            let mut cell = row()
+                .width(48.0)
+                .height(22.0)
+                .shrink(0.0)
+                .padding((2.0, 6.0))
+                .border_right(1.0, Color::hex(0xc9cdd6))
+                .border_bottom(1.0, Color::hex(0xc9cdd6))
+                .bg(Color::hex(if ends { 0xd7deea } else { 0xffffff }))
+                .child(text(format!("{letter}{r}")));
+            if c == 0 || c == 5 {
+                cell = cell.z_index(1).bg(Color::hex(0xf0e6cc));
+                cell = if c == 0 {
+                    cell.sticky_left(0.0)
+                } else {
+                    cell.sticky_right(0.0)
+                };
+            }
+            line = line.child(cell);
+        }
+        match r {
+            0 => line.sticky_top(0.0).z_index(2),
+            9 => line.sticky_bottom(0.0).z_index(2),
+            _ => line,
+        }
+    };
+    column().padding(12.0).child(
+        column()
+            .width(200.0)
+            .height(136.0)
+            .border(1.0, Color::hex(0x4a4f5c))
+            .overflow(Overflow::Scroll)
+            .scrollbar(false)
+            .test_id("table")
+            .child(column().width(288.0).shrink(0.0).children((0..10).map(line))),
+    )
+}
+
+fn scroll_sticky_table(app: &mut TestApp) {
+    // One axis at a time: a mostly vertical gesture keeps to its rail.
+    app.scroll(test_id("table"), Point::new(-30.0, 0.0));
+    app.scroll(test_id("table"), Point::new(0.0, -52.0));
     app.settle();
 }

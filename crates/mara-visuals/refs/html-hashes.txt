@@ -110,6 +110,8 @@ rounded-border 8d9f6b0b0bb583fc
 scroll-both-axes b0f030921db21952
 scroll-linked-effects f2dbffa25485e514
 scroll-nested-handoff c0f9997e34234b4e
+scroll-sticky-sections 817ba4dbbf9a453c
+scroll-sticky-table 7f18fac3a70e1251
 shadows-drop 4356598cff182d65
 shadows-glow 409d4fd2c6b4f3b7
 shadows-inset 017b4cb9fd6a9a43
