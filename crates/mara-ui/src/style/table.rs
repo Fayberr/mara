@@ -656,9 +656,9 @@ style_table! {
     /// let tile = row()
     ///     .size(64.0)
     ///     .transition(Transition::new([Prop::Outline], ms(120), Ease::OUT))
-    ///     .hover(|s| s.outline(Outline::new(2.0, Color::hex(0x2563eb)).offset(2.0)));
+    ///     .hover(|s| s.outline_with(Outline::new(2.0, Color::hex(0x2563eb)).offset(2.0)));
     /// ```
-    Outline: into outline / outline_rx Outline => |s, v| s.paint.set_decor(|d| d.outline = (v.width > 0.0).then_some(v));
+    Outline: into outline_with / outline_with_rx Outline => |s, v| s.paint.set_decor(|d| d.outline = (v.width > 0.0).then_some(v));
     /// Box shadows, first one on top.
     Shadow: into shadow / shadow_rx Shadows => |s, v| s.paint.shadows = v;
 

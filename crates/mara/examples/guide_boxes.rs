@@ -56,7 +56,7 @@ fn ellipse(cx: Scope) -> Element {
         .ellipse()
         .bg(Color::hex(0xfde68a))
         .transition(Transition::new([Prop::Outline], ms(120), Ease::OUT))
-        .hover(move |s| s.outline(ring(3.0)))
+        .hover(move |s| s.outline_with(ring(3.0)))
         .on_click(move || clicks.update(|n| *n += 1))
         .child(text_rx(move || format!("{} clicks", clicks.get())))
 }

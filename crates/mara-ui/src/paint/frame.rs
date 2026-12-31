@@ -46,7 +46,7 @@ impl Thirds {
     fn zoom(&self) -> Option<f32> {
         [0, 2].into_iter().find_map(|i| {
             let ((a, b), (c, d)) = self.part(i);
-            (b > a && d > c).then(|| (b - a) / (d - c))
+            (b > a && d > c).then_some((b - a) / (d - c))
         })
     }
 }

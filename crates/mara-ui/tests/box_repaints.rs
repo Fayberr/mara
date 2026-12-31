@@ -21,7 +21,7 @@ fn tiles(knobs: Knobs) -> Vec<Element> {
     let tile = || row().width(90.0).height(50.0).shrink(0.0).bg(Color::WHITE);
     let ring = move || Outline::new(3.0, fade()).offset(if on() { 6.0 } else { -4.0 });
     vec![
-        tile().radius(12.0).outline_rx(ring),
+        tile().radius(12.0).outline_with_rx(ring),
         tile().bg_rx(move || {
             let size = if on() { 9.0 } else { 13.5 };
             let dots = BgLayer::new(fade()).size(size, size);

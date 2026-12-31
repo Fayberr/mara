@@ -39,7 +39,7 @@ impl From<mara_scene::BorderStyle> for BorderStyle {
 }
 
 /// A line around the outside of a box that takes no room in the layout, for
-/// [`outline`](crate::Styled::outline).
+/// [`outline_with`](crate::Styled::outline_with).
 ///
 /// It follows the corners of the box and lies over what is in it. Later siblings and what
 /// clips the box can cover it.
@@ -49,7 +49,7 @@ impl From<mara_scene::BorderStyle> for BorderStyle {
 /// let selected = row()
 ///     .size(64.0)
 ///     .radius(12.0)
-///     .outline(Outline::new(2.0, Color::hex(0x2563eb)).offset(3.0));
+///     .outline_with(Outline::new(2.0, Color::hex(0x2563eb)).offset(3.0));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outline {

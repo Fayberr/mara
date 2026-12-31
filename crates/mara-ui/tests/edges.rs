@@ -39,7 +39,7 @@ fn an_outline_takes_no_room_and_keeps_its_distance() {
                 boxed()
                     .test_id("box")
                     .bg(Color::BLACK)
-                    .outline(Outline::new(3.0, LINE).offset(5.0))
+                    .outline_with(Outline::new(3.0, LINE).offset(5.0))
                     .child(row().grow(1.0).test_id("inside")),
             )
         });
@@ -69,7 +69,7 @@ fn an_outline_lies_over_the_content_and_fades_in_and_out() {
         stack().full().bg(Color::WHITE).child(
             boxed()
                 .transition(Transition::new([Prop::Outline], ms(100), Ease::LINEAR))
-                .outline_rx(move || match lit.get() {
+                .outline_with_rx(move || match lit.get() {
                     true => Outline::new(8.0, LINE).offset(-8.0),
                     false => none.clone(),
                 })
@@ -122,7 +122,7 @@ fn an_outline_shows_while_its_box_is_scrolled_out() {
                 row()
                     .shrink(0.0)
                     .height(20.0)
-                    .outline(Outline::new(4.0, LINE).offset(10.0)),
+                    .outline_with(Outline::new(4.0, LINE).offset(10.0)),
             )
             .child(row().shrink(0.0).height(400.0))
     });

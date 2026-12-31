@@ -1095,7 +1095,7 @@ Border widths are whole device pixels, as in a browser: rounded down, and at lea
 `.bg(...)` takes a color, a gradient, a picture, or a list of `BgLayer`s with the first one on top. A `BgLayer` fills the box until it gets a size: `.size(w, h)` in logical pixels, `pct(...)` or a sum such as `pct(100.0) - 8.0`, where `auto()` keeps the proportions of a picture, or `.cover()`, `.contain()` and `.natural()`. `.place(x, y)` says where the tile lies; percent counts the room beside it, so `pct(100.0)` is at the far edge, and it starts in the middle. `.repeat(...)` goes on beside it: `Repeat::Tile` cuts tiles off at the edge, `Space` spreads whole tiles, `Round` resizes them until they fit. `.area(BoxArea::{Border, Padding, Content})` says which part of the box is filled. Tiles with `Space` are drawn one by one, so prefer large ones there.
 
 - **Border:** `border_fill(...)` paints all four sides as one with a gradient or picture and follows round corners. `border_style(...)` also knows `Double`, `Groove`, `Ridge`, `Inset` and `Outset`. `border_dash_offset(n)` moves dashes and dots clockwise by `n` of them, so a script from 0 to 1 loops without a jump; with it they run around the box as one line.
-- **Outline:** `outline((width, color))` or an `Outline` with `.offset(px)`, `.style(...)` and any paint. It takes no room, lies over the content of the box, and moves with `Prop::Outline`.
+- **Outline:** `outline_with((width, color))` or an `Outline` with `.offset(px)`, `.style(...)` and any paint. It takes no room, lies over the content of the box, and moves with `Prop::Outline`.
 - **Oval corners:** `radius_xy((across, down))` in pixels or percent, and `ellipse()`. Clicks, clipping, shadows, borders and glass follow.
 - **Frame:** `frame(Frame::new(picture, cut))` cuts a picture into nine parts, whose corners keep their size. It is as wide as the border, or without one as in the picture or as `.width(...)` says. `.repeat(...)` repeats the edges instead of stretching them and `.hollow()` leaves the middle out.
 
@@ -1158,7 +1158,7 @@ fn ellipse(cx: Scope) -> Element {
         .ellipse()
         .bg(Color::hex(0xfde68a))
         .transition(Transition::new([Prop::Outline], ms(120), Ease::OUT))
-        .hover(move |s| s.outline(ring(3.0)))
+        .hover(move |s| s.outline_with(ring(3.0)))
         .on_click(move || clicks.update(|n| *n += 1))
         .child(text_rx(move || format!("{} clicks", clicks.get())))
 }

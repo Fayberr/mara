@@ -89,7 +89,7 @@ Sticky: sticky_top sticky_bottom sticky_left sticky_right (px; CSS position: sti
 Paint: bg(Background | BgLayer | [BgLayer; N]: first on top) radius(Corners) radius_xy((across, down): px or pct) .ellipse() smoothing border(w,Color) border_{top,right,bottom,left}(w,Color)
   border_width(Edges) border_color(BorderColors) border_style(BorderStyle::{Solid,Dashed,Dotted,Double,Groove,Ridge,Inset,Outset}) border_fill(Background: over all four sides as one) border_dash_offset(n: clockwise by n dashes, a loop 0..1 is seamless) shadow(Shadows)
   BgLayer::new(paint) .size(w,h: px|pct|sum|auto()) .cover() .contain() .natural() .place(x,y: pct of the room beside it) .repeat(Repeat::{Once,Tile,Space,Round}) .repeat_xy(..) .area(BoxArea::{Border,Padding,Content}) .sharp()
-  outline((w, Color) | Outline::new(w, paint) .offset(px) .style(BorderStyle) .dash_offset(n)): outside the box, takes no room, over its content
+  outline_with((w, Color) | Outline::new(w, paint) .offset(px) .style(BorderStyle) .dash_offset(n)): outside the box, takes no room, over its content
   frame(Frame::new(image, cut_px) .width(w) .repeat(Repeat) .repeat_xy(..) .hollow() .outset(px) .sharp()): nine parts in place of the border lines; None takes it away
 Text (inherited): color font_size font_weight(u16) font_family italic line_height(f32|LineHeight)
   letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)

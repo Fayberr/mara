@@ -133,34 +133,34 @@ fn outlines(_: Scope) -> Element {
         .width(240.0)
         .height(140.0)
         .bg(Color::hex(0xf8fafc))
-        .child(tile(16.0, 18.0).outline(Outline::new(2.0, blue).offset(3.0)))
+        .child(tile(16.0, 18.0).outline_with(Outline::new(2.0, blue).offset(3.0)))
         .child(
             tile(96.0, 18.0)
                 .radius(10.0)
                 .border(2.0, Color::hex(0x92400e))
-                .outline(Outline::new(3.0, blue).offset(6.0)),
+                .outline_with(Outline::new(3.0, blue).offset(6.0)),
         )
         .child(
             tile(176.0, 18.0)
                 .rounded_full()
-                .outline((2.0, Color::hex(0xdc2626))),
+                .outline_with((2.0, Color::hex(0xdc2626))),
         )
         .child(
             tile(16.0, 86.0)
                 .radius(12.0)
-                .outline(Outline::new(2.0, Color::hex(0x111827)).offset(-6.0)),
+                .outline_with(Outline::new(2.0, Color::hex(0x111827)).offset(-6.0)),
         )
         .child(
             tile(96.0, 86.0)
                 .radius(Corners::new(4.0, 20.0, 4.0, 20.0))
-                .outline(
+                .outline_with(
                     Outline::new(6.0, Color::hex(0x16a34a))
                         .offset(4.0)
                         .style(BorderStyle::Double),
                 ),
         )
         .child(
-            tile(176.0, 86.0).outline(
+            tile(176.0, 86.0).outline_with(
                 Outline::new(3.0, Color::hex(0x7c3aed))
                     .offset(5.0)
                     .style(BorderStyle::Dashed),

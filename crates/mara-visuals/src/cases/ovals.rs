@@ -104,7 +104,7 @@ fn ovals(_: Scope) -> Element {
                     90.0,
                     [Color::hex(0x22d3ee), Color::hex(0xa855f7)],
                 ))
-                .outline(Outline::new(2.0, ink).offset(2.0)),
+                .outline_with(Outline::new(2.0, ink).offset(2.0)),
         )
         .child(tile(164.0, 120.0).bg(stripes))
         .child(
