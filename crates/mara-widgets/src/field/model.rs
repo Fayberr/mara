@@ -130,7 +130,7 @@ impl Field {
             return false;
         }
         self.reported = self.editor.document().clone();
-        self.follow_caret = true;
+        self.follow_caret |= !self.options.multiline || self.focused;
         true
     }
 

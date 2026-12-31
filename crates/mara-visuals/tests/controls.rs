@@ -32,10 +32,8 @@ fn a_lifted_row_is_put_where_it_is_let_go() -> Result<()> {
     Ok(())
 }
 
-/// A text area that was never touched should show its first line, as a
-/// browser's does. It shows the end instead.
+/// A text area that was never touched should show its first line.
 #[test]
-#[ignore = "flaw: a filled text area starts scrolled to its end"]
 fn a_filled_text_area_starts_at_its_first_line() {
     let area = |content: &'static str| {
         let mut app = TestApp::builder().size(240.0, 100.0).build(move |cx| {

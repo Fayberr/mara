@@ -296,7 +296,8 @@ fn visible_bytes(layout: &TextLayout, top: f32, height: f32) -> Range<usize> {
 fn scroll_for(field: &Field, layout: &TextLayout, view: Size) -> Point {
     let caret = field.caret_rect(layout);
     let mut scroll = field.scroll;
-    if field.follow_caret || field.view != view {
+    let follow_resize = field.view != view && (!field.options.multiline || field.focused);
+    if field.follow_caret || follow_resize {
         keep_visible(&mut scroll, caret, view);
     }
     let content = layout.size();

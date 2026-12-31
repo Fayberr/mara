@@ -74,3 +74,33 @@ fn the_caret_of_an_empty_field_leaves_room_before_the_placeholder() {
         }
     }
 }
+
+#[test]
+fn multiline_overflow_stays_at_the_top_until_caret_is_needed() {
+    for (min, max) in [(2, 2), (1, 4)] {
+        let mut m = mount_with(TestApp::builder().size(360.0, 200.0), move |cx| {
+            let value = cx.signal(String::from("Hello\n\n\n\n\n\n"));
+            (
+                value,
+                column().width(240.0).child(text_area(value).rows(min, max)),
+            )
+        });
+        m.app.render();
+        let top = drawn(&m.app, 1.0);
+        assert!(top.len() > 1, "the first line should be visible");
+
+        m.state.set(String::from("Hello\n\n\n\n\n\n\n"));
+        m.app.render();
+        assert_eq!(drawn(&m.app, 1.0), top);
+
+        m.app.key("Tab");
+        m.app.render();
+        assert_eq!(
+            drawn(&m.app, 1.0).len(),
+            1,
+            "only the caret should be visible"
+        );
+        m.app.type_text("typed");
+        assert!(m.state.get().ends_with("\ntyped"));
+    }
+}

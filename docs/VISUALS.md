@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 208, missing 83, not tested 8, together 299.**
+**Works 209, missing 82, not tested 8, together 299.**
 
 ## Text
 
@@ -384,7 +384,7 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Slider | works | `controls-slider` |
 | Slider with two handles, upright slider | works | `controls-range-slider`, `controls-range-slider-dark` |
 | Text field, password, search | works | `controls-text-fields` |
-| Several lines of text | missing | flawed: a field that already holds more text than fits opens scrolled to its end (`controls-text-area`) |
+| Several lines of text | works | `controls-text-area` |
 | Text with formatting while typing | works | `controls-highlight` |
 | Number, date, time, color fields | missing | no part for it |
 | Drop-down, also with search | works | `controls-select`, `controls-combobox` |
