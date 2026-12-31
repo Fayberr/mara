@@ -1,5 +1,5 @@
 use crate::{Case, Limits, case};
-use mara_testing::TestApp;
+use mara_testing::{Role, TestApp, role_name};
 use mara_types::{
     Modifiers, PointerButton, PointerEvent, PointerEventKind, PointerId, PointerType, WindowEvent,
 };
@@ -63,6 +63,17 @@ pub const CASES: &[Case] = &[
         .size(280, 120)
         .scale(1.25)
         .prepare(settle)
+        .own(OWN),
+    case("controls-value-fields", value_fields_light, "")
+        .size(576, 440)
+        .prepare(open_date_calendar)
+        .text()
+        .own(OWN),
+    case("controls-value-fields-dark", value_fields_dark, "")
+        .size(576, 440)
+        .scale(1.25)
+        .prepare(open_date_calendar)
+        .text()
         .own(OWN),
     case("controls-select", selects, "")
         .size(280, 220)
@@ -354,6 +365,71 @@ fn toggles_dark(cx: Scope) -> Element {
             .height(180.0)
             .bg(Theme::dark().colors.canvas)
     })
+}
+
+fn value_fields_light(cx: Scope) -> Element {
+    themed(cx.signal(Theme::light()), value_fields)
+}
+
+fn value_fields_dark(cx: Scope) -> Element {
+    themed(cx.signal(Theme::dark()), value_fields)
+}
+
+fn value_fields(cx: Scope) -> Element {
+    let today = Date::new(2026, 12, 15).expect("a valid date");
+    let date = cx.signal(Date::new(2026, 12, 24));
+    let color = cx.signal(Color::hex(0x3465d9).with_alpha(0.65));
+    row()
+        .width(576.0)
+        .height(440.0)
+        .align(Align::Start)
+        .padding(16.0)
+        .gap(16.0)
+        .bg(use_theme().with(|theme| theme.colors.canvas))
+        .child(
+            column()
+                .width(274.0)
+                .gap(10.0)
+                .child(
+                    row()
+                        .gap(10.0)
+                        .child(
+                            number_field(cx.signal(24.5))
+                                .range(0.0, 100.0)
+                                .step(0.5)
+                                .unit("px")
+                                .width(132.0)
+                                .aria_label("Width"),
+                        )
+                        .child(
+                            number_field(cx.signal(12.0))
+                                .unit("ms")
+                                .width(132.0)
+                                .aria_label("Delay")
+                                .disabled(true),
+                        ),
+                )
+                .child(
+                    date_field(date)
+                        .width(274.0)
+                        .today(today)
+                        .blocked(|day| day.weekday() == Weekday::Sunday),
+                ),
+        )
+        .child(color_picker(color).swatches([
+            Color::hex(0x3465d9),
+            Color::hex(0xc93737),
+            Color::hex(0x1a7c44),
+            Color::WHITE,
+            Color::BLACK,
+        ]))
+}
+
+fn open_date_calendar(app: &mut TestApp) {
+    app.click(role_name(Role::Button, "Open calendar"));
+    app.advance(600);
+    app.key("Right");
+    app.advance(600);
 }
 
 fn sliders(cx: Scope) -> Element {

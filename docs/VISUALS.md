@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 233, missing 60, not tested 8, together 301.**
+**Works 234, missing 60, not tested 8, together 302.**
 
 ## Text
 
@@ -388,7 +388,8 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Text field, password, search | works | `controls-text-fields` |
 | Several lines of text | works | `controls-text-area` |
 | Text with formatting while typing | works | `controls-highlight` |
-| Number, date, time, color fields | missing | no part for it |
+| Number field, date field with calendar, color picker | works | `controls-value-fields`, `controls-value-fields-dark` |
+| Time field | missing | no dedicated widget |
 | Drop-down, also with search | works | `controls-select`, `controls-combobox` |
 | Progress, spinner, meter | works | `controls-progress`; no separate meter colors tried |
 | Tabs, segments | works | `controls-tabs` |
