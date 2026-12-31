@@ -414,11 +414,7 @@ impl LayoutData {
                 cursor.previous_visual(&self.layout)
             };
             let shown = self.to_user(next);
-            if self.boxes_map.display.is_empty()
-                || shown.index != pos.index
-                || next == cursor
-                || next.index() == cursor.index()
-            {
+            if self.boxes_map.display.is_empty() || shown.index != pos.index || next == cursor {
                 return shown;
             }
             cursor = next;

@@ -17,6 +17,7 @@
 
 mod boxes;
 mod cache;
+mod casing;
 mod decoration;
 mod editor;
 mod ellipsis;

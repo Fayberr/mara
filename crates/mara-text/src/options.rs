@@ -124,6 +124,20 @@ impl TextIndent {
     }
 }
 
+/// Display-only casing. Original UTF-8 byte positions remain the positions used by editing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextCase {
+    /// Display the source as written.
+    #[default]
+    Original,
+    /// Display uppercase letters.
+    Uppercase,
+    /// Display lowercase letters.
+    Lowercase,
+    /// Capitalize the first cased letter of each word.
+    Capitalize,
+}
+
 /// Less frequently used settings, shared by element and span styles. An unset
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -145,6 +159,7 @@ pub struct TextOptions {
     pub tab_width: Option<f32>,
     /// Indentation for the paragraph. This property applies to the element.
     pub indent: Option<TextIndent>,
+    pub case: Option<TextCase>,
 }
 
 impl TextOptions {
@@ -169,6 +184,7 @@ impl TextOptions {
                 word_spacing: l.word_spacing.or(p.word_spacing),
                 tab_width: l.tab_width.or(p.tab_width),
                 indent: l.indent.or(p.indent),
+                case: l.case.or(p.case),
             })),
         }
     }
@@ -183,6 +199,7 @@ impl TextOptions {
             || self.word_spacing.is_some()
             || self.tab_width.is_some()
             || self.indent.is_some()
+            || self.case.is_some()
     }
 
     pub(crate) fn hash_shaping(&self, h: &mut impl Hasher) {
@@ -204,7 +221,7 @@ impl TextOptions {
                 (tag, value.to_bits()).hash(h);
             }
         }
-        (self.optical_sizing, self.small_caps).hash(h);
+        (self.optical_sizing, self.small_caps, self.case).hash(h);
         if let Some(baseline) = self.baseline {
             baseline.hash(h);
         }
@@ -225,6 +242,7 @@ impl TextOptions {
                     && a.word_spacing == b.word_spacing
                     && a.tab_width == b.tab_width
                     && a.indent == b.indent
+                    && a.case == b.case
             }
             _ => false,
         }

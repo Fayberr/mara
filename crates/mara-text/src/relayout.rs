@@ -53,7 +53,8 @@ impl TextSystem {
                     && data.style.same_shaping(style)
                     && same_shaped_text(&data.input, text)
                     && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
-                        || (data.boxes_map.tabs.is_empty()
+                        || (!crate::casing::requested(text, style)
+                            && data.boxes_map.tabs.is_empty()
                             && !style
                                 .options
                                 .as_ref()

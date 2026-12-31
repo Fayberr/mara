@@ -2,7 +2,9 @@
 
 use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
-use crate::text::{BoxAlign, InlineBox, RichText, Span, SpanStyle, TextBaseline, TextDecoration};
+use crate::text::{
+    BoxAlign, InlineBox, RichText, Span, SpanStyle, TextBaseline, TextCase, TextDecoration,
+};
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
 use mara_types::{Color, SharedStr};
@@ -260,6 +262,14 @@ impl TextRun {
         self.styled(|s| {
             std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).tab_width =
                 Some(px);
+        })
+    }
+
+    /// Changes the displayed letter case of this run.
+    pub fn text_case(self, value: TextCase) -> Self {
+        self.styled(|s| {
+            std::sync::Arc::make_mut(s.options.get_or_insert_with(Default::default)).case =
+                Some(value);
         })
     }
 

@@ -254,6 +254,7 @@ impl TextSystem {
     fn shape(&mut self, text: &RichText, style: &TextStyle, scale: f32, part: Part) -> ShapedText {
         self.shaped_count += 1;
         let (mut source, mut boxes) = source::prepare(text);
+        crate::casing::apply(&mut source, &mut boxes, style);
         #[cfg(target_os = "linux")]
         if let Some(on_demand) = &mut self.on_demand {
             let spans = source

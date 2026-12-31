@@ -12,6 +12,8 @@ const EMOJI: &str =
     "color glyph curves are antialiased differently; positions and colors match at 4x";
 
 pub const CASES: &[Case] = &[
+    case("text-display-case", display_case, DISPLAY_CASE).text(),
+    case("text-display-case-125", display_case, DISPLAY_CASE).scale(1.25).text(),
     case("text-paragraph-spacing", paragraph_spacing, PARAGRAPH_SPACING).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
     case("text-paragraph-spacing-125", paragraph_spacing, PARAGRAPH_SPACING).scale(1.25).text().loosen(SPACING_LIMITS, SPACING_DIFFERENCE),
     case("text-decoration-patterns", decoration_patterns, DECORATION_PATTERNS)
@@ -1316,3 +1318,25 @@ const SPACING_LIMITS: Limits = Limits {
 };
 const SPACING_DIFFERENCE: &str =
     "Word positions and tab columns agree, with cumulative baseline rounding at 1.25";
+
+const DISPLAY_CASE: &str = r#"
+<div style="padding: 8px; font-size: 24px; line-height: 32px">
+  <div style="text-transform: uppercase">Straße</div>
+  <div>Before <span style="text-transform: lowercase">MIXED</span> After</div>
+  <div style="text-transform: capitalize">don't stop now</div>
+</div>
+"#;
+
+fn display_case(_: Scope) -> Element {
+    column()
+        .padding(8.0)
+        .font_size(24.0)
+        .line_height(LineHeight::Px(32.0))
+        .child(text("Straße").text_case(TextCase::Uppercase))
+        .child(rich_text([
+            span("Before "),
+            span("MIXED").text_case(TextCase::Lowercase),
+            span(" After"),
+        ]))
+        .child(text("don't stop now").text_case(TextCase::Capitalize))
+}

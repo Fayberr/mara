@@ -129,6 +129,8 @@ text-bidi 31fe6ee7c52d3866
 text-decoration-patterns e3bd2805ad2784a5
 text-decoration-patterns-125 246d876a1db8c2cc
 text-decorations 73d59d9a881cbce4
+text-display-case 1b19e8664c47e3c2
+text-display-case-125 325ffd3c7a016287
 text-ellipsis-line 10b3b53ed2e80a01
 text-ellipsis-lines e4c5045a6465c76d
 text-emoji 50f3ecae60204f0c

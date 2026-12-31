@@ -2,7 +2,7 @@
 
 pub use mara_text::{
     BoxAlign, DecorationStyle, InlineBox, LineHeight, RichText, Span, SpanStyle, TextAlign,
-    TextBaseline, TextDecoration, TextIndent, TextStyle, TextWrap, WrapStyle,
+    TextBaseline, TextCase, TextDecoration, TextIndent, TextStyle, TextWrap, WrapStyle,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
