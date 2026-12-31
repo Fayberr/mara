@@ -100,8 +100,9 @@ struct Place {
     /// When inside an inline element covered by an ancestor `rich_text`
     /// selection, holds the surface behind that selection band.
     covered_by_text: Option<Color>,
-    /// The nearest scroll container above, which sticky elements stick to.
-    scroller: Option<sticky::Scrolled>,
+    /// The view of the nearest scroll container above, inside its border, in
+    /// device pixels on screen. Sticky elements are held in it.
+    view: Option<Rect>,
 }
 
 /// A clip between a stacking context and a descendant with a `z_index`.
@@ -181,7 +182,7 @@ pub(crate) fn paint(
         moving: false,
         surface: clear,
         covered_by_text: None,
-        scroller: None,
+        view: None,
     };
     let popped = walker.tree.overlay_roots().into_iter().any(|r| {
         walker
@@ -599,7 +600,7 @@ impl Walker<'_> {
         let opacity = style.opacity;
         let z_index = style.z_index;
         // A stacking context of its own, as in CSS.
-        let sticks = place.scroller.is_some() && style.sticky().is_some();
+        let sticks = place.view.is_some() && style.sticky().is_some();
         let scrolls = crate::sticky::scrolls(node);
         let radius = style.radius;
         let smoothing = style.smoothing;
@@ -937,11 +938,7 @@ impl Walker<'_> {
             let mut inside = place;
             inside.origin = unscrolled.origin();
             if scrolls {
-                inside.scroller = Some(sticky::Scrolled {
-                    id,
-                    outer: unscrolled,
-                    shift: place.shift,
-                });
+                inside.view = Some(sticky::view(unscrolled, border, place.shift, s));
             }
             let held = self.held.len();
             let across = (

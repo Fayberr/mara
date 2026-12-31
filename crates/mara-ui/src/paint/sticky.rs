@@ -7,14 +7,13 @@ use crate::sticky::{Sticky, content_box, margins, offset};
 use crate::tree::{NodeId, NodeKind};
 use mara_types::{Insets, Point, Rect};
 
-/// The scroll container sticky elements stick to, as painting placed it.
-#[derive(Clone, Copy)]
-pub(super) struct Scrolled {
-    pub id: NodeId,
-    /// Its border box before scrolling.
-    pub outer: Rect,
-    /// Device pixels of scrolling that have moved that box itself.
-    pub shift: Point,
+/// The view of a scroll container whose border box is `outer` before scrolling,
+/// which `shift` device pixels of scrolling have moved: inside the border, as
+/// painting snaps it.
+pub(super) fn view(outer: Rect, border: Insets, shift: Point, scale: f32) -> Rect {
+    snap_rect(outer, scale)
+        .translate(Point::new(-shift.x, -shift.y))
+        .inset(snap_widths(border, scale))
 }
 
 /// What sticking does to one element.
@@ -50,7 +49,7 @@ impl Walker<'_> {
     /// edge keeps its pixel while the content scrolls and meets the edge of the
     /// view and of its parent without a gap.
     pub(super) fn stick(&self, id: NodeId, place: &Place) -> Option<Stuck> {
-        let scrolled = place.scroller?;
+        let view = place.view?;
         let node = self.tree.nodes.get(id)?;
         let Sticky(insets) = node.computed.paint.sticky()?;
         let parent = self.tree.box_parent(id)?;
@@ -59,7 +58,6 @@ impl Walker<'_> {
         if matches!(parent.kind, NodeKind::VirtualList(_)) {
             return None;
         }
-        let scroller = self.tree.nodes.get(scrolled.id)?;
         let s = self.scale;
         let layout = node.layout;
         let rect = self.snap(
@@ -75,13 +73,6 @@ impl Walker<'_> {
             content_box(parent, place.origin).inset(margins(node)),
             place.shift,
         );
-        let border = scroller.layout.border;
-        let view = snap_rect(scrolled.outer, s)
-            .translate(Point::new(-scrolled.shift.x, -scrolled.shift.y))
-            .inset(snap_widths(
-                Insets::new(border.top, border.right, border.bottom, border.left),
-                s,
-            ));
         // Rounded down, so that elements stacked by their heights cannot part.
         let insets = Sticky(insets.map(|inset| inset.map(|v| (v * s + 1.0 / 64.0).floor())));
         let by = offset(rect, within, view, insets);
