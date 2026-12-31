@@ -133,3 +133,49 @@ fn reactive_content_changes_in_place_and_frees_what_it_replaces() {
     app.advance(0);
     assert!(!has(&mut app, reddish));
 }
+
+#[test]
+fn an_inline_element_keeps_its_place_when_its_size_changes() {
+    let out = Rc::new(Cell::new(None));
+    let handle = out.clone();
+    let mut app = TestApp::builder().size(300.0, 200.0).build(move |cx| {
+        let height = cx.signal(10.0_f32);
+        handle.set(Some(height));
+        let boxed = |id: &'static str, align| {
+            inline(column().width(10.0).height_rx(height).test_id(id)).inline_align(align)
+        };
+        column().child(
+            rich_text([
+                span("Ag "),
+                boxed("base", InlineAlign::Baseline),
+                boxed("up", InlineAlign::Shift(4.0)),
+                boxed("top", InlineAlign::Top),
+                boxed("bottom", InlineAlign::Bottom),
+            ])
+            .line_height(LineHeight::Px(30.0))
+            .test_id("line"),
+        )
+    });
+    let height: Signal<f32> = out.get().expect("mounted");
+    for size in [10.0, 40.0, 6.0] {
+        height.set(size);
+        app.advance(0);
+        let line = rect(&app, "line");
+        let [base, up, top, bottom] = ["base", "up", "top", "bottom"].map(|id| rect(&app, id));
+        assert!(
+            (base.bottom() - up.bottom() - 4.0).abs() <= 1.0,
+            "{base:?} {up:?}"
+        );
+        assert!((top.y - line.y).abs() <= 0.5, "{top:?} {line:?}");
+        assert!(
+            (bottom.bottom() - line.bottom()).abs() <= 0.5,
+            "{bottom:?} {line:?}"
+        );
+        assert!(up.y >= line.y - 0.5);
+    }
+}
+
+fn rect(app: &TestApp, id: &str) -> Rect {
+    let node = app.find(test_id(id)).expect("mounted");
+    app.ui().bounds(node).expect("laid out")
+}

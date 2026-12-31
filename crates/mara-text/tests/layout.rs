@@ -672,6 +672,38 @@ fn box_alignment_places_the_box_against_the_letters() {
 }
 
 #[test]
+fn exact_box_places_hold_and_the_line_grows() {
+    let mut s = system();
+    for scale in [1.0, 1.25, 1.5] {
+        let near = |a: f32, b: f32| (a - b).abs() <= 1.0 / scale;
+        let (_, _, plain) = boxed(&mut s, 1.0, BoxAlign::Baseline, scale);
+        for by in [-20.0, -4.0, 0.0, 5.0, 24.0] {
+            let align = BoxAlign::Raised { baseline: 9.0, by };
+            let (rect, baseline, line) = boxed(&mut s, 12.0, align, scale);
+            assert!(
+                near(rect.y + 9.0, baseline - by),
+                "{by}: {rect:?} {baseline}"
+            );
+            assert!(
+                rect.y >= -0.5 && rect.bottom() <= line + 0.5,
+                "{by}: {rect:?} in {line}"
+            );
+            match by.abs() {
+                0.0 => assert_eq!(line, plain),
+                20.0.. => assert!(line > plain + 8.0, "{by}: {line} {plain}"),
+                _ => {}
+            }
+        }
+        for height in [8.0, 60.0] {
+            let (rect, baseline, line) = boxed(&mut s, height, BoxAlign::Middle, scale);
+            let middle = baseline - 16.0 * 0.546 / 2.0;
+            assert!(near(rect.center().y, middle), "{rect:?} {middle}");
+            assert!(rect.y >= -0.5 && rect.bottom() <= line + 0.5);
+        }
+    }
+}
+
+#[test]
 fn wrap_balance_evens_lines_and_keeps_center_alignment() {
     let mut s = system();
     let heading = "An introduction to crisp layout and calm typography";

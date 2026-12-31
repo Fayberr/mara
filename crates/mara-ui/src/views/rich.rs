@@ -37,14 +37,53 @@ enum Run {
         // Filled spans are uncommon. Keep their paint off the ordinary run.
         fill: Option<Box<Background>>,
     },
-    Element(Box<Element>),
+    Element(Box<Element>, InlineAlign),
+}
+
+/// Where an [`inline`] element stands in its line, see [`TextRun::inline_align`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum InlineAlign {
+    /// An element that holds text shares the line's baseline, any other is centered on the
+    /// capital letters. Either is moved just far enough to stay inside the line.
+    #[default]
+    Auto,
+    /// The first line of text inside stands on the line's baseline. An element without text
+    /// stands on it with its bottom edge.
+    Baseline,
+    /// Like [`Baseline`](Self::Baseline), raised by this many logical pixels. A negative
+    /// value lowers the element.
+    Shift(f32),
+    /// The top edge is at the top of the line.
+    Top,
+    /// The middle is halfway up the lowercase letters, as CSS `vertical-align: middle`.
+    Middle,
+    /// The bottom edge is at the bottom of the line.
+    Bottom,
 }
 
 impl std::fmt::Debug for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Run::Text { text, .. } => write!(f, "Text({text:?})"),
-            Run::Element(element) => write!(f, "Element({element:?})"),
+            Run::Element(element, _) => write!(f, "Element({element:?})"),
+        }
+    }
+}
+
+impl InlineAlign {
+    /// What the box of the element keeps of this until its size is known. Layout replaces
+    /// the numbers but not the kind, so the wish can be read again when the size changes.
+    fn slot(self) -> BoxAlign {
+        match self {
+            Self::Auto => BoxAlign::CapHeight,
+            Self::Baseline => BoxAlign::Raised {
+                baseline: 0.0,
+                by: 0.0,
+            },
+            Self::Shift(by) => BoxAlign::Raised { baseline: 0.0, by },
+            Self::Top => BoxAlign::Top,
+            Self::Middle => BoxAlign::Middle,
+            Self::Bottom => BoxAlign::Bottom,
         }
     }
 }
@@ -63,15 +102,35 @@ pub fn span(text: impl Into<SharedStr>) -> TextRun {
 /// An element that flows with the text like one large character at its own size. If it
 /// holds text, that text shares the line's baseline; otherwise the element is centered
 /// on the capital letters. It makes the line taller only if it is taller than the line.
-/// The text style methods do not apply to it.
+/// [`inline_align`](TextRun::inline_align) puts it elsewhere. The text style methods do not
+/// apply to it.
 pub fn inline(element: impl IntoElement) -> TextRun {
-    TextRun(Run::Element(Box::new(element.into_element())))
+    TextRun(Run::Element(
+        Box::new(element.into_element()),
+        InlineAlign::Auto,
+    ))
 }
 
 impl TextRun {
     fn styled(mut self, change: impl FnOnce(&mut SpanStyle)) -> Self {
         if let Run::Text { style, .. } = &mut self.0 {
             change(style);
+        }
+        self
+    }
+
+    /// Where an [`inline`] element stands in its line. Every choice but
+    /// [`InlineAlign::Auto`] is exact, so an element that reaches out of the line makes it
+    /// taller. It means nothing for text; see [`text_baseline`](Self::text_baseline).
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let swatch = column().size(24.0).bg(Color::hex(0xb91c1c));
+    /// let line = rich_text([span("Red "), inline(swatch).inline_align(InlineAlign::Baseline)]);
+    /// ```
+    pub fn inline_align(mut self, align: InlineAlign) -> Self {
+        if let Run::Element(_, slot) = &mut self.0 {
+            *slot = align;
         }
         self
     }
@@ -335,13 +394,13 @@ fn paragraph(runs: impl IntoIterator<Item = TextRun>) -> Paragraph {
                 });
             }
             // Its size is known once it is laid out.
-            Run::Element(element) => {
+            Run::Element(element, align) => {
                 boxes.push(InlineBox {
                     index: content.len(),
                     id: elements.len() as u64,
                     width: 0.0,
                     height: 0.0,
-                    align: BoxAlign::Baseline,
+                    align: align.slot(),
                 });
                 elements.push(*element);
             }

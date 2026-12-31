@@ -21,6 +21,7 @@ mod pointer;
 mod scrolling;
 mod shadows;
 mod text;
+mod text_lines;
 mod text_paint;
 mod transforms;
 mod vector;
@@ -76,6 +77,7 @@ pub fn all() -> Result<Vec<&'static Case>, String> {
         scrolling::CASES,
         shadows::CASES,
         text::CASES,
+        text_lines::CASES,
         text_paint::CASES,
         transforms::CASES,
         vector::CASES,

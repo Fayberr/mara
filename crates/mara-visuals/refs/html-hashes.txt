@@ -173,7 +173,10 @@ text-fill-inherited dde88952684d911f
 text-fill-picture 8fae24f2c063387a
 text-fill-word 45970f80df50059b
 text-glow cb946425c34bea6f
+text-inline-align 5cf6f49eae9d0301
+text-inline-align-125 c4337f44d7642c7a
 text-inline-baseline e0fe5eaf67089f69
+text-inline-baseline-125 b0baaf810f3b2a00
 text-inline-elements dc254839fc05961b
 text-italic b909415f568873dd
 text-justify 968df29a62478c70

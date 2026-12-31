@@ -119,6 +119,7 @@ pub use mara_types::{
 /// Everything a view function usually needs.
 pub mod prelude {
     pub use crate::BoundsRef;
+    pub use crate::InlineAlign;
     pub use crate::TextStroke;
     pub use crate::font_families;
     pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};

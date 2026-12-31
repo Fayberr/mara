@@ -43,6 +43,14 @@ impl Shaper<'_> {
     ) -> (Option<f32>, VerticalAlign) {
         let height = b.height * self.scale;
         let line = match b.align {
+            BoxAlign::Raised { baseline, by } => {
+                let ascent = ((baseline + by) * self.scale).round();
+                return (Some(ascent), VerticalAlign::BASELINE);
+            }
+            BoxAlign::Middle => {
+                let ascent = ((height + self.line_box(around).x_height) / 2.0).round();
+                return (Some(ascent), VerticalAlign::BASELINE);
+            }
             BoxAlign::Top => return (None, VerticalAlign::TOP),
             BoxAlign::Bottom => return (None, VerticalAlign::BOTTOM),
             _ => self.line_box(around),

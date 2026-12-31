@@ -313,10 +313,7 @@ impl LayoutTree<'_> {
                 height = height.max(output.size.height + margin.top + margin.bottom);
                 baseline = baseline.or(output.baselines.first.map(|at| at + margin.top));
             }
-            // Text inside the element lines up with the text around it; anything else,
-            // such as an icon or a picture, is centered on the capitals.
-            let align = baseline.map_or(BoxAlign::CapHeight, BoxAlign::OwnBaseline);
-            sizes.push((width, height, align));
+            sizes.push((width, height, baseline));
         }
         if let Some(NodeKind::Text(text)) = self.tree.nodes.get_mut(id).map(|n| &mut n.kind) {
             let boxes: Vec<InlineBox> = text
@@ -324,10 +321,19 @@ impl LayoutTree<'_> {
                 .boxes
                 .iter()
                 .zip(sizes)
-                .map(|(slot, (width, height, align))| InlineBox {
+                .map(|(slot, (width, height, own))| InlineBox {
                     width,
                     height,
-                    align,
+                    align: match slot.align {
+                        BoxAlign::Raised { by, .. } => BoxAlign::Raised {
+                            baseline: own.unwrap_or(height),
+                            by,
+                        },
+                        exact @ (BoxAlign::Top | BoxAlign::Middle | BoxAlign::Bottom) => exact,
+                        // Text inside the element lines up with the text around it; anything
+                        // else, such as an icon or a picture, is centered on the capitals.
+                        _ => own.map_or(BoxAlign::CapHeight, BoxAlign::OwnBaseline),
+                    },
                     ..*slot
                 })
                 .collect();

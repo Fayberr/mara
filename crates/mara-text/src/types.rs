@@ -139,7 +139,8 @@ impl SpanStyle {
 ///
 /// A box never makes a line taller unless it is taller than the line itself. A box that fits
 /// but would reach past the top or bottom is moved just far enough to stay inside; a taller
-/// one makes the line exactly as tall as it needs to be.
+/// one makes the line exactly as tall as it needs to be. [`Raised`](Self::Raised) and
+/// [`Middle`](Self::Middle) say an exact place instead, and the line grows around the box.
 ///
 /// ```
 /// use mara_text::{BoxAlign, InlineBox, RichText};
@@ -162,13 +163,24 @@ pub enum BoxAlign {
     Top,
     /// The bottom edge is at the bottom of the line.
     Bottom,
+    /// The middle of the box is exactly on the middle of lowercase letters.
+    Middle,
+    /// The baseline of the box stands exactly `by` above the text's baseline.
+    Raised {
+        /// Below the top edge of the box, in logical pixels.
+        baseline: f32,
+        /// Logical pixels; negative values lower the box.
+        by: f32,
+    },
 }
 
 impl BoxAlign {
     pub(crate) fn hash(self, state: &mut impl Hasher) {
         std::mem::discriminant(&self).hash(state);
-        if let Self::OwnBaseline(at) = self {
-            at.to_bits().hash(state);
+        match self {
+            Self::OwnBaseline(at) => at.to_bits().hash(state),
+            Self::Raised { baseline, by } => (baseline.to_bits(), by.to_bits()).hash(state),
+            _ => {}
         }
     }
 }

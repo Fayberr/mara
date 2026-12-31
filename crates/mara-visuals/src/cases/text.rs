@@ -533,32 +533,7 @@ an empty line above,   then a line long enough that it has to wrap   somewhere.<
 ];
 
 /// Cases that show where Mara differs from the browser.
-pub const FLAWS: &[Case] = &[case(
-    "text-inline-baseline",
-    inline_baseline,
-    r#"
-    <div style="margin: 12px; font-size: 16px; line-height: 40px">
-      Box <span style="display: inline-block; width: 24px; height: 30px; background: #b91c1c"></span>
-      stands on the baseline, gypsy
-      <span style="display: inline-block; width: 24px; height: 8px; background: #1d4ed8"></span>
-    </div>
-"#,
-)
-.text()];
-
-fn inline_baseline(_: Scope) -> Element {
-    column().padding(12.0).child(
-        rich_text([
-            span("Box "),
-            inline(column().width(24.0).height(30.0).bg(Color::hex(0xb91c1c))),
-            span(" stands on the baseline, gypsy "),
-            inline(column().width(24.0).height(8.0).bg(Color::hex(0x1d4ed8))),
-        ])
-        .width(216.0)
-        .font_size(16.0)
-        .line_height(LineHeight::Px(40.0)),
-    )
-}
+pub const FLAWS: &[Case] = &[];
 
 fn sizes(_: Scope) -> Element {
     column()
@@ -1045,7 +1020,8 @@ fn inline_elements(_: Scope) -> Element {
     column().padding(10.0).child(
         rich_text([
             span("A dot "),
-            inline(column().size(12.0).radius(6.0).bg(Color::hex(0x16a34a))),
+            inline(column().size(12.0).radius(6.0).bg(Color::hex(0x16a34a)))
+                .inline_align(InlineAlign::Baseline),
             span(" sits on the line, a tag "),
             inline(
                 text("new")
@@ -1057,9 +1033,10 @@ fn inline_elements(_: Scope) -> Element {
                     .line_height(LineHeight::Px(18.0)),
             ),
             span(" holds text, and a tall box "),
-            inline(column().width(26.0).height(44.0).bg(Color::hex(0xb91c1c))),
+            inline(column().width(26.0).height(44.0).bg(Color::hex(0xb91c1c)))
+                .inline_align(InlineAlign::Shift(-16.0)),
             span(" makes its line taller. A picture "),
-            inline(image(photo()).width(24.0).height(18.0)),
+            inline(image(photo()).width(24.0).height(18.0)).inline_align(InlineAlign::Shift(-3.0)),
             span(" fits too."),
         ])
         .width(216.0)

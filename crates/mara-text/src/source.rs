@@ -166,6 +166,14 @@ pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
             tab: None,
             align: match b.align {
                 BoxAlign::OwnBaseline(at) => BoxAlign::OwnBaseline(sane(at)),
+                BoxAlign::Raised { baseline, by } => BoxAlign::Raised {
+                    baseline: sane(baseline),
+                    by: if by.is_finite() {
+                        by.clamp(-4096.0, 4096.0)
+                    } else {
+                        0.0
+                    },
+                },
                 other => other,
             },
         });

@@ -56,7 +56,7 @@ text(impl Into<SharedStr>) -> Element
 text_rx<T: Display + 'static>(impl Reactive<T>) -> Element
 rich_text(impl IntoIterator<Item = TextRun>) -> Element
 span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .overline .letter_spacing .link(u64); also the run typography setters below
-inline(impl IntoElement) -> TextRun
+inline(impl IntoElement) -> TextRun  // .inline_align(InlineAlign::{Auto,Baseline,Shift(px up),Top,Middle,Bottom})
 image(Image) -> Element | image_rx(impl Reactive<Image>) -> Element
 path(impl Into<Arc<Path>>) -> Element | svg_path(&str) -> Element
 Element inherent (debug warning once per site on wrong kind): .fit(ImageFit) .view_box(x,y,w,h) .fill(Color) .stroke(w, Color) .reset_on(source)

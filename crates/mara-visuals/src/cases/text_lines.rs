@@ -1,0 +1,101 @@
+//! Elements inside lines, where lines break, how they end, and text in and around boxes.
+
+use crate::{Case, case};
+use mara_ui::prelude::*;
+
+pub const CASES: &[Case] = &[
+    case("text-inline-baseline", inline_baseline, INLINE_BASELINE).text(),
+    case("text-inline-baseline-125", inline_baseline, INLINE_BASELINE)
+        .scale(1.25)
+        .text(),
+    case("text-inline-align", inline_align, INLINE_ALIGN).text(),
+    case("text-inline-align-125", inline_align, INLINE_ALIGN)
+        .scale(1.25)
+        .text(),
+];
+
+const INLINE_BASELINE: &str = r#"
+    <div style="margin: 12px; font-size: 16px; line-height: 40px">
+      Box <span style="display: inline-block; width: 24px; height: 30px; background: #b91c1c"></span>
+      stands on the baseline, gypsy
+      <span style="display: inline-block; width: 24px; height: 8px; background: #1d4ed8"></span>
+    </div>
+"#;
+
+fn block(width: f32, height: f32, color: u32) -> Element {
+    column().width(width).height(height).bg(Color::hex(color))
+}
+
+fn inline_baseline(_: Scope) -> Element {
+    column().padding(12.0).child(
+        rich_text([
+            span("Box "),
+            inline(block(24.0, 30.0, 0xb91c1c)).inline_align(InlineAlign::Baseline),
+            span(" stands on the baseline, gypsy "),
+            inline(block(24.0, 8.0, 0x1d4ed8)).inline_align(InlineAlign::Baseline),
+        ])
+        .width(216.0)
+        .font_size(16.0)
+        .line_height(LineHeight::Px(40.0)),
+    )
+}
+
+/// One line for each place, and one that a box makes taller on both sides.
+const INLINE_ALIGN: &str = r#"
+    <style>i { display: inline-block; width: 16px; background: #1d4ed8 }</style>
+    <div style="margin: 10px; font-size: 16px; line-height: 32px">
+      <div style="background: #e2e8f0">Top <i style="height: 8px; vertical-align: top"></i>
+        end <i style="height: 8px; vertical-align: bottom; background: #b91c1c"></i>
+        mid <i style="height: 8px; vertical-align: middle; background: #16a34a"></i></div>
+      <div style="background: #fef3c7">Up <i style="height: 8px; vertical-align: 8px"></i>
+        down <i style="height: 8px; vertical-align: -8px; background: #b91c1c"></i>
+        <span style="display: inline-block; vertical-align: baseline; padding: 4px 6px; background: #1d4ed8; color: white; font-size: 11px; line-height: 16px">tag</span></div>
+      <div style="background: #dcfce7">Mid <i style="height: 48px; vertical-align: middle"></i>
+        tall <i style="height: 24px; vertical-align: top; background: #b91c1c"></i></div>
+    </div>
+"#;
+
+fn inline_align(_: Scope) -> Element {
+    let at = |height, color, align| inline(block(16.0, height, color)).inline_align(align);
+    let tag = text("tag")
+        .padding((4.0, 6.0))
+        .bg(Color::hex(0x1d4ed8))
+        .color(Color::WHITE)
+        .font_size(11.0)
+        .line_height(LineHeight::Px(16.0));
+    column()
+        .padding(10.0)
+        .font_size(16.0)
+        .line_height(LineHeight::Px(32.0))
+        .child(
+            rich_text([
+                span("Top "),
+                at(8.0, 0x1d4ed8, InlineAlign::Top),
+                span(" end "),
+                at(8.0, 0xb91c1c, InlineAlign::Bottom),
+                span(" mid "),
+                at(8.0, 0x16a34a, InlineAlign::Middle),
+            ])
+            .bg(Color::hex(0xe2e8f0)),
+        )
+        .child(
+            rich_text([
+                span("Up "),
+                at(8.0, 0x1d4ed8, InlineAlign::Shift(8.0)),
+                span(" down "),
+                at(8.0, 0xb91c1c, InlineAlign::Shift(-8.0)),
+                span(" "),
+                inline(tag).inline_align(InlineAlign::Baseline),
+            ])
+            .bg(Color::hex(0xfef3c7)),
+        )
+        .child(
+            rich_text([
+                span("Mid "),
+                at(48.0, 0x1d4ed8, InlineAlign::Middle),
+                span(" tall "),
+                at(24.0, 0xb91c1c, InlineAlign::Top),
+            ])
+            .bg(Color::hex(0xdcfce7)),
+        )
+}
