@@ -9,6 +9,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line.
 - **Movement:** transitions and springs that can be interrupted, scripts with stops that can be paused, moved, reversed and run at another speed, steps, several movements added up, movement along a path, and gliding to and from the size of the content.
 - **Controls:** buttons, text fields, sliders (also with two handles, upright, with labeled marks), tabs, menus, dialogs and more; a table (100,000 rows, sorting, moving and resizing columns, columns that stay in place), split areas, a tree (100,000 nodes, children loaded when opened, dragging), a menu bar with shortcuts, sections that open and close, a number field, a date field with calendar, and a color picker. An app can replace the look of their parts and keep how they work ("Your own look" in the [guide](GUIDE.md)).
+- **Layout and scrolling:** calculated sizes and ranges, sizes by content, content that depends on the size of its container, grids without holes, lines that wrap upward, scrolling that rests on items, scrollbars with their own look and room, and inner areas that keep scrolling to themselves.
 - **Sticky elements:** held at the edges of the area they scroll in, as `position: sticky` in a browser.
 - **Showcase:** `crates/mara/examples/showcase`, an app with nine pages. It was built for Windows but not tried there by its developers.
 - **Pictures:** PNG, JPEG, WebP, GIF, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Pictures out of view give up their memory beyond a budget. Video frames can be shown; Mara does not decode video.
@@ -42,6 +43,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - At a scale such as 1.25, a border width given in percent can leave a 1 px gap beside the content, and a line drawn as a box 1 px wide can come out 2 px thick. Draw lines as borders or with `divider`.
 - A scrolled area cut to a circle is repainted as a whole.
 - On the processor renderer, the first picture of a page full of large gradients, glass or pictures takes 27 to 32 ms on the ARM server, because nothing is cached yet. Scrolling such a page takes 8 to 10 ms per frame, at worst 15 (before the row work of December 2026: 21 to 43, at worst 56).
+- Scrolling that rests on items was tried with made-up touchpad and finger events only.
 - `scroll_into_view` can leave a row under a sticky heading, as in Chromium.
 - Alt alone, which reaches the menu bar, was tested with made-up key events, not under a real window manager or on Windows.
 - The roles for tables, trees, dividers and number fields were tested in the accessibility tree, not with a screen reader. Row and column numbers may not reach the system yet.
