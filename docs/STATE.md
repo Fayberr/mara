@@ -6,6 +6,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
 - **Text:** styled text, wrapping, color glyphs, input methods, selection across elements, undo, and spelling marks (the app provides the checker).
 - **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
+- **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line.
 - **Controls:** buttons, text fields, sliders, tabs, menus, dialogs and more; a table (100,000 rows, sorting, moving and resizing columns, columns that stay in place), split areas, a tree (100,000 nodes, children loaded when opened, dragging), a menu bar with shortcuts, sections that open and close, a number field, a date field with calendar, and a color picker. An app can replace the look of their parts and keep how they work ("Your own look" in the [guide](GUIDE.md)).
 - **Sticky elements:** held at the edges of the area they scroll in, as `position: sticky` in a browser.
 - **Showcase:** `crates/mara/examples/showcase`, an app with nine pages. It was built for Windows but not tried there by its developers.
@@ -31,7 +32,9 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
-- A box rotated by an odd angle differs between the two renderers by up to 36 of 255 levels in its four corner pixels.
+- A box turned by an odd angle or slanted differs between the two renderers in single pixels, mostly at its corners, by up to 44 of 255 levels. There the processor is closer to Chromium. The optional graphics card comparison (`mara-visuals`, feature `gpu`) fails on three cases with turned boxes.
+- Turned text is a little softer than in Chromium.
+- Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
 - The graphics card renderer repaints scrolled areas instead of moving them.
 - In a rounded box with a border that cuts its content, a little of the content's color shows in the border at the corners. It is invisible with the theme's own borders and visible with a solid black one.
