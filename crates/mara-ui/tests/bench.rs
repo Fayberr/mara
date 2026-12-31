@@ -262,3 +262,66 @@ fn virtual_rows() {
     });
     println!("memory at the end: {:.1} MiB", resident() - before);
 }
+
+/// 2400 rectangles drawn anew 300 times, then 300 frames in which only something next to
+/// the canvas changes. Count it with `perf stat -e instructions:u <test binary> --ignored
+/// --exact canvas_marks_redraw`, and once with `canvas_marks_mount` to take off the start.
+fn marks(redraws: u32, neighbors: u32) {
+    let handle: Rc<Cell<Option<(Signal<f32>, Signal<bool>)>>> = Rc::default();
+    let out = handle.clone();
+    let mut ui = Harness::new(move |cx| {
+        let shift = cx.signal(0.0_f32);
+        let on = cx.signal(false);
+        out.set(Some((shift, on)));
+        column()
+            .child(row().size(20.0).bg_rx(move || match on.get() {
+                true => Color::BLACK,
+                false => Color::WHITE,
+            }))
+            .child(
+                canvas(move |p, _| {
+                    let dx = shift.get();
+                    for y in 0..40 {
+                        for x in 0..60 {
+                            let fill = [0xb74546, 0x2f6091, 0x55834d][(x + y) % 3];
+                            let at = Rect::new(dx + x as f32 * 3.0, y as f32 * 3.0, 2.0, 1.0);
+                            p.fill_rect(at, Color::hex(fill));
+                        }
+                    }
+                })
+                .width(208.0)
+                .height(138.0),
+            )
+    });
+    let (shift, on) = handle.get().expect("mounted");
+    timed("canvas redraws", || {
+        for i in 0..redraws {
+            shift.set((i % 7) as f32);
+            ui.frame();
+        }
+    });
+    timed("frames beside a canvas", || {
+        for i in 0..neighbors {
+            on.set(i % 2 == 0);
+            ui.frame();
+        }
+    });
+}
+
+#[test]
+#[ignore = "measurement, run by hand in release"]
+fn canvas_marks_mount() {
+    marks(0, 0);
+}
+
+#[test]
+#[ignore = "measurement, run by hand in release"]
+fn canvas_marks_redraw() {
+    marks(300, 0);
+}
+
+#[test]
+#[ignore = "measurement, run by hand in release"]
+fn canvas_marks_beside() {
+    marks(0, 300);
+}
