@@ -16,6 +16,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Right to left:** layout, text, scrolling, overlays and all controls, set for an element or a window or taken from the text, with start and end forms of the setters for sides.
 - **Controls:** buttons, text fields, sliders (also with two handles, upright, with labeled marks), tabs, menus, dialogs and more; a table (100,000 rows, sorting, moving and resizing columns, columns that stay in place), split areas, a tree (100,000 nodes, children loaded when opened, dragging), a menu bar with shortcuts, sections that open and close, a number field, a date field with calendar, a calendar for ranges of days, a time field, and a color picker. An app can replace the look of their parts and keep how they work ("Your own look" in the [guide](GUIDE.md)).
 - **Layout and scrolling:** calculated sizes and ranges, sizes by content, content that depends on the size of its container, grids without holes, lines that wrap upward, scrolling that rests on items, scrollbars with their own look and room, and inner areas that keep scrolling to themselves.
+- **Tables by content and grids:** columns as wide as their content needs, cells over several columns and rows, shared lines and a header that sticks; named grid areas and masonry.
 - **Sticky elements:** held at the edges of the area they scroll in, as `position: sticky` in a browser.
 - **Showcase:** `crates/mara/examples/showcase`, an app with nine pages. It was built for Windows but not tried there by its developers.
 - **Pictures:** PNG, JPEG, WebP, GIF, BMP, ICO, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Pictures out of view give up their memory beyond a budget. Video frames can be shown; Mara does not decode video.
@@ -42,6 +43,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
+- Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
 - Turned text is a little softer than in Chromium.
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
