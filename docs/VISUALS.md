@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 206, missing 85, not tested 8, together 299.**
+**Works 208, missing 83, not tested 8, together 299.**
 
 ## Text
 
@@ -382,7 +382,7 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Button, link, all states | works | `controls-button-states`, `controls-button-states-dark`, `controls-button-hover`, `controls-button-pressed` |
 | Checkbox, radio, switch | works | `controls-toggles`, `controls-toggles-dark` |
 | Slider | works | `controls-slider` |
-| Slider with two handles, upright slider | missing | no call |
+| Slider with two handles, upright slider | works | `controls-range-slider`, `controls-range-slider-dark` |
 | Text field, password, search | works | `controls-text-fields` |
 | Several lines of text | missing | flawed: a field that already holds more text than fits opens scrolled to its end (`controls-text-area`) |
 | Text with formatting while typing | works | `controls-highlight` |
@@ -399,7 +399,7 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Split areas to drag | works | `controls-split`, `crates/mara-visuals/tests/controls.rs::dividers_move_to_where_they_are_dragged`; by hand |
 | Placeholder, invalid, required look | works | `controls-text-fields` |
 | Option list showing several rows | works | `controls-list-box`; by hand |
-| Marks and labels along a slider | missing | no call |
+| Marks and labels along a slider | works | `controls-range-slider`, `controls-range-slider-dark` |
 | Field that grows with its text, corner to drag | not tested | growing works (`controls-text-area`); a corner to drag was not tried |
 | File field, file dialog | not tested | only the look of the field compared (`controls-file-field`); the dialog was not opened |
 | Preview that follows while dragging | works | `controls-drag-sort` |

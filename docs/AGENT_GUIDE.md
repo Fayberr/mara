@@ -142,6 +142,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   switch(Signal<bool>)                    // .label .on_change(|bool| R) .track_view .thumb_view .row_view
   radio_group(Signal<usize>, opts)        // .on_change(|usize| R) .box_view .row_view
   slider(Signal<f32>)                     // .range(min, max) .step(f32) .on_change(|f32| R) .vertical() .marks([f32]) .bubble() .thumb_size .track_view .fill_view .thumb_view .mark_view .bubble_view
+  range_slider(from, to)                  // mara::widgets, same parts, .min_distance(f32), .on_change(|from, to| R), both sliders support .labeled_marks
   tabs(Signal<usize>)                     // .tab(title, |cx| E) .on_change(|usize| R) .tab_view .indicator_view .bar_view .panel_view(|PanelState, el|)
   segmented(Signal<usize>, opts)          // .on_change(|usize| R) .tab_view .indicator_view .bar_view
   select(Signal<usize>, opts)             // .button_view .option_view .popup_view .empty_view .option_height .popup_width .on_change(|usize| R)

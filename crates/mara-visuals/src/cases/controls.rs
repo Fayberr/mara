@@ -40,6 +40,16 @@ pub const CASES: &[Case] = &[
         .scale(1.25)
         .prepare(focus_first)
         .own(OWN),
+    case("controls-range-slider", range_sliders, "")
+        .size(216, 152)
+        .prepare(focus_first)
+        .text()
+        .own(OWN),
+    case("controls-range-slider-dark", range_sliders_dark, "")
+        .size(216, 152)
+        .scale(1.25)
+        .text()
+        .own(OWN),
     case("controls-text-fields", fields, "")
         .size(280, 220)
         .prepare(focus_first)
@@ -357,6 +367,43 @@ fn sliders(cx: Scope) -> Element {
         .child(slider(b).width(150.0))
         .child(slider(c).range(0.0, 100.0).step(5.0).width(120.0))
         .child(slider(a).width(190.0).disabled(true))
+}
+
+fn range_sliders(cx: Scope) -> Element {
+    let from = cx.signal(25.0);
+    let to = cx.signal(75.0);
+    let level = cx.signal(60.0);
+    row()
+        .width(216.0)
+        .height(152.0)
+        .bg(use_theme().with(|theme| theme.colors.canvas))
+        .padding((16.0, 12.0))
+        .gap(27.0)
+        .child(
+            column()
+                .padding_top(34.0)
+                .gap(38.0)
+                .child(
+                    range_slider(from, to)
+                        .range(0.0, 100.0)
+                        .step(5.0)
+                        .labeled_marks([(0.0, "0"), (50.0, "50"), (100.0, "100")])
+                        .bubble()
+                        .width(140.0),
+                )
+                .child(
+                    range_slider(from, to)
+                        .range(0.0, 100.0)
+                        .width(140.0)
+                        .disabled(true),
+                ),
+        )
+        .child(slider(level).range(0.0, 100.0).vertical().height(120.0))
+}
+
+fn range_sliders_dark(cx: Scope) -> Element {
+    let theme = cx.signal(Theme::dark());
+    themed(theme, range_sliders)
 }
 
 fn fields(cx: Scope) -> Element {

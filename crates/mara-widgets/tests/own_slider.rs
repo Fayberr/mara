@@ -316,3 +316,55 @@ fn a_slider_of_the_apps_own_parts() {
         m.app.snapshot(&format!("slider_own_{name}"));
     }
 }
+
+#[test]
+fn range_slider_parts_place_both_thumbs_fill_and_labels() {
+    let mut m = mount_with(TestApp::builder().size(260.0, 100.0), |cx| {
+        let from = cx.signal(0.25);
+        let to = cx.signal(0.75);
+        let widget = mara_widgets::range_slider(from, to)
+            .width(200.0)
+            .thumb_size(20.0)
+            .labeled_marks([(0.1, "Low"), (0.5, "Mid"), (0.9, "High")])
+            .track_view(|_| column().height(4.0).bg(Color::BLACK))
+            .fill_view(|_| column().height(4.0).bg(Color::hex(ORANGE)))
+            .thumb_view(|_| column().size(10.0).bg(Color::WHITE))
+            .mark_view(|mark| {
+                column().size(2.0).bg_rx(move || {
+                    if mark.filled() {
+                        Color::WHITE
+                    } else {
+                        Color::BLACK
+                    }
+                })
+            })
+            .bubble_view(|_| column());
+        ([from, to], column().child(widget))
+    });
+    let knobs = m.app.find_all(role(Role::Slider));
+    let center = |app: &TestApp, index: usize| {
+        app.ui()
+            .bounds(knobs[index])
+            .expect("thumb bounds")
+            .center()
+            .x
+    };
+    assert_eq!((center(&m.app, 0), center(&m.app, 1)), (75.0, 165.0));
+    let at = |app: &TestApp, x| common::pixel(app, x, 30.0);
+    assert_eq!(at(&m.app, 45.0), [0, 0, 0]);
+    assert_eq!(at(&m.app, 100.0), [0xd9, 0x48, 0x0f]);
+    assert_eq!(at(&m.app, 120.0), [255, 255, 255]);
+    assert_eq!(at(&m.app, 200.0), [0, 0, 0]);
+    for label in ["Low", "Mid", "High"] {
+        assert!(
+            m.app
+                .ui()
+                .access_tree()
+                .iter()
+                .any(|node| node.name.as_str() == label)
+        );
+    }
+    m.state[1].set(0.4);
+    m.app.render();
+    assert_eq!(at(&m.app, 120.0), [0, 0, 0]);
+}

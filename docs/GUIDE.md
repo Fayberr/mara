@@ -1506,6 +1506,8 @@ A part of your own gets no look at all, so show where the keyboard is. How it mo
 | `color_picker` | `track_view` `thumb_view` `swatch_view` `preview_view` `field_view` |
 | `button` | `prefix` `suffix`, or `custom_button` for the whole look |
 
+`range_slider(from, to)` uses two ordered signals with independently focusable handles and fills the track between them. It shares the slider's orientation, steps and replaceable parts. Set `.min_distance(gap)` to keep space between the values, and use `.on_change(|from, to| ...)` to read both after a change. On either kind of slider, `.labeled_marks([(value, label), ...])` places text below the marks or to their left when upright. Leave space around the track for the labels.
+
 A slider, a switch, tabs and a toast in one look:
 
 ```rust

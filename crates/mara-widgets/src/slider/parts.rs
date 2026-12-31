@@ -7,7 +7,7 @@ use crate::style::{motion, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::SharedStr;
-use mara_ui::{Align, Element, Justify, Prop, Shadow, Styled, column, pct, row, text_rx};
+use mara_ui::{Align, Element, Justify, Prop, Shadow, Styled, column, pct, row, text, text_rx};
 
 /// The views an app replaced; `None` is the themed look.
 #[derive(Default)]
@@ -40,7 +40,7 @@ pub(super) struct Layers<'a> {
     pub theme: Signal<Theme>,
     pub state: SliderState,
     pub looks: &'a Looks,
-    pub marks: &'a [f32],
+    pub marks: &'a [(f32, Option<SharedStr>)],
     pub thumb: f32,
 }
 
@@ -178,7 +178,8 @@ impl Layers<'_> {
         }
         let theme = self.theme;
         let state = self.state;
-        let marks = self.marks.iter().filter_map(|&value| {
+        let marks = self.marks.iter().filter_map(|(value, label)| {
+            let value = *value;
             let inside = state.share_of(value);
             let mark = SliderMark::new(value, state);
             // A value outside the range would sit on an end it is not at.
@@ -198,9 +199,34 @@ impl Layers<'_> {
                     })
                 }),
             };
-            Some(self.point(move || inside, self.centered(element)))
+            let point = self.point(move || inside, self.centered(element));
+            Some(match label {
+                Some(label) => point.child(self.mark_label(label.clone())),
+                None => point,
+            })
         });
         Some(self.travel().children(marks.collect::<Vec<_>>()))
+    }
+
+    fn mark_label(&self, label: SharedStr) -> Element {
+        let away = self.thumb.max(THICK) / 2.0 + 4.0;
+        let theme = self.theme;
+        let holder = if self.state.vertical() {
+            row()
+                .right(away)
+                .top(-BUBBLE / 2.0)
+                .height(BUBBLE)
+                .align(Align::Center)
+                .justify(Justify::End)
+        } else {
+            column().left(-BUBBLE / 2.0).top(away).align(Align::Center)
+        };
+        holder.absolute().width(BUBBLE).child(
+            text(label)
+                .text_wrap(false)
+                .font_size_rx(token(theme, |t| t.text.small))
+                .color_rx(token(theme, |t| t.colors.text_muted)),
+        )
     }
 
     fn at_thumb(&self, state: SliderState, knob: Element) -> Element {

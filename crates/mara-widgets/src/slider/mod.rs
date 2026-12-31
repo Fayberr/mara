@@ -65,7 +65,7 @@ pub struct Slider<const TWO_HANDLES: bool = false> {
     min_distance: f32,
     changed: Option<Changed>,
     looks: parts::Looks,
-    marks: Vec<f32>,
+    marks: Vec<(f32, Option<SharedStr>)>,
     thumb: f32,
     vertical: bool,
 }
@@ -175,7 +175,20 @@ impl<const TWO: bool> Slider<TWO> {
 
     /// Values marked along the track. Marks outside the range are left out.
     pub fn marks(mut self, values: impl IntoIterator<Item = f32>) -> Self {
-        self.marks = values.into_iter().collect();
+        self.marks = values.into_iter().map(|value| (value, None)).collect();
+        self
+    }
+
+    /// Replaces the marks with values and text labels, below the track or to
+    /// its left when vertical. Leave room around the slider for the labels.
+    pub fn labeled_marks<L: Into<SharedStr>>(
+        mut self,
+        marks: impl IntoIterator<Item = (f32, L)>,
+    ) -> Self {
+        self.marks = marks
+            .into_iter()
+            .map(|(value, text)| (value, Some(text.into())))
+            .collect();
         self
     }
 

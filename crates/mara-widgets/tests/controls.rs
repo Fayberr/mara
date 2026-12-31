@@ -9,10 +9,10 @@ use mara_testing::{Role, TestApp, Wakeup, role, role_name};
 use mara_types::{
     Modifiers, PointerButton, PointerEvent, PointerEventKind, PointerId, PointerType, WindowEvent,
 };
-use mara_ui::{Element, Interactive, Styled, column, row, text};
+use mara_ui::{AccessAction, AccessRole, Element, Interactive, Styled, column, row, text};
 use mara_widgets::{
     Theme, avatar, badge, button, checkbox, icon_button, icons, link, progress, radio_group,
-    segmented, slider, switch, tabs,
+    range_slider, segmented, slider, switch, tabs,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -364,6 +364,128 @@ fn slider_keys() {
         m.app.key(key);
         assert_eq!(v.get_untracked(), expected, "after {key}");
     }
+}
+
+fn range_pair(from: f32, to: f32, gap: f32) -> Mounted<[Signal<f32>; 3]> {
+    mount(move |cx| {
+        let from = cx.signal(from);
+        let to = cx.signal(to);
+        let reported = cx.signal(0.0);
+        let control = range_slider(from, to)
+            .range(0.0, 100.0)
+            .step(5.0)
+            .min_distance(gap)
+            .width(216.0)
+            .on_change(move |a, b| reported.set(a * 1000.0 + b));
+        ([from, to, reported], column().child(control))
+    })
+}
+
+#[test]
+fn range_slider_pointer_selects_the_nearer_handle_and_keeps_it() {
+    let mut m = range_pair(25.0, 75.0, 0.0);
+    m.app.click_at(92.0, 30.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [30.0, 75.0, 30_075.0]);
+    m.app.click_at(158.0, 30.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [30.0, 65.0, 30_065.0]);
+    m.app.drag(
+        mara_testing::Point::new(88.0, 30.0),
+        mara_testing::Point::new(235.0, 30.0),
+    );
+    assert_eq!(m.state.map(|v| v.get_untracked()), [65.0, 65.0, 65_065.0]);
+}
+
+#[test]
+fn range_slider_resolves_equal_handles_in_the_drag_direction() {
+    let mut m = range_pair(50.0, 50.0, 0.0);
+    m.app.click_at(68.0, 30.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [20.0, 50.0, 20_050.0]);
+    m.state[0].set(50.0);
+    m.app.drag(
+        mara_testing::Point::new(125.0, 30.0),
+        mara_testing::Point::new(68.0, 30.0),
+    );
+    assert_eq!(m.state.map(|v| v.get_untracked()), [20.0, 50.0, 20_050.0]);
+    m.state[0].set(50.0);
+    m.app.drag(
+        mara_testing::Point::new(131.0, 30.0),
+        mara_testing::Point::new(188.0, 30.0),
+    );
+    assert_eq!(m.state.map(|v| v.get_untracked()), [50.0, 80.0, 50_080.0]);
+}
+
+#[test]
+fn range_slider_vertical_touch_taps_and_drags() {
+    let mut m = mount(|cx| {
+        let from = cx.signal(25.0);
+        let to = cx.signal(75.0);
+        let control = range_slider(from, to)
+            .vertical()
+            .height(216.0)
+            .range(0.0, 100.0)
+            .step(5.0);
+        ([from, to], column().child(control))
+    });
+    let x = 30.0;
+    m.app.touch_down(0, x, 88.0);
+    assert_eq!(m.state[1].get_untracked(), 75.0);
+    m.app.touch_up(0, x, 88.0);
+    assert_eq!(m.state[1].get_untracked(), 70.0);
+    m.app.touch_down(0, x, 178.0);
+    m.app.touch_move(0, x, 118.0);
+    m.app.touch_up(0, x, 118.0);
+    assert_eq!(m.state.map(|v| v.get_untracked()), [55.0, 70.0]);
+}
+
+#[test]
+fn range_slider_keyboard_limits_and_accessibility_follow_each_handle() {
+    let mut m = range_pair(20.0, 80.0, 12.0);
+    let [lower, upper] = m
+        .app
+        .find_all(role(Role::Slider))
+        .try_into()
+        .expect("two sliders");
+    let tree = m.app.ui().access_tree();
+    for (id, name, now, min, max) in [
+        (lower, "Lower value", 20.0, 0.0, 65.0),
+        (upper, "Upper value", 80.0, 35.0, 100.0),
+    ] {
+        let node = tree.get(id).expect("handle");
+        assert_eq!(node.role, AccessRole::Widget(Role::Slider));
+        assert_eq!(node.name.as_str(), name);
+        assert!(node.state.focusable);
+        assert_eq!(
+            (node.detail.now, node.detail.min, node.detail.max),
+            (Some(now), Some(min), Some(max))
+        );
+    }
+    m.app.key("Tab");
+    assert_eq!(m.app.ui().focused(), Some(lower));
+    m.app.key("End");
+    assert_eq!(m.state[0].get_untracked(), 65.0);
+    m.app.key("Tab");
+    assert_eq!(m.app.ui().focused(), Some(upper));
+    assert_eq!(
+        m.app
+            .ui()
+            .access_tree()
+            .get(upper)
+            .expect("upper")
+            .detail
+            .min,
+        Some(80.0)
+    );
+    m.app.key("Home");
+    assert_eq!(m.state[1].get_untracked(), 80.0);
+    assert!(
+        m.app
+            .ui_mut()
+            .perform_access_action(upper, AccessAction::Increment)
+    );
+    m.app.render();
+    assert_eq!(value(&m.app, upper), "85");
+    m.app.key("End");
+    assert_eq!(m.state[1].get_untracked(), 100.0);
 }
 
 #[test]
