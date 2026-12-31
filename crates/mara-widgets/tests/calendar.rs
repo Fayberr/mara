@@ -340,3 +340,79 @@ fn own_days_keep_the_behaviour() {
     press(&mut m.app, "Enter");
     assert!(m.app.find("10*").is_some());
 }
+
+#[test]
+fn range_length_and_blocked_ends_hold_for_pointer_and_keyboard() {
+    let mut m = mount_with(TestApp::builder().size(300.0, 320.0), |cx| {
+        let value = cx.signal(None);
+        let widget = mara_widgets::date_range(value)
+            .today(d(12, 15))
+            .min_days(3)
+            .max_days(6)
+            .blocked(|day| day.weekday() == Weekday::Sunday);
+        (value, widget.into_element())
+    });
+    settle(&mut m.app);
+    click_day(&mut m.app, d(12, 13));
+    assert_eq!(
+        m.state.get(),
+        None,
+        "a blocked first end does not start a range"
+    );
+    click_day(&mut m.app, d(12, 11));
+    press(&mut m.app, "Right");
+    press(&mut m.app, "Enter");
+    assert_eq!(m.state.get(), None, "both ends count toward the minimum");
+    click_day(&mut m.app, d(12, 13));
+    assert_eq!(
+        m.state.get(),
+        None,
+        "the blocked Sunday cannot end the range"
+    );
+    press(&mut m.app, "Down");
+    press(&mut m.app, "Enter");
+    assert_eq!(m.state.get(), None, "the range is longer than six days");
+    press(&mut m.app, "Up");
+    press(&mut m.app, "Right");
+    press(&mut m.app, "Enter");
+    let range = m.state.get().expect("Monday ends the range");
+    assert_eq!(range, DateRange::new(d(12, 11), d(12, 14)));
+    assert_eq!(range.days(), 4);
+}
+
+#[test]
+fn range_preview_follows_the_pointer_then_keyboard_across_weeks() {
+    let mut m = app(true);
+    click_day(&mut m.app, d(12, 11));
+    let end = cell(&m.app, d(12, 15));
+    let bounds = m.app.ui().bounds(end).expect("a day bounds");
+    m.app.move_to(
+        bounds.x + bounds.width / 2.0,
+        bounds.y + bounds.height / 2.0,
+    );
+    settle(&mut m.app);
+    let highlighted = |app: &TestApp| {
+        app.ui()
+            .access_tree()
+            .iter()
+            .filter(|n| n.state.selected)
+            .count()
+    };
+    assert_eq!(
+        highlighted(&m.app),
+        5,
+        "including the blocked Sunday in between"
+    );
+    assert_eq!(m.state.range.get(), None);
+    press(&mut m.app, "Down");
+    assert_eq!(highlighted(&m.app), 8, "one week from the keyboard anchor");
+    m.app.move_to(
+        bounds.x + bounds.width / 2.0 + 1.0,
+        bounds.y + bounds.height / 2.0,
+    );
+    settle(&mut m.app);
+    assert_eq!(highlighted(&m.app), 5, "even a move inside the same cell");
+    press(&mut m.app, "Escape");
+    assert_eq!(highlighted(&m.app), 0);
+    assert_eq!(m.state.changes.get(), 0);
+}

@@ -43,7 +43,7 @@ pub use color::{
 };
 pub use date::{
     Calendar, CalendarNames, CalendarTitle, Date, DateField, DateFieldState, DateOrder, DateRange,
-    DayState, NavState, Weekday, calendar, calendar_range, date_field,
+    DayState, NavState, Weekday, calendar, calendar_range, date_field, date_range,
 };
 pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use display::{

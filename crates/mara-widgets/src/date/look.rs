@@ -30,6 +30,10 @@ fn band(theme: &Theme, state: (bool, bool, bool)) -> Background {
     }
 }
 
+fn accent_end(state: DayState) -> bool {
+    state.selected() && (!state.ranged || state.available() || state.anchor())
+}
+
 pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
     let (s, label) = (state, state);
     let banded = state;
@@ -39,11 +43,12 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         .center()
         .radius_rx(token(theme, |t| t.radius.md))
         .bg_rx(move || {
-            let (selected, hovered) = (s.selected(), s.hovered() && s.available());
+            let (selected, hovered) = (accent_end(s), s.hovered() && s.available());
             theme.with(|t| match (selected, hovered) {
                 (true, true) => t.colors.accent_hover,
                 (true, false) => t.colors.accent,
                 (false, true) => t.colors.hover,
+                (false, false) if s.selected() => t.colors.accent_subtle,
                 (false, false) => Color::TRANSPARENT,
             })
         })
@@ -73,7 +78,7 @@ pub(super) fn day(theme: Signal<Theme>, state: DayState) -> Element {
         })
         .color_rx({
             move || {
-                let (selected, available) = (state.selected(), state.available());
+                let (selected, available) = (accent_end(state), state.available());
                 let today = state.today();
                 theme.with(|t| {
                     if selected {

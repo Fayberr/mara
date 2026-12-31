@@ -33,6 +33,28 @@ impl Limits {
     }
 }
 
+/// Inclusive length limits, applied when taking the second end.
+#[derive(Clone, Copy)]
+pub(super) struct RangeLength {
+    pub min: u32,
+    pub max: u32,
+}
+
+impl Default for RangeLength {
+    fn default() -> Self {
+        Self {
+            min: 1,
+            max: u32::MAX,
+        }
+    }
+}
+
+impl RangeLength {
+    fn allows(self, range: DateRange) -> bool {
+        (self.min..=self.max.max(self.min)).contains(&range.days())
+    }
+}
+
 /// One cell of the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Info {
@@ -46,6 +68,8 @@ pub(super) struct Info {
     pub ends: bool,
     /// Strictly inside a range.
     pub between: bool,
+    pub preview: bool,
+    pub anchor: bool,
     pub today: bool,
     pub available: bool,
     /// The day the keyboard is on.
@@ -60,6 +84,7 @@ pub(super) struct Model {
     pub pending: Signal<Option<Date>>,
     pub hovered: Signal<Option<Date>>,
     pub limits: Limits,
+    pub length: RangeLength,
     pub today: Date,
     pub first: Weekday,
     pub on_day: Run<Date>,
@@ -85,11 +110,11 @@ impl Model {
         (self.offset(month) + month.days_until(day)) as usize
     }
 
-    fn range(&self) -> Option<DateRange> {
+    fn range(&self, first: Option<Date>) -> Option<DateRange> {
         let Pick::Range(value) = self.pick else {
             return None;
         };
-        match self.pending.get() {
+        match first {
             // Toward the pointer, so the range can be seen before it is chosen.
             Some(first) => Some(DateRange::new(first, self.hovered.get().unwrap_or(first))),
             None => value.get(),
@@ -110,21 +135,28 @@ impl Model {
                 starts: false,
                 ends: false,
                 between: false,
+                preview: false,
+                anchor: false,
                 today: false,
                 available: false,
                 cursor: false,
             };
         };
         let (mut selected, mut starts, mut ends, mut between) = (false, false, false, false);
+        let first = self.pending.get();
+        let mut available = self.limits.allows(date);
         match self.pick {
             Pick::One(value) => selected = value.get() == Some(date),
             Pick::Range(_) => {
-                if let Some(range) = self.range() {
+                if let Some(range) = self.range(first) {
                     let long = range.start() != range.end();
                     selected = date == range.start() || date == range.end();
                     starts = long && date == range.start();
                     ends = long && date == range.end();
                     between = !selected && range.contains(date);
+                }
+                if let Some(first) = first {
+                    available &= self.length.allows(DateRange::new(first, date));
                 }
             }
         }
@@ -135,8 +167,10 @@ impl Model {
             starts,
             ends,
             between,
+            preview: first.is_some() && (selected || between),
+            anchor: first == Some(date),
             today: date == self.today,
-            available: self.limits.allows(date),
+            available,
             cursor: date == self.cursor.get(),
         }
     }
@@ -164,6 +198,9 @@ impl Model {
                     return;
                 };
                 let range = DateRange::new(first, day);
+                if !self.length.allows(range) {
+                    return;
+                }
                 self.pending.set(None);
                 if value.get_untracked() != Some(range) {
                     value.set(Some(range));
@@ -173,6 +210,13 @@ impl Model {
                 }
                 self.done();
             }
+        }
+    }
+
+    /// Follows the latest pointer or keyboard move while choosing a range.
+    pub fn preview_to(&self, day: Date) {
+        if self.pending.get_untracked().is_some() && self.hovered.get_untracked() != Some(day) {
+            self.hovered.set(Some(day));
         }
     }
 

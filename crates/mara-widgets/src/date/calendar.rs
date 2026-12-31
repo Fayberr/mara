@@ -1,7 +1,7 @@
 //! A month of days to choose one day or a range from.
 
 use super::look;
-use super::model::{Info, Limits, Model, Pick, Run};
+use super::model::{Info, Limits, Model, Pick, RangeLength, Run};
 use super::names::CalendarNames;
 use super::value::{Date, DateRange, Weekday};
 use crate::part::{Part, part};
@@ -27,6 +27,7 @@ pub struct DayState {
     info: Memo<Info>,
     hovered: Signal<bool>,
     ring: Memo<bool>,
+    pub(super) ranged: bool,
 }
 
 impl DayState {
@@ -60,11 +61,20 @@ impl DayState {
         self.info.get().between
     }
 
+    /// Whether this day is part of the range the user is still choosing.
+    pub fn preview(&self) -> bool {
+        self.info.get().preview
+    }
+
+    pub(super) fn anchor(&self) -> bool {
+        self.info.get().anchor
+    }
+
     pub fn today(&self) -> bool {
         self.info.get().today
     }
 
-    /// False for a day outside the limits or blocked.
+    /// False for a blocked day or an end that falls outside the limits.
     pub fn available(&self) -> bool {
         self.info.get().available
     }
@@ -146,6 +156,7 @@ pub struct Calendar {
     today: Option<Date>,
     first: Weekday,
     limits: Limits,
+    length: RangeLength,
     names: CalendarNames,
     shown: Option<Signal<Date>>,
     autofocus: bool,
@@ -177,6 +188,7 @@ fn new(pick: Pick) -> Calendar {
             max: Date::MAX,
             blocked: None,
         },
+        length: RangeLength::default(),
         names: CalendarNames::default(),
         shown: None,
         autofocus: false,
@@ -214,8 +226,13 @@ pub fn calendar(value: Signal<Option<Date>>) -> Calendar {
 /// click or Enter takes one end, the second the other, in either order. The
 /// value changes at the second; Escape gives the first up. A range may span
 /// blocked days, but cannot begin or end on one.
-pub fn calendar_range(value: Signal<Option<DateRange>>) -> Calendar {
+pub fn date_range(value: Signal<Option<DateRange>>) -> Calendar {
     new(Pick::Range(value))
+}
+
+/// A range calendar, also available as [date_range].
+pub fn calendar_range(value: Signal<Option<DateRange>>) -> Calendar {
+    date_range(value)
 }
 
 impl Calendar {
@@ -247,6 +264,18 @@ impl Calendar {
     /// Days for which this returns true cannot be chosen. It may read signals.
     pub fn blocked(mut self, blocked: impl Fn(Date) -> bool + 'static) -> Self {
         self.limits.blocked = Some(Rc::new(blocked));
+        self
+    }
+
+    /// The shortest range, counting both ends. Zero is treated as one day.
+    pub fn min_days(mut self, days: u32) -> Self {
+        self.length.min = days.max(1);
+        self
+    }
+
+    /// The longest range, counting both ends. At least the minimum length.
+    pub fn max_days(mut self, days: u32) -> Self {
+        self.length.max = days.max(1);
         self
     }
 
@@ -411,7 +440,7 @@ impl Grid {
         e.stop_propagation();
         let day = model.go(day);
         // The range being chosen follows the keyboard as it does the pointer.
-        model.hovered.set(Some(day));
+        model.preview_to(day);
         e.focus(self.handles[model.cell(day)]);
     }
 }
@@ -433,13 +462,14 @@ fn cell(
         info,
         hovered: cx.signal(false),
         ring: cx.memo(move || focused.get() && !pointed.get()),
+        ranged: matches!(grid.model.pick, Pick::Range(_)),
     };
     let hovered = state.hovered;
     let element = match view {
         Some(view) => view(state),
         None => look::day(theme, state),
     };
-    let (clicked, over, named) = (grid.clone(), grid.clone(), grid.clone());
+    let (clicked, named) = (grid.clone(), grid.clone());
     let element = element
         .role(Role::Cell)
         .focusable(true)
@@ -449,7 +479,7 @@ fn cell(
         .aria_label_rx(move || SharedStr::from(named.name(info.get())))
         .aria_selected_rx(move || {
             let info = info.get();
-            info.selected || info.between
+            (info.selected && (!info.preview || info.available || info.anchor)) || info.between
         })
         .aria_detail({
             let mut detail = AccessDetail::default();
@@ -465,10 +495,6 @@ fn cell(
         .on_pointer_down(move |_| pointed.set(true))
         .on_pointer_enter(move |_| {
             hovered.set(true);
-            let info = info.get_untracked();
-            if !info.blank {
-                over.model.hovered.set(Some(info.date));
-            }
         })
         .on_pointer_leave(move |_| hovered.set(false))
         .on_click(move || {
@@ -477,6 +503,21 @@ fn cell(
                 clicked.model.choose(info.date);
             }
         });
+    let element = if state.ranged {
+        let over = grid.clone();
+        let preview = move || {
+            let info = info.get_untracked();
+            if !info.blank {
+                over.model.preview_to(info.date);
+            }
+        };
+        let entering = preview.clone();
+        element
+            .on_pointer_enter(move |_| entering())
+            .on_pointer_move(move |_| preview())
+    } else {
+        element
+    };
     let element = if autofocus {
         element.autofocus()
     } else {
@@ -497,6 +538,7 @@ impl IntoElement for Calendar {
             today,
             first,
             mut limits,
+            length,
             names,
             shown,
             autofocus,
@@ -525,6 +567,7 @@ impl IntoElement for Calendar {
                 pending: cx.signal(None),
                 hovered: cx.signal(None),
                 limits,
+                length,
                 today,
                 first,
                 on_day,
@@ -544,14 +587,14 @@ impl IntoElement for Calendar {
             if now == seen.replace(now) {
                 return;
             }
-            if let Some((start, end)) = now {
-                untrack(|| {
-                    follow.model.pending.set(None);
-                    if !(start..=end).contains(&follow.model.cursor.get()) {
-                        follow.model.go(start);
-                    }
-                });
-            }
+            untrack(|| {
+                follow.model.pending.set(None);
+                if let Some((start, end)) = now
+                    && !(start..=end).contains(&follow.model.cursor.get())
+                {
+                    follow.model.go(start);
+                }
+            });
         });
         let kept = grid.clone();
         cx.effect(move || {
@@ -605,7 +648,8 @@ impl IntoElement for Calendar {
                 .on_click(move || {
                     let step = if forward { 1 } else { -1 };
                     let day = turned.model.step(0, step);
-                    turned.model.go(day);
+                    let day = turned.model.go(day);
+                    turned.model.preview_to(day);
                 })
         };
         let heading_line = row()

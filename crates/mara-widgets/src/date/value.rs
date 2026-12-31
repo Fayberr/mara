@@ -211,6 +211,11 @@ impl DateRange {
         self.end
     }
 
+    /// The number of days, including both ends.
+    pub fn days(self) -> u32 {
+        (self.start.days_until(self.end) + 1) as u32
+    }
+
     pub fn contains(self, day: Date) -> bool {
         (self.start..=self.end).contains(&day)
     }
