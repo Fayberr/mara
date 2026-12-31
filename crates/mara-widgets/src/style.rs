@@ -4,7 +4,9 @@
 use crate::theme::Theme;
 use mara_reactive::{Reactive, Signal};
 use mara_types::CursorIcon;
-use mara_ui::{Align, Ease, Element, Interactive, Prop, Shadow, Styled, Transition, row, svg_path};
+use mara_ui::{
+    Align, Ease, Element, Interactive, Prop, Shadow, Styled, Transition, column, row, svg_path,
+};
 use std::rc::Rc;
 
 /// A property value taken from the theme, following theme switches.
@@ -75,4 +77,19 @@ pub(crate) fn glyph(data: &str, size: f32) -> Element {
 /// alignment of a row, which `align_self` alone cannot do for both.
 pub(crate) fn hug(element: Element) -> Element {
     row().align(Align::Center).child(element)
+}
+
+/// The icon button inside a field that opens a picker.
+pub(crate) fn picker_button(theme: Signal<Theme>, icon: &str) -> Element {
+    column()
+        .size_rx(token(theme, |t| t.control.md - 8.0))
+        .shrink(0.0)
+        .center()
+        .cursor(CursorIcon::Pointer)
+        .radius_rx(token(theme, |t| t.radius.sm + 1.0))
+        .color_rx(token(theme, |t| t.colors.text_secondary))
+        .transition(motion(theme, STATE_PROPS))
+        .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
+        .active(move |s| s.bg_rx(token(theme, |t| t.colors.active)))
+        .child(glyph(icon, 14.0))
 }

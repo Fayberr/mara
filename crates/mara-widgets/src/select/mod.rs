@@ -1,7 +1,7 @@
 //! Picking one of many: a select button, and a combobox that filters as you type.
 
 mod combobox;
-mod list;
+pub(crate) mod list;
 mod view;
 
 pub use combobox::{Combobox, ComboboxState, combobox};
@@ -72,14 +72,14 @@ impl SelectOption {
 
 type Changed = Rc<RefCell<Option<Box<dyn FnMut(usize)>>>>;
 
-fn overlay_options() -> Overlay {
+pub(crate) fn overlay_options() -> Overlay {
     Overlay::popover()
         .placement(Placement::BottomStart)
         .gap(5.0)
         .match_anchor_width(true)
 }
 
-fn list_of(
+pub(crate) fn list_of(
     options: Rc<Vec<SharedStr>>,
     shown: Signal<Vec<usize>>,
     chosen: Rc<dyn Fn() -> Option<usize>>,

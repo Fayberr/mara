@@ -9,13 +9,13 @@ use mara_types::{Point, Rect, SharedStr};
 use mara_ui::{Element, Interactive, Role, ScrollHandle, Styled, column, show, virtual_list};
 use std::rc::Rc;
 
-pub(super) const ROW: f32 = 30.0;
+pub(crate) const ROW: f32 = 30.0;
 /// Rows shown before the list scrolls.
-pub(super) const VISIBLE: usize = 8;
+pub(crate) const VISIBLE: usize = 8;
 
 /// What the list shows and where its highlight is.
 #[derive(Clone)]
-pub(super) struct List {
+pub(crate) struct List {
     pub options: Rc<Vec<SharedStr>>,
     /// Indices into `options` that are shown, in ascending order.
     pub shown: Signal<Vec<usize>>,
@@ -63,6 +63,11 @@ impl List {
                     .with_untracked(|shown| shown.binary_search(&c).ok())
             })
             .unwrap_or(0);
+        self.start_at(position);
+    }
+
+    /// Starts near a position even when no option is selected.
+    pub fn start_at(&self, position: usize) {
         self.highlight.set(position);
         self.scroll.scroll_to_index(position.saturating_sub(3));
     }
@@ -76,7 +81,7 @@ impl List {
 
 /// The views of the parts an app replaced; `None` is the themed look.
 #[derive(Clone, Default)]
-pub(super) struct Parts {
+pub(crate) struct Parts {
     pub option: Option<Part<SelectOption>>,
     pub popup: Option<Part<Element>>,
     pub empty: Option<Part<()>>,
@@ -131,7 +136,7 @@ fn option_row(
 /// The panel holding the options.
 /// Unless told otherwise it is as wide as the control it belongs to (`anchor`,
 /// as last painted): a virtualized list has no widest row to size itself by.
-pub(super) fn panel(
+pub(crate) fn panel(
     theme: Signal<Theme>,
     list: &List,
     choose: Rc<dyn Fn(usize)>,

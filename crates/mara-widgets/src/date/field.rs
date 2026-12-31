@@ -9,10 +9,10 @@ use crate::field::{edit_on, framed};
 use crate::icons;
 use crate::part::{Part, part};
 use crate::popover::popover;
-use crate::style::{STATE_PROPS, glyph, motion, token};
+use crate::style::{picker_button, token};
 use crate::theme::use_theme;
 use mara_reactive::{Scope, Signal, signal, untrack};
-use mara_types::{CursorIcon, Key, SharedStr};
+use mara_types::{Key, SharedStr};
 use mara_ui::{
     Align, Element, Interactive, IntoElement, Placement, StyleParts, Styled, column, row, text,
 };
@@ -458,17 +458,7 @@ impl IntoElement for DateField {
             .child(input);
         let button = match &button_view {
             Some(view) => view(state),
-            None => column()
-                .size_rx(token(theme, |t| t.control.md - 8.0))
-                .shrink(0.0)
-                .center()
-                .cursor(CursorIcon::Pointer)
-                .radius_rx(token(theme, |t| t.radius.sm + 1.0))
-                .color_rx(token(theme, |t| t.colors.text_secondary))
-                .transition(motion(theme, STATE_PROPS))
-                .hover(move |s| s.bg_rx(token(theme, |t| t.colors.hover)))
-                .active(move |s| s.bg_rx(token(theme, |t| t.colors.active)))
-                .child(glyph(icons::CALENDAR, 14.0)),
+            None => picker_button(theme, icons::CALENDAR),
         };
         let button = button
             .role(mara_ui::Role::Button)
