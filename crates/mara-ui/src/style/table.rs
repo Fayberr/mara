@@ -845,8 +845,26 @@ style_table! {
     BackdropBlur: val backdrop_blur / backdrop_blur_rx f32 => |s, v| s.paint.backdrop_blur = v.max(0.0);
     /// Refracting glass over what is behind the element.
     Glass: val glass / glass_rx Glass => |s, v| s.paint.glass = Some(v);
-    /// Fade the element by the alpha of a gradient or image.
-    Mask: into mask / mask_rx Background => |s, v| s.paint.set_mask(Some(v));
+    /// Fade the element by the alpha of a gradient or image, or by a list of [`BgLayer`]s with
+    /// their own sizes, places and repetitions. It shows where any of the list does, and
+    /// nothing shows outside the box then.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let fade = |angle| linear_gradient(angle, [Color::BLACK, Color::TRANSPARENT]);
+    /// let ticket = row().size(120.0).mask([
+    ///     // The left half fades in by brightness, the right one is cut into stripes.
+    ///     BgLayer::new(linear_gradient(90.0, [Color::BLACK, Color::WHITE]))
+    ///         .size(pct(50.0), pct(100.0))
+    ///         .place(0.0, 0.0)
+    ///         .by_brightness(),
+    ///     BgLayer::new(fade(180.0))
+    ///         .size(pct(50.0), 8.0)
+    ///         .place(pct(100.0), 0.0)
+    ///         .repeat_xy(Repeat::Once, Repeat::Tile),
+    /// ]);
+    /// ```
+    Mask: into mask / mask_rx Backgrounds => |s, v| s.paint.set_mask(Some(v));
     /// Cut the element and everything it draws to a shape (circle, ellipse,
     /// inset with radii, polygon, or a function from size to path). A native
     /// child view under a non-rounded path clip is hidden (`placement: None`).

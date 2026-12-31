@@ -75,7 +75,7 @@ impl Default for Computed {
 /// Paint properties set on few elements, boxed so common styles stay smaller.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct RarePaint {
-    pub mask: Option<Background>,
+    pub mask: Option<Backgrounds>,
     /// None unless it cuts something.
     pub clip: ClipShape,
     pub sticky: Option<Sticky>,
@@ -338,8 +338,16 @@ impl PaintStyle {
         self.backdrop_blur > 0.0 || !self.backdrop_filters.0.is_empty() || self.glass.is_some()
     }
 
-    pub fn mask(&self) -> Option<&Background> {
+    pub fn mask(&self) -> Option<&Backgrounds> {
         self.rare.as_ref().and_then(|r| r.mask.as_ref())
+    }
+
+    /// The masks, if there are several or one does not simply fade the box.
+    pub fn mask_layers(&self) -> Option<&[BgLayer]> {
+        match &self.mask()?.0 {
+            Paints::One(_) => None,
+            Paints::Many(layers) => Some(layers),
+        }
     }
 
     pub fn clip(&self) -> Option<&ClipShape> {
@@ -442,7 +450,9 @@ impl PaintStyle {
         }
     }
 
-    pub fn set_mask(&mut self, mask: Option<Background>) {
+    pub fn set_mask(&mut self, mask: Option<Backgrounds>) {
+        // An empty list is no mask.
+        let mask = mask.filter(|m| !matches!(&m.0, Paints::Many(list) if list.is_empty()));
         if mask.is_some() || self.rare.is_some() {
             self.rare.get_or_insert_with(Box::default).mask = mask;
             self.drop_unused_rare();

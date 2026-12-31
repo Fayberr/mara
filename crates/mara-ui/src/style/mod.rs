@@ -12,7 +12,7 @@ mod table;
 mod types;
 
 pub use backgrounds::{Backgrounds, BgLayer, BoxArea, Repeat};
-pub(crate) use backgrounds::{TileSize, is_auto};
+pub(crate) use backgrounds::{Paints, TileSize, is_auto};
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
 pub(crate) use computed::{Computed, Inherited, PaintStyle};

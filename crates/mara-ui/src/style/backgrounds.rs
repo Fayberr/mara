@@ -39,7 +39,8 @@ pub(crate) enum TileSize {
     Fixed(Sizing, Sizing),
 }
 
-/// One of several backgrounds of a box, for [`bg`](crate::Styled::bg).
+/// One of several backgrounds of a box, for [`bg`](crate::Styled::bg), or one of several
+/// masks, for [`mask`](crate::Styled::mask).
 ///
 /// Alone it fills the box as a plain background does. A size makes a tile of it, which
 /// lies in the middle until it is placed, and can be repeated:
@@ -64,6 +65,7 @@ pub struct BgLayer {
     pub(crate) repeat: (Repeat, Repeat),
     pub(crate) area: BoxArea,
     pub(crate) sharp: bool,
+    pub(crate) by_brightness: bool,
 }
 
 impl BgLayer {
@@ -76,6 +78,7 @@ impl BgLayer {
             repeat: (Repeat::Once, Repeat::Once),
             area: BoxArea::Border,
             sharp: false,
+            by_brightness: false,
         }
     }
 
@@ -130,6 +133,13 @@ impl BgLayer {
         self
     }
 
+    /// As a mask: shows the element where this is bright instead of where it is opaque. White
+    /// keeps everything, black and transparent nothing. A background does not change by it.
+    pub fn by_brightness(mut self) -> Self {
+        self.by_brightness = true;
+        self
+    }
+
     /// Keeps the pixels of an enlarged picture hard instead of blending them.
     pub fn sharp(mut self) -> Self {
         self.sharp = true;
@@ -137,7 +147,7 @@ impl BgLayer {
     }
 }
 
-/// What [`bg`](crate::Styled::bg) takes: a color, a gradient, a picture, a [`BgLayer`] or
+/// What [`bg`](crate::Styled::bg) and [`mask`](crate::Styled::mask) take: a color, a gradient, a picture, a [`BgLayer`] or
 /// a list of them. All of them convert into it, so it is rarely named.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Backgrounds(pub(crate) Paints);

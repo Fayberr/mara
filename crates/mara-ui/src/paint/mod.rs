@@ -10,6 +10,7 @@ mod fragment;
 mod frame;
 mod geom;
 mod layers;
+mod masks;
 mod moved_brush;
 mod ops;
 mod outline;
@@ -616,6 +617,7 @@ impl Walker<'_> {
                 (geometry.rect.y - place.shift.y) / s,
             )
         };
+        let masked = style.mask_layers().is_some();
         let layered = needs_layer(style, has_backdrop) || projection.is_some();
         let has_own_clip = own_clip.is_some();
         let matrix = physical_affine(place.affine, s, !place.moving);
@@ -798,7 +800,7 @@ impl Walker<'_> {
                 fragment.shift = place.shift;
             }
             if let Some(fragment) = &node.fragment
-                && !fragment.ops.is_empty()
+                && !fragment.own().is_empty()
             {
                 let matrix = physical_affine(place.affine, s, !place.moving);
                 let [ma, mb, mc, md, _, _] = matrix.0;
@@ -881,7 +883,7 @@ impl Walker<'_> {
                     self.add(place.affine.transform_rect(bounds));
                 } else {
                     let from = self.ops.len();
-                    self.ops.extend_from_slice(&fragment.ops);
+                    self.ops.extend_from_slice(fragment.own());
                     if matrix != Affine::IDENTITY {
                         // Lines under a text stay with its letters.
                         let text = matches!(node.kind, crate::tree::NodeKind::Text(_));
@@ -1079,8 +1081,10 @@ impl Walker<'_> {
                 self.add(shown);
                 return self.remember(id, covered.map(moved), rect);
             }
-            // A backdrop effect shows even with nothing drawn on top.
+            // A backdrop effect shows even with nothing drawn on top. Masks reach no further
+            // than the box, which is out of view then.
             if opacity <= 0.0
+                || (masked && !on_screen)
                 || (self.ops.len() == at + 1 && !has_backdrop && !fills)
                 || (has_own_clip && own_clip_dev_bounds.is_empty())
             {
@@ -1117,10 +1121,38 @@ impl Walker<'_> {
                     shown = area.intersect(clip_bounds).unwrap_or(Rect::ZERO);
                 }
             }
+            if masked {
+                self.mask(id, at, geometry, place);
+            }
             self.ops.push(Op::PopLayer);
             self.add(shown);
         }
         self.remember(id, covered.map(moved), rect)
+    }
+
+    /// Puts the masks of a node on its layer, which began at `at`.
+    fn mask(&mut self, id: NodeId, at: usize, geometry: Geometry, place: Place) {
+        let Some(node) = self.tree.nodes.get_mut(id) else {
+            return;
+        };
+        let known = |f: &Fragment| f.geometry == geometry && !node.paint_dirty;
+        if !node.inherited.visible && !node.fragment.as_ref().is_some_and(known) {
+            // Then it has drawn nothing itself, while what is in it may be seen.
+            let leaves = &mut self.tree.leaf;
+            node.fragment = Some(build(node, id, geometry, &mut *self.text, leaves, &[]));
+            node.paint_dirty = false;
+            self.tree.leaf.forget(id);
+        }
+        let Some(fragment) = &node.fragment else {
+            return;
+        };
+        let by = Point::new(
+            fragment.shift.x - place.shift.x,
+            fragment.shift.y - place.shift.y,
+        );
+        let to = physical_affine(place.affine, self.scale, !place.moving)
+            * Affine::translate(by.x, by.y);
+        masks::apply(fragment.masks(), to, at, &mut self.ops);
     }
 
     /// Whether `id` is a text node or contains one, distinguishing inline

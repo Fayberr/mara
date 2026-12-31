@@ -74,6 +74,19 @@ pub(crate) struct Fragment {
     pub ops: Vec<Op>,
     /// Device pixels of scrolling the operations have been moved by.
     pub shift: Point,
+    /// Where in `ops` those of the masks begin, which end the layer of the element.
+    masks: u32,
+}
+
+impl Fragment {
+    /// What the element draws itself.
+    pub fn own(&self) -> &[Op] {
+        &self.ops[..self.masks as usize]
+    }
+
+    pub fn masks(&self) -> &[Op] {
+        &self.ops[self.masks as usize..]
+    }
 }
 
 pub(crate) fn scale_corners(radii: Corners, scale: f32) -> Corners {
@@ -520,10 +533,22 @@ pub(crate) fn build(
     if geometry.snap {
         super::ops::quantize(&mut ops);
     }
+    let masks = ops.len() as u32;
+    if let Some(layers) = style.mask_layers() {
+        let c = snap_rect(content, s);
+        let gap = Insets::new(
+            c.y - geometry.rect.y,
+            geometry.rect.right() - c.right(),
+            geometry.rect.bottom() - c.bottom(),
+            c.x - geometry.rect.x,
+        );
+        super::masks::build(layers, geometry.rect, [border, gap], s, &mut ops);
+    }
     Fragment {
         geometry,
         ops,
         shift: Point::ZERO,
+        masks,
     }
 }
 

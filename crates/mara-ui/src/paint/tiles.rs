@@ -118,14 +118,18 @@ impl Run {
 
 pub(super) fn draw(layers: &[BgLayer], areas: &Areas, scale: f32, ops: &mut Vec<Op>) {
     for layer in layers.iter().rev() {
-        let (place, area) = match layer.area {
-            BoxArea::Border => (areas.border.rect, &areas.under),
-            BoxArea::Padding => (areas.padding.rect, &areas.padding),
-            BoxArea::Content => (areas.content.rect, &areas.content),
-        };
-        if !place.is_empty() && !area.rect.is_empty() {
-            one(layer, place, area, scale, ops);
-        }
+        draw_one(layer, areas, scale, ops);
+    }
+}
+
+pub(super) fn draw_one(layer: &BgLayer, areas: &Areas, scale: f32, ops: &mut Vec<Op>) {
+    let (place, area) = match layer.area {
+        BoxArea::Border => (areas.border.rect, &areas.under),
+        BoxArea::Padding => (areas.padding.rect, &areas.padding),
+        BoxArea::Content => (areas.content.rect, &areas.content),
+    };
+    if !place.is_empty() && !area.rect.is_empty() {
+        one(layer, place, area, scale, ops);
     }
 }
 

@@ -5,7 +5,7 @@ use super::brush::brush_for;
 use super::contour::Contour;
 use super::fragment::{inner_radii, scale_corners};
 use super::geom::{physical_affine, snap_rect, snap_width};
-use crate::style::{PaintStyle, ResolvedClip};
+use crate::style::{PaintStyle, Paints, ResolvedClip};
 use mara_scene::{
     Backdrop, Clip, FillRule, Filter, Glass, Layer, Mask, MaskMode, Path, PathVerb, Shape,
 };
@@ -94,9 +94,11 @@ pub(crate) fn effect_layer(style: &PaintStyle, area: Rect, s: f32, has_backdrop:
         });
         layer.backdrop = Some(Arc::new(backdrop));
     }
-    layer.mask = style
-        .mask()
-        .map(|mask| Mask::new(brush_for(mask, area, s), MaskMode::Alpha));
+    layer.mask = match style.mask().map(|mask| &mask.0) {
+        Some(Paints::One(mask)) => Some(Mask::new(brush_for(mask, area, s), MaskMode::Alpha)),
+        // These are drawn at the end of the layer.
+        Some(Paints::Many(_)) | None => None,
+    };
     layer
 }
 

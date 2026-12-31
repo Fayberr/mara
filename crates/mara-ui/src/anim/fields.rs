@@ -2,7 +2,9 @@
 
 use super::Prop;
 use super::value::{Shape, Unit, Value, color_from};
-use crate::style::{Computed, Inherited, Outline, OvalCorners, PaintStyle, Shadows, TextStroke};
+use crate::style::{
+    Computed, Inherited, Outline, OvalCorners, PaintStyle, Paints, Shadows, TextStroke,
+};
 use crate::units::Length;
 use mara_scene::Glass;
 use mara_types::{Affine, Color, Corners, Point};
@@ -427,9 +429,11 @@ impl Field {
                     g.noise,
                 ])
             }
-            Self::Mask => p
-                .mask()
-                .map_or_else(|| Value::colors([Color::WHITE]), Value::background),
+            Self::Mask => match p.mask().map(|mask| &mask.0) {
+                None => Value::colors([Color::WHITE]),
+                Some(Paints::One(mask)) => Value::background(mask),
+                Some(Paints::Many(_)) => Value::fixed(),
+            },
             Self::Clip => p.clip().map_or_else(Value::fixed, Value::clip),
             Self::Width => lengths([l.size.width.into_raw()]),
             Self::Height => lengths([l.size.height.into_raw()]),
@@ -564,7 +568,7 @@ impl Field {
             }
             Self::Mask => {
                 if let Some(mask) = v.to_background() {
-                    c.paint.set_mask(Some(mask));
+                    c.paint.set_mask(Some(mask.into()));
                 }
             }
             Self::Clip => {

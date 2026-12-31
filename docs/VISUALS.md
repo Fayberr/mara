@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 253, missing 44, not tested 8, together 305.**
+**Works 255, missing 42, not tested 8, together 305.**
 
 ## Text
 
@@ -192,7 +192,7 @@ Cases: `crates/mara-visuals/src/cases/gradients.rs`
 
 ## Cutting and masking
 
-Cases: `crates/mara-visuals/src/cases/clipping.rs`
+Cases: `crates/mara-visuals/src/cases/clipping.rs` and `masks.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -204,9 +204,9 @@ Cases: `crates/mara-visuals/src/cases/clipping.rs`
 | Animated cut shape | works | `crates/mara-ui/tests/clip.rs::prop_clip_interpolates_matching_shapes_and_switches_otherwise`, `crates/mara-ui/tests/clip.rs::polygon_animation_same_count_interpolates_and_different_count_switches`; `Prop::Clip` interpolates matching shapes and point counts, switches otherwise |
 | Fade out edges with a gradient mask | works | `clipping-fade-mask` |
 | Picture as a mask | works | `clipping-picture-mask` |
-| Brightness as a mask, several masks | missing | only the alpha of one |
+| Brightness as a mask, several masks | works | `masks-brightness`, `masks-brightness-125`, `crates/mara-ui/tests/masks.rs::brightness_and_alpha_agree_where_they_mean_the_same`; `BgLayer::by_brightness`, and a list of layers |
 | Content cut to text | missing | gradients and pictures can fill letters (`text_fill`); elements and video cannot be cut to them |
-| Mask with own size, place and repeat | missing | always fills the box |
+| Mask with own size, place and repeat | works | `masks-tiles`, `masks-tiles-125`, `crates/mara-ui/tests/masks.rs::a_mask_ends_at_the_box_and_turns_and_scrolls_with_it`; as backgrounds, and nothing shows outside the box |
 | Cut a little outside the box | works | `clipping-outside`, `crates/mara-ui/tests/clip.rs::negative_inset_clips_outside_box_and_hits_overflowing_child`; negative insets and out-of-box coordinates expand the clip |
 
 ## Mixing and filters
