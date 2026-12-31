@@ -199,7 +199,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 Ok((begun.elapsed(), Duration::ZERO))
             }
             Tier::Gpu { gpu, canvas } => {
-                gpu.render(canvas, frame.scene, &damage, frame.glyphs)?;
+                gpu.render(canvas, frame.scene, damage, frame.glyphs)?;
                 let recorded = begun.elapsed();
                 let submitted = Instant::now();
                 gpu.finish()?;
