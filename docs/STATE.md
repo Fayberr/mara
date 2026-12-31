@@ -4,6 +4,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 
 ## Works, with tests
 - **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
+- **Boxes:** several backgrounds with own size, place, repetition and area, gradient borders, double and carved border styles, dashes that move, an outline that takes no room, oval corners and ellipses, and stretchable frames cut from a picture.
 - **Text:** styled text, underlines, overlines and strikethroughs in five patterns with own color and place, raised and lowered text, small capitals, display-only case, tab stops, indents, font features and axes, wrapping, color glyphs, input methods, selection across elements, undo, and spelling marks (the app provides the checker).
 - **Lists:** 100,000 and more rows with different heights, changes that cost only the changed rows (`ListSignal`), and reordering by dragging. What you are reading stays in place when rows above it change or the window is resized.
 - **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line.
@@ -34,6 +35,8 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
 - The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
+- The two renderers differ on edge pixels of oval glass, by up to 5 of 255 levels.
+- A frame cut from a picture was not checked for seams while turned or scaled.
 - Turned text is a little softer than in Chromium.
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).
