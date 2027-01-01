@@ -300,12 +300,14 @@ impl ManagedWindow {
                     }
                     HostRequest::SetFullscreen(on) => {
                         self.fullscreen = on;
-                        let target = on.then_some(Fullscreen::Borderless(None));
-                        self.window.set_fullscreen(target);
+                        // Before the change: a maximized window with its own frame is asked for
+                        // its content area during it, which has no border only in full screen.
                         #[cfg(windows)]
                         if let Some(state) = &self.win32_state {
                             state.set_fullscreen(on);
                         }
+                        let target = on.then_some(Fullscreen::Borderless(None));
+                        self.window.set_fullscreen(target);
                         self.refresh_csd_cursor_override();
                     }
                     HostRequest::Close => {
