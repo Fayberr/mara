@@ -352,7 +352,7 @@ fn parts_are_found_by_name_clicked_colored_hidden_and_turned() {
         chest.parts().collect::<Vec<_>>(),
         ["Chest", "Body", "Lid", "Front", "Lamp"]
     );
-    assert_eq!(chest.surfaces().collect::<Vec<_>>(), ["Pictures", "Wood"]);
+    assert_eq!(chest.surfaces().collect::<Vec<_>>(), ["Boards", "Wood"]);
     assert_eq!(chest.triangles(), 24);
     assert_eq!(
         chest.bounds(),
@@ -381,7 +381,7 @@ fn parts_are_found_by_name_clicked_colored_hidden_and_turned() {
         };
         let chest = model(&chest)
             .on_click(said("chest"))
-            .surface("Wood", paint)
+            .surface_rx("Wood", paint)
             .part("Lid", |lid| {
                 let lid = lid.turn_rx(move || Turn::x(angle.get()));
                 lid.shown_rx(shown).on_click(said("lid"))
@@ -500,14 +500,31 @@ fn one_file_is_kept_once_and_freed_when_nobody_shows_it() {
     }
     let full = stage.gpu.memory().space_bytes;
     // Two chests: their two meshes and one picture are there once. 48 corners of 8 numbers, 72
-    // indices, and the picture with its smaller version.
+    // indices, and the picture with its smaller versions.
+    let once = 48 * 32 + 72 * 4 + (256 + 64 + 16 + 4 + 1) * 4;
     shown.get().expect("made").set(false);
     stage.draw();
     let left = stage.gpu.memory().space_bytes;
-    assert!(full - left >= 48 * 32 + 72 * 4 + 20, "{full} {left}");
-    assert!(full - left < 2 * (48 * 32 + 72 * 4), "{full} {left}");
+    assert!(full - left >= once, "{full} {left}");
+    assert!(full - left < 2 * once, "{full} {left}");
     std::fs::remove_file(&path).expect("removes");
     std::fs::remove_dir(&folder).expect("removes");
+}
+
+/// The guide shows this chest. `MARA_UPDATE_SNAPSHOTS=1` writes its file.
+#[test]
+fn the_chest_of_the_guide_is_this_one() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../mara/examples/support/chest.glb"
+    );
+    if std::env::var_os("MARA_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(path, chest()).expect("writes");
+    }
+    // Not where only the test itself was brought to.
+    if let Ok(kept) = std::fs::read(path) {
+        assert!(kept == chest(), "{path} is not what the code makes");
+    }
 }
 
 #[test]

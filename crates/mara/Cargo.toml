@@ -207,6 +207,11 @@ path = "examples/guide_3d.rs"
 required-features = ["3d"]
 
 [[example]]
+name = "guide_model"
+path = "examples/guide_model.rs"
+required-features = ["gltf"]
+
+[[example]]
 name = "model"
 path = "examples/model.rs"
 required-features = ["3d", "gpu"]

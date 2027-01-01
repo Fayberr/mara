@@ -94,7 +94,8 @@ Other things sit behind features too, so you only compile what you use:
 | `media` (on by default) | PNG, JPEG, WebP, GIF, BMP and ICO pictures |
 | `gpu` | drawing on the graphics card |
 | `effects` | your own visual effects, written as small WGSL functions, and a few finished ones such as ripple and dissolve |
-| `3d` | 3D scenes as elements, with light, shadow and clicks; needs `gpu` |
+| `3d` | 3D scenes as elements, with light, shadow and clicks, and labels that follow a place in them; needs `gpu` |
+| `gltf` | 3D models from glTF files, with their movements |
 | `desktop` | tray icon, notifications, global shortcuts, file dialogs, single instance, installer |
 | `update`, `update-http` | updating an installed app |
 | `access` | screen reader support |
@@ -108,9 +109,9 @@ Other things sit behind features too, so you only compile what you use:
 
 ## What is missing
 
-The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 297 of 325 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
+The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 301 of 329 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
-- 3D scenes are new: no model files yet
+- 3D scenes are new: no sky pictures or spot lights yet, and model files with compressed meshes are refused
 - no playing of video files and no sound: an app decodes the video and hands over the frames
 - no printing
 - no vertical text; automatic hyphenation needs rules or a function from the app

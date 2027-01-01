@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 297, missing 16, not tested 12, together 325.**
+**Works 301, missing 16, not tested 12, together 329.**
 
 ## Text
 
@@ -436,7 +436,11 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | Drawing with the raw graphics device inside an element | missing | needs a contract for textures of the app |
 | Real 3D scene: own and made shapes, colors, pictures, metal, light, a soft shadow, glass | works | `crates/mara-3d/tests/scene.rs::shapes_light_and_shadow_look_as_before`, `crates/mara-3d/tests/scene.rs::a_lit_plane_has_the_color_the_formulas_give`, `crates/mara-3d/tests/scene.rs::glass_shows_what_is_behind_it`; on a graphics card only, elsewhere the app's stand-in; tested with software drivers and on an RTX 3080 Ti; panes of glass that cut through each other do not mix correctly |
 | Clicking things in a 3D scene, turning and zooming it by hand | works | `crates/mara-3d/tests/input.rs::nodes_hear_of_the_pointer_from_the_inside_out`, `crates/mara-3d/tests/input.rs::hands_and_keys_move_the_camera_and_a_drag_is_no_click` |
-| 3D model files, moving bones | missing | no loader; an app makes shapes from its own vertices |
+| 3D model files (glTF 2.0): shapes, parts by name, pictures, colors | works | `crates/mara-3d/tests/model.rs::a_chest_and_an_arm_look_as_before`, `crates/mara-3d/tests/model.rs::a_square_with_a_picture_is_the_same_as_one_made_in_code`, `crates/mara-3d/tests/model.rs::parts_are_found_by_name_clicked_colored_hidden_and_turned`, `crates/mara-3d/tests/model.rs::broken_files_never_panic`; on a software graphics driver; pictures always repeat at their edges, one set of picture coordinates per material, no spot lights |
+| Normal maps, occlusion, pictures of metal and glow, cut out surfaces on models | works | `crates/mara-3d/tests/model.rs::a_normal_map_tilts_the_light`, `crates/mara-3d/tests/model.rs::occlusion_takes_the_soft_light_and_not_the_sun`, `crates/mara-3d/tests/model.rs::metal_rough_and_glow_come_from_their_pictures`, `crates/mara-3d/tests/model.rs::a_cut_edge_has_no_steps`; only from model files; cut out surfaces throw the shadow of the whole shape |
+| Moving bones, shape keys and nodes of models, mixed and paused | works | `crates/mara-3d/tests/motion.rs::an_arm_bends_pauses_and_goes_to_a_time`, `crates/mara-3d/tests/motion.rs::movements_are_mixed_by_their_shares`, `crates/mara-3d/tests/motion.rs::a_shape_key_bends_a_shape_and_leaves_nothing_behind`, `crates/mara-3d/tests/motion.rs::a_movement_without_end_asks_for_frames_only_while_it_is_seen`; at most four bones for a corner and 1280 in a scene |
+| Labels and buttons that follow a place in a 3D scene | works | `crates/mara-3d/tests/pins.rs::labels_on_a_scene_look_as_before`, `crates/mara-3d/tests/pins.rs::moving_the_camera_moves_the_element_without_layout`, `crates/mara-3d/tests/pins.rs::what_is_behind_something_or_the_camera_is_hidden`, `crates/mara-3d/tests/pins.rs::pinned_elements_are_clicked_focused_and_read_like_others` |
+| Model files with compressed meshes (Draco, meshopt) or KTX pictures | missing | refused with an error that says so |
 | A web page inside | not tested | optional, Windows only |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |

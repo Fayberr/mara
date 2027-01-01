@@ -260,6 +260,18 @@ a scene, and `mara-gpu` is the only code that talks to the graphics card.
   `mara-3d` learns from `mara_ui::graphics_card` that the processor paints, mounts the app's stand-in instead, and says so
   once if there is none. Pictures exported with the processor show the gray box.
 - **Cost for others.** Without the feature neither the variant nor any of this code is compiled.
+- **Model files** (feature `gltf` of `mara-3d`). An own reader, which adds no package: `gltf/json` and `gltf/buffers` take a
+  file apart, check every offset and charge what they make to a budget before making it; `read`, `shape` and `pictures` turn it
+  into the same meshes and materials an app makes. It runs on a thread of its own. What is read is shared through an `Arc`, and
+  a list of weak references finds it again. `mount` stands it in the tree as ordinary nodes, one for each of the file.
+- **Two sets of shaders.** Meshes of 8 numbers a vertex use `scene.wgsl`. Those of 16 (direction of pictures, color) or 24 (four
+  bones and their weights) use `rich.wgsl`, which shares `light.wgsl` with it. A draw has three pictures, all read as sRGB. So
+  the maps of a material are packed into two: tilt, rough and occlusion, and glow and metal. Numbers that are no
+  colors are stored as the sRGB value that reads as them, which keeps filtering and smaller versions right.
+- **Bones** are bent on the graphics card. Their places, three rows each, follow the shared numbers of the scene, up to the 64 KB
+  Direct3D 11 takes, and an instance says where its own start. Shape keys are added up by the processor and make a new mesh.
+- **Elements at a place.** A pinned element lies in a cover over the picture, and only the cover's transform follows the place.
+  `Leaf::resizes` is false for a scene, so a change in it paints and lays nothing out.
 
 ## mara-text
 - Parley for shaping, bidi, line breaking, styled spans, inline boxes and editing. Fontique for system

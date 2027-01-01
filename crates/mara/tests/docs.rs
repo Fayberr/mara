@@ -64,6 +64,10 @@ mod guide_layout;
 #[allow(dead_code)]
 #[path = "../examples/guide_lists.rs"]
 mod guide_lists;
+#[cfg(feature = "gltf")]
+#[allow(dead_code)]
+#[path = "../examples/guide_model.rs"]
+mod guide_model;
 #[allow(dead_code)]
 #[path = "../examples/guide_movement.rs"]
 mod guide_movement;
@@ -750,6 +754,23 @@ fn guide_3d_shows_its_stand_in_on_the_processor() {
     assert!(app.diagnostics().is_empty());
     app.settle();
     assert!(app.find("This picture needs a graphics card.").is_some());
+    app.assert_idle();
+}
+
+#[cfg(feature = "gltf")]
+#[test]
+fn guide_model_loads_its_file_and_says_so() {
+    let mut app = TestApp::builder()
+        .size(460.0, 360.0)
+        .build(guide_model::view);
+    assert!(app.diagnostics().is_empty());
+    let wait = std::time::Instant::now();
+    while app.find("This picture needs a graphics card.").is_none() {
+        assert!(wait.elapsed().as_secs() < 20, "it never comes");
+        app.advance(16);
+    }
+    app.click("Open or close");
+    app.settle();
     app.assert_idle();
 }
 

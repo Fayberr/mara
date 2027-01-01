@@ -113,13 +113,16 @@ impl Node {
 
     /// Another color for everything in a model that has the material of this name. Pictures on it
     /// stay and are multiplied with the color.
-    pub fn surface<C: Into<Color> + 'static>(
-        mut self,
-        name: &str,
-        color: impl Reactive<C>,
-    ) -> Self {
+    pub fn surface(self, name: &str, color: impl Into<Color>) -> Self {
+        self.with_surface(name, Value::Fixed(color.into()))
+    }
+
+    pub fn surface_rx<C: Into<Color> + 'static>(self, name: &str, color: impl Reactive<C>) -> Self {
+        self.with_surface(name, Value::live(move || color.get().into()))
+    }
+
+    fn with_surface(mut self, name: &str, color: Value<Color>) -> Self {
         if let Some(model) = self.of_model("surface") {
-            let color = Value::live(move || color.get().into());
             model.surfaces.push((name.into(), color));
         }
         self

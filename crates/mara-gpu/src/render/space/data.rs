@@ -1,5 +1,7 @@
 //! What goes into the buffers and textures of a 3D picture, and checks of what an app gave.
 
+use std::sync::LazyLock;
+
 use mara_scene::{Image, SpaceDraw, SpaceShader};
 
 use super::super::draw::byte;
@@ -83,6 +85,8 @@ pub(super) fn changes(old: &[f32], new: &[f32]) -> Vec<std::ops::Range<usize>> {
 /// weighted by how much they cover, so that see-through pixels lend no color to others.
 pub(super) fn levels(image: &Image) -> Vec<Vec<u8>> {
     let table: [f32; 256] = std::array::from_fn(|i| decode(i as f32 / 255.0));
+    // The same for a color that is multiplied with alpha, by both; most pictures need none.
+    let mut beside: Vec<f32> = Vec::new();
     let (mut w, mut h) = (image.size.0 as usize, image.size.1 as usize);
     // Premultiplied light and coverage.
     let mut pixels: Vec<[f32; 4]> = Vec::new();
@@ -94,11 +98,12 @@ pub(super) fn levels(image: &Image) -> Vec<Vec<u8>> {
             first.extend_from_slice(&[b, g, r, a]);
             continue;
         }
+        if beside.is_empty() {
+            let straight = |i: usize| ((i & 255) as f32 / (i >> 8).max(1) as f32).min(1.0);
+            beside.extend((0..1 << 16).map(|i| decode(straight(i))));
+        }
         let cover = f32::from(a) / 255.0;
-        let light = |v: u8| {
-            let straight = (f32::from(v) / f32::from(a.max(1))).min(1.0);
-            decode(straight) * cover
-        };
+        let light = |v: u8| beside[usize::from(a) << 8 | usize::from(v)] * cover;
         let light = [light(b), light(g), light(r), cover];
         pixels.push(light);
         first.extend(stored(light));
@@ -139,15 +144,57 @@ fn decode(v: f32) -> f32 {
 
 /// Light as the bytes of an sRGB texture, whose coverage is stored as it is.
 fn stored([b, g, r, a]: [f32; 4]) -> [u8; 4] {
-    let encode = |v: f32| {
-        let v = if v <= 0.003_130_8 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        };
-        byte(v)
-    };
-    [encode(b), encode(g), encode(r), byte(a)]
+    let encode = &*ENCODE;
+    [encode.byte(b), encode.byte(g), encode.byte(r), byte(a)]
+}
+
+/// The sRGB byte of an amount of light.
+fn encoded(v: f32) -> u8 {
+    byte(if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    })
+}
+
+/// [`encoded`] without its power, which would take seconds for the pictures of a model.
+struct Encode {
+    /// The least light of each byte, and infinity after the last.
+    from: [f32; 257],
+    /// The byte at the start of each 4096th.
+    near: Box<[u8]>,
+}
+
+static ENCODE: LazyLock<Encode> = LazyLock::new(|| {
+    let mut from = [f32::INFINITY; 257];
+    from[0] = 0.0;
+    for (byte, from) in from.iter_mut().enumerate().take(256).skip(1) {
+        // Between the numbers from 0 to 1, which are in order as bits too.
+        let (mut below, mut above) = (0, 1.0_f32.to_bits());
+        while above - below > 1 {
+            let middle = below.midpoint(above);
+            if usize::from(encoded(f32::from_bits(middle))) >= byte {
+                above = middle;
+            } else {
+                below = middle;
+            }
+        }
+        *from = f32::from_bits(above);
+    }
+    let near = (0..=4096).map(|i| encoded(i as f32 / 4096.0)).collect();
+    Encode { from, near }
+});
+
+impl Encode {
+    fn byte(&self, v: f32) -> u8 {
+        // What is no number is black, as it is for `encoded`.
+        let v = if v > 0.0 { v.min(1.0) } else { 0.0 };
+        let mut byte = usize::from(self.near[(v * 4096.0) as usize]);
+        while self.from[byte + 1] <= v {
+            byte += 1;
+        }
+        byte as u8
+    }
 }
 
 /// Checks the module of a shader and says how large its shared numbers are.
@@ -217,6 +264,26 @@ mod tests {
         assert_eq!(changes(&old, &new), [64..128, 192..200]);
         let grown = changes(&old[..64], &new);
         assert_eq!(grown.first(), Some(&(64..200)), "numbers added at the end");
+    }
+
+    #[test]
+    fn the_quick_way_to_store_light_gives_the_same_bytes() {
+        let mut wrong = 0;
+        // Every 101st number from 0 to 1, and both sides of each step.
+        for bits in (0..=1.0_f32.to_bits()).step_by(101) {
+            let v = f32::from_bits(bits);
+            wrong += u32::from(ENCODE.byte(v) != encoded(v));
+        }
+        for from in &ENCODE.from[1..256] {
+            for bits in from.to_bits() - 2..=from.to_bits() + 2 {
+                let v = f32::from_bits(bits);
+                wrong += u32::from(ENCODE.byte(v) != encoded(v));
+            }
+        }
+        for v in [-1.0, f32::NAN, 1.5, f32::INFINITY] {
+            wrong += u32::from(ENCODE.byte(v) != encoded(v));
+        }
+        assert_eq!(wrong, 0);
     }
 
     #[test]

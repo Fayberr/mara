@@ -168,7 +168,23 @@ fn block(low: [f32; 3], high: [f32; 3]) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<u1
     (at, normals, uv, indices)
 }
 
-/// A chest: a body with a picture, and a lid on a hinge at its back edge. From -1 to 1 in x.
+/// Boards of wood, 16 pixels wide and high.
+fn boards() -> Vec<[u8; 4]> {
+    (0..256)
+        .map(|i| {
+            let (x, y) = (i % 16, i / 16);
+            let board = y / 4;
+            let gap = y % 4 == 3 || (x + board * 7) % 16 == 15;
+            // Each board has a tone of its own, and streaks along it.
+            let tone = [0, 14, 6, 20][board as usize] + (x * 5 + y * 3) % 7;
+            let tone = if gap { -60 } else { tone };
+            [170 + tone, 116 + tone, 66 + tone, 255].map(|v| v.clamp(0, 255) as u8)
+        })
+        .collect()
+}
+
+/// A chest: a body of boards, and a lid on a hinge at its back edge. From -1 to 1 in x. Its clip
+/// "Open" lifts the lid within a second.
 pub fn chest() -> Vec<u8> {
     let mut file = Glb::default();
     let mut part = |low, high| {
@@ -182,9 +198,15 @@ pub fn chest() -> Vec<u8> {
     let body = part([-1.0, 0.0, -0.6], [1.0, 1.0, 0.6]);
     // Counted from the hinge.
     let lid = part([-1.0, 0.0, 0.0], [1.0, 0.3, 1.2]);
-    file.picture(2, &QUARTERS);
+    file.picture(16, &boards());
+    let times = file.floats(1, &[0.0, 1.0]);
+    // Around the axis to the right, 75 degrees backward.
+    let (sin, cos) = (-75.0_f32.to_radians() * 0.5).sin_cos();
+    let turns = file.floats(4, &[0.0, 0.0, 0.0, 1.0, sin, 0.0, 0.0, cos]);
     file.finish(&format!(
         r#""scenes": [{{"nodes": [0]}}],
+        "animations": [{{"name": "Open", "samplers": [{{"input": {times}, "output": {turns}}}],
+            "channels": [{{"sampler": 0, "target": {{"node": 2, "path": "rotation"}}}}]}}],
         "nodes": [
             {{"name": "Chest", "children": [1, 2, 3, 4]}},
             {{"name": "Body", "mesh": 0}},
@@ -197,8 +219,8 @@ pub fn chest() -> Vec<u8> {
             {{"type": "point", "intensity": 31.415926, "range": 9}}]}}}},
         "meshes": [{{"primitives": [{{{body}, "material": 0}}]}}, {{"primitives": [{{{lid}, "material": 1}}]}}],
         "materials": [
-            {{"name": "Pictures", "pbrMetallicRoughness": {{"baseColorTexture": {{"index": 0}}, "metallicFactor": 0}}}},
-            {{"name": "Wood", "pbrMetallicRoughness": {{"baseColorFactor": [0.3, 0.12, 0.05, 1], "metallicFactor": 0, "roughnessFactor": 0.7}}}}]"#
+            {{"name": "Boards", "pbrMetallicRoughness": {{"baseColorTexture": {{"index": 0}}, "metallicFactor": 0}}}},
+            {{"name": "Wood", "pbrMetallicRoughness": {{"baseColorFactor": [0.24, 0.1, 0.04, 1], "metallicFactor": 0, "roughnessFactor": 0.7}}}}]"#
     ))
 }
 

@@ -23,6 +23,7 @@ Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is
 - [Custom drawing with canvas](#custom-drawing-with-canvas)
 - [Own effects](#own-effects)
 - [3D scenes](#3d-scenes)
+- [Models from files](#models-from-files)
 - [Images](#images)
 - [Video](#video)
 - [Testing](#testing)
@@ -4254,6 +4255,103 @@ fn stage(_: Scope) -> Element {
 **What it costs.** A scene keeps its finished picture, so hovering a button on top of it does not draw it again. Drawing needs 32 bytes per pixel for depth and smooth edges, shared by scenes of one size and freed after a while without use, and the shadow 1 to 16 MB. A scene that is removed or hidden frees its own memory at once. Turning or scaling the *element* stretches the finished picture; to come closer, move the camera.
 
 **Your own shaders.** Below the scene lies a plain description of meshes and WGSL, `mara::scene::Space`, which a `leaf` can paint without using nodes at all. See the chapter on 3D pictures in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Models from files
+
+Programs such as Blender save models as glTF 2.0, in one `.glb` file or as a `.gltf` with others beside it. With the feature `gltf` a scene shows them. It needs no further packages.
+
+```toml
+mara = { version = "0.1", features = ["gltf", "gpu"] }
+```
+
+```rust
+use mara::prelude::*;
+use mara::space::{Camera, Light, ModelExt, ModelState, Orbit, Play, Spot, model, pin, scene3d};
+```
+
+This chest comes from a file of 5 KB that is built into the program. Its lid opens, and a label stays over it:
+
+```rust
+/// A chest whose lid opens, with a label that stays over it.
+fn chest(cx: Scope) -> Element {
+    let file = cx.load_model(include_bytes!("support/chest.glb"));
+    let orbit = Orbit::new(Camera::new((2.0, 2.0, 4.0), (0.0, 0.6, 0.0)).angle(35.0));
+    // As soon as it is there, all of it is in the picture, with room for the open lid.
+    cx.effect(move || {
+        if let Some(file) = file.file() {
+            let (low, mut high) = file.bounds();
+            high.y += 1.4;
+            orbit.set(untrack(|| orbit.camera()).frame((low, high)));
+        }
+    });
+
+    let open = cx.signal(false);
+    let lid = cx.playback();
+    lid.pause();
+    let toggle = move || {
+        open.update(|open| *open = !*open);
+        lid.set_speed(if open.get() { 1.0 } else { -1.0 });
+        lid.resume();
+    };
+
+    let top = Spot::new();
+    let chest = model(file)
+        .play(Play::new("Open").once().on(lid))
+        .surface("Wood", Color::hex(0x7c2d12))
+        .part("Lid", move |part| {
+            part.spot(top).cursor(CursorIcon::Pointer).on_click(toggle)
+        });
+    let label = row()
+        .padding_x(8.0)
+        .padding_y(4.0)
+        .radius(6.0)
+        .bg(Color::hex(0x111827))
+        .color(Color::WHITE)
+        .child("Old maps");
+
+    column()
+        .gap(12.0)
+        .child(
+            scene3d()
+                .orbit(orbit)
+                .light(Light::sun((-1.0, -2.0, -1.0)).strength(0.9).shadow())
+                .light(Light::around(Color::WHITE, Color::hex(0x8a7f72)).strength(0.5))
+                .node(chest)
+                // At the front edge of the lid, counted from its hinge.
+                .pin(
+                    pin(top, label)
+                        .at((0.0, 0.3, 1.2))
+                        .above(8.0)
+                        .click_through(),
+                )
+                .stand_in(move |_| {
+                    text_rx(move || match file.state() {
+                        ModelState::Loading => "Loading".to_owned(),
+                        ModelState::Ready(_) => "This picture needs a graphics card.".to_owned(),
+                        ModelState::Failed(error) => error.to_string(),
+                    })
+                })
+                .aria_label("A chest, turn it with the arrow keys")
+                .width(420.0)
+                .height(260.0)
+                .radius(16.0)
+                .bg(Color::hex(0xf1f5f9)),
+        )
+        .child(row().child(button("Open or close").on_click(toggle)))
+}
+```
+
+**Loading.** `cx.load_model(source)` reads a path, bytes or `include_bytes!` in the background. `.state()` says whether it is loading, ready or failed, and why; `.file()` is the model once it is there. `model("robot.glb")` alone loads too, shows nothing until then and prints an error. `ModelFile::open` waits for the result. One file opened many times is kept once, and freed when nobody shows it. Files are not trusted: a broken one is an error, one that asks for too much memory is refused, and a `.gltf` can only name files in its own folder.
+
+**Placing it.** `model(..)` is a node, with `.at`, `.turn`, `.size`, `.on_click` and the rest. `camera.frame(file.bounds())` moves a camera so that all of it is seen. The cameras and lights of the file are an offer: `file.cameras()` and `file.lights()`, for a model that stands in the middle.
+
+**Parts.** What a 3D program calls an object is a part: `.part("Lid", |part| ..)` gives you a group around its content. Place, turn and size come on top of those in the file, `.color(..)` and `.material(..)` go to all shapes in it, `.shown_rx` hides it, and nodes you add with `.child` move along, such as a sword in a hand. `.surface("Wood", color)` recolors everything that has the material of this name and keeps its pictures. `file.parts()` and `file.surfaces()` list the names, and a wrong name prints them.
+
+**Movements.** `.play("Walk")` plays a movement of the file over and over. `Play::new("Walk")` takes `.once()`, `.on(playback)` to pause it, set its speed or move it to a time, and `.mix(share)`: give two movements shares that add up to 1 and animate them, and one passes over into the other. `file.clips()` lists them. Nodes, bones and shape keys move. Frames are asked for only while something moves, and a movement without an end waits while the scene is out of view.
+
+**Labels and buttons at a place.** `.pin(pin(spot, element))` sticks any element to a node: make a `Spot::new()`, give it to the node with `.spot(spot)`, and name a place on the node with `.at(..)`. Three numbers instead of a spot are a place in the scene. The element is centered there, or moved with `.offset(x, y)` or `.above(gap)`. `.hide_behind()` hides it while something is in front, `.smaller_beyond(distance)` makes far ones smaller, and `.click_through()` lets the pointer reach the scene. It is an ordinary element, so clicks, focus and screen readers work, and moving the camera lays nothing out.
+
+**What is read.** Meshes with normals, tangents, one set of picture coordinates per material, and colors of corners; metal and rough surfaces with pictures, normal maps, occlusion and glow; solid, cut out, see-through, two sided and unlit surfaces; PNG, JPEG and WebP pictures. `file.notes()` lists what looks different from what the file asks for, such as spot lights, coats of varnish, or pictures that should end at their edges instead of repeating. Meshes compressed with Draco or meshopt and KTX pictures are refused with an error, so export without them. Shadows of cut out leaves are those of the whole shape. A scene bends at most 1280 bones.
 
 ## Images
 
