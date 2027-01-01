@@ -387,6 +387,8 @@ fn text_on_path_respects_anchor_direction_and_accessibility() {
         .size(240.0, 160.0)
         .build(|_| text_on_path("AB\nignored", path, options));
     let tree = app.ui_mut().access_tree();
-    assert_eq!(tree.iter().filter(|n| n.name.as_str() == "AB").count(), 1);
+    let names: Vec<_> = tree.iter().filter(|n| n.name.as_str() == "AB").collect();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].role, mara_ui::AccessRole::Widget(Role::Image));
     assert!(app.ui_mut().selected_text().is_none());
 }

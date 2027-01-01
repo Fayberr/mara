@@ -3,7 +3,7 @@
 use super::text::DrawText;
 use super::{Painter, ops};
 use crate::text::{RichText, TextAlign, TextWrap};
-use crate::{Element, Route, Styled, canvas};
+use crate::{Element, Role, Route, Styled, canvas};
 use mara_scene::{Path, Scene};
 use mara_types::{Affine, Color};
 use std::sync::Arc;
@@ -93,6 +93,7 @@ pub fn text_on_path(
     canvas(move |p, _| p.text_on_route(&text, &route, &options))
         .width(bounds.right().max(0.0))
         .height(bounds.bottom().max(0.0))
+        .role(Role::Image)
         .aria_label(label)
 }
 
