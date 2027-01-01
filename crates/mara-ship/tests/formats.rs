@@ -419,7 +419,7 @@ fn scaffold_creates_valid_project_and_config_round_trips() {
 #[cfg(unix)]
 #[test]
 fn scaffolded_linker_uses_lld_only_where_it_is_installed() {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     let dir = temp_dir("linker");
     let project = dir.join("app");
     create_project(&ScaffoldOptions {
@@ -439,17 +439,19 @@ fn scaffolded_linker_uses_lld_only_where_it_is_installed() {
         "{config}"
     );
 
-    // A PATH that holds only stand-ins: `cc` prints what it is given.
+    // A parallel fork can briefly inherit a writable script descriptor. Read the script
+    // through its interpreter and use existing executables for the PATH stand-ins.
+    let script = project.join(".cargo/linker.sh");
+    assert_ne!(
+        fs::metadata(&script).unwrap().permissions().mode() & 0o100,
+        0
+    );
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    let tool = |name: &str, body: &str| {
-        let path = bin.join(name);
-        fs::write(&path, body).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    tool("cc", "#!/bin/sh\necho \"$@\"\n");
+    symlink("/bin/echo", bin.join("cc")).unwrap();
     let link = || {
-        let out = std::process::Command::new(project.join(".cargo/linker.sh"))
+        let out = std::process::Command::new("/bin/sh")
+            .arg(&script)
             .args(["a.o", "-o", "a b"])
             .env("PATH", &bin)
             .output()
@@ -458,7 +460,7 @@ fn scaffolded_linker_uses_lld_only_where_it_is_installed() {
         String::from_utf8(out.stdout).unwrap()
     };
     assert_eq!(link(), "a.o -o a b\n");
-    tool("ld.lld", "#!/bin/sh\n");
+    symlink("/bin/echo", bin.join("ld.lld")).unwrap();
     assert_eq!(link(), "a.o -o a b -fuse-ld=lld\n");
     let _ = fs::remove_dir_all(&dir);
 }
