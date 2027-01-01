@@ -199,6 +199,11 @@ path = "examples/guide_desktop.rs"
 required-features = ["desktop"]
 
 [[example]]
+name = "guide_web_view"
+path = "examples/guide_web_view.rs"
+required-features = ["webview"]
+
+[[example]]
 name = "guide_export"
 path = "examples/guide_export.rs"
 required-features = ["export"]

@@ -5571,6 +5571,84 @@ installed WebView2 Runtime with a statically linked loader. Linux and
 Windows without a usable runtime provide an **Open in browser** button.
 [WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 
+A page that talks with the app, from `crates/mara/examples/guide_web_view.rs`:
+
+```rust
+pub fn view(cx: Scope) -> Element {
+    let said = cx.signal(String::from("Nothing yet"));
+    let shop = Origin::parse("https://shop.example.com").expect("an address");
+    let page = webview("https://shop.example.com/cart")
+        // Both directions: only this origin may send, and only it gets something.
+        .allow_messages_from(shop.clone())
+        .navigation_policy(move |to| match Origin::parse(to.url) {
+            Ok(origin) if origin == shop => Decision::Allow,
+            // A click on a link to elsewhere. What the page does by itself stays away.
+            _ if to.user_initiated => Decision::OpenOutside,
+            _ => Decision::Deny,
+        })
+        .permission_policy(|_, wanted| wanted == Permission::Location)
+        .document_start("document.documentElement.dataset.inApp = 'yes';")
+        .on_event(move |event| match event {
+            WebViewEvent::Message { text, .. } => {
+                said.set(text);
+            }
+            WebViewEvent::Failed(error) => eprintln!("page: {error}"),
+            _ => {}
+        });
+    let handle = page.handle();
+    let outside = handle.clone();
+    column()
+        .full()
+        .child(
+            row()
+                .padding(12.0)
+                .gap(12.0)
+                .align(Align::Center)
+                .child(button("Empty the cart").on_click(move || {
+                    if let Err(error) = handle.post_message("empty") {
+                        eprintln!("not sent: {error}");
+                    }
+                }))
+                .child(button("Open in browser").on_click(move || {
+                    if let Err(error) = outside.open_outside() {
+                        eprintln!("not opened: {error}");
+                    }
+                }))
+                .child(text_rx(said)),
+        )
+        .child(page.grow(1.0).min_height(0.0))
+}
+```
+
+In the page, messages are strings in both directions:
+
+```js
+chrome.webview.postMessage("3 things in the cart");
+chrome.webview.addEventListener("message", (e) => {
+  if (e.data === "empty") emptyCart();
+});
+```
+
+`post_message` returns an error while the page loads, without an embedded browser, and when the page shown is not from an allowed origin. Send the first message after `WebViewEvent::NavigationFinished` or after the page said hello. A page from `Source::html` has no such origin, so it can neither send nor receive. Messages hold at most 64 KB.
+
+Set these on `webview(..)` while building it:
+
+| Call | Without it | What it does |
+| --- | --- | --- |
+| `allow_messages_from(origin)` | nobody | lets pages of this origin send and receive; call it once for each |
+| `navigation_policy(\|to\| ..)` | pages and frames load, popups do not | `Allow`, `Deny` or `OpenOutside` for each address. Other addresses than HTTP and HTTPS are always refused |
+| `permission_policy(\|origin, wanted\| ..)` | all refused | `true` allows camera, microphone, location or notifications. Anything else stays refused |
+| `document_start(script)` | none | runs before the scripts of every page and frame, also foreign ones |
+| `allow_downloads(true)` | canceled | lets WebView2 download files |
+| `dev_tools(true)` | off | developer tools and browser shortcuts, in debug builds only |
+| `muted(true)` | sound | no sound from the page |
+| `user_agent(text)` | that of WebView2 | how the browser calls itself |
+| `zoom(factor)`, `background(color)` | 1, white | size of the page from 0.25 to 5, and the color before it is there |
+
+`open_outside()` on the handle opens the source given last in the system browser, if the navigation policy lets it, and not the page that people have clicked their way to. All of the table is for the embedded browser on Windows. Elsewhere the element shows its button, and only `navigation_policy` has a say in what that opens.
+
+**Common mistake:** expecting a message on Linux. `status()` tells whether there is an embedded page: `Availability::External` means there is none.
+
 The local example runs with
 `scripts/cargo run -p mara --features webview --example webview_local`.
 
