@@ -52,17 +52,17 @@ Only visible nodes match. If a query finds zero or multiple elements, it panics 
 - Keyboard and text: `key("Ctrl+A")`, `type_text("hi")`, `paste("clip")`,
   `ime_preedit("kan", Some(0..3))`, `ime_commit("...")`.
 - Time and window: `advance(ms)` steps frames at 60 Hz until idle or `ms`
-  elapses; `settle()` runs the fake clock until idle or only wakeups more than
+  elapses. `settle()` runs the fake clock until idle or only wakeups more than
   5 s ahead remain (panicking with a summary after 600 frames or 10 s for
-  endless animations or short repeating timers); `resize(w, h)` and
+  endless animations or short repeating timers). `resize(w, h)` and
   `set_scale(s)` update the viewport.
 - Assertions: `assert_idle()` checks `Wakeup::Idle`, no relayout, `Damage::None`,
   and identical scene and pixels on a second frame. `requests()` exposes all
   captured `HostRequest`s and `clipboard()` returns the last written text.
 
-Note: there is one fake clock, moved only by `advance(ms)`. `click()`,
-`right_click()` and `drag()` start a new gesture, so two calls in a row are two
-single clicks; use `double_click()` for a double click.
+There is one fake clock, moved only by `advance(ms)`. `click()`,
+`right_click()`, and `drag()` start a new gesture, so two calls in a row are two
+single clicks. Use `double_click()` for a double click.
 
 ### Fingers one by one
 
@@ -76,7 +76,7 @@ app.touch_up(1, 180.0, 100.0);
 app.touch_up(0, 100.0, 100.0);
 ```
 
-`touch_cancel(finger, x, y)` is the system taking a finger away, as it does for a resting palm. Nothing may be clicked then, which is worth a test for everything that starts on press. Time stands still between the calls; use `advance(ms)` for a hold.
+`touch_cancel(finger, x, y)` simulates the system canceling a touch, such as a resting palm. Time stands still between calls. Use `advance(ms)` for a hold.
 
 ### Reading pixels
 
@@ -90,7 +90,7 @@ let (x, y) = ((at.x + 6.0) * scale, (at.y + 6.0) * scale);
 assert_eq!(app.render().rgb_at(x as u32, y as u32), [0x0f, 0x76, 0x6e]);
 ```
 
-`bounds` is in logical pixels and `rgb_at` in those of the picture, so multiply by the scale the test uses. Read flat areas, not edges or letters, and call `settle()` first if something fades. A place outside the picture panics.
+`bounds` is in logical pixels and `rgb_at` is in physical pixels, so multiply by the test scale. Sample flat areas, and call `settle()` first if a transition is active. Coordinates outside the image panic.
 
 ## Damage verification
 
@@ -161,4 +161,4 @@ cargo xwin build --release -p mara --features desktop,webview,3d,gpu \
   --example desktop_check --target x86_64-pc-windows-msvc
 ```
 
-Pass `--steps 1,2,5` to run specific steps. Results are saved locally to `mara-check-result.txt` beside the binary (previous runs are preserved as `mara-check-result-earlier-N.txt`). Because it opens real windows, dialogs, and notifications, run it interactively rather than in CI. Its unit tests (`cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run headlessly.
+Pass `--steps 1,2,5` to run specific steps. Results are saved locally to `mara-check-result.txt` beside the binary (previous runs are preserved as `mara-check-result-earlier-N.txt`). Run it interactively on a desktop because it opens real windows, dialogs, and notifications. Its unit tests (`cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run headlessly.

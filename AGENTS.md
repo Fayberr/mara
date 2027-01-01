@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes; the same standards apply to automated and human contributors. Read [docs/VISION.md](docs/VISION.md) for the project's direction and [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a condensed API reference.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes. The same standards apply to automated and human contributors. Read [docs/VISION.md](docs/VISION.md) for the project's direction and [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a condensed API reference.
 
 Key guidelines:
 

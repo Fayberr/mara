@@ -1,8 +1,8 @@
 # Mara
 
-Mara is a native GUI framework for Rust targeting Windows and Linux. Its goal is simple: if you can see it on a PC, you should be able to build it with Mara, covering standard desktop apps as well as overlays, taskbars, desktop widgets, custom shaders, and 3D scenes, without embedding a browser engine.
+Mara is a native GUI framework for Rust targeting Windows and Linux. It builds desktop apps, overlays, taskbars, desktop widgets, custom shaders, and 3D scenes without embedding a browser engine.
 
-Mara is in early development. Much of the core framework works today, some areas are still missing or untested on all hardware, and the API will continue to evolve. It is not yet published on crates.io.
+Mara is in early development, the API continues to evolve, and it is not yet published on crates.io.
 
 ![The widgets demo, light and dark](docs/images/widgets.png)
 
@@ -110,13 +110,13 @@ By default, Mara renders on the CPU so small apps do not load a GPU driver. Enab
 
 ## Current status and limitations
 
-Mara targets visual parity with modern web rendering without shipping a browser engine. [docs/VISUALS.md](docs/VISUALS.md) tracks 331 visual capabilities item by item against Chromium (312 working today). The main limitations to be aware of:
+Mara targets visual parity with modern web rendering without shipping a browser engine. [docs/VISUALS.md](docs/VISUALS.md) tracks 331 visual capabilities item by item against Chromium (312 working today). Current limitations:
 
-- **Platforms:** Windows and Linux only. macOS is not yet supported.
-- **Untested hardware paths:** touch and pen input, Wayland, and mixed-DPI multi-monitor setups exist in code but have not yet been verified on real hardware.
-- **3D:** early support. Environment maps and spot lights are not implemented yet, compressed glTF meshes (Draco/meshopt) are rejected, and glTF models have only been tested on software Vulkan so far.
-- **Media:** video frames can be rendered, but Mara does not decode video files or play audio yet.
-- **Text and color:** vertical text and printing are not implemented; automatic hyphenation requires an app-supplied callback; color output is sRGB only (no Display P3 or HDR).
+- **Platforms:** Windows and Linux only. macOS is not supported.
+- **Untested hardware paths:** touch and pen input, Wayland, and mixed-DPI multi-monitor setups exist in code but have not been verified on real hardware.
+- **3D:** early support. Environment maps and spot lights are not implemented, compressed glTF meshes (Draco/meshopt) are rejected, and glTF models have only been tested on software Vulkan.
+- **Media:** video frames can be rendered, but Mara does not decode video files or play audio.
+- **Text and color:** vertical text and printing are not implemented. Automatic hyphenation requires an app-supplied callback, and color output is sRGB only (no Display P3 or HDR).
 
 See [docs/STATE.md](docs/STATE.md) for the complete capability inventory and known issues.
 

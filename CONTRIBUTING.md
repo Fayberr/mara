@@ -29,8 +29,8 @@ On Linux, running the full `scripts/check` suite requires a few optional tools:
 ## What makes a good change
 
 - It lets Mara render something new, fixes a bug, or makes the framework lighter or faster. For larger changes or new directions, open an issue or discussion first.
-- It keeps the architecture open to future visual capabilities rather than hard-coding ceilings. Known gaps are tracked in [docs/STATE.md](docs/STATE.md).
-- It is general-purpose rather than tailored to a single example app. Examples under `crates/mara/examples` are demos and test harnesses.
+- It keeps the architecture extensible for future visual capabilities. Known gaps are tracked in [docs/STATE.md](docs/STATE.md).
+- It solves a general-purpose need across applications. Examples under `crates/mara/examples` are demos and test harnesses.
 - It is written from first principles, crate documentation, and public specifications. Do not copy code from other projects.
 
 ## Rules
@@ -45,23 +45,23 @@ On Linux, running the full `scripts/check` suite requires a few optional tools:
 - Correct first, then concise. Avoid speculative abstractions, leftover `todo!()`, or stub implementations that return fabricated values.
 - Never use `unwrap()` on input that a user, file, font, or operating system can influence.
 - Every `unsafe` block must have a `// SAFETY:` comment explaining why its invariants hold.
-- Comments explain *why*, not *what*. Public items should have concise doc comments, with examples where helpful.
+- Comments explain intent and invariants. Public items should have concise doc comments, with examples where helpful.
 - Keep source files reasonably sized (roughly under 700 lines) and split by topic when they grow.
 - Tests should verify real behavior and fail if the feature regresses. Rendering tests should verify rendered pixels.
 
 ## Visual quality
 
-Small visual defects stand out immediately. Before considering any visible change done, inspect rendered output enlarged (at least 3x, and edges at 8x), in both light and dark themes, at 1.0 and 1.25 scale, and across rest, hover, pressed, focused, and disabled states:
+Before considering any visible change done, inspect rendered output enlarged (at least 3x, and edges at 8x), in both light and dark themes, at 1.0 and 1.25 scale, and across rest, hover, pressed, focused, and disabled states:
 
 - **Edges:** no stair-stepping, no background fringe leaking through, and no gaps between touching shapes.
-- **Spacing:** equal items have equal gaps measured in pixels; nothing touches unintentionally.
-- **Alignment:** text in a row shares a baseline even across font sizes; icons sit on the optical center of adjacent text.
+- **Spacing:** equal items have equal gaps measured in pixels, and nothing touches unintentionally.
+- **Alignment:** text in a row shares a baseline even across font sizes, and icons sit on the optical center of adjacent text.
 - **Icons:** consistent style, stroke width, and size within a view.
 - **Text:** no clipped glyphs, no awkward single-word orphans on short labels, and tabular numerals for aligned numbers.
 - **Contrast:** at least 4.5:1 for text and 3:1 for meaningful icons and borders in both light and dark themes.
 - **Motion:** no 1 px jumps at animation start or end, and no flicker.
 
-Fix framework rendering issues in the framework rather than working around them in examples.
+Fix framework rendering issues in the framework itself.
 
 [docs/VISUALS.md](docs/VISUALS.md) tracks visual parity against Chromium. The comparison tool in [crates/mara-visuals](crates/mara-visuals/README.md) renders the same view in Mara and Chromium and diffs the pixels.
 

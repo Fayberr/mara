@@ -17,7 +17,7 @@ Flags:
 - `--timeout <s>`: seconds to wait for a mapped window (default `10`).
 - `--screen WxHxD`: Xvfb screen geometry (default `1280x960x24`).
 - `--move x,y`, `--click x,y`, `--scroll x,y,steps`, `--type text`: repeatable input actions. Positive scroll steps scroll down, negative scroll up.
-- `--no-xvfb`: run on the current `DISPLAY` instead of starting `xvfb-run`.
+- `--no-xvfb`: run on the current `DISPLAY` without starting `xvfb-run`.
 
 ## `tools/compare`
 
@@ -31,9 +31,9 @@ tools/compare report                          # prints the comparison table from
 
 - Runtime values sum across the app's entire process tree (Tauri runs its page in WebKit helper processes), with each process listed in `results.json` and the report. Runs are repeated `--runs` times (default 5) and reported as median and range.
 - Each runtime run gets an isolated D-Bus session bus (`dbus-run-session`) so headless Linux environments do not stall waiting on desktop D-Bus services.
-- Tauri requires system WebKitGTK (`libwebkit2gtk-4.1-dev`); the report lists its size alongside the binary. No Node or JS bundler is required.
-- Load average is recorded with each step. Compare instruction counts rather than wall-clock seconds across runs with different system load.
-- Use a work directory under `~/.cache` rather than `/tmp`.
+- Tauri requires system WebKitGTK (`libwebkit2gtk-4.1-dev`), and the report lists its size alongside the binary. No Node or JS bundler is required.
+- Load average is recorded with each step. Use instruction counts to compare runs across different system loads.
+- Place the work directory under `~/.cache`.
 
 ## `tools/mem`
 

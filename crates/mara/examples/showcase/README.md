@@ -13,9 +13,9 @@ The showcase opens on the Home page in dark mode. Press `Ctrl+K` to jump to any 
 Command-line flags:
 - `--light`: start in light mode
 - `--page <slug>`: open directly to a specific page (for example, `--page windows`)
-- `--cpu`: force the CPU renderer instead of GPU
+- `--cpu`: force the CPU renderer
 
-Note: the Music page and mini player simulate playback and do not play audio.
+The Music page and mini player simulate playback without audio output.
 
 ## Renderer notes
 

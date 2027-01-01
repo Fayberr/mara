@@ -5,14 +5,14 @@ This file is the contract between crates. Code that disagrees with it is a bug i
 This page describes how Mara is built today. For where it is headed, see the [vision](VISION.md). Anything missing here has not been ruled out.
 
 ## Goals
-1. **Show anything.** No visual ceiling, and not just app windows: overlays and parts of the desktop too.
+1. **Show anything.** No visual ceiling across standard windows, overlays, and desktop components.
 2. **0% CPU when idle.** The loop sleeps in the OS until input, a timer or a wakeup arrives.
-3. **Low memory.** Below comparable toolkits. The default CPU tier loads no GPU driver; a small window takes about 10 MB.
+3. **Low memory.** Below comparable toolkits. The default CPU tier loads no GPU driver, and a small window takes about 10 MB.
 4. **Fast builds.** Few dependencies, small crates, no proc macros in the public API.
 5. **Pay only for what is used.** Heavy capabilities sit behind features and load nothing until they are needed.
 6. **Easy to write**, for people and for AI agents: plain functions, concrete types, readable errors.
 
-Windows and Linux (Wayland and X11) are first class. macOS is deferred; keep OS-specific code behind modules.
+Windows and Linux (Wayland and X11) are first class. macOS is deferred. Keep OS-specific code behind modules.
 
 ## Crates
 
@@ -43,8 +43,7 @@ mara           facade: App, Window, prelude                           -> types, 
                                                                          [picture, 3d, webview, desktop, lottie, headless, dev, dylib]
 ```
 
-In brackets: only with a feature. What only tests use is left out. `mara-dylib` is not a member of the workspace; the feature
-`dynamic` of `mara` builds it.
+In brackets: only with a feature. Test-only dependencies are omitted. `mara-dylib` is outside the workspace and is built by the `dynamic` feature of `mara`.
 
 Renderers never depend on `mara-ui` or `mara-text`. `mara-ui` never depends on a renderer or on winit,
 so the whole UI runs headless in tests. `mara-gpu` is an optional feature of `mara` (`gpu`): an app
@@ -62,7 +61,7 @@ that does not enable it compiles no GPU code.
 - `Color` is straight-alpha, sRGB-encoded, `f32` per channel.
 - **All blending happens in sRGB-encoded space**, like browsers. Translucent borders and shadows copied
   from CSS must look the same.
-- Gradients interpolate in premultiplied sRGB by default; `ColorSpace::Oklch` is opt-in per gradient.
+- Gradients interpolate in premultiplied sRGB by default. `ColorSpace::Oklch` is opt-in per gradient.
 - Glyph coverage gets a contrast/gamma correction based on text color luminance before blending.
 
 ## mara-types
@@ -141,14 +140,14 @@ pub struct Backdrop {
 
 **Video.** A `VideoFrame` is a single immutable decoded picture: NV12, I420 or BGRA planes (the decoder's
 buffers behind `Arc`) or a shared GPU texture, with color matrix, range, rotation and timestamp.
-Constructors check the size (1 to 16384 a side) and every plane; renderers check again before reading.
+Constructors check the size (1 to 16384 a side) and every plane, and renderers check again before reading.
 Both tiers take the fixed point matrix, the coordinate mapping, the texel clamps and the tap count from
 `mara-scene`, so they draw the same pixels. `VideoSource` is the `Send` hand-over: one picture, newest
 wins, no queue, one wake per watcher until it has looked, and none for watchers that are not on screen.
 Frames are dropped outside its lock, because dropping one may run the app's buffer return. Damage
 compares `(id, revision)`: equal numbers mean equal pixels.
 - `ShaderEffect { wgsl, uniforms, cpu: Option<CpuShader> }`. On the CPU tier the `cpu` function runs per
-  pixel; without one the effect is skipped and its layer content still draws.
+  pixel. Without one, the effect is skipped and its layer content still draws.
 - **Effects of elements** (feature `effects`, `mara_scene::effect`). `ShaderEffect::element` holds an `ElementEffect`: the shared
   `EffectCode` (WGSL with the parameters and Mara's helpers behind it, a function per pixel), the values, the scale and the reach.
   Renderers work out the place of a pixel in its box from the operation's shape and transform, so a moved or turned operation
@@ -164,7 +163,7 @@ compares `(id, revision)`: equal numbers mean equal pixels.
 **Damage.** `DamageTracker::update(&Scene) -> Damage` compares the new op list against the previous one
 using per-op bounds and content hashes. It returns `Damage::None`, `Damage::Full` or a short list of
 `IntRect`. Any damage touching a layer with a blur, filter or backdrop grows to include every pixel that
-effect could change (three sigma for blurs). False positives are fine; a missed pixel is a bug.
+effect could change (three sigma for blurs). False positives are acceptable, while a missed pixel is a bug.
 The key test: rendering with damage into the previous frame equals a full render, on random scenes.
 
 `DamageTracker::update_scrolling(&Scene) -> Update` also recognizes content that moved by
@@ -173,7 +172,7 @@ pixels of `Move::source()` to `Move::area`) and the damage that remains after th
 that keeps the previous frame copies first (`mara_cpu::shift`), then paints the damage.
 `Update::then` composes the updates of several frames for a buffer that is older than one.
 Pixels are left to the copy only if every op reaching them is the same drawing moved by exactly that
-distance, or one color covering both places; gradients, patterns, shaders and effects never move.
+distance, or one color covering both places. Gradients, patterns, shaders, and effects never move.
 So a list over a gradient repaints, and `mara-ui` moves scrolled content by whole device pixels.
 
 **Glyphs.** Renderers ask for bitmaps through this trait, and own their own cache or atlas:
@@ -187,7 +186,7 @@ pub struct GlyphBitmap { pub left: i32, pub top: i32, pub width: u32, pub height
 ```
 
 LCD mode is used only when the destination is known opaque and there is no rotation or projection.
-Otherwise grayscale. The choice is made per run by the renderer, never per glyph.
+Otherwise grayscale. The renderer makes this choice per run.
 
 ## mara-cpu
 - Draws straight into the window buffer (`&mut [u32]`, `0xAARRGGBB` premultiplied), so there is no
@@ -196,14 +195,14 @@ Otherwise grayscale. The choice is made per run by the renderer, never per glyph
 - Entry point: `CpuRenderer::render(&mut self, &Scene, &Damage, &mut dyn GlyphSource, &mut Target)`.
 - Fast paths for opaque rects, rounded rects (analytic coverage), glyph blits and 1:1 images.
   Arbitrary paths use device-space curve flattening and a shared analytic scanline coverage module.
-- Shadows of rounded rects use a closed form or a cached nine-patch; other shapes use mask plus blur.
+- Shadows of rounded rects use a closed form or a cached nine-patch. Other shapes use a mask plus blur.
 - Blur is three box passes at small radii and a downsampled version at large radii. The result must
   change smoothly with radius: animating 0 to 40 px shows no visible steps.
 - Glass, blend modes, masks and projections all work here. They cost CPU only while something under
   them changes.
 - Caches have byte limits and are exposed through `CpuRenderer::memory() -> MemoryStats`.
 - Video is sampled and converted a row at a time straight into the window buffer. The covered middle
-  is copied; only edges compute coverage.
+  is copied, and only edges compute coverage.
 
 ## mara-gpu
 - One renderer, two thin devices. Scene walking, batching, atlases, passes and caches exist once and talk to
@@ -221,7 +220,7 @@ Otherwise grayscale. The choice is made per run by the renderer, never per glyph
 - Off-screen textures come from a pool that shrinks when idle. Budgets are visible through `MemoryStats`.
 - Video keeps one texture per plane and source, refilled when the revision changes. A frame larger
   than the GPU's textures, or a shared texture that cannot be opened, is left out and reported by
-  `Gpu::video_error`; it never fails the frame.
+  `Gpu::video_error` without failing the frame.
 
 ### Edge quality
 
@@ -254,7 +253,7 @@ a scene, and `mara-gpu` is the only code that talks to the graphics card.
   and shared. Four-sample color, depth and the depth map exist once per device and size, sizes being rounded up to 64.
 - **When it is drawn.** Only when `(id, revision, size)` differs from what is kept. Then the instances that changed are uploaded,
   the picture is drawn with depth and 4 samples, resolved, and composited like an image. Elements on top, clips, opacity,
-  layers and a turned element reuse the finished picture. Turning or scaling the *element* resamples the picture; its size in
+  layers and a turned element reuse the finished picture. Turning or scaling the *element* resamples the picture, and its size in
   pixels is that of the untransformed box.
 - **Damage and scrolling.** Damage compares the same three numbers and covers the operation's shape. A picture moved by whole
   pixels is copied like a video. A scene nobody changes costs nothing: no frame is asked for.
@@ -267,7 +266,7 @@ a scene, and `mara-gpu` is the only code that talks to the graphics card.
   once if there is none. Pictures exported with the processor show the gray box.
 - **Cost for others.** Without the feature neither the variant nor any of this code is compiled.
 - **Model files** (feature `gltf` of `mara-3d`). An own reader, which adds no package: `gltf/json` and `gltf/buffers` take a
-  file apart, check every offset and charge what they make to a budget before making it; `read`, `shape` and `pictures` turn it
+  file apart, check every offset, and charge what they make to a budget before making it. `read`, `shape`, and `pictures` turn it
   into the same meshes and materials an app makes. It runs on a thread of its own. What is read is shared through an `Arc`, and
   a list of weak references finds it again. `mount` stands it in the tree as ordinary nodes, one for each of the file.
 - **Two sets of shaders.** Meshes of 8 numbers a vertex use `scene.wgsl`. Those of 16 (direction of pictures, color) or 24 (four
@@ -314,7 +313,7 @@ impl TextLayout {   // cheap Clone (Arc inside)
 ```
 
 - `TextSystem::layout_paragraphs` shapes and caches each paragraph on its own and stacks them behind the same
-  `TextLayout`, so that editing shapes only the paragraph typed in. Editors use it; labels use `layout`.
+  `TextLayout`, so that editing shapes only the paragraph typed in. Editors use it, and labels use `layout`.
 - `TextSystem` implements `GlyphSource`. Rasterizers: **FreeType** (the system library) on Linux, **DirectWrite** on Windows.
   Color glyphs are drawn from the font tables by shared code on both.
   Hinting is on for unrotated text. Color emoji works.
@@ -326,7 +325,7 @@ impl TextLayout {   // cheap Clone (Arc inside)
   target size, deduplicates equal requests, supports cancellation, and calls back with a `Send` closure.
 - `ImageCache` holds decoded pixels up to a byte limit (default 32 MB), least recently used first out.
 - Hostile files give an error: limits on dimensions, frame count and total memory.
-- Animated images decode frames on demand and keep at most a few; `Animation::frame_at(time)` gives the
+- Animated images decode frames on demand and keep at most a few. `Animation::frame_at(time)` gives the
   image and when the next one is due.
 
 ## mara-reactive
@@ -336,7 +335,7 @@ impl TextLayout {   // cheap Clone (Arc inside)
   tasks, then runs `on_cleanup` callbacks. Unmounting a subtree disposes its scope.
 - `get()` on a disposed signal panics and names the place the signal was created. `try_get()` returns
   `Option`. `set()` and `update()` on a disposed signal do nothing and return `false`.
-- Reads inside an effect or memo subscribe; `get_untracked()` and `untrack()` do not.
+- Reads inside an effect or memo subscribe, while `get_untracked()` and `untrack()` do not.
 - Writes are glitch free: an effect never sees a half-updated graph and runs at most once per flush.
   `batch(|| ..)` groups writes. Event handlers are batched automatically.
 - Memos are lazy and stop propagation when the value is equal.
@@ -347,10 +346,10 @@ impl TextLayout {   // cheap Clone (Arc inside)
 - `cx.spawn(future)` runs on the UI thread with a tiny built-in executor and is cancelled with its
   scope. There is no async runtime dependency.
 - `set()` does not run effects. They run at `Runtime::flush()` or when the outermost `batch` ends, in
-  creation order. `set()` notifies even for an equal value; only memos compare.
+  creation order. `set()` notifies even for an equal value, and only memos compare.
 - `mara-ui` runs handlers as `with_owner(scope, || batch(handler))`, and on every wake-up calls
-  `poll_tasks()`, then `flush()`. Per-item scopes for `each` are children of the list's scope, not of
-  the effect that updates it (an effect disposes what it created before each run).
+  `poll_tasks()`, then `flush()`. Per-item scopes for `each` are children of the list's scope so the
+  updating effect does not dispose them before each run.
 - An effect cycle panics after 100 rounds and names the effects.
 - The host installs one wake function: `Runtime::set_waker(Arc<dyn Fn() + Send + Sync>)`.
 
@@ -374,7 +373,7 @@ show(cond, |cx| ..)  show_else(..)  each(items, key, |cx, item| ..)  dynamic(|cx
 - Transitions: `.transition(Transition::new([Prop::Bg, Prop::Transform], ms(150), Ease::OUT))`, springs with
   `Spring::new(stiffness, damping)`. Interrupting an animation continues from the current value and
   velocity. Enter and exit animations delay unmount until they finish.
-- Lengths: plain `f32` is logical px; `pct(50.0)`, `auto()`, `fr(1.0)`.
+- Lengths: plain `f32` is logical px, alongside `pct(50.0)`, `auto()`, and `fr(1.0)`.
 
 **Tree.** Generational arena of nodes: style, computed style, layout, paint cache, handlers, scope.
 Dirty flags (style, layout, paint) go up the tree, so an unchanged subtree costs nothing.
