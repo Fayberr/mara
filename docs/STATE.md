@@ -26,6 +26,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Windows that are not normal apps:** let clicks through (all or outside chosen areas), never take the keyboard, stay out of the taskbar, stay behind or on top, reserve a screen edge, open on a chosen monitor. Tested under a virtual X11 display. On Windows a self-checking program confirmed the settings of the first four on a hidden desktop.
 - **Frames:** quick resizes are combined into one frame, and an app can be told when a frame was handed to the window system (`Window::on_after_present`).
 - **Desktop:** tray icon, notifications, global shortcuts, single instance, deep links, file dialogs, and dragging in and out (not out on Wayland).
+- **Taken from the system:** its accent color, text size and less transparency, each followed while the program runs and only if the program asks; an own picture as the mouse pointer; fields and dialogs that stay clear of a keyboard on the screen; and picking a color from anywhere on the screen.
 - **Screen readers:** optional `access` feature, checked live on Windows and Linux.
 - **Tools:** headless tests; a headless app CLI (`mara-headless`: snapshots, JSON trees, visual lint, scripts, filmstrips, crop, daemon, video via `ffmpeg`, motion trace); live reload; installer; update and crash report support; and size and speed budgets.
 
@@ -47,6 +48,8 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
+- Of the things taken from the system, the Windows parts were only compiled, and the Linux parts ran against a made-up desktop service. Nobody has tried them on a real desktop.
+- With larger text from the system, check boxes and switches keep their size.
 - 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver, all without a window. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels. Nobody has turned a scene by hand in a real window yet.
 - Only the sun of a 3D scene throws a shadow, panes of glass that cut through each other mix wrongly, and exported pictures show a gray box in place of the scene.
 - Pictures in an own effect have no smaller versions, so they flicker when shown much smaller. Popups do not tell effects where the pointer is.

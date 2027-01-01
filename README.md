@@ -108,7 +108,7 @@ Other things sit behind features too, so you only compile what you use:
 
 ## What is missing
 
-The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 288 of 319 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
+The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 293 of 324 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
 - 3D scenes are new: no model files yet
 - no playing of video files and no sound: an app decodes the video and hands over the frames
