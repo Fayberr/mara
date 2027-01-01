@@ -126,7 +126,7 @@ impl Pixels {
         &self.data
     }
 
-    /// Straight or premultiplied `[r, g, b, a]` bytes at physical `(x, y)`.
+    /// `[r, g, b, a]` bytes at physical `(x, y)`, the color multiplied by the alpha.
     pub fn rgba_at(&self, x: u32, y: u32) -> [u8; 4] {
         assert!(
             x < self.width && y < self.height,

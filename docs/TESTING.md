@@ -47,6 +47,8 @@ Only visible nodes match. If a query finds zero or multiple elements, it panics 
 - Pointer: `click`, `double_click`, `right_click`, `hover`, `move_to`,
   `click_at`, `drag(from, to)`, `scroll(query, delta)`. Positive `y` scrolls
   toward the top and negative `y` scrolls down (matching `WheelDelta::Pixels`).
+- Touch: `tap(query)`, `long_press(query)`, `swipe(from, to, ms)`, which lifts the
+  finger while it still moves. Single steps are below.
 - Keyboard and text: `key("Ctrl+A")`, `type_text("hi")`, `paste("clip")`,
   `ime_preedit("kan", Some(0..3))`, `ime_commit("...")`.
 - Time and window: `advance(ms)` steps frames at 60 Hz until idle or `ms`
@@ -61,6 +63,34 @@ Only visible nodes match. If a query finds zero or multiple elements, it panics 
 Note: there is one fake clock, moved only by `advance(ms)`. `click()`,
 `right_click()` and `drag()` start a new gesture, so two calls in a row are two
 single clicks; use `double_click()` for a double click.
+
+### Fingers one by one
+
+`touch_down(finger, x, y)`, `touch_move` and `touch_up` with the same arguments move each finger by itself. The number tells the fingers apart, so two of them pinch:
+
+```rust
+app.touch_down(0, 100.0, 100.0);
+app.touch_down(1, 140.0, 100.0);
+app.touch_move(1, 180.0, 100.0);
+app.touch_up(1, 180.0, 100.0);
+app.touch_up(0, 100.0, 100.0);
+```
+
+`touch_cancel(finger, x, y)` is the system taking a finger away, as it does for a resting palm. Nothing may be clicked then, which is worth a test for everything that starts on press. Time stands still between the calls; use `advance(ms)` for a hold.
+
+### Reading pixels
+
+`app.render()` draws the current frame and returns its `Pixels`. `rgb_at(x, y)` gives three bytes, `rgba_at(x, y)` four, with the color already multiplied by the alpha:
+
+```rust
+let button = app.find(role_name(Role::Button, "Save")).expect("button");
+let at = app.ui().bounds(button).expect("placed");
+let scale = 1.25;
+let (x, y) = ((at.x + 6.0) * scale, (at.y + 6.0) * scale);
+assert_eq!(app.render().rgb_at(x as u32, y as u32), [0x0f, 0x76, 0x6e]);
+```
+
+`bounds` is in logical pixels and `rgb_at` in those of the picture, so multiply by the scale the test uses. Read flat areas, not edges or letters, and call `settle()` first if something fades. A place outside the picture panics.
 
 ## Damage verification
 
@@ -119,3 +149,20 @@ Common flags:
   `--snap-on-patch <path.png>` (updates PNG and `.tree.json` on dev reloads).
 
 Pass `--headless-help` for the full flag list. Set `MARA_HEADLESS_DISABLE=1` to bypass CLI interception.
+
+## On a real desktop
+
+Some things only a person in front of a screen can judge: whether a window snaps, a notification shows, or the pointer looks right. `crates/mara/examples/desktop_check` is a program that leads through twelve of them: title bar, full screen, a small window on top, file dialogs, notification and badge, a web page, settings of the system, pointers, picking a color, a 3D lamp, movement and a second screen. Each step says what to do and what should be seen, takes an answer, and notes what the program measures by itself. It is made for Windows; on Linux it starts, but measures little.
+
+```sh
+scripts/cargo build --release -p mara --features desktop,webview,3d,gpu --example desktop_check
+# for Windows, from Linux, with cargo-xwin:
+scripts/cargo xwin build --release -p mara --features desktop,webview,3d,gpu \
+  --example desktop_check --target x86_64-pc-windows-msvc
+```
+
+The program is `desktop_check` or `desktop_check.exe` under `examples` in the build folder. It is one file that can be copied to another computer and started there. `desktop_check --steps 1,2,5` asks only for those steps. Set `MARA_COMMIT` while building to have the commit in the result.
+
+The answers go into `mara-check-result.txt` beside the program, or into the temporary folder if that place cannot be written. The file of an earlier run is kept as `mara-check-result-earlier-1.txt` and so on. Nothing is sent. If a step ends the program, it starts again at the same step and notes that.
+
+It opens windows, dialogs and notifications, so run it only on a desktop whose user wants that, never as part of the tests. Its own tests (`scripts/cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run without a window.
