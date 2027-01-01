@@ -9,7 +9,7 @@ use crate::paint::Painter;
 use crate::scroll::ScrollHandle;
 use crate::style::{ImageFit, StateKind, StateStyle, StyleParts, Styled};
 use crate::text::RichText;
-use crate::tree::MountCx;
+use crate::tree::{MountCx, NodeUpdate, Wish};
 use crate::units::Align;
 use mara_reactive::{Reactive, Scope};
 use mara_scene::VideoSource;
@@ -843,6 +843,63 @@ pub trait Interactive: Styled {
     fn focus_handle(mut self, handle: crate::events::FocusHandle) -> Self {
         self.element_mut().inits.push(Box::new(move |cx| {
             handle.0.set(Some(cx.node));
+        }));
+        self
+    }
+
+    /// Lets this element take the place of the one that had the same name.
+    ///
+    /// When an element with the name goes away and one with the same name appears in the same
+    /// update, the new one starts at the place, size, corners, background, turn and opacity of
+    /// the old one and moves to its own. What is in it fades from the old picture to the new
+    /// one; a text grows with its letters, and the same image is only fitted anew. It moves
+    /// above everything in its window, past the edges of what it is in, and clicks and screen
+    /// readers find it at its final place from the start.
+    ///
+    /// `timing` is a duration, a duration with an easing, or a [`Spring`](crate::Spring). On the
+    /// way back the timing of the element that appears then counts. Names are for one element
+    /// at a time. Nothing moves where motion is reduced.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    ///
+    /// fn gallery(cx: Scope) -> Element {
+    ///     let open = cx.signal(false);
+    ///     let photo = || row().bg(Color::hex(0x0f766e)).shared("photo-3", (ms(300), Ease::OUT));
+    ///     show_else(
+    ///         move || open.get(),
+    ///         move |_| photo().size(400.0).radius(16.0).on_click(move || open.set(false)),
+    ///         move |_| photo().size(80.0).radius(6.0).on_click(move || open.set(true)),
+    ///     )
+    ///     .into_element()
+    /// }
+    /// ```
+    fn shared(
+        mut self,
+        name: impl Into<SharedStr>,
+        timing: impl Into<crate::anim::Timing>,
+    ) -> Self {
+        let wish = Wish::Name(name.into(), timing.into());
+        self.element_mut().inits.push(Box::new(move |cx| {
+            cx.sink().send(NodeUpdate::Share(wish));
+        }));
+        self
+    }
+
+    /// Moves to its new place and size whenever layout gives it another one, as when a list is
+    /// sorted or a grid gets more columns. Its picture is scaled meanwhile and fades into the
+    /// new one where the size changes; it stays in its parent and is clicked where it is seen.
+    /// A resized window does not start it. [`Prop::Position`](crate::Prop::Position) does the
+    /// same for the place alone.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// let tile = row().height(80.0).glide(Spring::new(300.0, 30.0));
+    /// ```
+    fn glide(mut self, timing: impl Into<crate::anim::Timing>) -> Self {
+        let wish = Wish::Glide(timing.into());
+        self.element_mut().inits.push(Box::new(move |cx| {
+            cx.sink().send(NodeUpdate::Share(wish));
         }));
         self
     }

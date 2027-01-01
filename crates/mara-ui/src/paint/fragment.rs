@@ -8,10 +8,12 @@ use super::text::TextPaint;
 use super::tiles::Areas;
 use crate::layout::{Notch, fit_image};
 use crate::leaf::{LeafCx, LeafState};
-use crate::style::{Background, BorderStyle};
+use crate::style::{Background, BorderStyle, ImageFit, PaintStyle};
 use crate::text::TextSystem;
 use crate::tree::{Node, NodeId, NodeKind};
-use mara_scene::{Brush, FillRule, ImageOp, Op, PathOp, PathPaint, RectOp, Scene, ShadowOp, Shape};
+use mara_scene::{
+    Brush, FillRule, Image, ImageOp, Op, PathOp, PathPaint, RectOp, Scene, ShadowOp, Shape,
+};
 use mara_types::{Affine, Color, Corners, Insets, Point, Rect, Size};
 
 /// What a fragment was built from, apart from style and content. A node whose
@@ -37,6 +39,8 @@ pub(crate) struct Geometry {
     pub suppress_chrome: bool,
     /// Where the upper border has a gap for a caption: from and to, in physical pixels.
     pub gap: Option<(f32, f32)>,
+    /// The box is where it is, between pixels, as it changes its size from frame to frame.
+    pub exact: bool,
 }
 
 impl Geometry {
@@ -67,6 +71,24 @@ impl Geometry {
             covered_by_text,
             suppress_chrome,
             gap: None,
+            exact: false,
+        }
+    }
+
+    /// The box at `unscrolled` with what is in it laid out for a content box of its own.
+    pub fn exactly(mut self, unscrolled: Rect, content: Rect) -> Self {
+        self.rect = scaled(unscrolled, self.scale);
+        self.content = content;
+        self.snap = true;
+        self.exact = true;
+        self
+    }
+
+    /// The content box in physical pixels.
+    fn content_area(&self) -> Rect {
+        match self.exact {
+            true => scaled(self.content, self.scale),
+            false => snap_rect(self.content, self.scale),
         }
     }
 
@@ -82,6 +104,10 @@ impl Geometry {
     }
 }
 
+fn scaled(rect: Rect, s: f32) -> Rect {
+    Rect::new(rect.x * s, rect.y * s, rect.width * s, rect.height * s)
+}
+
 pub(crate) struct Fragment {
     pub geometry: Geometry,
     /// Built from the geometry before scrolling, then moved by `-shift`.
@@ -90,9 +116,16 @@ pub(crate) struct Fragment {
     pub shift: Point,
     /// Where in `ops` those of the masks begin, which end the layer of the element.
     masks: u32,
+    /// Where those of the content begin, after the box itself.
+    content: u32,
 }
 
 impl Fragment {
+    /// The box itself, and what is in it.
+    pub fn parts(&self) -> (&[Op], &[Op]) {
+        self.own().split_at(self.content as usize)
+    }
+
     /// What the element draws itself.
     pub fn own(&self) -> &[Op] {
         &self.ops[..self.masks as usize]
@@ -454,6 +487,7 @@ pub(crate) fn build(
     }
 
     let content = geometry.content;
+    let content_start = ops.len() as u32;
     match kind {
         NodeKind::Text(text) => {
             let layout = text.fit_in(system, &inherited.text, content.size(), s);
@@ -470,25 +504,7 @@ pub(crate) fn build(
             paint.build(selected, &mut ops);
         }
         NodeKind::Image { image, fit } => {
-            let natural = Size::new(image.size.0 as f32, image.size.1 as f32);
-            let area = snap_rect(content, s);
-            if image.has_valid_pixel_count() && !natural_is_empty(natural) && !area.is_empty() {
-                let (src, dest) = fit_image(*fit, natural, area.size());
-                let shape = Shape::new(
-                    dest.translate(area.origin()),
-                    inner_radii(radii, geometry.border),
-                    style.smoothing,
-                );
-                let mut op = ImageOp::new(image.clone(), shape);
-                op.src = src;
-                let from = ops.len();
-                ops.push(Op::Image(op));
-                if let Some(oval) = oval {
-                    let mut corners = oval.inset(border);
-                    corners.rect = dest.translate(area.origin());
-                    super::oval::cut(&corners.fitted(), from, &mut ops);
-                }
-            }
+            picture(image, *fit, &geometry, style, &mut ops);
         }
         NodeKind::Path(data) => {
             if let Some(view) = data.view_box.or_else(|| data.path.bounds())
@@ -598,6 +614,40 @@ pub(crate) fn build(
         ops,
         shift: Point::ZERO,
         masks,
+        content: content_start,
+    }
+}
+
+/// Fits an image into the content box, with the inner corners of the element.
+pub(super) fn picture(
+    image: &Image,
+    fit: ImageFit,
+    geometry: &Geometry,
+    style: &PaintStyle,
+    ops: &mut Vec<Op>,
+) {
+    let (s, rect) = (geometry.scale, geometry.rect);
+    let natural = Size::new(image.size.0 as f32, image.size.1 as f32);
+    let area = geometry.content_area();
+    if !image.has_valid_pixel_count() || natural_is_empty(natural) || area.is_empty() {
+        return;
+    }
+    let (src, dest) = fit_image(fit, natural, area.size());
+    let radii =
+        Shape::new(rect, scale_corners(style.radius, s), style.smoothing).normalized_radii();
+    let shape = Shape::new(
+        dest.translate(area.origin()),
+        inner_radii(radii, geometry.border),
+        style.smoothing,
+    );
+    let mut op = ImageOp::new(image.clone(), shape);
+    op.src = src;
+    let from = ops.len();
+    ops.push(Op::Image(op));
+    if let Some(oval) = style.odd_contour(rect, s) {
+        let mut corners = oval.inset(geometry.border);
+        corners.rect = dest.translate(area.origin());
+        super::oval::cut(&corners.fitted(), from, ops);
     }
 }
 

@@ -39,6 +39,7 @@ impl Tree {
             covered: Default::default(),
             animating: Default::default(),
             fits: Default::default(),
+            shared: Default::default(),
             sized: Default::default(),
             ordered: Default::default(),
             gaps: Default::default(),
@@ -112,6 +113,7 @@ impl Tree {
             styled: false,
             exiting: false,
             no_enter: false,
+            listed: false,
             resumed: false,
             placed: None,
             style_dirty: true,
@@ -482,6 +484,7 @@ impl Tree {
             NodeUpdate::Container(size) => self.add_container(id, size),
             NodeUpdate::Overlay(update) => self.apply_overlay(update),
             NodeUpdate::Virtual(update) => self.apply_virtual(id, update),
+            NodeUpdate::Share(wish) => self.apply_wish(id, wish),
             NodeUpdate::Scroll(command) => {
                 if let Some(scroller) = self.scroller(id) {
                     scroller.commands.push(command);
@@ -529,6 +532,9 @@ impl Tree {
     pub fn unmount(&mut self, id: NodeId) {
         let mut stack = vec![id];
         while let Some(id) = stack.pop() {
+            if self.nodes.get(id).is_some_and(|n| n.listed) {
+                self.keep_picture(id);
+            }
             let Some(node) = self.nodes.remove(id) else {
                 continue;
             };

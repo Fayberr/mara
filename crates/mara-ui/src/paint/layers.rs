@@ -154,6 +154,8 @@ pub(crate) struct PaddingClip {
     pub smoothing: f32,
     /// In place of all the others, for corners that radii do not describe.
     pub bent: Option<Contour>,
+    /// The box stands between pixels, see [`Geometry::exact`](super::fragment::Geometry).
+    pub exact: bool,
 }
 
 impl PaddingClip {
@@ -167,6 +169,7 @@ impl PaddingClip {
                 down: corners(inner.ry),
                 smoothing: style.smoothing,
                 bent: style.is_bent().then_some(inner),
+                exact: false,
             };
         }
         let radii = Shape::new(rect, style.radius, style.smoothing).normalized_radii();
@@ -177,6 +180,7 @@ impl PaddingClip {
             down: radii,
             smoothing: style.smoothing,
             bent: None,
+            exact: false,
         }
     }
 
@@ -224,7 +228,11 @@ impl PaddingClip {
         snap: bool,
     ) -> Layer {
         // Snap the same way the border is painted, so no seam shows.
-        let snapped = snap_rect(outer, s)
+        let boxed = match self.exact {
+            true => Rect::new(outer.x * s, outer.y * s, outer.width * s, outer.height * s),
+            false => snap_rect(outer, s),
+        };
+        let snapped = boxed
             .translate(Point::new(-shift.x, -shift.y))
             .inset(Insets::new(
                 snap_width(border.top, s),

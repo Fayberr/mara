@@ -91,7 +91,7 @@ pub const CASES: &[Case] = &[
         .loosen(WHOLE_TILES, TILES),
 ];
 
-fn picture(name: &str, id: u64) -> Image {
+pub(super) fn picture(name: &str, id: u64) -> Image {
     let path = reference::root().join("assets").join(name);
     let picture = Picture::load(&path).unwrap_or_else(|error| panic!("{error}"));
     Image::new(ImageId(id), picture.size, 0, picture.pixels)

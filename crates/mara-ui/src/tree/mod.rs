@@ -6,7 +6,10 @@
 mod motion;
 mod mount;
 mod restyle;
+mod shared;
 mod turn;
+
+pub(crate) use shared::{Seen, Wish, text_anchor, text_side};
 
 use crate::anim::NodeAnim;
 use crate::element::{BoxLayout, PathData};
@@ -98,6 +101,8 @@ pub(crate) enum NodeUpdate {
     Container(Signal<Option<Size>>),
     /// Sent to the rows fragment of a virtual list.
     Virtual(VirtualUpdate),
+    /// It takes the place of others, or glides to its own.
+    Share(Wish),
 }
 
 /// One child of a fragment: an existing one to keep, or a new one to build.
@@ -427,6 +432,8 @@ pub(crate) struct Node {
     pub exiting: bool,
     /// Ignores its enter style.
     pub no_enter: bool,
+    /// Listed in [`Tree::shared`].
+    pub listed: bool,
     /// Came back while leaving and continues from there.
     pub resumed: bool,
     /// Last laid out place, kept for elements that glide.
@@ -469,6 +476,7 @@ pub(crate) struct Tree {
     pub sticky: bool,
     /// Nodes with something running.
     pub animating: FxHashSet<NodeId>,
+    pub shared: shared::Shared,
     /// Gliding to sizes of the content.
     pub fits: crate::layout::Fits,
     /// The styles layout reads for nodes with [`Node::sized`] set.

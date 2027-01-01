@@ -2,6 +2,7 @@
 
 use super::fields::Field;
 use super::fit::Fit;
+use super::morph::Morph;
 use super::track::Track;
 use super::value::{Value, align};
 use super::{Timing, Transition};
@@ -122,6 +123,8 @@ pub(crate) struct NodeAnim {
     pub fits: Vec<Fit>,
     /// The offset from the laid out place, on its way to zero.
     glide: Option<Running>,
+    /// Taking the place of another element.
+    pub morph: Option<Box<Morph>>,
 }
 
 /// What a restyle needs to know to start transitions.
@@ -146,13 +149,59 @@ fn timing(transitions: &[Transition], field: Field) -> Option<Timing> {
 }
 
 impl NodeAnim {
-    fn new(target: Computed) -> Box<Self> {
+    pub(super) fn new(target: Computed) -> Box<Self> {
         Box::new(Self {
             target,
             fields: Vec::new(),
             fits: Vec::new(),
             glide: None,
+            morph: None,
         })
+    }
+
+    /// Nothing is running any more.
+    fn is_idle(&self) -> bool {
+        self.fields.is_empty()
+            && self.fits.is_empty()
+            && self.glide.is_none()
+            && self.morph.is_none()
+    }
+
+    /// Ends the change of place, and everything if that was all.
+    pub fn end_morph(slot: &mut Option<Box<NodeAnim>>) {
+        if let Some(anim) = slot {
+            anim.morph = None;
+            if anim.is_idle() {
+                *slot = None;
+            }
+        }
+    }
+
+    /// Runs `fields` from what `old` has. What else was running on them, or on the way in, stops.
+    pub(super) fn take_over(
+        &mut self,
+        old: &Computed,
+        parent: &Inherited,
+        start: Start,
+        timing: Timing,
+        fields: &[Field],
+    ) {
+        self.fields.clear();
+        for &field in fields {
+            if !field.changed(old, &self.target) {
+                continue;
+            }
+            let mut from = field.resolve(old, parent);
+            let mut to = field.resolve(&self.target, parent);
+            if align(&mut from, &mut to) && from.n != to.n {
+                let run = Running::new(from.n, to.n.clone(), None, start.now, timing);
+                self.fields.push(FieldAnim {
+                    field,
+                    value: to,
+                    run,
+                });
+            }
+        }
     }
 
     /// Takes a newly computed `target` and returns what to show at `start.now`,
@@ -236,14 +285,15 @@ impl NodeAnim {
         }
         anim.target = target;
         let shown = anim.shown();
-        if anim.fields.is_empty() && anim.fits.is_empty() && anim.glide.is_none() {
+        if anim.is_idle() {
             *slot = None;
         }
         shown
     }
 
     /// The target with the running values laid over it.
-    fn shown(&self) -> Computed {
+    #[inline(always)]
+    pub(super) fn shown(&self) -> Computed {
         let mut out = self.target.clone();
         for f in &self.fields {
             let value = Value {
@@ -332,6 +382,11 @@ impl NodeAnim {
         {
             self.glide = None;
         }
+        if let Some(morph) = &mut self.morph
+            && !morph.tick(now)
+        {
+            self.morph = None;
+        }
     }
 
     pub fn motion(&self, now: Instant) -> Motion {
@@ -341,17 +396,26 @@ impl NodeAnim {
             .chain(&self.glide)
             .map(|run| run.motion(now))
             .chain(self.fits.iter().map(|fit| fit.motion(now)))
+            .chain(self.morph.iter().map(|morph| morph.motion(now)))
             .fold(Motion::Still, Motion::and)
     }
 
     pub fn offset(&self) -> Point {
-        self.glide
+        let glide = self
+            .glide
             .as_ref()
-            .map_or(Point::ZERO, |g| Point::new(g.value()[0], g.value()[1]))
+            .map_or(Point::ZERO, |g| Point::new(g.value()[0], g.value()[1]));
+        // One that is lifted out of its parent is moved in the window instead.
+        let own = self.morph.as_ref().filter(|m| !m.lifted);
+        own.and_then(|m| m.shown()).map_or(glide, |m| {
+            Point::new(glide.x + m.shift.x, glide.y + m.shift.y)
+        })
     }
 
     /// Whether the picture is being moved, so that pixel snapping must stop.
     pub fn moves(&self) -> bool {
-        self.glide.is_some() || self.fields.iter().any(|f| f.field.moves())
+        self.glide.is_some()
+            || self.morph.as_ref().is_some_and(|m| !m.lifted)
+            || self.fields.iter().any(|f| f.field.moves())
     }
 }

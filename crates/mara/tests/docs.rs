@@ -99,6 +99,9 @@ mod guide_scrollbar;
 #[path = "../examples/guide_select.rs"]
 mod guide_select;
 #[allow(dead_code)]
+#[path = "../examples/guide_shared.rs"]
+mod guide_shared;
+#[allow(dead_code)]
 #[path = "../examples/guide_signals.rs"]
 mod guide_signals;
 #[allow(dead_code)]
@@ -748,4 +751,28 @@ fn guide_3d_shows_its_stand_in_on_the_processor() {
     app.settle();
     assert!(app.find("This picture needs a graphics card.").is_some());
     app.assert_idle();
+}
+
+#[test]
+fn guide_places_open_from_their_tile_and_go_back() {
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(520.0, 400.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(guide_shared::view);
+        let list = app.render().clone();
+        app.click("Harbor");
+        for _ in 0..8 {
+            app.advance(16);
+        }
+        app.settle();
+        assert!(app.find("Lake").is_none());
+        app.click("Harbor");
+        app.settle();
+        app.move_to(1.0, 1.0);
+        app.settle();
+        assert!(*app.render() == list, "the list is as it was");
+        assert!(app.diagnostics().is_empty());
+    }
 }

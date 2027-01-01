@@ -184,6 +184,9 @@ impl Tree {
         for id in self.subtree(root) {
             if let Some(node) = self.nodes.get_mut(id) {
                 node.exiting = true;
+                if node.listed {
+                    self.keep_picture(id);
+                }
                 self.mark_style(id);
             }
         }

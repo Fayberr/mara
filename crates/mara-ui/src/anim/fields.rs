@@ -311,6 +311,8 @@ impl Field {
     }
 
     /// Whether what was set for this field differs.
+    // Asked of every field of every moving node in each frame.
+    #[inline(always)]
     pub fn changed(self, a: &Computed, b: &Computed) -> bool {
         let (p, q) = (&a.paint, &b.paint);
         let (l, m) = (&a.layout, &b.layout);

@@ -3101,6 +3101,81 @@ An element that already is `auto` follows its content at once. For a text field 
 
 Layout runs one extra time when such a glide starts and whenever its goal may have changed, and not otherwise.
 
+### One element turning into another
+
+Give two elements the same name with `.shared(name, timing)`. When the one goes away and the other appears in the same update, as when a list becomes a page about one of its items, the new one starts where the old one was and moves to its own place. Here the picture and the name of a place do so, each on its own:
+
+```rust
+use mara::prelude::*;
+
+const PLACES: [(&str, u32); 6] = [
+    ("Lake", 0x0f766e),
+    ("Dunes", 0xb45309),
+    ("Harbor", 0x1d4ed8),
+    ("Forest", 0x15803d),
+    ("Dusk", 0xbe185d),
+    ("Ridge", 0x475569),
+];
+
+fn picture(i: usize) -> Element {
+    row()
+        .bg(Color::hex(PLACES[i].1))
+        .shared(format!("picture-{i}"), Spring::new(260.0, 28.0))
+}
+
+fn name(i: usize) -> Element {
+    text(PLACES[i].0).shared(format!("name-{i}"), Spring::new(260.0, 28.0))
+}
+
+fn list(open: Signal<Option<usize>>) -> Element {
+    grid()
+        .grid_columns(3)
+        .gap(16.0)
+        .children((0..PLACES.len()).map(|i| {
+            column()
+                .gap(6.0)
+                .align(Align::Start)
+                .on_click(move || open.set(Some(i)))
+                .child(picture(i).width(pct(100.0)).height(90.0).radius(8.0))
+                .child(name(i))
+        }))
+}
+
+fn detail(open: Signal<Option<usize>>, i: usize) -> Element {
+    column()
+        .gap(12.0)
+        .align(Align::Start)
+        .on_click(move || open.set(None))
+        .child(picture(i).width(pct(100.0)).height(220.0).radius(20.0))
+        .child(name(i).font_size(30.0))
+        .child("Click to go back. You can do so while it still moves.")
+}
+
+pub fn view(cx: Scope) -> Element {
+    let open = cx.signal(None);
+    column()
+        .padding(24.0)
+        .child(dynamic(move |_| match open.get() {
+            Some(i) => detail(open, i),
+            None => list(open),
+        }))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Places").size(520.0, 400.0), view)
+        .run()
+}
+```
+
+- It starts with the place, size, round corners, background, border color, shadow, opacity and turn of the old one. What is in the box is scaled and fades from the old picture to the new one. Text with text in both grows with its letters, and the same image is fitted into the box anew instead of fading.
+- `timing` is a duration, `(ms(300), Ease::OUT)` or a `Spring`. The element that appears decides. Going back before it has arrived starts from where it is, at the speed it has.
+- While it moves it lies above everything else in its window, and no scroll container cuts it off. Clicks and screen readers find it at its final place from the start.
+- A name belongs to one element at a time. If two have it at once, only the first moves and `Ui::diagnostics` says so. An element that was not on screen has no place to start from, so the new one is simply there.
+- With reduced motion the new one is at its place at once. An element turned in space (3D) does not move either.
+
+For an element that stays and only gets another place or size, as in a sorted list or a grid with more columns, `.glide(timing)` does the same without a name. It stays inside its parent and is clicked where it is seen, and a resized window does not start it. Use `Prop::Position` instead where only the place should glide.
+
 ### Scripts under control
 
 `Keyframes::play_on(handle)` plays a script that a `Playback` handle controls. Create the handle with `cx.playback()`; it is `Copy`. `pause`, `resume`, `seek(time)`, `reverse`, `set_speed(factor)` and `restart` do what they say, `is_paused()` and `ended()` are reactive. The handle is the clock of its scripts: several scripts on one handle stay in step, and it ends when the longest one does. A paused script draws one last frame, on whole pixels, and then costs nothing. `seek` also works while paused, so a slider can drive a script by hand.

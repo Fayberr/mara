@@ -19,6 +19,7 @@ mod images;
 mod layout;
 mod masks;
 mod media;
+mod moves;
 mod ovals;
 mod pointer;
 mod scrolling;
@@ -80,6 +81,7 @@ pub fn all() -> Result<Vec<&'static Case>, String> {
         layout::CASES,
         masks::CASES,
         media::CASES,
+        moves::CASES,
         ovals::CASES,
         pointer::CASES,
         scrolling::CASES,

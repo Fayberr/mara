@@ -39,6 +39,7 @@ impl Walker<'_> {
         let main = std::mem::take(&mut self.ops);
         let drawn = std::mem::replace(&mut self.drawn, vec![Rect::ZERO]);
         let marks = (self.display.items.len(), self.display.clips.len());
+        let seen = self.shared.seen.len();
 
         // The surface's place depends on what is painted: paint where it was
         // last time, and again only if that turns out wrong.
@@ -65,6 +66,7 @@ impl Walker<'_> {
             };
             self.ink = Some(Rect::ZERO);
             self.context(&[popup.root], place);
+            self.paint_lifted(place);
             let ink = self.ink.take().unwrap_or(Rect::ZERO);
             let ink = ink.translate(Point::new(-shift.x, -shift.y));
             area = surface(ink.union(boxed).outset(SLACK), boxed, previous, s);
@@ -74,6 +76,7 @@ impl Walker<'_> {
             origin = (area.x, area.y);
         }
 
+        self.shared.elsewhere(seen);
         let ops = std::mem::replace(&mut self.ops, main);
         self.drawn = drawn;
         if area.is_empty() {

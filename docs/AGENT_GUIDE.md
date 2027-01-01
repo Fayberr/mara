@@ -133,7 +133,7 @@ Selection: .selectable() .unselectable() .selection_color(Color) .copy_text(impl
 ### Animation, Overlays, Widgets, Canvas
 ```text
 Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier,steps(n),steps_start(n)} | Spring::new(stiffness, damping)
-  Transition::new(props, dur, ease) | Transition::spring(props, spring) | Transition::timed(props, timing) | .delay(dur)
+  Transition::new(props, dur, ease) | Transition::spring(props, spring) | Transition::timed(props, timing) | .delay(dur); el.shared("name", timing): takes the place of the one with that name that goes away in the same update; el.glide(timing): own new place and size
   Prop::{Bg,Color,Border,Radius,Shadow,Outline,Opacity,Transform,Filter,BackdropFilter,BackdropBlur,Glass,Mask,Width,Height,Size,Padding,Margin,Gap,Inset,Grow,Font,Position,All,Content}  // Width/Height also to and from auto(); Content: an auto size glides whenever the content changes it (not in All)
   animated<T: Animatable>(impl Reactive<T>, impl Into<Timing>) -> Animated<T>
   Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .ease_at(offset, Ease) .play() | .play_on(Playback) -> Animated<T>
