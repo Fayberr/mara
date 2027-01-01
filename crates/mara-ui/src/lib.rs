@@ -107,10 +107,10 @@ pub use style::{
     TextStroke, TouchAction, conic_gradient, linear_gradient, radial_gradient, weight,
 };
 pub use text::{
-    BoxAlign, DecorationStyle, Direction, FeatureSettings, InlineBox, LineBreaks, LineHeight,
-    RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
-    TextDecoration, TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap,
-    VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
+    BoxAlign, DecorationStyle, Direction, EmphasisMark, FeatureSettings, InlineBox, LineBreaks,
+    LineHeight, RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase,
+    TextColumns, TextDecoration, TextEmphasis, TextEnding, TextIndent, TextOptions, TextStyle,
+    TextTrim, TextWrap, VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -161,14 +161,15 @@ pub mod prelude {
         Backgrounds, BgLayer, BoxArea, CornerShape, Frame, GapLine, Outline, OvalCorners, Repeat,
     };
     pub use crate::{
-        DecorationStyle, Direction, FeatureSettings, RichText, Ruby, RubyPosition, Span, SpanStyle,
-        TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap,
-        VariationSettings, WrapStyle,
+        DecorationStyle, Direction, EmphasisMark, FeatureSettings, RichText, Ruby, RubyPosition,
+        Span, SpanStyle, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions,
+        TextStyle, TextWrap, VariationSettings, WrapStyle,
     };
     pub use crate::{Filters, RgbaMatrix};
     pub use crate::{GridAreas, cell_row, cell_table, header_row, track_between, track_up_to};
     pub use crate::{
-        InlineAlign, LineBreaks, TextColumns, TextEnding, TextTrim, fade_out, find_in_text,
+        InlineAlign, LineBreaks, TextColumns, TextEmphasis, TextEnding, TextTrim, fade_out,
+        find_in_text,
     };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};

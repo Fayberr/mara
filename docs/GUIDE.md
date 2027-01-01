@@ -2333,6 +2333,7 @@ pub fn view(cx: Scope) -> Element {
         .child(headline())
         .child(notes())
         .child(readings())
+        .child(emphasis())
         .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
@@ -2400,6 +2401,11 @@ fn readings() -> Element {
         span("A").ruby(Ruby::new("appendix").under()),
     ])
     .selectable()
+}
+
+/// Emphasis follows each visible grapheme, including joined letters.
+fn emphasis() -> Element {
+    text("Watch the tide").text_emphasis(TextEmphasis::new(EmphasisMark::Sesame).under())
 }
 
 /// A story in two columns with a big first letter, beside a mark as tall as its title.
@@ -2494,6 +2500,12 @@ base. A reading uses half the starting letter's size and takes up room when it
 is wider than the base. Both use the text's fonts and color. The base is what
 you select and copy. A screen reader gets the base and its reading together.
 With `mara_text`, use `RichText::with_ruby` with a byte range of whole graphemes.
+
+Use `.text_emphasis(TextEmphasis::new(EmphasisMark::Dot))` on an element or
+`.emphasis(...)` on a span to place a sign over each non-space grapheme. Choose
+`Circle`, `Sesame`, or `Custom("…".into())` for another sign, and `.under()` to
+put it below. Emphasis increases line height and has no effect on the copied or
+spoken text.
 
 ### Lines, columns and what stands beside the text
 

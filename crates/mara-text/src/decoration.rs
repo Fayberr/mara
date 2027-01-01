@@ -6,7 +6,7 @@ use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::PaintRun;
 use crate::shape::Ink;
 use crate::source::{BOX_CHAR, BoxMap, Cuts, Mark, Source};
-use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, PathVerb, RectOp, Shape};
+use mara_scene::{GlyphRun, Op, Path, PathOp, PathPaint, PathVerb, RectOp, Shape, Stroke};
 use mara_types::{Color, Point, Rect};
 use std::ops::Range;
 use std::sync::Arc;
@@ -20,6 +20,14 @@ pub(crate) enum Kind {
     Underline,
     Overline,
     Strikethrough,
+    Emphasis(SignShape),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SignShape {
+    Dot,
+    Circle,
+    Sesame,
 }
 
 #[derive(Debug)]
@@ -37,6 +45,21 @@ pub(crate) struct Decoration {
 }
 
 impl Decoration {
+    pub fn emphasis(shape: SignShape, group: u8, color: Color, center: Point, radius: f32) -> Self {
+        Self {
+            kind: Kind::Emphasis(shape),
+            group,
+            color,
+            x0: center.x - radius,
+            x1: center.x + radius,
+            baseline: center.y,
+            top: -radius,
+            thickness: radius * 2.0,
+            spec: TextDecoration::default(),
+            gaps: Vec::new(),
+        }
+    }
+
     pub fn bounds(&self) -> Rect {
         let thick = self.thickness;
         let y = self.baseline + self.top;
@@ -102,6 +125,29 @@ impl Decoration {
         let t = self.thickness;
         let start = round(origin.x + self.x0);
         let end = round(origin.x + self.x1);
+        if let Kind::Emphasis(shape) = self.kind {
+            let r = t / 2.0;
+            let center = Point::new(origin.x + (self.x0 + self.x1) * 0.5, y + r);
+            let fill = PathPaint::Fill(Default::default());
+            let (path, paint) = match shape {
+                SignShape::Dot => (Path::circle(center, r), fill),
+                SignShape::Circle => (
+                    Path::circle(center, r * 0.8),
+                    PathPaint::Stroke(Stroke::new(r * 0.4)),
+                ),
+                SignShape::Sesame => {
+                    let p = |x: f32, y: f32| Point::new(center.x + r * x, center.y + r * y);
+                    let mut path = Path::new();
+                    path.move_to(p(0.65, -1.0))
+                        .cubic_to(p(0.91, -0.5), p(0.3, 0.88), p(-0.15, 0.97))
+                        .cubic_to(p(-1.16, 1.21), p(-0.95, 0.09), p(0.65, -1.0))
+                        .close();
+                    (path, fill)
+                }
+            };
+            emit(Op::Path(PathOp::new(path, paint, self.color)));
+            return;
+        }
         let pattern = match self.spec.style {
             // Small dots keep whole pixel steps, so that all of them are equally sharp.
             DecorationStyle::Dotted if t <= 3.0 => {
@@ -446,6 +492,7 @@ impl DecorationSource<'_> {
                         Kind::Underline => (thickness * 0.5).ceil(),
                         Kind::Overline => -ascent - thickness.floor(),
                         Kind::Strikethrough => -ascent / 3.0 - thickness * 0.5,
+                        Kind::Emphasis(_) => continue,
                     };
                     let d = Decoration {
                         kind,

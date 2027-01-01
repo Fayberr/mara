@@ -317,7 +317,29 @@ impl TextSystem {
                 spans,
                 &source.text,
             );
+            if let Some(sign) =
+                crate::emphasis::get(None, style.options.as_deref()).and_then(|e| e.mark.custom())
+            {
+                on_demand.prepare(
+                    &mut self.fcx.collection,
+                    &mut self.fcx.source_cache,
+                    style,
+                    std::iter::empty(),
+                    sign,
+                );
+            }
             for span in &text.spans {
+                if let Some(sign) = crate::emphasis::get(span.style.options.as_deref(), None)
+                    .and_then(|e| e.mark.custom())
+                {
+                    on_demand.prepare(
+                        &mut self.fcx.collection,
+                        &mut self.fcx.source_cache,
+                        style,
+                        span.style.family.as_deref().into_iter(),
+                        sign,
+                    );
+                }
                 if let Some(ruby) = span.style.options.as_ref().and_then(|o| o.ruby.as_ref()) {
                     on_demand.prepare(
                         &mut self.fcx.collection,
@@ -602,6 +624,7 @@ impl TextSystem {
         let ruby = a.boxes.extras.as_ref().map_or(&[][..], |e| &e.ruby);
         // How much each line added, for moving it to where it shows.
         let mut added = frame.is_some().then(Vec::new);
+        let mut emphasis_source = None;
         let mut paint = if a.hidden || a.empty {
             PaintList::default()
         } else if a.style.options.is_none() && a.input.spans.is_empty() {
@@ -616,7 +639,13 @@ impl TextSystem {
             )
         } else {
             let base = a.style.options.as_deref();
-            let source = decorated(a.input, a.style).then(|| {
+            let emphasized = crate::emphasis::get(None, base).is_some()
+                || a.input
+                    .spans
+                    .iter()
+                    .any(|s| crate::emphasis::get(s.style.options.as_deref(), None).is_some());
+            let decorated = decorated(a.input, a.style);
+            let source = (decorated || emphasized).then(|| {
                 if ruby.is_empty() {
                     source::prepare(a.input).0
                 } else {
@@ -627,9 +656,8 @@ impl TextSystem {
                     source::prepare(&augmented).0
                 }
             });
-            let decoration = source
-                .as_ref()
-                .map(|source| crate::decoration::DecorationSource {
+            let decoration = source.as_ref().filter(|_| decorated).map(|source| {
+                crate::decoration::DecorationSource {
                     source,
                     base,
                     cuts: &a.cuts,
@@ -638,7 +666,8 @@ impl TextSystem {
                     scale,
                     size: a.style.size * scale,
                     ascent: a.layout.root_span_metrics().map_or(0.0, |m| m.ascent),
-                });
+                }
+            });
             let raised = base.is_some_and(|o| o.baseline.is_some())
                 || a.input.spans.iter().any(|s| {
                     s.style
@@ -646,7 +675,7 @@ impl TextSystem {
                         .as_ref()
                         .is_some_and(|o| o.baseline.is_some())
                 });
-            PaintList::collect::<true>(
+            let paint = PaintList::collect::<true>(
                 &a.layout,
                 a.visible,
                 &a.input.text,
@@ -657,7 +686,9 @@ impl TextSystem {
                     raised,
                     added: added.as_mut(),
                 },
-            )
+            );
+            emphasis_source = source.filter(|_| emphasized);
+            paint
         };
         let rtl = a.layout.is_rtl();
         let mut hyphens = Vec::new();
@@ -703,6 +734,30 @@ impl TextSystem {
             paint.reframe(frame, added);
         }
         paint.runs.append(&mut hyphen_runs);
+        if let Some(source) = &emphasis_source {
+            let mut shaper = Shaper {
+                fcx: &mut self.fcx,
+                lcx: &mut self.lcx,
+                style: a.style,
+                scale,
+                lines: &mut self.lines,
+                extras: None,
+                placed: Placed::default(),
+            };
+            crate::emphasis::paint(
+                crate::emphasis::Placement {
+                    layout: &a.layout,
+                    source,
+                    map: &a.boxes,
+                    cuts: &a.cuts,
+                    visible: a.visible,
+                    frame: frame.as_deref(),
+                },
+                &mut shaper,
+                &mut self.registry,
+                &mut paint,
+            );
+        }
         if !ruby.is_empty() && !a.hidden {
             crate::ruby::paint(
                 ruby,

@@ -431,6 +431,10 @@ fn first_letter(_: Scope) -> Element {
 // Mara includes the full reading line box in the paragraph, including at the
 // outer edges. Chromium lets some of the first and last annotations overhang.
 pub const FLAWS: &[Case] = &[
+    case("text-emphasis", emphasis, EMPHASIS).text(),
+    case("text-emphasis-125", emphasis, EMPHASIS)
+        .scale(1.25)
+        .text(),
     case("text-ruby", ruby, RUBY).text(),
     case("text-ruby-125", ruby, RUBY).scale(1.25).text(),
 ];
@@ -461,6 +465,35 @@ fn ruby(_: Scope) -> Element {
                 span("See "),
                 span("A").ruby(Ruby::new("example").under()),
                 span(" today"),
+            ])
+            .padding(8.0)
+            .bg(Color::hex(0x152034))
+            .color(Color::WHITE),
+        ])
+}
+
+const EMPHASIS: &str = r#"
+    <style>
+      .emphasis { margin: 20px; font-size: 24px; color: #152034; }
+      .emphasis-dark { background: #152034; color: white; padding: 8px; }
+    </style>
+    <div class="emphasis">
+      <div style="text-emphasis: filled dot">Quiet tide</div>
+      <div class="emphasis-dark"><span style="text-emphasis: open circle; text-emphasis-position: under">Dark</span> <span style="text-emphasis: '*'">sea</span></div>
+    </div>
+"#;
+
+fn emphasis(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .font_size(24.0)
+        .color(Color::hex(0x152034))
+        .children([
+            text("Quiet tide").text_emphasis(TextEmphasis::new(EmphasisMark::Dot)),
+            rich_text([
+                span("Dark").emphasis(TextEmphasis::new(EmphasisMark::Circle).under()),
+                span(" "),
+                span("sea").emphasis(TextEmphasis::new(EmphasisMark::Custom("*".into()))),
             ])
             .padding(8.0)
             .bg(Color::hex(0x152034))

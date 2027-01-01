@@ -148,6 +148,11 @@ impl<'a> Shaper<'a> {
             {
                 builder.push(StyleProperty::WordSpacing(spacing(px)), range.clone());
             }
+            if crate::emphasis::get(s.options.as_deref(), style.options.as_deref()).is_some() {
+                let height =
+                    crate::emphasis::height(style.line_height, size(s.size.unwrap_or(style.size)));
+                builder.push(StyleProperty::LineHeight(height), range.clone());
+            }
             let baseline = s
                 .options
                 .as_ref()

@@ -287,6 +287,8 @@ impl TextColumns {
 pub struct TextOptions {
     /// A reading attached to a span of base text.
     pub ruby: Option<crate::Ruby>,
+    /// A mark repeated at each non-space grapheme.
+    pub emphasis: Option<crate::TextEmphasis>,
     pub underline: Option<TextDecoration>,
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
@@ -327,6 +329,7 @@ impl TextOptions {
             (_, None) => parent.clone(),
             (Some(p), Some(l)) => Some(Arc::new(Self {
                 ruby: l.ruby.clone().or_else(|| p.ruby.clone()),
+                emphasis: l.emphasis.clone().or_else(|| p.emphasis.clone()),
                 underline: l.underline.or(p.underline),
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
@@ -385,6 +388,7 @@ impl TextOptions {
 
     pub(crate) fn has_shaping(&self) -> bool {
         self.ruby.is_some()
+            || self.emphasis.is_some()
             || self.baseline.is_some()
             || self.font_width.is_some()
             || self.font_features.is_some()
@@ -404,6 +408,7 @@ impl TextOptions {
             return;
         }
         self.ruby.hash(h);
+        self.emphasis.hash(h);
         self.font_width.map(f32::to_bits).hash(h);
         self.word_spacing.map(f32::to_bits).hash(h);
         self.tab_width.map(f32::to_bits).hash(h);
@@ -436,6 +441,7 @@ impl TextOptions {
             (None, None) => true,
             (Some(a), Some(b)) => {
                 a.ruby == b.ruby
+                    && a.emphasis == b.emphasis
                     && a.baseline == b.baseline
                     && a.font_width == b.font_width
                     && a.font_features == b.font_features

@@ -247,6 +247,8 @@ text-display-case-125 325ffd3c7a016287
 text-ellipsis-line 10b3b53ed2e80a01
 text-ellipsis-lines e4c5045a6465c76d
 text-emoji 50f3ecae60204f0c
+text-emphasis e80d4e8f0b54f024
+text-emphasis-125 ca77e18f71a7ec79
 text-endings 10df46521bffc820
 text-endings-125 e0778f46215c5a65
 text-fill-emoji-underline 24e06c704feaefa3

@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 281, missing 29, not tested 7, together 317.**
+**Works 282, missing 28, not tested 7, together 317.**
 
 ## Text
 
@@ -67,7 +67,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Selected text with own colors | works | `text-selection`, `crates/mara-visuals/tests/text.rs::selection_uses_the_colors_of_each_text_and_copies_it_all` |
 | Marked search hits inside text | works | `text-search-hits` |
 | List markers and numbers | works | `text-lists`; the program builds them |
-| Emphasis dots beside letters | missing | no call |
+| Emphasis marks above or below letters | works | `crates/mara-text/src/emphasis.rs::emphasis_marks_each_grapheme_and_preserves_line_breaks`; filled dot, hollow circle, sesame or a custom sign. Comparisons `text-emphasis`, `text-emphasis-125` show Mara reserving more line height and drawing different dot and ring outlines. |
 | Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |

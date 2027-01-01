@@ -271,7 +271,7 @@ pub(crate) fn paint(
             let x = by.x + (a.0.min(b.0) + a.1.max(b.1) - slot.reading.width()) * 0.5;
             let y = by.y + line.metrics().baseline + slot.baseline;
             let baseline = slot.reading.first_baseline().unwrap_or(0.0);
-            let mut reading = PaintList::collect::<false>(
+            let reading = PaintList::collect::<false>(
                 &slot.reading,
                 1,
                 &slot.text,
@@ -281,18 +281,7 @@ pub(crate) fn paint(
                 Note::default(),
             );
             let dy = y - baseline;
-            for run in &mut reading.runs {
-                run.baseline += dy;
-                for glyph in &mut run.glyphs {
-                    glyph.x += x;
-                }
-            }
-            for missing in &mut reading.missing {
-                missing.baseline += dy;
-                missing.x += x;
-            }
-            out.runs.append(&mut reading.runs);
-            out.missing.append(&mut reading.missing);
+            out.append_shifted(&reading, Point::new(x, dy));
             let bounds = Rect::new(x, dy, slot.reading.width(), slot.reading.height()).outset(2.0);
             out.shifted_bounds = out.shifted_bounds.union(bounds);
         }

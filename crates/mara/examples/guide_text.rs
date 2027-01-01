@@ -11,6 +11,7 @@ pub fn view(cx: Scope) -> Element {
         .child(headline())
         .child(notes())
         .child(readings())
+        .child(emphasis())
         .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
@@ -78,6 +79,11 @@ fn readings() -> Element {
         span("A").ruby(Ruby::new("appendix").under()),
     ])
     .selectable()
+}
+
+/// Emphasis follows each visible grapheme, including joined letters.
+fn emphasis() -> Element {
+    text("Watch the tide").text_emphasis(TextEmphasis::new(EmphasisMark::Sesame).under())
 }
 
 /// A story in two columns with a big first letter, beside a mark as tall as its title.

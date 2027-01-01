@@ -55,7 +55,7 @@ row() column() stack() grid() spacer() divider() -> Element | cell_table() of ce
 text(impl Into<SharedStr>) -> Element
 text_rx<T: Display + 'static>(impl Reactive<T>) -> Element
 rich_text(impl IntoIterator<Item = TextRun>) -> Element
-span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .overline .letter_spacing .link(u64) .ruby("reading" | Ruby::new("reading").under()); also the run typography setters below
+span(impl Into<SharedStr>) -> TextRun  // .color .weight .bold .italic .size .family .underline .strikethrough .overline .letter_spacing .link(u64) .ruby("reading" | Ruby::new("reading").under()) .emphasis(TextEmphasis); also the run typography setters below
 inline(impl IntoElement) -> TextRun  // .inline_align(InlineAlign::{Auto,Baseline,Shift(px up),Top,Middle,Bottom,StartSide,EndSide}); the last two stand beside the paragraph and text flows around them (keep away with margins)
 image(Image) -> Element | image_rx(impl Reactive<Image>) -> Element
 path(impl Into<Arc<Path>>) -> Element | svg_path(&str) -> Element
@@ -96,7 +96,7 @@ Text (inherited): color font_size font_weight(u16) font_family italic line_heigh
   letter_spacing text_align(TextAlign) text_wrap(bool) max_lines(u32) ellipsis(bool)
   underline_with strikethrough_with overline_with (TextDecoration); .underline() .strikethrough() .overline() use browser placement, thickness = size / 10
   TextDecoration::new(DecorationStyle::{None,Solid,Double,Dotted,Dashed,Wavy}) .color .thickness .offset .skip_ink
-  text_baseline(TextBaseline::{Normal,Shift(f32),Superscript,Subscript})
+  text_baseline(TextBaseline::{Normal,Shift(f32),Superscript,Subscript}); text_emphasis(TextEmphasis::new(EmphasisMark::{Dot,Circle,Sesame,Custom(SharedStr)}) with optional .under())
   font_width(ratio) font_variations([([u8;4], f32)]) font_features([([u8;4], u16)]) optical_sizing(bool) small_caps(bool)
   word_spacing(px) tab_width(px) text_indent(TextIndent::{FirstLine(f32),Hanging(f32)})
   text_ending(" more" | span("\u{2026} more").bold().link(1) | fade_out(px)): instead of the ellipsis; cut_to_height(bool): as many lines as fit the element, with or instead of max_lines; text_trim(TextTrim::{None,Top,Bottom,Both}): no space above capitals or below the last baseline; text_columns(TextColumns::count(n) | min_width(px) .at_most(n) .gap(px) .fill_height(px)): balanced without fill_height; not in text fields

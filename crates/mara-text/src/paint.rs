@@ -236,6 +236,22 @@ impl PaintList {
         self.shifted_bounds = bounds;
     }
 
+    pub(crate) fn append_shifted(&mut self, paint: &Self, by: Point) {
+        self.runs.extend(paint.runs.iter().cloned().map(|mut run| {
+            run.baseline += by.y;
+            for glyph in &mut run.glyphs {
+                glyph.x += by.x;
+            }
+            run
+        }));
+        self.missing
+            .extend(paint.missing.iter().map(|missing| MissingBox {
+                x: missing.x + by.x,
+                baseline: missing.baseline + by.y,
+                ..*missing
+            }));
+    }
+
     fn push_run(
         &mut self,
         glyph_run: &ParleyRun<'_, Ink>,

@@ -4,7 +4,7 @@ use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
 use crate::text::{
     BoxAlign, InlineBox, LineBreaks, RichText, Ruby, Span, SpanStyle, TextBaseline, TextCase,
-    TextDecoration, TextEnding,
+    TextDecoration, TextEmphasis, TextEnding,
 };
 use crate::tree::{MountCx, NodeUpdate, Sink};
 use mara_reactive::{Reactive, Scope, untrack};
@@ -143,6 +143,14 @@ impl TextRun {
         self.styled(|style| {
             let options = style.options.get_or_insert_with(Default::default);
             std::sync::Arc::make_mut(options).ruby = Some(reading.into());
+        })
+    }
+
+    /// Repeats a small emphasis mark above or below this run.
+    pub fn emphasis(self, emphasis: TextEmphasis) -> Self {
+        self.styled(|style| {
+            let options = style.options.get_or_insert_with(Default::default);
+            std::sync::Arc::make_mut(options).emphasis = Some(emphasis);
         })
     }
 
