@@ -630,3 +630,77 @@ fn old_pictures_are_let_go() {
     step(&mut ui, 50);
     assert!(held.borrow()[0].upgrade().is_none(), "nothing keeps it");
 }
+
+#[test]
+fn pages_on_their_way_out_hand_over_each_time_one_goes_back_and_forth() {
+    let held: Rc<RefCell<Vec<std::sync::Weak<[u32]>>>> = Rc::default();
+    let out = held.clone();
+    let view = move |open: Signal<bool>| {
+        let page = move |inset: f32, size: f32| {
+            let pixels = vec![0xff00_0000 | size as u32; 16 * 16];
+            let picture = Image::new(ImageId(size as u64), (16, 16), 1, pixels);
+            out.borrow_mut()
+                .push(std::sync::Arc::downgrade(&picture.pixels));
+            column()
+                .absolute()
+                .left(0.0)
+                .top(0.0)
+                .size(pct(100.0))
+                .padding(inset)
+                .transition(Transition::new([Prop::Opacity], ms(300), Ease::LINEAR))
+                .exit(|s| s.opacity(0.0))
+                .child(row().size(size).shrink(0.0).bg(TEAL).shared("box", LINEAR))
+                .child(image(picture).size(size).shared("photo", LINEAR))
+        };
+        let other = page.clone();
+        stack()
+            .size(pct(100.0))
+            .child(show(move || !open.get(), move |_| page(0.0, 40.0)))
+            .child(show(move || open.get(), move |_| other(100.0, 20.0)))
+    };
+    let fresh = view.clone();
+    let (mut ui, open) = with_signal(false, window(300.0, 200.0, 1.0), |_, open| view(open));
+    let boxes = |ui: &Harness| {
+        let teal = |op: &&Op| match op {
+            Op::Rect(rect) => {
+                matches!(rect.brush, Brush::Solid(c) if near(c.with_alpha(1.0), TEAL))
+            }
+            _ => false,
+        };
+        ui.ui.scene().ops().iter().filter(teal).count()
+    };
+    let ends = [
+        Rect::new(0.0, 0.0, 40.0, 40.0),
+        Rect::new(100.0, 100.0, 20.0, 20.0),
+    ];
+    let mut from = ends[0];
+    assert_rect(place_of(&ui, TEAL), from);
+    // There and back twice, each time long before the page that goes is gone.
+    for (turn, to_second) in [true, false, true, false].into_iter().enumerate() {
+        open.set(to_second);
+        ui.frame();
+        assert_rect(place_of(&ui, TEAL), from);
+        assert_eq!(boxes(&ui), 1, "at the start of turn {turn}");
+        step(&mut ui, 30);
+        // It keeps its speed for a moment when it turns around, so only the way is known.
+        let now = place_of(&ui, TEAL).expect("painted");
+        assert!((now.x - from.x).abs() > 1.0, "{now:?} after {from:?}");
+        assert!((0.0..=100.0).contains(&now.x), "{now:?}");
+        from = now;
+        assert_eq!(boxes(&ui), 1, "during turn {turn}");
+    }
+    for _ in 0..40 {
+        step(&mut ui, 10);
+        assert_eq!(boxes(&ui), 1);
+    }
+    assert_rect(place_of(&ui, TEAL), ends[0]);
+    assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
+    let alive = |held: &[std::sync::Weak<[u32]>]| {
+        let alive = held.iter().map(|p| p.upgrade().is_some());
+        alive.collect::<Vec<_>>()
+    };
+    assert_eq!(alive(&held.borrow()), [false, false, false, false, true]);
+    let (mut fresh, _) = with_signal(false, window(300.0, 200.0, 1.0), |_, open| fresh(open));
+    let all = Rect::new(0.0, 0.0, 300.0, 200.0);
+    assert_eq!(differing(&ui.render(), &fresh.render(), all, 1.0, 0), 0);
+}
