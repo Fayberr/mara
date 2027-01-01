@@ -106,6 +106,10 @@ impl Ui {
 
     /// `visible` is true when focus moved through the keyboard.
     pub(crate) fn set_focus(&mut self, node: Option<NodeId>, visible: bool) {
+        #[cfg(feature = "native-view")]
+        {
+            self.tree.leaf.passed_focus = None;
+        }
         if self.input.focus == node {
             if let Some(id) = node {
                 self.set_flag(id, |f| f.focus_visible = visible);

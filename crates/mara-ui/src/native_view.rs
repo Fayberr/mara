@@ -89,7 +89,10 @@ impl Ui {
             rounded_clips,
             covered,
             focused: self.input.focus == Some(id),
-            focus_backward: node.interaction.focus_visible && self.modifiers.shift,
+            focus_backward: match self.tree.leaf.passed_focus {
+                Some((to, backward)) if to == id => backward,
+                _ => node.interaction.focus_visible && self.modifiers.shift,
+            },
         })
     }
 
@@ -105,7 +108,9 @@ impl Ui {
                 NativeFocus::Entered => self.set_focus(Some(id), false),
                 NativeFocus::Next | NativeFocus::Previous => {
                     if self.input.focus == Some(id) {
-                        self.focus_next(event == NativeFocus::Previous);
+                        let backward = event == NativeFocus::Previous;
+                        self.focus_next(backward);
+                        self.tree.leaf.passed_focus = self.input.focus.map(|to| (to, backward));
                     }
                 }
             }

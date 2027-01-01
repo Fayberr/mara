@@ -3,6 +3,7 @@ mod events;
 mod profile;
 mod viewport;
 
+use crate::focus::{Focus, Step};
 use crate::{Availability, Error, Event, Origin, Profile, Shared, Source};
 use mara_scene::host::native::{NativeFocus, NativeView, Placement};
 use mara_scene::{ImageId, ImageOp, Op, Scene};
@@ -64,7 +65,7 @@ pub(super) struct Inner {
     revision: Cell<u64>,
     image: ImageId,
     visible: Cell<bool>,
-    focused: Cell<bool>,
+    focused: Cell<Focus>,
     focus: Cell<Option<NativeFocus>>,
     html_navigation: Cell<bool>,
     navigation: Cell<Option<u64>>,
@@ -88,7 +89,7 @@ pub(super) fn element(shared: Rc<Shared>) -> Element {
         revision: Cell::new(0),
         image: ImageId(0x7765_6200_0000_0000 | IDS.fetch_add(1, Ordering::Relaxed)),
         visible: Cell::new(false),
-        focused: Cell::new(false),
+        focused: Cell::default(),
         focus: Cell::new(None),
         html_navigation: Cell::new(false),
         navigation: Cell::new(None),
@@ -160,7 +161,7 @@ impl NativeView for Inner {
     fn close(&self) {
         self.epoch.set(self.epoch.get().wrapping_add(1));
         self.visible.set(false);
-        self.focused.set(false);
+        self.focused.set(Focus::default());
         let session = self.session.borrow_mut().take();
         if let Some(session) = session {
             // SAFETY: session belongs to this UI thread and its viewport is still alive.
@@ -175,7 +176,9 @@ impl NativeView for Inner {
     }
 
     fn take_focus(&self) -> Option<NativeFocus> {
-        self.focus.take()
+        let event = self.focus.take()?;
+        self.with_focus(|focus| focus.told(event));
+        Some(event)
     }
 
     fn parent_moved(&self) {
@@ -189,6 +192,13 @@ impl NativeView for Inner {
 }
 
 impl Inner {
+    fn with_focus<R>(&self, change: impl FnOnce(&mut Focus) -> R) -> R {
+        let mut focus = self.focused.get();
+        let result = change(&mut focus);
+        self.focused.set(focus);
+        result
+    }
+
     fn wake(&self) {
         if let Some(wake) = self.shared.wake.borrow().as_ref() {
             wake();
@@ -430,6 +440,10 @@ impl Inner {
                     viewport.show(true);
                     let _ = session.controller.SetIsVisible(true);
                 } else {
+                    // A click just before must not bring Mara's focus to a hidden page.
+                    if self.focus.get() == Some(NativeFocus::Entered) {
+                        self.focus.set(None);
+                    }
                     viewport.relinquish_focus();
                     let _ = session.controller.SetIsVisible(false);
                     viewport.show(false);
@@ -446,18 +460,22 @@ impl Inner {
                     }
                 }
             }
-            let focused = shown && place.as_ref().is_some_and(|place| place.focused);
-            if self.focused.replace(focused) != focused {
-                if focused {
-                    let reason = if place.as_ref().is_some_and(|p| p.focus_backward) {
-                        COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS
-                    } else {
-                        COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT
-                    };
-                    let _ = session.controller.MoveFocus(reason);
-                } else {
+            let (focused, backward) = place
+                .as_ref()
+                .map_or((false, false), |p| (p.focused, p.focus_backward));
+            let reason = match self.with_focus(|focus| focus.place(focused, backward, shown)) {
+                Some(Step::First) => Some(COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT),
+                Some(Step::Last) => Some(COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS),
+                // Leaves the page's own focus where it is.
+                Some(Step::Back) => Some(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC),
+                Some(Step::Leave) => {
                     viewport.relinquish_focus();
+                    None
                 }
+                None => None,
+            };
+            if let Some(reason) = reason {
+                let _ = session.controller.MoveFocus(reason);
             }
         }
         if session.ready.get() && shown {

@@ -172,6 +172,10 @@ pub fn leaf<T: 'static>(view: impl Leaf, revision: impl Reactive<T>) -> Element 
 pub(crate) struct LeafState {
     #[cfg(feature = "native-view")]
     pub native: FxHashMap<NodeId, std::rc::Rc<dyn mara_scene::host::native::NativeView>>,
+    /// The focused node, if a native view passed the keyboard to it, and whether backward. The keys
+    /// went to that view, so the modifiers known here say nothing about the direction.
+    #[cfg(feature = "native-view")]
+    pub passed_focus: Option<(NodeId, bool)>,
     pub wakes: FxHashMap<NodeId, Instant>,
     /// Leaves that are animating.
     pub frames: FxHashSet<NodeId>,

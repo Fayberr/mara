@@ -122,6 +122,40 @@ fn native_placement_tracks_scroll_scale_and_tab_order() {
 }
 
 #[test]
+fn shift_tab_from_one_view_enters_the_one_before_from_its_end() {
+    let views = [Rc::new(Mock::default()), Rc::new(Mock::default())];
+    let children = views.clone();
+    let mut app = TestApp::builder().size(400.0, 500.0).build(move |_| {
+        let view = |i: usize| {
+            leaf(NativeLeaf(children[i].clone()), || ())
+                .focusable(true)
+                .test_id(format!("view-{i}"))
+        };
+        column().child(view(0)).child(view(1))
+    });
+    let entered = |app: &TestApp| -> Vec<bool> {
+        let views = app.ui().native_views();
+        let places = views.iter().filter_map(|v| v.placement.as_ref());
+        places
+            .filter(|p| p.focused)
+            .map(|p| p.focus_backward)
+            .collect()
+    };
+    let now = app.now();
+    // The keys went to the view, so nothing here knows that shift is down.
+    views[1].0.set(Some(NativeFocus::Entered));
+    app.ui_mut().frame(now);
+    views[1].0.set(Some(NativeFocus::Previous));
+    app.ui_mut().frame(now);
+    assert_eq!(app.ui().focused(), app.find(test_id("view-0")));
+    assert_eq!(entered(&app), [true]);
+    views[0].0.set(Some(NativeFocus::Next));
+    app.ui_mut().frame(now);
+    assert_eq!(app.ui().focused(), app.find(test_id("view-1")));
+    assert_eq!(entered(&app), [false]);
+}
+
+#[test]
 fn inline_overlay_covers_the_view_and_unmount_removes_it() {
     let controls = Rc::new(Cell::new(None));
     let capture = controls.clone();

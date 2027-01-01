@@ -1,6 +1,8 @@
 //! An optional layout element for system web content.
 
 mod browser;
+#[cfg(any(windows, test))]
+mod focus;
 mod policy;
 #[cfg(windows)]
 mod win;

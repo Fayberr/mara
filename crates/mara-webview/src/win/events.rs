@@ -293,10 +293,19 @@ pub(super) fn install(
             add_GotFocus,
             FocusChangedEventHandler,
             |this, _sender, _args| {
+                this.with_focus(|focus| focus.got());
                 if this.focus.get().is_none() {
                     this.focus.set(Some(NativeFocus::Entered));
                     this.wake();
                 }
+            }
+        );
+        listen!(
+            controller,
+            add_LostFocus,
+            FocusChangedEventHandler,
+            |this, _sender, _args| {
+                this.with_focus(|focus| focus.lost());
             }
         );
         listen!(
