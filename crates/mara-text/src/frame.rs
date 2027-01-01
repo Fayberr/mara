@@ -5,6 +5,7 @@
 //! and hit testing know nothing of this. A frame says which stretch of the stack shows where.
 //! "Flat" is a place in the stack, "shown" one in the box of the text, both in physical pixels.
 
+use crate::annotation::Shift;
 use crate::lines::Placed;
 use crate::shape::ParleyLayout;
 use crate::{TextColumns, TextOptions, TextTrim};
@@ -27,6 +28,7 @@ pub(crate) struct Piece {
 pub(crate) struct Frame {
     /// Never empty.
     pieces: Vec<Piece>,
+    annotations: Vec<Shift>,
     /// Width of a column, if there are any.
     column: Option<f32>,
     gap: f32,
@@ -47,6 +49,7 @@ pub(crate) struct Wanted<'a> {
     pub capitals: f32,
     pub visible: usize,
     pub placed: Placed,
+    pub annotations: Vec<Shift>,
 }
 
 /// The number and width of the columns in `outer`, or for lines `natural` wide without one.
@@ -83,6 +86,7 @@ struct Stack<'a> {
     /// Top, bottom and baseline of each.
     lines: Vec<(f32, f32, f32)>,
     placed: &'a Placed,
+    annotations: &'a [Shift],
     trim: TextTrim,
     capitals: f32,
 }
@@ -94,6 +98,10 @@ impl Stack<'_> {
             Some(&(top, ..)) => top,
             None => 0.0,
         };
+        let line = self
+            .annotations
+            .get(first)
+            .map_or(line, |a| (line + a.by).min(a.top + a.by - a.over));
         // The line may have had to go below a box that starts with it.
         let sides = self.placed.sides.iter().filter(|s| s.line == first);
         sides.fold(line, |top, s| top.min(s.rect.y))
@@ -105,6 +113,11 @@ impl Stack<'_> {
             Some(&(_, bottom, _)) => bottom,
             None => 0.0,
         };
+        let last = range
+            .end
+            .checked_sub(1)
+            .and_then(|n| self.annotations.get(n))
+            .map_or(last, |a| (last + a.by).max(a.bottom + a.by + a.under));
         let sides = self.placed.sides.iter();
         sides
             .filter(|s| {
@@ -181,9 +194,14 @@ impl Frame {
             capitals,
             visible,
             mut placed,
+            annotations,
         } = wanted;
         let trim = options.trim.unwrap_or_default();
-        if trim == TextTrim::None && options.columns.is_none() && placed.sides.is_empty() {
+        if trim == TextTrim::None
+            && options.columns.is_none()
+            && placed.sides.is_empty()
+            && annotations.is_empty()
+        {
             return None;
         }
         let whole = visible >= layout.len();
@@ -200,6 +218,7 @@ impl Frame {
                 })
                 .collect(),
             placed: &placed,
+            annotations: &annotations,
             trim,
             // The baseline is on a whole pixel, and so the edge of the box is too.
             capitals: capitals.round(),
@@ -247,6 +266,7 @@ impl Frame {
         };
         Some(Box::new(Frame {
             pieces,
+            annotations,
             column,
             gap,
             width,
@@ -263,11 +283,16 @@ impl Frame {
     /// How far a line moves from the stack to where it shows.
     pub fn shift(&self, line: usize) -> Point {
         let piece = self.of_line(line);
-        Point::new(piece.x, -piece.top)
+        let by = self.annotations.get(line).map_or(0.0, |a| a.by);
+        Point::new(piece.x, by - piece.top)
     }
 
     /// The same for whatever is at a flat height.
     pub fn shift_at(&self, y: f32) -> Point {
+        if !self.annotations.is_empty() {
+            let line = self.annotations.partition_point(|a| a.bottom <= y);
+            return self.shift(line.min(self.annotations.len() - 1));
+        }
         let n = self.pieces.partition_point(|p| p.bottom <= y);
         let piece = &self.pieces[n.min(self.pieces.len() - 1)];
         Point::new(piece.x, -piece.top)
@@ -288,6 +313,16 @@ impl Frame {
             return (x, y);
         };
         let mut flat = y + piece.top;
+        if let Some(lines) = self.annotations.get(piece.lines.clone())
+            && !lines.is_empty()
+        {
+            let n = lines.partition_point(|a| a.bottom + a.by <= flat);
+            let a = &lines[n.min(lines.len() - 1)];
+            return (
+                x - piece.x,
+                (flat - a.by).clamp(a.top, a.bottom.max(a.top + 0.001) - 0.001),
+            );
+        }
         if self.pieces.len() > 1 {
             // Above and below a column are its first and last line, not its neighbor's.
             flat = flat

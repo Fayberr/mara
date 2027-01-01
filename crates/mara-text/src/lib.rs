@@ -15,6 +15,7 @@
 //! layout.paint(Point::new(4.0, 4.0), &mut scene);
 //! ```
 
+mod annotation;
 mod boxes;
 mod cache;
 mod casing;

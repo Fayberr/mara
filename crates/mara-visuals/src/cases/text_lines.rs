@@ -61,6 +61,12 @@ pub const CASES: &[Case] = &[
     case("text-first-letter-125", first_letter, FIRST_LETTER)
         .scale(1.25)
         .text(),
+    case("text-ruby", ruby, RUBY).text(),
+    case("text-ruby-125", ruby, RUBY).scale(1.25).text(),
+    case("text-ruby-lines", ruby_lines, RUBY_LINES).text(),
+    case("text-ruby-lines-125", ruby_lines, RUBY_LINES)
+        .scale(1.25)
+        .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -428,15 +434,11 @@ fn first_letter(_: Scope) -> Element {
     )
 }
 
-// Mara includes the full reading line box in the paragraph, including at the
-// outer edges. Chromium lets some of the first and last annotations overhang.
 pub const FLAWS: &[Case] = &[
     case("text-emphasis", emphasis, EMPHASIS).text(),
     case("text-emphasis-125", emphasis, EMPHASIS)
         .scale(1.25)
         .text(),
-    case("text-ruby", ruby, RUBY).text(),
-    case("text-ruby-125", ruby, RUBY).scale(1.25).text(),
 ];
 
 const RUBY: &str = r#"
@@ -446,10 +448,12 @@ const RUBY: &str = r#"
       .ruby-inverted { margin-top: 16px; padding: 8px; background: #152034; color: white; }
       .ruby-under { ruby-position: under; }
       ruby { ruby-align: center; ruby-overhang: none; }
+      .ruby-line { display: flow-root; }
+      .ruby-neighbor { display: inline-block; white-space: pre; }
     </style>
     <div class="examples">
-      <div><ruby>an<rt>article</rt></ruby> example</div>
-      <div class="ruby-inverted">See <ruby class="ruby-under">A<rt>example</rt></ruby> today</div>
+      <div class="ruby-line"><ruby>an<rt>article</rt></ruby><span class="ruby-neighbor"> example</span></div>
+      <div class="ruby-inverted"><div class="ruby-line"><span class="ruby-neighbor">See </span><ruby class="ruby-under">A<rt>example</rt></ruby><span class="ruby-neighbor"> today</span></div></div>
     </div>
 "#;
 
@@ -499,4 +503,25 @@ fn emphasis(_: Scope) -> Element {
             .bg(Color::hex(0x152034))
             .color(Color::WHITE),
         ])
+}
+
+const RUBY_LINES: &str = r#"
+<style>
+  .ruby-lines { display: flow-root; margin: 12px; font-size: 24px; line-height: 36px; }
+  .ruby-lines ruby { ruby-align: center; ruby-overhang: none; }
+  .ruby-lines rt { font-size: 50%; line-height: normal; }
+</style>
+<div class="ruby-lines">Sea breeze<br><ruby>North<rt>direction</rt></ruby><br><ruby style="ruby-position:under">Late tide<rt>evening</rt></ruby></div>
+"#;
+
+fn ruby_lines(_: Scope) -> Element {
+    rich_text([
+        span("Sea breeze\n"),
+        span("North").ruby("direction"),
+        span("\n"),
+        span("Late tide").ruby(Ruby::new("evening").under()),
+    ])
+    .margin(12.0)
+    .font_size(24.0)
+    .line_height(LineHeight::Px(36.0))
 }

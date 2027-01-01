@@ -121,6 +121,8 @@ pub(crate) struct Slot {
     text: SharedStr,
     /// Reading baseline relative to the paragraph baseline, both in physical pixels.
     baseline: f32,
+    position: RubyPosition,
+    extent: f32,
 }
 
 /// Measures the annotations and inserts the private boxes. BoxMap already knows how to
@@ -167,9 +169,7 @@ pub(crate) fn prepare_slots(
         probe.small_caps(&mut base_source, direction, &mut base);
         base.break_all_lines(None);
         let Some(line) = base.get(0) else { continue };
-        let m = line.metrics();
-        let base_ascent = m.baseline - m.block_min_coord;
-        let base_descent = m.block_max_coord - m.baseline;
+        let (base_ascent, base_descent) = crate::annotation::em_box(line);
         let mut reading_style = around;
         let size = reading_style.size.unwrap_or(shaper.style.size);
         reading_style.size = Some(if size.is_finite() { size * 0.5 } else { 8.0 });
@@ -187,20 +187,10 @@ pub(crate) fn prepare_slots(
             ..probe
         }
         .probe(&ruby.text, &reading_style);
-        let rise = reading.first_baseline().unwrap_or(0.0);
-        let fall = (reading.height() - rise).max(0.0);
-        let gap = (shaper.scale * 0.5).round();
-        let (ascent, descent, baseline) = match ruby.position {
-            RubyPosition::Over => (
-                base_ascent + gap + rise + fall,
-                base_descent,
-                -base_ascent - gap - fall,
-            ),
-            RubyPosition::Under => (
-                base_ascent,
-                base_descent + gap + rise + fall,
-                base_descent + gap + rise,
-            ),
+        let (rise, fall) = reading.get(0).map_or((0.0, 0.0), crate::annotation::em_box);
+        let (baseline, extent) = match ruby.position {
+            RubyPosition::Over => (-base_ascent - fall, base_ascent + fall + rise),
+            RubyPosition::Under => (base_descent + rise, base_descent + rise + fall),
         };
         let pad = (reading.width() - base.width()).max(0.0) * 0.5 / shaper.scale;
         let Some(first) = next.next() else { break };
@@ -210,11 +200,8 @@ pub(crate) fn prepare_slots(
                 index: range.start,
                 id: first,
                 width: pad,
-                height: (ascent + descent) / shaper.scale,
-                align: BoxAlign::Raised {
-                    baseline: ascent / shaper.scale,
-                    by: 0.0,
-                },
+                height: 0.0,
+                align: BoxAlign::OwnBaseline(0.0),
             },
             InlineBox {
                 index: range.end,
@@ -233,6 +220,8 @@ pub(crate) fn prepare_slots(
             reading,
             baseline,
             text: ruby.text.clone(),
+            position: ruby.position,
+            extent,
         });
     }
 
@@ -247,6 +236,41 @@ pub(crate) fn prepare_slots(
     slots
 }
 
+fn edges(
+    line: parley::layout::Line<'_, crate::shape::Ink>,
+    slot: &Slot,
+) -> Option<[(f32, f32); 2]> {
+    let mut edges = [None; 2];
+    for item in line.items() {
+        if let PositionedLayoutItem::InlineBox(b) = item
+            && let Some(i) = slot.boxes.iter().position(|edge| edge.id == b.id)
+        {
+            edges[i] = Some((b.x, b.x + b.width));
+        }
+    }
+    Some([edges[0]?, edges[1]?])
+}
+
+pub(crate) fn extents(
+    slots: &[Slot],
+    layout: &ParleyLayout,
+    visible: usize,
+) -> Vec<crate::annotation::Extents> {
+    layout
+        .lines()
+        .take(visible)
+        .map(|line| {
+            let mut extent = crate::annotation::Extents::default();
+            for slot in slots {
+                if edges(line, slot).is_some() {
+                    extent.include(slot.position, slot.extent);
+                }
+            }
+            extent
+        })
+        .collect()
+}
+
 /// Appends the readings after the frame has moved the base lines.
 pub(crate) fn paint(
     slots: &[Slot],
@@ -258,15 +282,9 @@ pub(crate) fn paint(
 ) {
     for (n, line) in layout.lines().take(visible).enumerate() {
         for slot in slots {
-            let mut edges = [None; 2];
-            for item in line.items() {
-                if let PositionedLayoutItem::InlineBox(b) = item
-                    && let Some(i) = slot.boxes.iter().position(|edge| edge.id == b.id)
-                {
-                    edges[i] = Some((b.x, b.x + b.width));
-                }
-            }
-            let [Some(a), Some(b)] = edges else { continue };
+            let Some([a, b]) = edges(line, slot) else {
+                continue;
+            };
             let by = frame.map_or(Point::ZERO, |f| f.shift(n));
             let x = by.x + (a.0.min(b.0) + a.1.max(b.1) - slot.reading.width()) * 0.5;
             let y = by.y + line.metrics().baseline + slot.baseline;

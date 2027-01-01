@@ -620,8 +620,13 @@ impl TextSystem {
 
     fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
-        let frame = self.frame(&a);
         let ruby = a.boxes.extras.as_ref().map_or(&[][..], |e| &e.ruby);
+        let annotations = if ruby.is_empty() || a.hidden {
+            Vec::new()
+        } else {
+            crate::ruby::extents(ruby, &a.layout, a.visible)
+        };
+        let frame = self.frame(&a, crate::annotation::shifts(&a.layout, &annotations));
         // How much each line added, for moving it to where it shows.
         let mut added = frame.is_some().then(Vec::new);
         let mut emphasis_source = None;
@@ -886,10 +891,14 @@ impl TextSystem {
         })))
     }
 
-    fn frame(&mut self, a: &Assembly<'_>) -> Option<Box<Frame>> {
+    fn frame(
+        &mut self,
+        a: &Assembly<'_>,
+        annotations: Vec<crate::annotation::Shift>,
+    ) -> Option<Box<Frame>> {
         let sides = !a.placed.sides.is_empty();
         let options = a.style.options.as_deref();
-        if !sides && !options.is_some_and(|o| o.frames()) {
+        if !sides && annotations.is_empty() && !options.is_some_and(|o| o.frames()) {
             return None;
         }
         let mut shaper = Shaper {
@@ -910,6 +919,7 @@ impl TextSystem {
             capitals,
             visible: a.visible,
             placed: a.placed.clone(),
+            annotations,
         };
         Frame::new(&a.layout, wanted)
     }

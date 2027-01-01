@@ -280,8 +280,10 @@ text-paint-turned 78c2286da597d8e5
 text-paragraph-spacing 28eeb1e12dd41587
 text-paragraph-spacing-125 fe41a122058c561c
 text-quotes-counters cc1faf71642655ce
-text-ruby 7d8e090c8ed98896
-text-ruby-125 0bd22df1337355a9
+text-ruby ef987e3bb6a0ec72
+text-ruby-125 49bea2b13f716f43
+text-ruby-lines b048e8e9a930d2b5
+text-ruby-lines-125 8864ed409fddcd16
 text-search-hits b2a60dc59c3b0d50
 text-shadow 40659d6a55fbdbb9
 text-shadow-neon 2920d2fcdce8b8f4

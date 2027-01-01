@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 283, missing 27, not tested 7, together 317.**
+**Works 282, missing 28, not tested 7, together 317.**
 
 ## Text
 
@@ -60,14 +60,14 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Text along a curve | works | `crates/mara-ui/tests/canvas_text.rs::text_on_path_respects_anchor_direction_and_accessibility`. `vector-text-path` and `vector-text-path-125` compare both at the same curve. Mara uses grayscale smoothing on turned glyphs and Chromium uses colored subpixel edges. |
 | Right to left text and mixed directions | works | `text-bidi` |
 | Arabic joining, combining marks | works | `text-arabic` |
-| Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. Browser comparisons `text-ruby`, `text-ruby-125` show the different space at the edges of the paragraph: Mara reserves the full reading line box, while Chromium lets part of it overhang. |
+| Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. `text-ruby`, `text-ruby-125`, `text-ruby-lines`, `text-ruby-lines-125`. Readings use the content em box and borrow available leading. The pair occupies the wider of the two texts. |
 | Emoji in color, inside text | works | `text-emoji` |
 | Pictures and elements inside a line | works | `text-inline-elements`, `text-inline-baseline`, `text-inline-baseline-125`, `text-inline-align`, `text-inline-align-125`, `crates/mara-ui/tests/rich_text.rs::an_inline_element_keeps_its_place_when_its_size_changes`; on the baseline, raised, or at the top, middle or bottom of the line. Without a choice, elements without text are centered on the capitals |
 | Links inside text | works | `text-links`, `crates/mara-visuals/tests/text.rs::links_inside_text_report_which_one_was_clicked` |
 | Selected text with own colors | works | `text-selection`, `crates/mara-visuals/tests/text.rs::selection_uses_the_colors_of_each_text_and_copies_it_all` |
 | Marked search hits inside text | works | `text-search-hits` |
 | List markers and numbers | works | `text-lists`; the program builds them |
-| Emphasis marks above or below letters | works | `crates/mara-text/src/emphasis.rs::emphasis_marks_each_grapheme_and_preserves_line_breaks`; filled dot, hollow circle, sesame or a custom sign. Comparisons `text-emphasis`, `text-emphasis-125` show Mara reserving more line height and drawing different dot and ring outlines. |
+| Emphasis marks above or below letters | missing | `crates/mara-text/src/emphasis.rs::emphasis_marks_each_grapheme_and_preserves_line_breaks`; filled dot, hollow circle, sesame or a custom sign. Comparisons `text-emphasis`, `text-emphasis-125` show Mara reserving more line height and drawing different dot and ring outlines. |
 | Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
