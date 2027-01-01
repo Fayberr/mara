@@ -22,12 +22,10 @@ use mara_types::Color;
 /// loaded before the first call.
 ///
 /// ```no_run
-/// # fn example(cx: mara_reactive::Scope, brush: mara_reactive::Signal<mara_types::Color>) {
-/// cx.spawn(async move {
-///     if let Some(color) = mara_platform::pick_screen_color().await {
-///         brush.set(color);
-///     }
-/// });
+/// # async fn example() {
+/// if let Some(color) = mara_platform::pick_screen_color().await {
+///     println!("{color:?}");
+/// }
 /// # }
 /// ```
 pub fn pick_screen_color() -> DialogFuture<Option<Color>> {
