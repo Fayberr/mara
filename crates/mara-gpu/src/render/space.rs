@@ -36,6 +36,7 @@ struct Picture {
     kept: Arc<[f32]>,
     meshes: Vec<u64>,
     images: Vec<ImageKey>,
+    /// The submission that last showed it.
     used: u64,
 }
 
@@ -81,6 +82,8 @@ pub(crate) struct Spaces {
     targets: Vec<Targets>,
     maps: Vec<Map>,
     canvas: Option<TexId>,
+    /// A picture was drawn, so meshes and textures of its last content may be left over.
+    redrawn: bool,
     /// Why the last render left a picture out.
     pub(crate) error: Option<String>,
 }
@@ -91,9 +94,14 @@ enum Failure {
     Picture(String),
 }
 
+/// A working device that refuses a buffer or a texture costs this picture, not the whole window.
 impl From<GpuError> for Failure {
     fn from(error: GpuError) -> Self {
-        Self::Frame(error)
+        if error.is_device_lost() {
+            Self::Frame(error)
+        } else {
+            Self::Picture(error.to_string())
+        }
     }
 }
 
@@ -198,8 +206,7 @@ impl Spaces {
             })
             .collect();
         self.release(device, canvas, &shown);
-        // `epoch` counts submissions, this frame's included.
-        if self.pictures.iter().any(|p| p.used + 1 == epoch) {
+        if std::mem::take(&mut self.redrawn) {
             self.sweep(device);
         }
         self.drop_targets(device, |used| used + KEEP < epoch);
@@ -478,13 +485,14 @@ impl<D: Device> Renderer<D> {
         let current = Some((space.revision, space.size));
         let mut index = find(&self.spaces);
         if let Some(at) = index {
-            let picture = &self.spaces.pictures[at];
+            let picture = &mut self.spaces.pictures[at];
             if picture.drawn == current {
+                picture.used = epoch;
                 return Ok((picture.texture, picture.size));
             }
             // Draws already recorded read the picture and its buffers as they are now.
             if picture.used == epoch && picture.drawn.is_some() {
-                self.flush()?;
+                self.flush().map_err(Failure::Frame)?;
             }
         }
         // Checked before anything is made.
@@ -508,7 +516,7 @@ impl<D: Device> Renderer<D> {
             && self.spaces.pictures[at].size != size
         {
             // Queued draws may read the old one.
-            self.flush()?;
+            self.flush().map_err(Failure::Frame)?;
             self.spaces.pictures[at].destroy(&mut self.device);
             self.spaces.pictures.swap_remove(at);
             index = None;
@@ -540,6 +548,7 @@ impl<D: Device> Renderer<D> {
             }
         };
         self.spaces.pictures[at].drawn = None;
+        self.spaces.redrawn = true;
         self.draw_space(space, at)?;
         let picture = &mut self.spaces.pictures[at];
         picture.drawn = current;

@@ -432,6 +432,28 @@ fn pictures_of_several_sizes_and_a_resized_one_in_one_frame() {
     }
 }
 
+/// The same picture twice in one frame with different content, the first as it was before.
+#[test]
+fn an_older_content_shown_beside_a_newer_one_keeps_its_own() {
+    let mut test = Test::new();
+    let old = Arc::new(space((8, 8), &RED, vec![draw(&square(1.0), 0)]));
+    let mut new = Space::clone(&old);
+    new.revision = 2;
+    new.instances = Arc::from([0.0, 0.0, 0.5, 0.0, 0.0, 1.0, 1.0]);
+    let place = |space: &Arc<Space>, x| {
+        Op::Space(SpaceOp::new(Arc::clone(space), Rect::new(x, 0.0, 8.0, 8.0)))
+    };
+    test.full(&on_white((16, 8), [place(&old, 0.0)]));
+    let pixels = test.full(&on_white(
+        (16, 8),
+        [place(&old, 0.0), place(&Arc::new(new), 8.0)],
+    ));
+    assert_eq!(
+        (at(&pixels, 16, 4, 4), at(&pixels, 16, 12, 4)),
+        (R, 0xff00_00ff)
+    );
+}
+
 #[test]
 fn what_cannot_be_drawn_is_a_gray_box_with_a_reason() {
     let mut test = Test::new();
@@ -442,12 +464,13 @@ fn what_cannot_be_drawn_is_a_gray_box_with_a_reason() {
         on_white((32, 32), [Op::Space(op)])
     };
     type Change<'a> = &'a dyn Fn(&mut Space);
-    let cases: [(Change, &str); 5] = [
+    let cases: [(Change, &str); 6] = [
         (&|p| p.draws[0].shader = shader("fn vs_main("), "expected"),
         (&|p| p.draws[0].shader = shader("@vertex fn other() {}"), ""),
         (&|p| p.draws[0].first = 1, "outside"),
         (&|p| p.draws[0].count = 2, "outside"),
         (&|p| p.size = (1 << 20, 4), "pixels"),
+        (&|p| p.globals = vec![0.0; 1 << 20].into(), "buffer"),
     ];
     for (change, reason) in cases {
         let pixels = test.draw(&broken(change), Damage::Full);
