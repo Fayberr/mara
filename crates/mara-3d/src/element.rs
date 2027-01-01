@@ -6,6 +6,7 @@ use crate::math::Vec3;
 use crate::node::{Children, Node, Value};
 use crate::orbit::Orbit;
 use crate::pick::Listener;
+use crate::pin::{Frame, Pin};
 use crate::tree::{Id, Tree};
 use mara_reactive::{Reactive, Scope, Signal, untrack};
 use mara_scene::{Op, Scene, SpaceOp};
@@ -29,6 +30,9 @@ pub(crate) struct Shared {
     pub hovered: RefCell<Vec<Listener>>,
     pub pressed: RefCell<Vec<Listener>>,
     pub cursor: Signal<Option<CursorIcon>>,
+    /// What the picture was last painted for. Known only if something is pinned to the scene.
+    pub frame: Signal<Option<Frame>>,
+    pins: bool,
     /// Nobody sees the scene, so movements without an end wait.
     #[cfg(feature = "gltf")]
     pub asleep: Signal<bool>,
@@ -73,6 +77,16 @@ impl Shared {
         }
     }
 
+    /// Whether the app's stand-in is shown instead. Reactive.
+    pub fn is_replaced(&self) -> bool {
+        self.stand_in && self.missing.get()
+    }
+
+    /// Runs the current effect or memo again whenever the scene changes.
+    pub fn follow_changes(&self) {
+        self.changes.get();
+    }
+
     /// It is settled that the processor paints this window.
     fn no_card(&self) {
         if untrack(|| self.missing.get()) {
@@ -101,7 +115,11 @@ impl Shared {
         let mut tree = self.tree.borrow_mut();
         let id = tree.insert(parent, node.mesh, node.shadow);
         tree.listen(id, node.handlers);
+        let scene = tree.id();
         drop(tree);
+        if let Some(spot) = node.spot {
+            spot.hold(scene, id, cx);
+        }
         node.at.bind(cx, self.setter::<Vec3>(id, Tree::set_at));
         node.turn.bind(cx, self.setter(id, Tree::set_turn));
         node.size.bind(cx, self.setter(id, Tree::set_size));
@@ -175,11 +193,22 @@ impl Leaf for Picture {
         Size::ZERO
     }
 
-    fn paint(&mut self, _: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
+    fn resizes(&self) -> bool {
+        false
+    }
+
+    fn paint(&mut self, cx: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
         let shared = &self.shared;
         let size = (rect.width.round() as u32, rect.height.round() as u32);
         if size.0 == 0 || size.1 == 0 {
             return;
+        }
+        let frame = Some(Frame {
+            size,
+            scale: cx.scale,
+        });
+        if shared.pins && untrack(|| shared.frame.get()) != frame {
+            shared.frame.set(frame);
         }
         let space = shared.tree.borrow_mut().picture(size);
         #[cfg(feature = "gltf")]
@@ -197,6 +226,8 @@ pub struct Scene3d {
     nodes: Vec<Children>,
     stand_in: Option<StandIn>,
     orbit: Option<Orbit>,
+    /// Elements that follow a place.
+    pins: Vec<Pin>,
     /// Ordinary elements on top.
     over: Vec<Element>,
 }
@@ -240,6 +271,7 @@ pub fn scene3d() -> Scene3d {
         nodes: Vec::new(),
         stand_in: None,
         orbit: None,
+        pins: Vec::new(),
         over: Vec::new(),
     }
 }
@@ -298,6 +330,17 @@ impl Scene3d {
         self
     }
 
+    /// An element that follows a node or a place, see [`pin`](crate::pin). Later ones lie on top.
+    pub fn pin(mut self, pin: Pin) -> Self {
+        self.pins.push(pin);
+        self
+    }
+
+    pub fn pins(mut self, pins: impl IntoIterator<Item = Pin>) -> Self {
+        self.pins.extend(pins);
+        self
+    }
+
     /// An ordinary element on top of the scene.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.over.push(child.into_element());
@@ -323,6 +366,7 @@ struct Content {
     lights: Vec<Value<Light>>,
     nodes: Vec<Children>,
     orbit: Option<Orbit>,
+    pins: Vec<Pin>,
 }
 
 fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
@@ -334,6 +378,8 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
         hovered: RefCell::default(),
         pressed: RefCell::default(),
         cursor: cx.signal(None),
+        frame: cx.signal(None),
+        pins: !content.pins.is_empty(),
         #[cfg(feature = "gltf")]
         asleep: cx.signal(false),
         #[cfg(feature = "gltf")]
@@ -362,20 +408,26 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
     }
     let changes = shared.changes;
     let orbit = content.orbit;
+    let pins = content.pins.into_iter();
+    let pins: Vec<Element> = pins.map(|pin| shared.pinned(pin, cx)).collect();
     let picture = move |_: Scope| {
         let view = Picture {
             shared: Rc::clone(&shared),
         };
         listen(fill(leaf(view, changes)), &shared, orbit)
     };
-    match stand_in {
+    let scene = match stand_in {
         Some(stand_in) => show_else(
             missing,
             move |cx| fill(column().child(stand_in(cx))),
             picture,
         ),
         None => picture(cx),
+    };
+    if pins.is_empty() {
+        return scene;
     }
+    fill(column().child(scene).children(pins))
 }
 
 /// Brings pointer events to the nodes and to the orbit.
@@ -417,6 +469,7 @@ impl IntoElement for Scene3d {
             lights: self.lights,
             nodes: self.nodes,
             orbit: self.orbit,
+            pins: self.pins,
         }));
         let stand_in = self.stand_in;
         // Reads no signal itself, so it runs once.

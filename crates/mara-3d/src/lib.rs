@@ -20,6 +20,7 @@ mod mesh;
 mod node;
 mod orbit;
 mod pick;
+mod pin;
 #[cfg(feature = "gltf")]
 mod skin;
 mod tree;
@@ -38,3 +39,4 @@ pub use mesh::{Mesh, Vertex};
 pub use node::{Node, group, node};
 pub use orbit::Orbit;
 pub use pick::Hit;
+pub use pin::{Pin, PinTo, Spot, pin};

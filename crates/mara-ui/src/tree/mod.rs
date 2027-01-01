@@ -90,6 +90,8 @@ pub(crate) enum NodeUpdate {
     Canvas(crate::paint::Drawing),
     /// A leaf's state changed: measure and paint it again.
     Invalidate,
+    /// The same for a leaf that keeps its size: only paint it again.
+    Repaint,
     /// The new children of a fragment, in order.
     Slots(Vec<Slot>),
     // Elements on their way out are not listed; the tree keeps them until done.

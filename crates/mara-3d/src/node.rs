@@ -4,6 +4,7 @@ use crate::material::Material;
 use crate::math::{Turn, Vec3};
 use crate::mesh::Mesh;
 use crate::pick::{Handlers, Hit, Kind};
+use crate::pin::Spot;
 use mara_reactive::{Reactive, Scope};
 use mara_types::{Color, CursorIcon};
 use std::rc::Rc;
@@ -69,6 +70,7 @@ pub struct Node {
     pub(crate) shadow: bool,
     pub(crate) handlers: Handlers,
     pub(crate) children: Vec<Children>,
+    pub(crate) spot: Option<Spot>,
     #[cfg(feature = "gltf")]
     pub(crate) model: Option<Box<crate::gltf::Model>>,
 }
@@ -103,6 +105,7 @@ pub fn group() -> Node {
         shadow: true,
         handlers: Handlers::default(),
         children: Vec::new(),
+        spot: None,
         #[cfg(feature = "gltf")]
         model: None,
     }
@@ -166,6 +169,12 @@ impl Node {
     /// Hides it and everything in it while `false`.
     pub fn shown_rx(mut self, shown: impl Reactive<bool>) -> Self {
         self.shown = Value::live(shown);
+        self
+    }
+
+    /// Lets a [`pin`](crate::pin) find it by this handle.
+    pub fn spot(mut self, spot: Spot) -> Self {
+        self.spot = Some(spot);
         self
     }
 

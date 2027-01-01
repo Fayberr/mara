@@ -447,6 +447,11 @@ impl Tree {
                 node.fragment = None;
                 self.invalidate_layout(id);
             }
+            NodeUpdate::Repaint => {
+                // As above.
+                node.fragment = None;
+                self.mark_paint(id);
+            }
             NodeUpdate::Canvas(new) => {
                 let NodeKind::Canvas {
                     canvas,

@@ -39,6 +39,13 @@ pub trait Leaf: 'static {
         false
     }
 
+    /// Whether a new revision can change what [`measure`](Self::measure) says. With `false` it
+    /// is only painted again, and nothing in the window is laid out. Asked once, when the element
+    /// is mounted.
+    fn resizes(&self) -> bool {
+        true
+    }
+
     /// Appends operations in physical pixels. `rect` is the content box, snapped
     /// to whole pixels. Everything follows the transforms of ancestors except the
     /// backdrop filters of layers.
@@ -145,12 +152,16 @@ impl<'a> LeafCx<'a> {
 /// An element drawn by `view`. It is measured and painted again whenever
 /// `revision` changes, so read the state that affects it there.
 pub fn leaf<T: 'static>(view: impl Leaf, revision: impl Reactive<T>) -> Element {
+    let resizes = view.resizes();
     let mut element = Element::new(Kind::Leaf(Box::new(view)));
     element.inits.push(Box::new(move |cx: &MountCx| {
         let sink = cx.sink();
         cx.scope.effect(move || {
             revision.get();
-            sink.send(NodeUpdate::Invalidate);
+            sink.send(match resizes {
+                true => NodeUpdate::Invalidate,
+                false => NodeUpdate::Repaint,
+            });
         });
     }));
     element

@@ -310,6 +310,10 @@ impl Tree {
         new
     }
 
+    pub fn id(&self) -> SpaceId {
+        self.id
+    }
+
     pub fn camera(&self) -> Camera {
         self.camera
     }

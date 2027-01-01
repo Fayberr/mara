@@ -4,7 +4,7 @@ use crate::camera::Camera;
 use crate::element::Shared;
 use crate::math::{Around, Placed, Vec3};
 use crate::mesh::Mesh;
-use crate::tree::{Id, Tree, both_sides};
+use crate::tree::{Id, Item, Tree, both_sides};
 use mara_types::{CursorIcon, Modifiers, Point, PointerButton, Size};
 use mara_ui::Event;
 use std::cell::RefCell;
@@ -85,9 +85,9 @@ impl Handlers {
 
 /// A line that starts somewhere and goes on.
 #[derive(Clone, Copy, Debug)]
-struct Ray {
-    from: Vec3,
-    along: Vec3,
+pub(crate) struct Ray {
+    pub from: Vec3,
+    pub along: Vec3,
 }
 
 impl Ray {
@@ -187,24 +187,11 @@ impl Tree {
         };
         let mut best: Option<Met> = None;
         for (id, item) in self.items() {
-            let Some(mesh) = item.mesh.as_ref().filter(|_| item.visible) else {
+            if !item.visible {
                 continue;
-            };
+            }
             let most = best.as_ref().map_or(far - near, |b| b.t);
-            #[cfg(feature = "gltf")]
-            let bent = match self.around_bent(item) {
-                // Bending it takes a while, so only where it can be.
-                Some(around) if !ray.meets(&around, most) => continue,
-                around => around.and_then(|_| self.bent(item)),
-            };
-            #[cfg(feature = "gltf")]
-            let (mesh, world) = match &bent {
-                Some(bent) => (bent, &Placed::HERE),
-                None => (mesh, &item.world),
-            };
-            #[cfg(not(feature = "gltf"))]
-            let world = &item.world;
-            if let Some((t, normal)) = meet(mesh, world, ray, both_sides(item), most) {
+            if let Some((t, normal)) = self.met(item, ray, most) {
                 best = Some(Met { id, t, normal });
             }
         }
@@ -225,6 +212,21 @@ impl Tree {
             stopped: false,
         };
         Some((id, hit))
+    }
+
+    /// Where a line meets the shape of an item before `most`, and the normal there.
+    pub(crate) fn met(&self, item: &Item, ray: Ray, most: f32) -> Option<(f32, Vec3)> {
+        let mesh = item.mesh.as_ref()?;
+        #[cfg(feature = "gltf")]
+        if let Some(around) = self.around_bent(item) {
+            // Bending it takes a while, so only where it can be.
+            if !ray.meets(&around, most) {
+                return None;
+            }
+            let bent = self.bent(item)?;
+            return meet(&bent, &Placed::HERE, ray, both_sides(item), most);
+        }
+        meet(mesh, &item.world, ray, both_sides(item), most)
     }
 
     /// The handlers of a node and of everything around it, the innermost first.
