@@ -66,7 +66,9 @@ impl Walker<'_> {
             };
             self.ink = Some(Rect::ZERO);
             self.context(&[popup.root], place);
-            self.paint_lifted(place);
+            if let Some(paint) = self.shared_paint {
+                (paint.paint_lifted)(self, place);
+            }
             let ink = self.ink.take().unwrap_or(Rect::ZERO);
             let ink = ink.translate(Point::new(-shift.x, -shift.y));
             area = surface(ink.union(boxed).outset(SLACK), boxed, previous, s);

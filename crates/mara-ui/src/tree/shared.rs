@@ -63,8 +63,21 @@ struct Picture {
     depth: u8,
 }
 
+// Installed by the element modifiers so unused transitions can be left out at link time.
+struct Hooks {
+    start: fn(&mut Tree, &[Op], Size, Option<Instant>),
+    keep_picture: fn(&mut Tree, NodeId),
+}
+
+static HOOKS: Hooks = Hooks {
+    start: Tree::start_transitions,
+    keep_picture: Tree::keep_transition_picture,
+};
+
 #[derive(Default)]
 pub(crate) struct Shared {
+    hooks: Option<&'static Hooks>,
+    pub paint: Option<&'static crate::paint::SharedPaint>,
     nodes: FxHashMap<NodeId, Listed>,
     /// New ones with a name, in the order of the tree.
     fresh: Vec<NodeId>,
@@ -168,11 +181,13 @@ impl Shared {
 }
 
 impl Tree {
-    pub(super) fn apply_wish(&mut self, id: NodeId, wish: Wish) {
+    pub(crate) fn apply_wish(&mut self, id: NodeId, wish: Wish) {
         let Some(node) = self.nodes.get_mut(id) else {
             return;
         };
         node.listed = true;
+        self.shared.hooks = Some(&HOOKS);
+        self.shared.paint = Some(crate::paint::shared_paint());
         let listed = self.shared.nodes.entry(id).or_default();
         match wish {
             Wish::Name(name, timing) => {
@@ -189,6 +204,12 @@ impl Tree {
 
     /// Keeps what an element that goes away looked like until the next painting.
     pub(super) fn keep_picture(&mut self, id: NodeId) {
+        if let Some(hooks) = self.shared.hooks {
+            (hooks.keep_picture)(self, id);
+        }
+    }
+
+    fn keep_transition_picture(&mut self, id: NodeId) {
         let listed = self.shared.nodes.remove(&id);
         self.shared.fresh.retain(|&n| n != id);
         if let Some(Listed {
@@ -211,6 +232,12 @@ impl Tree {
     /// Before painting: sets off what takes the place of something in `last`, the scene that is
     /// on screen, and what layout has moved.
     pub fn start_shared(&mut self, last: &[Op], viewport: Size, now: Option<Instant>) {
+        if let Some(hooks) = self.shared.hooks {
+            (hooks.start)(self, last, viewport, now);
+        }
+    }
+
+    fn start_transitions(&mut self, last: &[Op], viewport: Size, now: Option<Instant>) {
         if self.shared.nodes.is_empty() && self.shared.gone.is_empty() {
             return;
         }

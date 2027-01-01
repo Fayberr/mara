@@ -123,7 +123,11 @@ pub(crate) struct Fragment {
 impl Fragment {
     /// The box itself, and what is in it.
     pub fn parts(&self) -> (&[Op], &[Op]) {
-        self.own().split_at(self.content as usize)
+        self.own().split_at(self.content_start())
+    }
+
+    pub fn content_start(&self) -> usize {
+        self.content as usize
     }
 
     /// What the element draws itself.

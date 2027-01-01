@@ -39,6 +39,7 @@ pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
 #[cfg(feature = "export")]
 pub(crate) use ops::scale_for_export;
+pub(crate) use shared::{SharedPaint, shared_paint};
 
 #[cfg(feature = "effects")]
 use crate::effect::EffectSlot;
@@ -171,6 +172,9 @@ struct Walker<'a> {
     held: Vec<sticky::Held>,
     /// What takes the place of something else, see [`shared`].
     shared: shared::Moving,
+    shared_paint: Option<&'static SharedPaint>,
+    /// Reused while culling subtrees beside a leaf with a scheduled wakeup.
+    culled: Vec<NodeId>,
 }
 
 const EVERYWHERE: Rect = Rect::new(-1.0e7, -1.0e7, 2.0e7, 2.0e7);
@@ -194,6 +198,7 @@ pub(crate) fn paint(
 ) -> Painted {
     let root = tree.root;
     tree.forget_bounds();
+    let shared_paint = tree.shared.paint;
     let mut walker = Walker {
         tree,
         text,
@@ -210,6 +215,8 @@ pub(crate) fn paint(
         view: None,
         held: Vec::new(),
         shared: shared::Moving::default(),
+        shared_paint,
+        culled: Vec::new(),
     };
     let mut place = Place {
         origin: Point::ZERO,
@@ -239,13 +246,17 @@ pub(crate) fn paint(
         place.clip = Some(0);
     }
     walker.context(&[root], place);
-    walker.paint_lifted(place);
+    if let Some(paint) = shared_paint {
+        (paint.paint_lifted)(&mut walker, place);
+    }
     let popups = walker.overlays(place, viewport, previous, clear);
-    walker
-        .tree
-        .shared
-        .note(std::mem::take(&mut walker.shared.seen));
-    walker.tree.end_unseen();
+    if shared_paint.is_some() {
+        walker
+            .tree
+            .shared
+            .note(std::mem::take(&mut walker.shared.seen));
+        walker.tree.end_unseen();
+    }
     walker.hide_unseen_videos();
     #[cfg(feature = "effects")]
     walker.keep_effects_running();
@@ -323,7 +334,9 @@ impl Walker<'_> {
             let mut place = window;
             place.origin = position;
             self.context(&[root], place);
-            self.paint_lifted(place);
+            if let Some(paint) = self.shared_paint {
+                (paint.paint_lifted)(self, place);
+            }
         }
         popups
     }
@@ -374,8 +387,10 @@ impl Walker<'_> {
         for run in raised[..above].chunk_by(|a, b| a.clips == b.clips) {
             self.raised(run);
         }
-        self.shared
-            .moved_down(seen..flow_seen, self.ops.len() - mark.0);
+        if seen != flow_seen {
+            self.shared
+                .moved_down(seen..flow_seen, self.ops.len() - mark.0);
+        }
         self.ops.extend(flow_ops);
         self.display.items.extend(flow_items);
         for run in raised[above..].chunk_by(|a, b| a.clips == b.clips) {
@@ -421,26 +436,7 @@ impl Walker<'_> {
         raised: &mut Vec<ZEntry>,
         clips: &mut Vec<PendingClip>,
     ) -> Option<Rect> {
-        let (z_index, rare) = self.tree.nodes.get(id).map_or((None, false), |n| {
-            (n.computed.paint.z_index, n.computed.paint.rare.is_some())
-        });
-        match z_index {
-            Some(z) => {
-                raised.push(ZEntry {
-                    node: id,
-                    z,
-                    place,
-                    clips: clips.clone(),
-                    view: self.view,
-                });
-                None
-            }
-            // Only a node with rare paint properties can be sticky.
-            None => match rare.then(|| self.hold(id, &place)).flatten() {
-                Some(reach) => reach,
-                None => self.node(id, place, raised, clips),
-            },
-        }
+        self.node(id, &place, raised, clips, true)
     }
 
     /// Opens a clip around the content of a box, for painting and for hits.
@@ -487,17 +483,42 @@ impl Walker<'_> {
 
     /// Paints one node and what is in it, with its own sticking already counted
     /// into `place`. Returns what that may reach.
+    #[inline(never)]
     fn node(
         &mut self,
         id: NodeId,
-        place: Place,
+        place: &Place,
         raised: &mut Vec<ZEntry>,
         clips: &mut Vec<PendingClip>,
+        defer: bool,
     ) -> Option<Rect> {
         // Most of a long list ends here, so it is kept apart from all that painting needs.
-        let Some(node) = self.tree.nodes.get(id).filter(|n| !n.suppressed) else {
+        let Some(node) = self.tree.nodes.get(id) else {
             return Some(Rect::ZERO);
         };
+        if defer {
+            if let Some(z) = node.computed.paint.z_index {
+                raised.push(ZEntry {
+                    node: id,
+                    z,
+                    place: *place,
+                    clips: clips.clone(),
+                    view: self.view,
+                });
+                return None;
+            }
+            // Only a node with rare paint properties can be sticky.
+            if node.computed.paint.rare.is_some() {
+                if let Some(reach) = self.hold(id, place) {
+                    return reach;
+                }
+                // The node was present when checking its paint properties.
+                return self.node(id, place, raised, clips, false);
+            }
+        }
+        if node.suppressed {
+            return Some(Rect::ZERO);
+        }
         // Nothing in it changed and all of it is out of view.
         if let Some(reach) = node.reach {
             let at = node.layout.location;
@@ -515,7 +536,7 @@ impl Walker<'_> {
                 return Some(reach);
             }
         }
-        self.node_in_view(id, place, raised, clips)
+        self.node_in_view(id, *place, raised, clips)
     }
 
     #[inline(never)]
@@ -534,12 +555,14 @@ impl Walker<'_> {
         let Some(node) = self.tree.nodes.get_mut(id) else {
             return Some(Rect::ZERO);
         };
-        let listed = node.listed;
-        if listed && self.shared.lifts(id, node) {
-            if self.lift(id, place) {
+        let motion = if node.listed { self.shared_paint } else { None };
+        if let Some(paint) = motion
+            && self.shared.lifts(id, node)
+        {
+            if (paint.lift)(self, id, place) {
                 return None;
             }
-            return self.node(id, place, raised, clips);
+            return self.node(id, &place, raised, clips, false);
         }
         let mut layout = node.layout;
         let mut unscrolled = Rect::new(
@@ -613,7 +636,7 @@ impl Walker<'_> {
         };
         let (mut morph, notes) = (None, self.shared.seen.len());
         let start = self.ops.len();
-        if listed {
+        if let Some(paint) = motion {
             let mut at = shared::At {
                 place,
                 layout,
@@ -621,9 +644,7 @@ impl Walker<'_> {
                 lag,
                 geometry,
             };
-            morph = self
-                .shared
-                .enter(id, node, self.tree.shared.now, &mut at, s);
+            morph = (paint.enter)(&mut self.shared, id, node, self.tree.shared.now, &mut at, s);
             if morph.is_some() {
                 place = at.place;
                 (layout, unscrolled, geometry) = (at.layout, at.unscrolled, at.geometry);
@@ -632,7 +653,7 @@ impl Walker<'_> {
         }
         let quiet = self.shared.is_quiet();
         // Painted by itself, so nothing in it can be above or below what is outside.
-        let apart = listed && (quiet || morph.is_some());
+        let apart = motion.is_some() && (quiet || morph.is_some());
 
         if let Some(ink) = &mut self.ink {
             let mut area = popup::shadowed(rect, &node.computed.paint.shadows.0);
@@ -941,7 +962,7 @@ impl Walker<'_> {
                 .nodes
                 .get(id)
                 .is_none_or(|n| n.layout_children.is_empty());
-        if listed {
+        if motion.is_some() {
             self.note(id, |seen, at| {
                 seen.all.start = start;
                 seen.chrome = at;
@@ -1065,7 +1086,9 @@ impl Walker<'_> {
                     self.add(place.affine.transform_rect(bounds));
                 } else {
                     let from = self.ops.len();
-                    content_from = from + fragment.parts().0.len();
+                    if motion.is_some() {
+                        content_from = from + fragment.content_start();
+                    }
                     self.ops.extend_from_slice(fragment.own());
                     if matrix != Affine::IDENTITY {
                         // Lines under a text stay with its letters.
@@ -1086,11 +1109,11 @@ impl Walker<'_> {
         } else if !quiet {
             self.tree.leaf.forget(id);
         }
-        if listed {
+        if let Some(paint) = motion {
             match &morph {
                 Some(morph) => {
                     let bounds = (visible && on_screen && !quiet).then_some(bounds);
-                    fading = self.morph_own(id, morph, place, bounds);
+                    fading = (paint.own)(self, id, morph, place, bounds);
                 }
                 None => {
                     self.note(id, |seen, at| {
@@ -1278,12 +1301,12 @@ impl Walker<'_> {
             }
         }
 
-        if listed {
+        if let Some(paint) = motion {
             let area = self.drawn.pop().unwrap_or(Rect::ZERO);
             self.add(area);
             if let (Some(at), Some(morph)) = (fading, &morph) {
                 let clip = clip_shape.map(|shape| (shape, frame, (unscrolled, place.shift)));
-                self.close_pictures(id, at, morph, place, clip);
+                (paint.close)(self, id, at, morph, place, clip);
             }
             let window = place.hit;
             self.note(id, |seen, at| {
@@ -1396,7 +1419,10 @@ impl Walker<'_> {
                 layers::spread_clearing(inside, device);
             }
             let filtered = |op: Option<&Op>| matches!(op, Some(Op::PushLayer(layer)) if !layer.filters.is_empty());
-            if (masked || cut_to.is_some()) && filtered(self.ops.get(at)) {
+            if (masked || cut_to.is_some())
+                && notes < self.shared.seen.len()
+                && filtered(self.ops.get(at))
+            {
                 self.shared.inserted(notes, at);
             }
             if masked {
@@ -1423,7 +1449,9 @@ impl Walker<'_> {
                 let mut whole = Layer::new(device);
                 whole.blend = blend;
                 self.ops.insert(at, Op::PushLayer(whole));
-                self.shared.inserted(notes, at);
+                if notes < self.shared.seen.len() {
+                    self.shared.inserted(notes, at);
+                }
                 self.ops.push(Op::PopLayer);
                 self.clearing.push(self.drawn.len());
             }
@@ -1478,11 +1506,11 @@ impl Walker<'_> {
         if self.tree.leaf.wakes.is_empty() && self.tree.leaf.frames.is_empty() {
             return;
         }
-        let mut stack = vec![root];
-        while let Some(id) = stack.pop() {
+        self.culled.push(root);
+        while let Some(id) = self.culled.pop() {
             self.tree.leaf.forget(id);
             if let Some(node) = self.tree.nodes.get(id) {
-                stack.extend_from_slice(&node.layout_children);
+                self.culled.extend_from_slice(&node.layout_children);
             }
         }
     }

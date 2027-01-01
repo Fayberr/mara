@@ -17,6 +17,31 @@ use mara_types::{Affine, Homography, Insets, Point, Rect, Size};
 use std::ops::Range;
 use std::time::Instant;
 
+type CloseClip = Option<(PaddingClip, Insets, (Rect, Point))>;
+
+type Enter = fn(&mut Moving, NodeId, &mut Node, Option<Instant>, &mut At, f32) -> Option<Morphing>;
+
+pub(crate) struct SharedPaint {
+    pub(super) lift: fn(&mut Walker<'_>, NodeId, Place) -> bool,
+    pub(super) paint_lifted: fn(&mut Walker<'_>, Place),
+    pub(super) enter: Enter,
+    pub(super) own: fn(&mut Walker<'_>, NodeId, &Morphing, Place, Option<Rect>) -> Option<usize>,
+    pub(super) close: fn(&mut Walker<'_>, NodeId, usize, &Morphing, Place, CloseClip),
+}
+
+pub(crate) fn shared_paint() -> &'static SharedPaint {
+    static PAINT: SharedPaint = SharedPaint {
+        lift: |walker, id, place| walker.lift(id, place),
+        paint_lifted: |walker, place| walker.paint_lifted(place),
+        enter: Moving::enter,
+        own: |walker, id, morph, place, bounds| walker.morph_own(id, morph, place, bounds),
+        close: |walker, id, at, morph, place, clip| {
+            walker.close_pictures(id, at, morph, place, clip)
+        },
+    };
+    &PAINT
+}
+
 /// An element to be painted once everything below it is.
 struct Lifted {
     id: NodeId,
@@ -320,7 +345,7 @@ impl Walker<'_> {
         let timed = self.timed.len();
         self.drawn.push(Rect::ZERO);
         self.forget_reach_of(id);
-        self.node(id, place, &mut Vec::new(), &mut Vec::new());
+        self.node(id, &place, &mut Vec::new(), &mut Vec::new(), false);
         self.ops.truncate(ops);
         self.drawn.truncate(drawn);
         self.held.truncate(held);
@@ -381,7 +406,7 @@ impl Walker<'_> {
                 covered_by_text: None,
                 ..lifted.place
             };
-            self.node(lifted.id, place, &mut Vec::new(), &mut Vec::new());
+            self.node(lifted.id, &place, &mut Vec::new(), &mut Vec::new(), false);
             // The pointer finds it where it belongs.
             self.display.items.truncate(hits.0);
             self.display.clips.truncate(hits.1);
@@ -482,7 +507,7 @@ impl Walker<'_> {
         at: usize,
         morph: &Morphing,
         place: Place,
-        clip: Option<(PaddingClip, Insets, (Rect, Point))>,
+        clip: CloseClip,
     ) {
         let s = self.scale;
         let new = self.drawn.pop().unwrap_or(Rect::ZERO);

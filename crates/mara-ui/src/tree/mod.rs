@@ -104,7 +104,7 @@ pub(crate) enum NodeUpdate {
     /// Sent to the rows fragment of a virtual list.
     Virtual(VirtualUpdate),
     /// It takes the place of others, or glides to its own.
-    Share(Wish),
+    Share(fn(&mut Tree, NodeId, Wish), Wish),
 }
 
 /// One child of a fragment: an existing one to keep, or a new one to build.

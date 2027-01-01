@@ -141,6 +141,6 @@ impl Walker<'_> {
         if let Some(stuck) = self.stick(id, &place) {
             place.shift = stuck.shift;
         }
-        self.node(id, place, &mut Vec::new(), &mut Vec::new());
+        self.node(id, &place, &mut Vec::new(), &mut Vec::new(), false);
     }
 }

@@ -489,7 +489,7 @@ impl Tree {
             NodeUpdate::Container(size) => self.add_container(id, size),
             NodeUpdate::Overlay(update) => self.apply_overlay(update),
             NodeUpdate::Virtual(update) => self.apply_virtual(id, update),
-            NodeUpdate::Share(wish) => self.apply_wish(id, wish),
+            NodeUpdate::Share(apply, wish) => apply(self, id, wish),
             NodeUpdate::Scroll(command) => {
                 if let Some(scroller) = self.scroller(id) {
                     scroller.commands.push(command);

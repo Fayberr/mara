@@ -881,7 +881,8 @@ pub trait Interactive: Styled {
     ) -> Self {
         let wish = Wish::Name(name.into(), timing.into());
         self.element_mut().inits.push(Box::new(move |cx| {
-            cx.sink().send(NodeUpdate::Share(wish));
+            cx.sink()
+                .send(NodeUpdate::Share(crate::tree::Tree::apply_wish, wish));
         }));
         self
     }
@@ -899,7 +900,8 @@ pub trait Interactive: Styled {
     fn glide(mut self, timing: impl Into<crate::anim::Timing>) -> Self {
         let wish = Wish::Glide(timing.into());
         self.element_mut().inits.push(Box::new(move |cx| {
-            cx.sink().send(NodeUpdate::Share(wish));
+            cx.sink()
+                .send(NodeUpdate::Share(crate::tree::Tree::apply_wish, wish));
         }));
         self
     }
