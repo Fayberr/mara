@@ -114,7 +114,7 @@ Cases: `crates/mara-visuals/src/cases/color.rs` and `system.rs`
 | The accent color of the system | works | `system-accent-orange`, `system-accent-pale-125`, `crates/mara-ui/tests/system_look.rs::code_sees_the_look_and_every_change`; the program hands it to the theme, which shifts a color nobody could read |
 | Text color chosen by contrast | works | `color-contrast`; calculated by the program |
 | Less transparency by system setting | works | `system-glass`, `system-glass-plain`, `system-glass-plain-125`, `crates/mara-ui/tests/system_look.rs::glass_turns_plain_and_back`; the program names the plain color; no Linux desktop has the setting |
-| Accent color, text size and less transparency as Windows reports them | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: changed while the program ran, followed within a second |
+| Accent color, text size and less transparency as Windows reports them | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: changed while the program ran, followed within a second; `crates/mara-platform/src/system.rs::the_registry_values_are_understood` covers only reading the values |
 | The same as a real Linux desktop reports them | not tested | only ran against a made-up session bus |
 
 ## Boxes and backgrounds
@@ -442,11 +442,11 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | Moving bones, shape keys and nodes of models, mixed and paused | works | `crates/mara-3d/tests/motion.rs::an_arm_bends_pauses_and_goes_to_a_time`, `crates/mara-3d/tests/motion.rs::movements_are_mixed_by_their_shares`, `crates/mara-3d/tests/motion.rs::a_shape_key_bends_a_shape_and_leaves_nothing_behind`, `crates/mara-3d/tests/motion.rs::a_movement_without_end_asks_for_frames_only_while_it_is_seen`; at most four bones for a corner and 1280 in a scene |
 | Labels and buttons that follow a place in a 3D scene | works | `crates/mara-3d/tests/pins.rs::labels_on_a_scene_look_as_before`, `crates/mara-3d/tests/pins.rs::moving_the_camera_moves_the_element_without_layout`, `crates/mara-3d/tests/pins.rs::what_is_behind_something_or_the_camera_is_hidden`, `crates/mara-3d/tests/pins.rs::pinned_elements_are_clicked_focused_and_read_like_others` |
 | Model files with compressed meshes (Draco, meshopt) or KTX pictures | missing | refused with an error that says so |
-| A web page inside | works | optional, Windows only; watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: buttons, typing, scrolling, size and full screen; after typing in the page, keys such as F11 do not reach the program yet |
+| A web page inside | works | optional, Windows only; watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: buttons, typing, scrolling, size and full screen; after typing in the page, keys such as F11 do not reach the program yet; `crates/mara-webview/src/win/viewport.rs::each_new_page_lies_above_what_was_there` covers only the order, on Windows |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |
 | Pick a color from the screen on Linux | works | One manual integration check picked `#22cc88` from a GTK window using `pick_screen_color` through the real GNOME portal, with nested Wayland on Xvfb and a private D-Bus session. The automated test `crates/mara-platform/src/screen_color/portal.rs::the_color_the_user_clicked_arrives` uses a simulated bus. |
-| Pick a color from the screen on Windows | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`, on two screens, by mouse and by keys; the magnifier and the keys have unit tests |
+| Pick a color from the screen on Windows | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`, on two screens, by mouse and by keys; `crates/mara-platform/src/screen_color/loupe.rs::a_pixel_is_read_where_the_pointer_is` and the others there cover the magnifier and the keys |
 | VR and AR | missing | not planned |
 
 ## Pointer, window and page
@@ -457,16 +457,16 @@ Cases: `crates/mara-visuals/src/cases/pointer.rs` and `system.rs`
 | --- | --- | --- |
 | All mouse pointers | works | `crates/mara-visuals/tests/pointer.rs::every_pointer_shape_reaches_the_window`; checks what the window is asked to show, not the screen |
 | Own picture as pointer | works | `crates/mara-visuals/tests/pointer.rs::an_own_picture_reaches_the_window_and_makes_way_again`; `crates/mara/tests/cursor_x11.rs` reads back what an X server shows at scale 1, 1.25 and 2 |
-| Own picture as pointer on Windows | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`, at 100 % on two screens: clicks land within 2 px of the marked point |
+| Own picture as pointer on Windows | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`, at 100 % on two screens: clicks land within 2 px of the marked point; `crates/mara-visuals/tests/pointer.rs::an_own_picture_reaches_the_window_and_makes_way_again` covers the way to the window |
 | Own picture as pointer on Wayland | not tested | the same code through winit |
 | Look changes on hover, press, focus | works | `pointer-states`, `pointer-pressed`, `pointer-hover` |
-| Full screen | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: by button and by key, also from a maximized window, and back to the same place |
+| Full screen | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: by button and by key, also from a maximized window, and back to the same place; `crates/mara/examples/desktop_check/tests.rs::f11_and_esc_work_while_nothing_has_the_keyboard` covers the keys |
 | Changes when the window is see-through | works | `crates/mara-visuals/tests/pointer.rs::a_see_through_window_keeps_its_alpha_while_things_change`; checked in memory, not on a desktop |
 | Zoom of everything | works | `pointer-zoom` |
 | Printing | missing | no call |
-| Small window above other programs (picture in picture) | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check` |
-| Own title bar with system buttons, area to drag | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: moving, double click, snapping, the three buttons, all edges; the layouts of Windows open with Win+Z, but not yet by resting on the maximize button |
-| Notifications, badge on the program icon | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: a click on the notification and on its button arrive, badge and progress come and go |
+| Small window above other programs (picture in picture) | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`; `crates/mara/src/context.rs::desk_window_handle_syncs_and_click_region_reports_bounds` covers only that a layer is asked for |
+| Own title bar with system buttons, area to drag | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: moving, double click, snapping, the three buttons, all edges; the layouts of Windows open with Win+Z, but not yet by resting on the maximize button; `crates/mara-platform/src/titlebar.rs::titlebar_priority_is_maximize_then_interactive_then_drag` covers what lies where |
+| Notifications, badge on the program icon | works | watched on Windows 11 on January 1, 2027 with `crates/mara/examples/desktop_check`: a click on the notification and on its button arrive, badge and progress come and go; `crates/mara-desktop/src/notify.rs::a_message_with_control_characters_still_makes_a_toast` covers only the text of a notification |
 | Room for a keyboard on the screen | works | `system-keyboard-area`, `system-keyboard-area-125`, `crates/mara-widgets/tests/screen_keyboard.rs::a_field_under_the_keyboard_scrolls_above_it`, `crates/mara-widgets/tests/screen_keyboard.rs::a_dialog_is_centered_in_what_is_left`; with a made-up keyboard |
 | The touch keyboard of Windows | not tested | only compiled; Linux programs are not told about one |
 | Safe areas of the screen: notch, round corners | missing | `safe_area()` has room for them, but no system is asked |
