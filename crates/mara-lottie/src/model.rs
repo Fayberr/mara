@@ -542,11 +542,14 @@ fn parse_bezier(v: &Value) -> Option<BezierShape> {
         Some(Value::Bool(b)) => *b,
         _ => false,
     };
+    // Keyframe values wrap the shape in an array. A missing vertex field
+    // must fail here so parse_kf_val can try the array's first element.
     let vertices = v
-        .get("v")
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(parse_point).collect())
-        .unwrap_or_default();
+        .get("v")?
+        .as_array()?
+        .iter()
+        .filter_map(parse_point)
+        .collect();
     let in_tangents = v
         .get("i")
         .and_then(Value::as_array)

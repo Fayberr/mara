@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 301, missing 16, not tested 12, together 329.**
+**Works 302, missing 16, not tested 11, together 329.**
 
 ## Text
 
@@ -381,7 +381,7 @@ Cases: `crates/mara-visuals/src/cases/animation.rs` and `moves.rs`
 | Tied to pointer movement | works | `animation-pointer` |
 | Less motion when the system asks | works | `animation-reduced-motion` |
 | Lottie vector sticker frames and looping JSON playback | works | `crates/mara-lottie/tests/render_refs.rs::eased_moving_circle_matches_reference_positions` proves position easing, filled ellipses and the exclusive out point. `crates/mara-lottie/tests/render_refs.rs::trim_path_gradient_and_mask_render_expected_pixels` proves a trimmed Bézier stroke and an add-mask clip over a linear fill. `crates/mara-lottie/tests/render_refs.rs::precomp_and_malformed_json_behave_safely` proves a translated solid in a precomposition. `crates/mara-lottie/tests/render_refs.rs::parented_radial_gradient_stroke_moves_and_loops` proves parenting through a null layer, a radial stroke on a rounded rectangle, and elapsed-time looping. |
-| Other Lottie vector combinations | not tested | The renderer also accepts keyframed anchor, scale, rotation, opacity and compatible paths, linear strokes, radial fills, nested shape groups and precomposition timing. The picture tests cover the combinations above. |
+| Other Lottie vector combinations | works | Chromium comparisons at fixed frames and scales 1 and 1.25 cover keyframed anchor, scale, rotation, opacity and equal-point paths in nested groups (`crates/mara-lottie/tests/render_refs.rs::nested_transform_and_compatible_path_keyframes_match_chromium`), linear strokes and centered radial fills (`crates/mara-lottie/tests/render_refs.rs::linear_stroke_and_centered_radial_fill_match_chromium`), and precomposition timing (`crates/mara-lottie/tests/render_refs.rs::precomposition_start_stretch_and_visibility_match_chromium`). |
 | Lottie features beyond the vector subset | missing | Image and text layers, expressions, layer effects, track mattes, repeaters, merge paths, subtract/intersect masks and gzip `.tgs` are unsupported. Add masks clip geometrically and multiply opacity. Radial gradients are centered, and gradient alpha stops only apply at matching color-stop offsets. |
 | Thousands of particles | works | `animation-particles` |
 | Several movements added up | works | `animation-added`; through the `add_` calls, elsewhere the last one wins |

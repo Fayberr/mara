@@ -221,3 +221,68 @@ fn parented_radial_gradient_stroke_moves_and_loops() {
         assert!(blue[2] > 180 && blue[0] < 100, "{blue:?}");
     }
 }
+
+/// Compares an opaque Chromium screenshot with the CPU render. Rasterizers
+/// differ at contour pixels, so measure both the number and size of deviations.
+fn compare_vector_frame(lottie: &Lottie, frame: f32, width: u32, png: &[u8]) {
+    let height = width * 2 / 3;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut reference = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut reference).unwrap();
+    assert_eq!((info.width, info.height), (width, height));
+    assert_eq!(info.color_type, png::ColorType::Rgb);
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+
+    let actual = render_to_rgba(lottie, frame, width, height);
+    let mut differing = 0;
+    let mut error = 0;
+    for (got, want) in actual
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<3>().0)
+    {
+        let delta = got
+            .iter()
+            .zip(want)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or_default();
+        differing += usize::from(delta > 12);
+        error += usize::from(delta);
+    }
+    let pixels = (width * height) as usize;
+    assert!(
+        differing * 100 <= pixels && error <= pixels,
+        "frame {frame} at width {width}: {differing} of {pixels} pixels differ by more than 12, total channel error {error}",
+    );
+}
+
+macro_rules! vector_case {
+    ($name:literal; $($frame:literal),+ $(,)?) => {{
+        let lottie = Lottie::parse(include_str!(concat!("vector/", $name, ".json"))).unwrap();
+        $(
+            compare_vector_frame(&lottie, $frame as f32, 96,
+                include_bytes!(concat!("vector/", $name, "-", stringify!($frame), "-96.png")));
+            compare_vector_frame(&lottie, $frame as f32, 120,
+                include_bytes!(concat!("vector/", $name, "-", stringify!($frame), "-120.png")));
+        )+
+    }};
+}
+
+#[test]
+fn nested_transform_and_compatible_path_keyframes_match_chromium() {
+    vector_case!("transform-morph"; 0, 8, 16);
+}
+
+#[test]
+fn linear_stroke_and_centered_radial_fill_match_chromium() {
+    vector_case!("gradients"; 0);
+}
+
+#[test]
+fn precomposition_start_stretch_and_visibility_match_chromium() {
+    vector_case!("precomp-timing"; 6, 8, 16, 24, 30);
+}
