@@ -32,6 +32,8 @@ use crate::device::{Blend, Device, GpuError, Instance, Pass, Pipeline, TexId};
 use crate::shader::Builtin;
 use atlas::Full;
 use custom::Effects;
+#[cfg(all(test, feature = "effects"))]
+pub(crate) use custom::PRELUDE;
 pub use custom::ShaderError;
 use draw::Fill;
 use encode::{Encoder, Inputs, Surface};

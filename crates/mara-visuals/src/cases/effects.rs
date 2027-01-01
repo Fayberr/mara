@@ -2,7 +2,7 @@ use crate::{Case, case};
 use mara_scene::effect::{EffectPixel, blend};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
-use mara_ui::{Effect, EffectImage, Element};
+use mara_ui::{Effect, EffectImage, Element, effects};
 
 const BACKGROUND: &str = r##"
 <style>
@@ -44,6 +44,23 @@ const BEHIND: &str = r##"
 </div>
 "##;
 
+const STREAK: &str = r##"
+<svg width="0" height="0" style="position:absolute">
+  <filter id="across" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+    <feGaussianBlur stdDeviation="5 0"/></filter>
+  <filter id="down" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+    <feGaussianBlur stdDeviation="0 3"/></filter>
+</svg>
+<style>
+.s { position:absolute; width:64px; height:64px; background:#2f6091 }
+.s div { position:absolute; left:16px; top:16px; width:32px; height:32px; background:#e9b44c }
+</style>
+<div style="position:relative;width:240px;height:160px;background:#edf0e9">
+  <div class="s" style="left:32px;top:48px;filter:url(#across)"><div></div></div>
+  <div class="s" style="left:144px;top:48px;filter:url(#down)"><div></div></div>
+</div>
+"##;
+
 const NO_BROWSER: &str = "a browser has no program that moves the pixels of an element";
 
 pub const CASES: &[Case] = &[
@@ -65,6 +82,19 @@ pub const CASES: &[Case] = &[
     case("effects-images", images, "").own(NO_BROWSER),
     case("effects-images-125", images, "")
         .own(NO_BROWSER)
+        .scale(1.25),
+    case("effects-streak", streaks, STREAK),
+    case("effects-streak-125", streaks, STREAK).scale(1.25),
+    case("effects-finished", finished, "")
+        .own(NO_BROWSER)
+        .text(),
+    case("effects-finished-125", finished, "")
+        .own(NO_BROWSER)
+        .text()
+        .scale(1.25),
+    case("effects-mesh", mesh, "").own("a browser only fakes it with blurred circles"),
+    case("effects-mesh-125", mesh, "")
+        .own("a browser only fakes it with blurred circles")
         .scale(1.25),
 ];
 
@@ -318,4 +348,75 @@ fn images(_: Scope) -> Element {
                 .cpu(through),
             ),
         ))
+}
+
+fn streaks(_: Scope) -> Element {
+    let tile = |effect: Effect| {
+        stack()
+            .size(64.0)
+            .bg(Color::hex(0x2f6091))
+            .effect(effect)
+            .child(at(16.0, 16.0, row().size(32.0).bg(Color::hex(0xe9b44c))))
+    };
+    ground()
+        .child(at(32.0, 48.0, tile(effects::streak(5.0))))
+        .child(at(
+            144.0,
+            48.0,
+            tile(effects::streak(3.0).with("angle", 90.0)),
+        ))
+}
+
+/// A ripple, a dissolving card with a glowing edge, a bent one, and a slanted streak.
+fn finished(_: Scope) -> Element {
+    let card = |label: &str, effect: Effect| {
+        row()
+            .width(96.0)
+            .height(56.0)
+            .gap(8.0)
+            .radius(10.0)
+            .bg(linear_gradient(
+                135.0,
+                [Color::hex(0x2f6091), Color::hex(0x55834d)],
+            ))
+            .color(Color::WHITE)
+            .center()
+            .effect(effect)
+            .child(row().size(16.0).bg(Color::hex(0xe9b44c)))
+            .child(text(label.to_owned()))
+    };
+    let ripple = effects::ripple(6.0)
+        .with("center", (30.0, 28.0))
+        .with("radius", 34.0);
+    let dissolve = effects::dissolve()
+        .with("amount", 0.45)
+        .with("edge", Color::hex(0xff7a1a));
+    ground()
+        .child(at(16.0, 16.0, card("Ripple", ripple)))
+        .child(at(128.0, 16.0, card("Dissolve", dissolve)))
+        .child(at(16.0, 88.0, card("Distort", effects::distort(10.0))))
+        .child(at(
+            128.0,
+            88.0,
+            card("Streak", effects::streak(3.0).with("angle", 30.0)),
+        ))
+}
+
+fn mesh(_: Scope) -> Element {
+    let colors = effects::mesh_gradient([
+        ((0.0, 0.0), Color::hex(0x1e3a8a)),
+        ((1.0, 0.1), Color::hex(0xf472b6)),
+        ((0.5, 0.5), Color::hex(0x22d3ee)),
+        ((0.1, 1.0), Color::hex(0xfbbf24)),
+        ((1.0, 1.0), Color::hex(0x7c3aed)),
+    ]);
+    ground().child(at(
+        16.0,
+        16.0,
+        row()
+            .width(208.0)
+            .height(128.0)
+            .radius(20.0)
+            .bg_effect(colors),
+    ))
 }

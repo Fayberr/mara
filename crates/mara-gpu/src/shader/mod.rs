@@ -118,4 +118,33 @@ mod tests {
             "DXBC is stale for {uncompiled:?}: run examples/compile_shaders on Windows"
         );
     }
+
+    /// Windows translates effects while the program runs, so it has to work for every one.
+    #[cfg(feature = "effects")]
+    #[test]
+    fn every_finished_effect_translates_to_hlsl() {
+        use mara_ui::{Effect, EffectImage, Image};
+
+        let image = Image::from_premul_bgra8(1, 1, vec![u32::MAX].into()).expect("one pixel");
+        let all = Effect::new(
+            "fn paint(at: Place) -> vec4<f32> {
+                let light = noise(at.pos) + turbulence(at.pos, 3) + params.list[1].x;
+                let color = over(image(0, at.uv * light), picture(at.pos + at.pointer));
+                return blend(color, params.color, at.hover * at.time + image_size(0).x);
+            }",
+        )
+        .param("list", [0.5, 1.0])
+        .param("color", mara_types::Color::WHITE)
+        .image(EffectImage::new(image).sharp().repeat());
+        for (name, effect) in mara_ui::effects::every().into_iter().chain([("all", all)]) {
+            let source = format!("{}\n{}", effect.wgsl(), crate::render::PRELUDE);
+            let hlsl = hlsl::translate(&source, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Shader model 5.0 has no gradients in loops, and the helpers need none.
+            assert!(!hlsl.code.contains(".Sample("), "{name}");
+            assert!(
+                hlsl.code.contains(&hlsl.fragment) && hlsl.code.contains("paint("),
+                "{name}"
+            );
+        }
+    }
 }

@@ -237,6 +237,12 @@ impl Effect {
         self
     }
 
+    /// Everything the graphics card is given but for what the renderer adds.
+    #[doc(hidden)]
+    pub fn wgsl(&self) -> &SharedStr {
+        self.code().wgsl()
+    }
+
     pub(crate) fn code(&self) -> &Arc<EffectCode> {
         let body = &*self.body;
         body.code.get_or_init(|| {

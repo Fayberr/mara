@@ -3781,6 +3781,14 @@ fn paint(at: Place) -> vec4<f32> {
 
 **Mistakes.** If the WGSL has a mistake, the element is shown without the effect, or with its stand-in, and a message names the effect, the line in your WGSL and what is wrong with it. It is told once, and nothing is tried again until the source changes.
 
+**Finished effects.** `mara::ui::effects` has a few to use or to copy: each is a short file with the WGSL and the same function in Rust. All have a version for the processor.
+
+- `ripple(strength)`: a ring that runs through the element. Move `radius` outward; `center` and `width` are parameters too.
+- `dissolve()`: falls apart into specks as `amount` goes from 0 to 1. `size` is that of the specks, `edge` a color for their rim.
+- `distort(strength)`: bent by turbulent noise with bumps of `size`. With `.timed()` it flows, `speed` bumps a second.
+- `streak(sigma)`: a blur in the direction `angle` only.
+- `mesh_gradient([((x, y), color), ..])`: a background whose colors flow into each other. `points` and `colors` can be moved.
+
 ## Images
 
 `mara_scene::Image` stores tightly packed, top-down, **premultiplied BGRA8** pixels packed numerically as `0xAARRGGBB` (blue in the low byte, alpha in the high byte, no row padding).

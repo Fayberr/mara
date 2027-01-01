@@ -1748,6 +1748,7 @@ dependencies = [
  "mara-cpu",
  "mara-scene",
  "mara-types",
+ "mara-ui",
  "naga",
  "png",
  "raw-window-handle",

@@ -337,3 +337,26 @@ fn a_swapped_picture_shows_at_once() {
     app.click(test_id("box"));
     assert_eq!(app.pixels().rgba_at(10, 10), [0, 0, 255, 255]);
 }
+
+#[test]
+fn a_dissolving_element_is_whole_at_first_and_gone_at_the_end() {
+    use mara_ui::effects;
+
+    for (amount, drawn) in [(0.0, 400), (0.5, 0), (1.0, 0)] {
+        let mut app = app(move |_| {
+            row()
+                .size(20.0)
+                .bg(Color::BLACK)
+                .effect(effects::dissolve().with("amount", amount))
+        });
+        let black = |p: &&u32| **p == 0xff00_0000;
+        let pixels = app.render().raw().to_vec();
+        let whole = pixels.iter().filter(black).count();
+        let white = pixels.iter().filter(|p| **p == u32::MAX).count();
+        if amount == 0.5 {
+            assert!((40..360).contains(&whole), "{whole}");
+        } else {
+            assert_eq!((whole, white), (drawn, 3600 - drawn), "at {amount}");
+        }
+    }
+}

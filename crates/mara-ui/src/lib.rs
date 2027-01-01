@@ -38,6 +38,8 @@ mod cells;
 mod container;
 #[cfg(feature = "effects")]
 mod effect;
+#[cfg(feature = "effects")]
+pub mod effects;
 mod element;
 mod events;
 #[cfg(feature = "export")]

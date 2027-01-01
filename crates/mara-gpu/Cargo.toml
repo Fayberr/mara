@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-effects = ["mara-scene/effects", "mara-cpu/effects"]
+effects = ["mara-scene/effects", "mara-cpu/effects", "mara-ui/effects"]
 
 [dependencies]
 mara-types.workspace = true
@@ -37,6 +37,8 @@ naga = { workspace = true, features = ["wgsl-in", "hlsl-out"] }
 
 [dev-dependencies]
 png.workspace = true
+# The finished effects, which have to translate to HLSL.
+mara-ui.workspace = true
 
 # The test that checked-in HLSL is current runs on every platform.
 [target.'cfg(not(windows))'.dev-dependencies]

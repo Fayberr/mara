@@ -19,7 +19,7 @@ const MAX_UNIFORMS: usize = 64 * 1024;
 
 /// Appended after the application's source so that its line numbers in error
 /// messages stay the ones the application sees.
-const PRELUDE: &str = include_str!("../wgsl/custom.wgsl");
+pub(crate) const PRELUDE: &str = include_str!("../wgsl/custom.wgsl");
 
 /// Why an application shader could not be used.
 ///

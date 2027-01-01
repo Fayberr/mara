@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 274, missing 30, not tested 7, together 311.**
+**Works 277, missing 30, not tested 7, together 314.**
 
 ## Text
 
@@ -186,7 +186,8 @@ Cases: `crates/mara-visuals/src/cases/gradients.rs`
 | Fade to see-through without gray | works | `gradients-fade` |
 | Stops in pixels instead of shares | works | `gradients-pixel-stops`, `gradients-pixel-stops-scaled` |
 | Several gradients layered | works | `gradients-layered`; by stacking |
-| Mesh gradient | missing | new for both renderers; the web only fakes it |
+| Mesh gradient: colors that flow into each other from points anywhere in the box | works | `effects-mesh`, `effects-mesh-125`; with `mara::ui::effects::mesh_gradient`; the web only fakes it |
+| Mesh gradient of bent patches, as drawing programs have it | missing | the points have no edges to bend; an own effect can compute it |
 | Focus off center, between two circles | works | `gradients-circles`, `gradients-circles-125`, `crates/mara-cpu/tests/gradients.rs::hard_edges_between_two_circles_are_smooth_and_moving_them_leaves_no_traces`; the edge of the cone between circles that lie apart is not smoothed, as in the browser |
 | Other color paths, the long way around, midpoints | works | `gradients-color-paths`, `gradients-reuse-dark`; OKLab, linear sRGB, HSL, OKLCH/HSL hue directions and midpoints |
 
@@ -228,10 +229,12 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | Blur what is behind (frosted glass) | works | `compositing-backdrop-blur`; a few levels off |
 | Color filters on what is behind | works | `compositing-backdrop-colors` |
 | Refracting glass | works | `compositing-glass`, `crates/mara-visuals/tests/compositing.rs::glass_bends_what_is_behind_it_near_its_edge_only`; bends at the rim only |
-| Distortion, turbulence, lighting (SVG filters) | missing | needs own effects, step 3 |
+| Distortion and turbulence (SVG filters), ripple, dissolve | works | `effects-finished`, `effects-finished-125`, `crates/mara-visuals/tests/effects.rs::a_dissolving_element_is_whole_at_first_and_gone_at_the_end`; with `mara::ui::effects`; Mara's own noise, so not the same bumps as `feTurbulence` |
+| Lighting (SVG filters) | missing | no finished effect; an own one can read the alpha and light it |
 | Film grain and noise | works | `compositing-noise`, `crates/mara-visuals/tests/compositing.rs::noise_grains_the_pane_more_when_it_is_stronger`; only as a glass pane |
 | Add light, erase, keep the overlap (`plus-lighter`, `xor`) | works | `compositing-cover-elements`, `compositing-cover-elements-125`, `compositing-cover-drawing`, `compositing-cover-drawing-125`, `crates/mara-ui/tests/cutting.rs::an_element_cuts_all_of_its_group_and_nothing_behind_it`; on elements inside an `isolate(true)` one, and on groups in a drawing |
-| Blur in one direction, grow or shrink a silhouette | missing | new for both renderers |
+| Blur in one direction | works | `effects-streak`, `effects-streak-125` against `feGaussianBlur`, `effects-finished` at an angle |
+| Grow or shrink a silhouette | missing | no finished effect |
 
 ## Moving and turning
 
