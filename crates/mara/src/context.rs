@@ -37,6 +37,17 @@ pub(crate) fn erase_view<E: IntoElement + 'static>(
 
 static NEXT_MARKER: AtomicU64 = AtomicU64::new(1);
 
+/// Answer returned by [`WindowHandle::on_close_requested`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseDecision {
+    /// Proceed with closing the window.
+    Allow,
+    /// Keep the window open.
+    Prevent,
+}
+
+type CloseHandler = Rc<RefCell<dyn FnMut() -> CloseDecision>>;
+
 thread_local! {
     static CURRENT_WINDOW: RefCell<Vec<WindowHandle>> = const { RefCell::new(Vec::new()) };
 }
@@ -177,10 +188,13 @@ impl Opening {
 
 struct WindowState {
     id: Option<WindowId>,
+    #[cfg(windows)]
+    hwnd: Option<isize>,
     size: Signal<Size>,
     scale_factor: Signal<f32>,
     focused: Signal<bool>,
     maximized: Signal<bool>,
+    fullscreen: Signal<bool>,
     occluded: Signal<bool>,
     bounds: Signal<WindowBounds>,
     color_scheme: Signal<ColorScheme>,
@@ -195,6 +209,7 @@ struct WindowState {
     pictures: RefCell<Option<Vec<export::PictureRequest>>>,
     titlebar: RefCell<TitlebarRegistry>,
     click_regions: RefCell<ClickRegionRegistry>,
+    close_handlers: RefCell<Vec<(u64, CloseHandler)>>,
     waker: WakerSlot,
 }
 
@@ -212,10 +227,13 @@ impl WindowState {
             .unwrap_or(ColorScheme::Light);
         Self {
             id: Some(id),
+            #[cfg(windows)]
+            hwnd: mara_platform::current_window_hwnd(),
             size: cx.signal(size),
             scale_factor: cx.signal(scale),
             focused: cx.signal(true),
             maximized: cx.signal(opening.maximized),
+            fullscreen: cx.signal(false),
             occluded: cx.signal(false),
             bounds: cx.signal(WindowBounds {
                 position: opening.position,
@@ -233,6 +251,7 @@ impl WindowState {
             pictures: RefCell::new(Some(Vec::new())),
             titlebar: RefCell::new(TitlebarRegistry::default()),
             click_regions: RefCell::new(ClickRegionRegistry::default()),
+            close_handlers: RefCell::new(Vec::new()),
             waker: Rc::new(RefCell::new(None)),
         }
     }
@@ -268,6 +287,27 @@ impl WindowHandle {
         self.state.id
     }
 
+    /// Raw Win32 `HWND` for this window, suitable for [`mara_desktop::Taskbar::new`](mara_desktop::Taskbar::new).
+    ///
+    /// Returns `None` outside a live native window (for example in unit tests or headless runs).
+    #[cfg(windows)]
+    pub fn hwnd(&self) -> Option<isize> {
+        self.state.hwnd
+    }
+
+    /// Connects to the taskbar badge, progress bar, and flash controls for this window.
+    ///
+    /// On Windows this supplies [`hwnd`](Self::hwnd) automatically. On Linux `desktop_id`
+    /// names the application's `.desktop` file (for example `"com.example.notes.desktop"`).
+    #[cfg(feature = "desktop")]
+    pub fn taskbar(&self, desktop_id: &str) -> mara_desktop::Result<mara_desktop::Taskbar> {
+        #[cfg(windows)]
+        let hwnd = self.hwnd();
+        #[cfg(not(windows))]
+        let hwnd = None;
+        mara_desktop::Taskbar::new(desktop_id, hwnd)
+    }
+
     /// Logical content size in pixels.
     pub fn size(&self) -> Signal<Size> {
         self.state.size
@@ -286,6 +326,11 @@ impl WindowHandle {
     /// Whether the window is currently maximized.
     pub fn maximized(&self) -> Signal<bool> {
         self.state.maximized
+    }
+
+    /// Whether the window is currently in fullscreen mode.
+    pub fn fullscreen(&self) -> Signal<bool> {
+        self.state.fullscreen
     }
 
     /// Whether nobody can see the window: it is minimized or, where the system reports that (X11),
@@ -414,7 +459,58 @@ impl WindowHandle {
             .push_request(HostRequest::SetFullscreen(fullscreen));
     }
 
-    /// Requests closing the window.
+    /// Registers a handler invoked when the user or OS requests closing the window
+    /// (close button, Alt+F4, or window manager close).
+    ///
+    /// Returning [`CloseDecision::Prevent`] keeps the window open, for example while
+    /// prompting about unsaved work. Programmatic [`close`](Self::close) and
+    /// [`close_window`](crate::close_window) bypass this guard and close immediately.
+    ///
+    /// If multiple handlers are registered, all of them run and any
+    /// [`CloseDecision::Prevent`] keeps the window open. Handlers are automatically
+    /// removed when the current reactive scope is disposed.
+    pub fn on_close_requested(&self, handler: impl FnMut() -> CloseDecision + 'static) {
+        let id = NEXT_MARKER.fetch_add(1, Ordering::Relaxed);
+        self.state
+            .close_handlers
+            .borrow_mut()
+            .push((id, Rc::new(RefCell::new(handler))));
+        let state = Rc::downgrade(&self.state);
+        on_cleanup(move || {
+            if let Some(state) = state.upgrade() {
+                state.close_handlers.borrow_mut().retain(|(k, _)| *k != id);
+            }
+        });
+    }
+
+    fn run_close_handlers(&self) -> bool {
+        let handlers: Vec<CloseHandler> = self
+            .state
+            .close_handlers
+            .borrow()
+            .iter()
+            .map(|(_, h)| Rc::clone(h))
+            .collect();
+        if handlers.is_empty() {
+            return false;
+        }
+        let mut prevent = false;
+        mara_reactive::batch(|| {
+            for handler in handlers {
+                if let Ok(mut handler) = handler.try_borrow_mut()
+                    && handler() == CloseDecision::Prevent
+                {
+                    prevent = true;
+                }
+            }
+        });
+        prevent
+    }
+
+    /// Requests closing the window immediately.
+    ///
+    /// Unlike user-initiated close requests (close button, Alt+F4, or window manager
+    /// close), this bypasses [`on_close_requested`](Self::on_close_requested).
     pub fn close(&self) {
         self.state.push_request(HostRequest::Close);
     }
@@ -668,6 +764,9 @@ impl WindowHost {
             WindowEvent::Maximized(max) => {
                 state.maximized.set(*max);
             }
+            WindowEvent::Fullscreen(full) => {
+                state.fullscreen.set(*full);
+            }
             WindowEvent::Occluded(occluded) => {
                 state.occluded.set(*occluded);
             }
@@ -706,24 +805,26 @@ impl WindowHost {
     }
 
     fn flush_titlebar(&mut self, out: &mut Vec<HostRequest>) {
-        if self.handle.state.titlebar.borrow().is_empty() {
-            return;
-        }
-        let mut next = self.handle.state.titlebar.borrow().compute(&self.ui);
-        let zoom = self.ui.zoom();
-        if let Some(regions) = &mut next {
-            let scale = |r: &mut mara_types::Rect| {
-                *r = mara_types::Rect::new(r.x * zoom, r.y * zoom, r.width * zoom, r.height * zoom);
+        let empty = TitlebarRegions::default();
+        let next = if self.handle.state.titlebar.borrow().is_empty() {
+            empty.clone()
+        } else {
+            let Some(mut regions) = self.handle.state.titlebar.borrow().compute(&self.ui) else {
+                return;
+            };
+            let zoom = self.ui.zoom();
+            let scale = |r: &mut Rect| {
+                *r = Rect::new(r.x * zoom, r.y * zoom, r.width * zoom, r.height * zoom);
             };
             regions.drag.iter_mut().for_each(scale);
             regions.interactive.iter_mut().for_each(scale);
             regions.maximize_button.iter_mut().for_each(scale);
-        }
-        if next.is_some() && next != self.last_titlebar {
-            if let Some(regions) = &next {
-                out.push(HostRequest::SetTitlebar(regions.clone()));
-            }
-            self.last_titlebar = next;
+            regions
+        };
+        let prev = self.last_titlebar.as_ref().unwrap_or(&empty);
+        if next != *prev {
+            out.push(HostRequest::SetTitlebar(next.clone()));
+            self.last_titlebar = (next != empty).then_some(next);
         }
     }
     fn flush_click_regions(&mut self, out: &mut Vec<HostRequest>) {
@@ -761,7 +862,13 @@ impl WindowContent for WindowHost {
         self.sync_event_signals(&event);
         #[cfg(feature = "dev")]
         self.dev.event(&event);
-        let result = self.ui.handle(event);
+        let prevent_close =
+            matches!(event, WindowEvent::CloseRequested) && self.handle.run_close_handlers();
+        let mut result = self.ui.handle(event);
+        if prevent_close {
+            result.prevent_close = true;
+            result.handled = true;
+        }
         self.sync_size();
         result
     }
@@ -852,6 +959,7 @@ mod tests {
         host.handle(WindowEvent::ScaleFactorChanged(2.0));
         host.handle(WindowEvent::Focused(false));
         host.handle(WindowEvent::Maximized(true));
+        host.handle(WindowEvent::Fullscreen(true));
         host.handle(WindowEvent::Occluded(true));
         let placed = WindowBounds {
             position: Some((40, -8)),
@@ -864,9 +972,12 @@ mod tests {
         assert_eq!(win.scale_factor().get_untracked(), 2.0);
         assert!(!win.focused().get_untracked());
         assert!(win.maximized().get_untracked());
+        assert!(win.fullscreen().get_untracked());
         assert!(win.occluded().get_untracked());
         assert_eq!(win.bounds().get_untracked(), placed);
         assert_eq!(win.color_scheme().get_untracked(), ColorScheme::Dark);
+        host.handle(WindowEvent::Fullscreen(false));
+        assert!(!win.fullscreen().get_untracked());
         #[cfg(feature = "effects")]
         for card in [true, false] {
             host.handle(WindowEvent::GraphicsCard(card));
@@ -875,6 +986,7 @@ mod tests {
 
         win.minimize();
         win.toggle_maximize();
+        win.set_fullscreen(true);
         win.set_title("Renamed");
         win.drag();
         win.close();
@@ -883,6 +995,7 @@ mod tests {
         let requests = host.take_requests();
         assert!(requests.contains(&HostRequest::Minimize));
         assert!(requests.contains(&HostRequest::ToggleMaximize));
+        assert!(requests.contains(&HostRequest::SetFullscreen(true)));
         assert!(requests.contains(&HostRequest::SetTitle("Renamed".into())));
         assert!(requests.contains(&HostRequest::DragWindow));
         assert!(requests.contains(&HostRequest::Close));
@@ -960,6 +1073,153 @@ mod tests {
                 .iter()
                 .any(|r| matches!(r, HostRequest::SetTitlebar(_)))
         );
+    }
+
+    #[test]
+    fn titlebar_removal_clears_regions_without_redundant_resets() {
+        let shown_slot = Rc::new(Cell::new(None));
+        let capture = shown_slot.clone();
+        let config = UiConfig {
+            size: Size::new(800.0, 500.0),
+            system_fonts: false,
+            ..UiConfig::default()
+        };
+        let mut host = WindowHost::new(WindowId(4), config, Opening::default(), move |cx| {
+            let shown = cx.signal(true);
+            capture.set(Some(shown));
+            column().full().child(mara_ui::show(shown, |_| {
+                titlebar_drag(
+                    row()
+                        .height(36.0)
+                        .width(800.0)
+                        .child(row().grow(1.0))
+                        .child(titlebar_interactive(row().width(46.0).height(36.0)))
+                        .child(titlebar_maximize(row().width(46.0).height(36.0))),
+                )
+            }))
+        });
+        let shown = shown_slot.get().expect("shown signal");
+
+        // First frame reports non-empty titlebar regions.
+        let _ = host.frame(Instant::now());
+        let first = host
+            .take_requests()
+            .into_iter()
+            .find_map(|r| match r {
+                HostRequest::SetTitlebar(regions) => Some(regions),
+                _ => None,
+            })
+            .expect("expected initial SetTitlebar");
+        assert!(!first.drag.is_empty());
+        assert!(!first.interactive.is_empty());
+        assert!(first.maximize_button.is_some());
+
+        // Removing the titlebar clears drag, interactive, and maximize regions.
+        shown.set(false);
+        let _ = host.frame(Instant::now());
+        let cleared = host
+            .take_requests()
+            .into_iter()
+            .find_map(|r| match r {
+                HostRequest::SetTitlebar(regions) => Some(regions),
+                _ => None,
+            })
+            .expect("expected clearing SetTitlebar");
+        assert_eq!(cleared, TitlebarRegions::default());
+
+        // Staying without a titlebar emits no redundant host call.
+        let _ = host.frame(Instant::now());
+        assert!(
+            !host
+                .take_requests()
+                .iter()
+                .any(|r| matches!(r, HostRequest::SetTitlebar(_)))
+        );
+
+        // Restoring the titlebar reports its regions again.
+        shown.set(true);
+        let _ = host.frame(Instant::now());
+        let restored = host
+            .take_requests()
+            .into_iter()
+            .find_map(|r| match r {
+                HostRequest::SetTitlebar(regions) => Some(regions),
+                _ => None,
+            })
+            .expect("expected restored SetTitlebar");
+        assert_eq!(restored, first);
+    }
+
+    #[test]
+    fn on_close_requested_guards_close_and_cleans_up() {
+        let state_slot = Rc::new(Cell::new(None));
+        let capture = state_slot.clone();
+        let win_slot = Rc::new(RefCell::new(None));
+        let win_capture = win_slot.clone();
+        let calls = Rc::new(Cell::new(0u32));
+        let calls_a = calls.clone();
+        let calls_b = calls.clone();
+        let config = UiConfig {
+            size: Size::new(400.0, 200.0),
+            system_fonts: false,
+            ..UiConfig::default()
+        };
+        let mut host = WindowHost::new(WindowId(5), config, Opening::default(), move |cx| {
+            let dirty = cx.signal(true);
+            let prompt = cx.signal(false);
+            let editing = cx.signal(true);
+            capture.set(Some((dirty, prompt, editing)));
+            let win = use_window();
+            win_capture.replace(Some(win.clone()));
+            win.on_close_requested(move || {
+                calls_a.set(calls_a.get() + 1);
+                if dirty.get_untracked() {
+                    prompt.set(true);
+                    CloseDecision::Prevent
+                } else {
+                    CloseDecision::Allow
+                }
+            });
+            column()
+                .full()
+                .child(mara_ui::show(prompt, |_| row().test_id("unsaved-prompt")))
+                .child(mara_ui::show(editing, move |_| {
+                    let calls_b = calls_b.clone();
+                    use_window().on_close_requested(move || {
+                        calls_b.set(calls_b.get() + 1);
+                        CloseDecision::Prevent
+                    });
+                    row()
+                }))
+        });
+        let (dirty, prompt, editing) = state_slot.get().expect("signals");
+        let win = win_slot.borrow().clone().expect("window handle");
+
+        // Both handlers run; dirty prevents closing and opens the prompt.
+        let res = host.handle(WindowEvent::CloseRequested);
+        assert!(res.prevent_close);
+        assert!(res.handled);
+        assert!(res.redraw);
+        assert_eq!(calls.get(), 2);
+        assert!(prompt.get_untracked());
+
+        // Clearing dirty still keeps the window open while the scoped handler is mounted.
+        dirty.set(false);
+        let res = host.handle(WindowEvent::CloseRequested);
+        assert!(res.prevent_close);
+        assert_eq!(calls.get(), 4);
+
+        // Unmounting the scoped branch removes its close handler.
+        editing.set(false);
+        let _ = host.frame(Instant::now());
+        let res = host.handle(WindowEvent::CloseRequested);
+        assert!(!res.prevent_close);
+        assert_eq!(calls.get(), 5);
+
+        // Programmatic close always queues HostRequest::Close even if a guard prevents close.
+        dirty.set(true);
+        win.close();
+        assert!(host.take_requests().contains(&HostRequest::Close));
     }
 
     #[test]
