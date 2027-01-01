@@ -3,17 +3,18 @@ use mara_scene::host::native::Placement;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::{
     Win32::{
-        Foundation::{HWND, POINT, RECT},
+        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             CombineRgn, CreatePolygonRgn, CreateRectRgn, DeleteObject, HRGN, RGN_AND, SetWindowRgn,
             WINDING,
         },
         UI::{
-            Input::KeyboardAndMouse::{GetFocus, SetFocus},
+            Input::KeyboardAndMouse::{GetFocus, SetFocus, VIRTUAL_KEY},
             WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, HWND_TOP, IsChild, SW_HIDE, SW_SHOWNOACTIVATE,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
-                WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY,
+                CreateWindowExW, DestroyWindow, HWND_TOP, IsChild, PostMessageW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SetWindowPos, ShowWindow, WM_KEYDOWN, WM_KEYUP, WS_CHILD, WS_CLIPCHILDREN,
+                WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY,
             },
         },
     },
@@ -127,6 +128,20 @@ impl Viewport {
             let _ = ShowWindow(
                 self.window,
                 if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+            );
+        }
+    }
+
+    pub fn post_accelerator(&self, pressed: bool, key: VIRTUAL_KEY, lparam: i32) {
+        let message = if pressed { WM_KEYDOWN } else { WM_KEYUP };
+        // SAFETY: the viewport's host is alive. Posting defers application code until the
+        // synchronous WebView2 callback has returned, and avoids a second system-menu action.
+        unsafe {
+            let _ = PostMessageW(
+                Some(self.parent),
+                message,
+                WPARAM(usize::from(key.0)),
+                LPARAM(lparam as isize),
             );
         }
     }

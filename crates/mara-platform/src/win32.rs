@@ -30,6 +30,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Controls::{HOVER_DEFAULT, MARGINS};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+#[cfg(feature = "native-view")]
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_HOVER, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
@@ -49,6 +51,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE,
     WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
     WS_THICKFRAME,
+};
+#[cfg(feature = "native-view")]
+use windows::Win32::UI::WindowsAndMessaging::{
+    IsChild, WM_LBUTTONDBLCLK, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
 };
 use windows::core::BOOL;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -609,6 +615,30 @@ unsafe extern "system" fn subclass_proc(
             WM_NCMOUSELEAVE => log("WM_NCMOUSELEAVE"),
             WM_MOUSELEAVE => log("WM_MOUSELEAVE"),
             _ => {}
+        }
+    }
+
+    #[cfg(feature = "native-view")]
+    if matches!(
+        msg,
+        WM_LBUTTONDOWN
+            | WM_LBUTTONDBLCLK
+            | WM_MBUTTONDOWN
+            | WM_RBUTTONDOWN
+            | WM_XBUTTONDOWN
+            | WM_NCLBUTTONDOWN
+    ) && !shared
+        .borrow()
+        .desk
+        .as_ref()
+        .is_some_and(|desk| desk.flags.no_focus)
+    {
+        // SAFETY: this is a press on the main HWND. Only take focus from one of its
+        // children in the active window. A press on a native child goes to that child.
+        unsafe {
+            if GetActiveWindow() == hwnd && IsChild(hwnd, GetFocus()).as_bool() {
+                let _ = SetFocus(Some(hwnd));
+            }
         }
     }
 

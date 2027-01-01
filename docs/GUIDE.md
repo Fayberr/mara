@@ -5159,6 +5159,16 @@ URL to `open_in_browser`. The library owns the callback, state and PKCE.
 Sign-in providers can require the external browser.
 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html)
 
+Click inside the Windows web view to type, edit, or use IME in the page.
+Click the Mara window outside the page to return keyboard focus to Mara.
+Tab at the edge of the page's tab order moves focus between the web view
+and Mara controls. While the page has focus, WebView2 also reports F1
+through F24, Esc, and Ctrl or Alt accelerators to Mara's keyboard handlers
+when it raises its accelerator event. AltGr text input and Alt+F4 stay on
+their normal system paths. The page still receives its usual input.
+WebView2 reports accelerators before DOM dispatch, so a page handler's
+`preventDefault()` cannot cancel the copy already sent to Mara.
+
 On Windows, a live native child covers ordinary Mara pixels at its position.
 When an in-window overlay overlaps it, Mara hides the child and uses a
 snapshot of the page if capture succeeds. The snapshot is static while the

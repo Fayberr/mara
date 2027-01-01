@@ -3,6 +3,11 @@ use crate::{Decision, Event, NavigationKind, Origin, Permission, browser, policy
 use mara_scene::host::native::NativeFocus;
 use std::rc::Rc;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F1, VK_F4, VK_F24, VK_LCONTROL, VK_LMENU,
+    VK_LSHIFT, VK_LWIN, VK_MENU, VK_PACKET, VK_PROCESSKEY, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SHIFT,
+};
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
 pub(super) fn install(
@@ -273,6 +278,18 @@ pub(super) fn install(
 
         listen!(
             controller,
+            add_AcceleratorKeyPressed,
+            AcceleratorKeyPressedEventHandler,
+            |this, _sender, args| {
+                if let Some(args) = args
+                    && this.visible.get()
+                {
+                    forward_accelerator(&this, args)?;
+                }
+            }
+        );
+        listen!(
+            controller,
             add_GotFocus,
             FocusChangedEventHandler,
             |this, _sender, _args| {
@@ -302,6 +319,63 @@ pub(super) fn install(
             }
         );
     }
+    Ok(())
+}
+
+fn forward_accelerator(
+    view: &Inner,
+    args: ICoreWebView2AcceleratorKeyPressedEventArgs,
+) -> windows::core::Result<()> {
+    // SAFETY: the callback runs on the controller's STA and each out pointer is local.
+    let (key, kind, lparam, control, alt, alt_gr) = unsafe {
+        let mut key = 0;
+        let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+        let mut lparam = 0;
+        args.VirtualKey(&mut key)?;
+        args.KeyEventKind(&mut kind)?;
+        args.KeyEventLParam(&mut lparam)?;
+        let down = |key: VIRTUAL_KEY| GetKeyState(i32::from(key.0)) < 0;
+        let control = down(VK_CONTROL);
+        let alt = down(VK_MENU) || lparam & (1 << 29) != 0;
+        (
+            VIRTUAL_KEY(key as u16),
+            kind,
+            lparam,
+            control,
+            alt,
+            control && down(VK_RMENU),
+        )
+    };
+    if alt_gr
+        || (alt && key == VK_F4)
+        || matches!(
+            key,
+            VK_SHIFT
+                | VK_LSHIFT
+                | VK_RSHIFT
+                | VK_CONTROL
+                | VK_LCONTROL
+                | VK_RCONTROL
+                | VK_MENU
+                | VK_LMENU
+                | VK_RMENU
+                | VK_LWIN
+                | VK_RWIN
+                | VK_PACKET
+                | VK_PROCESSKEY
+        )
+        || !(key == VK_ESCAPE || (VK_F1.0..=VK_F24.0).contains(&key.0) || control || alt)
+    {
+        return Ok(());
+    }
+    let pressed = matches!(
+        kind,
+        COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+    );
+    if let Some(viewport) = view.viewport.borrow().as_ref() {
+        viewport.post_accelerator(pressed, key, lparam);
+    }
+    // Leave Handled untouched. WebView2 raises this event before the DOM sees the key.
     Ok(())
 }
 
