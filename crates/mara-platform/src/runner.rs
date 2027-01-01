@@ -37,6 +37,37 @@ use winit::window::{Icon, WindowAttributes, WindowId as WinitWindowId, WindowLev
 
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(windows)]
+thread_local! {
+    static CURRENT_HWND: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(windows)]
+struct HwndGuard(Option<isize>);
+
+#[cfg(windows)]
+impl Drop for HwndGuard {
+    fn drop(&mut self) {
+        CURRENT_HWND.with(|slot| slot.set(self.0));
+    }
+}
+
+/// Returns the native `HWND` of the window currently being mounted on this thread.
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn current_window_hwnd() -> Option<isize> {
+    CURRENT_HWND.with(std::cell::Cell::get)
+}
+
+#[cfg(windows)]
+fn extract_hwnd(window: &winit::window::Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window.window_handle().ok().and_then(|h| match h.as_raw() {
+        RawWindowHandle::Win32(raw) => Some(raw.hwnd.get()),
+        _ => None,
+    })
+}
+
 fn allocate_window_id() -> WindowId {
     WindowId(NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed))
 }
@@ -353,7 +384,15 @@ impl App {
 
         let presenter = self.surfaces.presenter(&window, options.render_mode)?;
 
+        #[cfg(windows)]
+        let _hwnd_guard = {
+            let next = extract_hwnd(&window);
+            let prev = CURRENT_HWND.with(|slot| slot.replace(next));
+            HwndGuard(prev)
+        };
         let mut content = make_content(id, self.runner_handle.clone());
+        #[cfg(windows)]
+        drop(_hwnd_guard);
         content.set_waker(Arc::clone(&self.ui_waker));
 
         let scale = window.scale_factor();
@@ -362,6 +401,7 @@ impl App {
             .and_then(|m| m.refresh_rate_millihertz());
         let winit_id = window.id();
         let maximized = window.is_maximized();
+        let fullscreen = window.fullscreen().is_some();
         #[cfg(windows)]
         let drop_target = crate::drag::win32_target::attach(
             &window,
@@ -390,7 +430,8 @@ impl App {
             #[cfg(not(windows))]
             resizable: options.resizable,
             maximized,
-            fullscreen: false,
+            fullscreen,
+            last_window_fullscreen: fullscreen,
             ime_allowed: false,
             #[cfg(windows)]
             waker: self.ui_waker.clone(),
@@ -774,6 +815,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 }
                 w.set_minimized(false);
                 w.note_maximized(w.window.is_maximized());
+                w.sync_fullscreen();
                 let logical = w.translator.to_logical_size(phys_size);
                 w.report_size = false;
                 let immediate = w.scheduler.resize_event(
@@ -871,6 +913,7 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::Focused(focused) => {
+                w.sync_fullscreen();
                 let res = w.content.handle(WindowEvent::Focused(focused));
                 if res.redraw {
                     w.scheduler.needs_redraw = true;

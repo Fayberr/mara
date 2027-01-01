@@ -407,6 +407,8 @@ pub enum WindowEvent {
     Occluded(bool),
     /// The window became maximized or was restored.
     Maximized(bool),
+    /// The window entered or exited fullscreen mode.
+    Fullscreen(bool),
     /// The window moved or was resized while neither maximized, fullscreen nor
     /// minimized.
     Bounds(crate::WindowBounds),

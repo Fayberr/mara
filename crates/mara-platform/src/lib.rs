@@ -54,6 +54,9 @@ pub use damage::{DamageRing, PresentPlan};
 pub use dialogs::{DialogFuture, FileDialog, FileFilter};
 pub use mara_scene::{Damage, Move, Update};
 pub use options::{Decorations, PlatformError, RenderMode, WindowIcon, WindowId, WindowOptions};
+#[cfg(windows)]
+#[doc(hidden)]
+pub use runner::current_window_hwnd;
 #[doc(hidden)]
 pub use runner::run_many_with_after_present;
 pub use runner::{PlatformHandle, RunnerHandle, WindowSpec, run, run_many};

@@ -84,3 +84,11 @@ harness = false
 [[test]]
 name = "maximize_x11"
 harness = false
+
+[[test]]
+name = "fullscreen_x11"
+harness = false
+
+[[test]]
+name = "close_x11"
+harness = false

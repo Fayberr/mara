@@ -637,6 +637,15 @@ impl TestApp {
         self.popups.composite(&self.pixels, desktop)
     }
 
+    /// Delivers `WindowEvent::CloseRequested`, renders the resulting frame, and
+    /// returns `true` when closing was allowed (the content did not set `prevent_close`).
+    pub fn request_close(&mut self) -> bool {
+        let res = self.ui.handle(WindowEvent::CloseRequested);
+        self.drain_requests();
+        self.render_frame();
+        !res.prevent_close
+    }
+
     /// Delivers a window event as the platform would and renders the frame,
     /// for what only the system decides: its theme, motion or contrast setting.
     pub fn window_event(&mut self, event: WindowEvent) {

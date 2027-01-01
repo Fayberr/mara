@@ -47,6 +47,8 @@ pub(crate) struct ManagedWindow {
     pub(crate) resizable: bool,
     pub(crate) maximized: bool,
     pub(crate) fullscreen: bool,
+    /// Last fullscreen state observed directly from winit's `window.fullscreen()`.
+    pub(crate) last_window_fullscreen: bool,
     pub(crate) ime_allowed: bool,
     /// Wakes the event loop, for services that call back.
     #[cfg(windows)]
@@ -217,6 +219,33 @@ impl ManagedWindow {
         }
     }
 
+    /// Every fullscreen change comes through here, whether requested by the app or the OS.
+    pub(crate) fn note_fullscreen(&mut self, fullscreen: bool) {
+        if self.fullscreen == fullscreen {
+            return;
+        }
+        self.fullscreen = fullscreen;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_fullscreen(fullscreen);
+        }
+        let result = self.content.handle(WindowEvent::Fullscreen(fullscreen));
+        if result.redraw {
+            self.scheduler.needs_redraw = true;
+        }
+    }
+
+    /// Reports OS-driven fullscreen transitions when winit's state changes from what we last saw.
+    ///
+    /// Edge-triggered against `last_window_fullscreen` so asynchronous WM requests (or WM-less
+    /// X11 servers where `window.fullscreen()` stays `None`) do not revert an app's own request.
+    pub(crate) fn sync_fullscreen(&mut self) {
+        let actual = self.window.fullscreen().is_some();
+        if let Some(next) = next_fullscreen_sync(&mut self.last_window_fullscreen, actual) {
+            self.note_fullscreen(next);
+        }
+    }
+
     pub(crate) fn apply_requests(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
         // Guard against unbounded request loops if content responds to ClipboardText with ReadClipboard.
         for _ in 0..8 {
@@ -312,15 +341,12 @@ impl ManagedWindow {
                         self.refresh_csd_cursor_override();
                     }
                     HostRequest::SetFullscreen(on) => {
-                        self.fullscreen = on;
                         // Before the change: a maximized window with its own frame is asked for
                         // its content area during it, which has no border only in full screen.
-                        #[cfg(windows)]
-                        if let Some(state) = &self.win32_state {
-                            state.set_fullscreen(on);
-                        }
+                        self.note_fullscreen(on);
                         let target = on.then_some(Fullscreen::Borderless(None));
                         self.window.set_fullscreen(target);
+                        self.last_window_fullscreen = self.window.fullscreen().is_some();
                         self.refresh_csd_cursor_override();
                     }
                     HostRequest::Close => {
@@ -898,6 +924,15 @@ impl ManagedWindow {
     }
 }
 
+fn next_fullscreen_sync(last_seen: &mut bool, actual: bool) -> Option<bool> {
+    if actual != *last_seen {
+        *last_seen = actual;
+        Some(actual)
+    } else {
+        None
+    }
+}
+
 fn ensure_clipboard(slot: &mut Option<arboard::Clipboard>) -> Option<&mut arboard::Clipboard> {
     if slot.is_none() {
         *slot = arboard::Clipboard::new().ok();
@@ -1042,6 +1077,21 @@ mod tests {
                 Wakeup::Idle
             }
         }
+    }
+
+    #[test]
+    fn fullscreen_sync_is_edge_triggered() {
+        let mut last_seen = false;
+        // WM-less X11: actual stays false after app requested true; do not revert.
+        assert_eq!(next_fullscreen_sync(&mut last_seen, false), None);
+        // WM/OS enters fullscreen externally.
+        assert_eq!(next_fullscreen_sync(&mut last_seen, true), Some(true));
+        assert!(last_seen);
+        // Duplicate resize while still fullscreen does not re-emit.
+        assert_eq!(next_fullscreen_sync(&mut last_seen, true), None);
+        // WM/OS exits fullscreen externally.
+        assert_eq!(next_fullscreen_sync(&mut last_seen, false), Some(false));
+        assert!(!last_seen);
     }
 
     #[test]
