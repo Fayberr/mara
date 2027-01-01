@@ -31,12 +31,15 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     // When the camera last moved by hand, and since when.
     let hand = Rc::new(Cell::new(None::<(Instant, Instant)>));
 
-    let moved = hand.clone();
+    // Where the lamp last turned to by itself.
+    let by_itself = Rc::new(Cell::new(None::<mara::space::Camera>));
+
+    let (moved, own) = (hand.clone(), by_itself.clone());
     let mut last = untrack(|| orbit.camera());
     cx.effect(move || {
         let now = orbit.camera();
         let before = std::mem::replace(&mut last, now);
-        if now == before || untrack(|| spinning.get()).is_some() {
+        if now == before || own.get() == Some(now) || spinning.get_untracked().is_some() {
             return;
         }
         let time = Instant::now();
@@ -68,7 +71,10 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     cx.effect(move || {
         let now = round.get();
         if now != before {
-            untrack(|| orbit.turn_by(now - before, 0.0));
+            untrack(|| {
+                orbit.turn_by(now - before, 0.0);
+                by_itself.set(Some(orbit.camera()));
+            });
         }
         before = now;
     });
@@ -90,7 +96,8 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     };
 
     let mut by_hand = Pace::default();
-    let mut rest: Option<(Instant, u64, Option<(i32, i32)>)> = None;
+    // Since when nothing moves, the frames until then, and where the pointer is.
+    let mut rest = None::<(Instant, u64, _)>;
     watch(cx, 500, move || {
         let now = Instant::now();
         if let Some((since, until)) = hand.get()

@@ -148,9 +148,9 @@ impl Probe {
 }
 
 /// Runs `look` again and again while the page is there, in a real window only.
-pub fn watch(cx: Scope, every: u64, mut look: impl FnMut() + 'static) {
+pub fn watch(cx: Scope, every: u64, look: impl FnMut() + 'static) {
     if try_use_window().is_some() {
-        cx.interval(Duration::from_millis(every), move || look());
+        cx.interval(Duration::from_millis(every), look);
     }
 }
 

@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// A little more than 1/60 s: waiting for the screen is never exact to the microsecond.
-const SLOW: f32 = 18.0;
+/// More than 1/60 s, as waiting for the screen is never exact, and less than a frame left out.
+const SLOW: f32 = 20.0;
 /// Longer than this, nobody was moving anything.
 const PAUSE: f32 = 250.0;
 
