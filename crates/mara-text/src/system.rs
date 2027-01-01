@@ -421,6 +421,9 @@ impl TextSystem {
         if let Some(presentation) = options.and_then(|o| o.emoji_presentation) {
             crate::font_style::emoji(&mut source, &mut boxes, presentation);
         }
+        if let Some(hyphenator) = options.and_then(|o| o.hyphenator.as_ref()) {
+            hyphenator.apply(&mut source, &mut boxes);
+        }
         if options.is_some_and(|o| o.autospace == Some(true)) {
             crate::spacing::autospace(&mut source, style);
         }

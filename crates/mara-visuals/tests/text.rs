@@ -180,3 +180,65 @@ fn repaint_clears_far_decoration_from_text_and_canvas() {
         assert_eq!(app.stats().layout_passes, before.layout_passes);
     }
 }
+
+#[test]
+fn typography_changes_repaint_like_a_full_frame() {
+    use mara_ui::prelude::*;
+    use std::{cell::Cell, rc::Rc};
+
+    for scale in [1.0, 1.25] {
+        let signal = Rc::new(Cell::new(None));
+        let out = signal.clone();
+        let mut app =
+            TestApp::builder()
+                .size(260.0, 160.0)
+                .scale(scale)
+                .verify_damage(true)
+                .build(move |cx| {
+                    let on = cx.signal(false);
+                    out.set(Some(on));
+                    column()
+                        .padding(22.0)
+                        .gap(8.0)
+                        .child(
+                            text("(First)")
+                                .font_size(24.0)
+                                .hanging_punctuation_rx(move || {
+                                    if on.get() {
+                                        HangingPunctuation::Both
+                                    } else {
+                                        HangingPunctuation::None
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("Quiet tide")
+                                .font_size(20.0)
+                                .text_emphasis_rx(move || {
+                                    let mark = if on.get() {
+                                        EmphasisMark::Circle
+                                    } else {
+                                        EmphasisMark::Dot
+                                    };
+                                    TextEmphasis::new(mark)
+                                }),
+                        )
+                        .child(text("🌈").font_family("Noto Color Emoji").font_palette_rx(
+                            move || {
+                                let color = if on.get() {
+                                    Color::hex(0xa71995)
+                                } else {
+                                    Color::hex(0x323495)
+                                };
+                                FontPalette::new(0).with_colors([(7, color)])
+                            },
+                        ))
+                });
+        let initial = app.render().raw().to_vec();
+        let on = signal.get().expect("mounted");
+        on.set(true);
+        assert_ne!(app.render().raw(), initial);
+        on.set(false);
+        assert_eq!(app.render().raw(), initial);
+    }
+}

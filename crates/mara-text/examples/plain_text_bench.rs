@@ -2,12 +2,17 @@
 //! then measure user instructions with 20000 rounds and with zero to subtract startup.
 
 use mara_scene::Scene;
-use mara_text::{Constraints, RichText, SpanStyle, TextStyle, TextSystem};
+use mara_text::{Constraints, RichText, SpanStyle, TextLayout, TextStyle, TextSystem};
 use mara_types::{Color, Point};
 use std::hint::black_box;
 
 fn main() {
-    println!("{} {}", size_of::<TextStyle>(), size_of::<SpanStyle>());
+    println!(
+        "TextStyle {}, SpanStyle {}, TextLayout {}",
+        size_of::<TextStyle>(),
+        size_of::<SpanStyle>(),
+        size_of::<TextLayout>()
+    );
     let font = include_bytes!("../../../assets/test-fonts/Inter-Regular.ttf");
     let mut system = TextSystem::with_fonts_only(vec![font.to_vec()]);
     let style = TextStyle::default();

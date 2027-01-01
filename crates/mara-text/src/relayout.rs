@@ -78,6 +78,7 @@ impl TextSystem {
                                     || o.autospace == Some(true)
                                     || o.font_size_adjust.is_some()
                                     || o.emoji_presentation.is_some()
+                                    || o.hyphenator.is_some()
                             })
                             && !text.spans.iter().any(|s| {
                                 s.style

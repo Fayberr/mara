@@ -235,6 +235,8 @@ text-align f1554d73d36d4d18
 text-arabic 7f4955c491dba406
 text-around-boxes 054f0d357e4bf887
 text-around-boxes-125 072ff0faa1954904
+text-automatic-hyphens 6540ac1ba08f63a2
+text-automatic-hyphens-125 ca5320e23565faff
 text-balance-pretty d3865b59c94298d3
 text-baseline-positions 5a1ace877faad188
 text-baseline-positions-125 2f75588740d71069

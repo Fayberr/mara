@@ -111,8 +111,8 @@ pub use style::{
 };
 pub use text::{
     BoxAlign, DecorationStyle, Direction, EmojiPresentation, EmphasisMark, FeatureSettings,
-    FontPalette, FontSizeAdjust, HangingPunctuation, InlineBox, LineBreaks, LineHeight, RichText,
-    Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
+    FontPalette, FontSizeAdjust, HangingPunctuation, Hyphenator, InlineBox, LineBreaks, LineHeight,
+    RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
     TextDecoration, TextEmphasis, TextEnding, TextFit, TextIndent, TextOptions, TextStyle,
     TextTrim, TextWrap, VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
@@ -169,9 +169,9 @@ pub mod prelude {
     };
     pub use crate::{
         DecorationStyle, Direction, EmojiPresentation, EmphasisMark, FeatureSettings, FontPalette,
-        FontSizeAdjust, HangingPunctuation, RichText, Ruby, RubyPosition, Span, SpanStyle,
-        TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap,
-        VariationSettings, WrapStyle,
+        FontSizeAdjust, HangingPunctuation, Hyphenator, RichText, Ruby, RubyPosition, Span,
+        SpanStyle, TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle,
+        TextWrap, VariationSettings, WrapStyle,
     };
     pub use crate::{Filters, RgbaMatrix};
     pub use crate::{GridAreas, cell_row, cell_table, header_row, track_between, track_up_to};

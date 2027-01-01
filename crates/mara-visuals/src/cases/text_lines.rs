@@ -6,6 +6,19 @@ use mara_ui::prelude::*;
 use mara_widgets::{Caret, CaretShape, text_input};
 
 pub const CASES: &[Case] = &[
+    case(
+        "text-automatic-hyphens",
+        automatic_hyphens,
+        AUTOMATIC_HYPHENS,
+    )
+    .text(),
+    case(
+        "text-automatic-hyphens-125",
+        automatic_hyphens,
+        AUTOMATIC_HYPHENS,
+    )
+    .scale(1.25)
+    .text(),
     case("text-fit-width", fit_width, FIT_WIDTH).text(),
     case("text-fit-width-125", fit_width, FIT_WIDTH)
         .scale(1.25)
@@ -592,4 +605,29 @@ fn fit_width(_: Scope) -> Element {
             ]
             .map(|line| line.width(120.0).bg(Color::hex(0xe5e9f0))),
         )
+}
+
+const AUTOMATIC_HYPHENS: &str = r#"
+<style>
+.hyphens { margin: 20px; font-size: 20px; font-family: 'JetBrains Mono'; line-height: 28px; }
+.hyphens div { margin-bottom: 12px; background: #e5e9f0; }
+</style>
+<div class="hyphens"><div style="width: 62px">sea&shy;shore</div><div style="width: 120px">sea&shy;shore</div></div>
+"#;
+
+fn automatic_hyphens(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .gap(12.0)
+        .font_size(20.0)
+        .font_family("JetBrains Mono")
+        .line_height(LineHeight::Px(28.0))
+        .hyphenator(Hyphenator::new(|word| {
+            if word == "seashore" {
+                vec![3]
+            } else {
+                Vec::new()
+            }
+        }))
+        .children([62.0, 120.0].map(|width| text("seashore").width(width).bg(Color::hex(0xe5e9f0))))
 }

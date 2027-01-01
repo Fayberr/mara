@@ -25,8 +25,8 @@ use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
     EmojiPresentation, FeatureSettings, FontPalette, FontSizeAdjust, HangingPunctuation,
-    LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis, TextEnding,
-    TextFit, TextIndent, TextTrim, VariationSettings,
+    Hyphenator, LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis,
+    TextEnding, TextFit, TextIndent, TextTrim, VariationSettings,
 };
 use mara_types::{Affine, Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -1031,6 +1031,8 @@ style_table! {
     /// Select a color font palette and override its entries.
     FontPalette: val font_palette / font_palette_rx FontPalette => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_palette = Some(v);
     /// Choose the largest font size that fits the paragraph.
+    /// Supply automatic hyphenation for the words in a paragraph.
+    Hyphenator: val hyphenator / hyphenator_rx Hyphenator => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).hyphenator = Some(v);
     TextFit: val text_fit / text_fit_rx TextFit => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).fit = Some(v);
     /// Small marks above or below the letters.
     Emphasis: val text_emphasis / text_emphasis_rx TextEmphasis => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).emphasis = Some(v);

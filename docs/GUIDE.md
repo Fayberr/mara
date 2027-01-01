@@ -2573,6 +2573,12 @@ accessible name. Inside a canvas, use `aria_label` on the canvas itself.
   With the paragraph trimmed at the top, the element starts at the height of the capitals.
 - `.line_breaks(LineBreaks::Anywhere)` breaks inside words, `KeepWords` never does, and `span(...).no_break()` keeps a
   part on one line. A soft hyphen (`\u{AD}`) shows only where a line breaks at it, and is not copied.
+- `.hyphenator(Hyphenator::new(find_breaks))` lets the app provide discretionary
+  breaks. The function receives a displayed word and returns UTF-8 byte offsets
+  at grapheme boundaries inside it. Use a new callback when the language or
+  patterns change. The breaks use the same layout as soft hyphens and leave the
+  source text intact.
+
 - `.text_ending(...)` ends cut text with your own words, a link or a `fade_out(px)`, and `.cut_to_height(true)` cuts
   after the last line that fits the element.
 

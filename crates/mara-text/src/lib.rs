@@ -31,6 +31,7 @@ mod font_style;
 mod fontconfig;
 mod fonts;
 mod frame;
+mod hyphenation;
 mod layout;
 mod lines;
 mod options;
@@ -50,6 +51,7 @@ pub use editor::{Document, Motion, OBJECT, Piece, TextEditor, TextObject, word_a
 pub use emphasis::{EmphasisMark, TextEmphasis};
 pub use fit::TextFit;
 pub use font_style::{EmojiPresentation, FontPalette, FontSizeAdjust};
+pub use hyphenation::Hyphenator;
 pub use layout::{PaintLayer, TextLayout};
 pub use lines::{find_in_text, without_soft_hyphens};
 pub use options::*;

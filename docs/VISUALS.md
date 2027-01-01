@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 285, missing 25, not tested 7, together 317.**
+**Works 286, missing 24, not tested 7, together 317.**
 
 ## Text
 
@@ -46,7 +46,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Wrapping, balanced and pretty wrapping | works | `text-balance-pretty`, `text-wrap` |
 | Very long words break | works | `text-long-word`; addresses break after slashes, unlike the browser |
 | Choose where lines may break, soft hyphen | works | `text-line-breaks`, `text-line-breaks-125`, `text-soft-hyphens`, `text-soft-hyphens-125`, `crates/mara-ui/tests/selection.rs::soft_hyphens_are_neither_copied_nor_in_the_way_of_a_search`; anywhere, only between words, or not inside a part |
-| Automatic hyphenation | missing | no call |
+| Automatic hyphenation | works | `text-automatic-hyphens`, `text-automatic-hyphens-125`. An app callback supplies discretionary breaks for a language. The original source stays intact. |
 | Keep spaces and line breaks as typed | works | `text-keep-spaces` |
 | One line cut with an ellipsis | works | `text-ellipsis-line` |
 | Cut after some lines with an ellipsis | works | `text-ellipsis-lines` |
