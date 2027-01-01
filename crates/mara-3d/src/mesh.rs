@@ -256,7 +256,7 @@ mod tests {
             (Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]))
         };
         let mut volume = 0.0;
-        for t in mesh.data.indices().chunks_exact(3) {
+        for t in mesh.data.indices().as_chunks::<3>().0 {
             let [(a, n), (b, m), (c, o)] = [t[0], t[1], t[2]].map(corner);
             let face = (b - a).cross(c - a);
             assert!(face.length() > 0.0, "a triangle without area");
