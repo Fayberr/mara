@@ -1,5 +1,5 @@
-//! Windows that show a 3D scene, on a private X server: one
-//! with a software graphics driver, and one without any card.
+//! Windows that show a 3D scene, on a private X server: one with a software graphics driver, and
+//! one without any card.
 
 #[cfg(target_os = "linux")]
 fn main() {

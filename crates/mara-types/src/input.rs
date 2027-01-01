@@ -409,8 +409,8 @@ pub enum WindowEvent {
     /// The active windowing backend's capabilities for non-normal windows.
     Capabilities(Box<crate::WindowCapabilities>),
     /// The window is now painted by the graphics card, or by the processor again (`false`, as
-    /// every window starts). With 3D
-    /// pictures in the build, `false` also comes once it is settled that the card will not.
+    /// every window starts). With 3D pictures in the build, `false` also comes once it is settled
+    /// that the card will not.
     GraphicsCard(bool),
     /// Connected monitors, their bounds, work areas, or scales changed.
     MonitorsChanged(Vec<crate::MonitorInfo>),
