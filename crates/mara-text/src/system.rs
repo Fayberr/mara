@@ -697,7 +697,11 @@ impl TextSystem {
                 &mut annotations,
             )
         });
-        let frame = self.frame(&a, crate::annotation::shifts(&a.layout, &annotations));
+        let frame = if base.is_none() && a.placed.sides.is_empty() && annotations.is_empty() {
+            None
+        } else {
+            self.frame(&a, crate::annotation::shifts(&a.layout, &annotations))
+        };
         // How much each line added, for moving it to where it shows.
         let mut added = frame.is_some().then(Vec::new);
         let mut paint = if a.hidden || a.empty {
@@ -847,18 +851,21 @@ impl TextSystem {
                 line_width(&a.layout, index)
             };
             let hyphen = hyphens.next_if(|h| h.0 == index).map_or(0.0, |h| h.1);
-            let (left, right) = hang.sides(
-                index == 0,
-                !a.cut && line.text_range().contains(&hang.last_byte),
-                rtl,
-            );
-            let content = (content + hyphen - left - right).max(0.0);
-            if left > 0.0 || right > 0.0 {
-                let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
-                let x = m.offset + m.inline_min_coord + by.x;
-                let ink =
-                    Rect::new(x, m.block_min_coord + by.y, m.advance, m.line_height).outset(2.0);
-                paint.shifted_bounds = paint.shifted_bounds.union(ink);
+            let mut content = content + hyphen;
+            if hang.active() {
+                let (left, right) = hang.sides(
+                    index == 0,
+                    !a.cut && line.text_range().contains(&hang.last_byte),
+                    rtl,
+                );
+                content = (content - left - right).max(0.0);
+                if left > 0.0 || right > 0.0 {
+                    let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
+                    let x = m.offset + m.inline_min_coord + by.x;
+                    let ink = Rect::new(x, m.block_min_coord + by.y, m.advance, m.line_height)
+                        .outset(2.0);
+                    paint.shifted_bounds = paint.shifted_bounds.union(ink);
+                }
             }
             width = width.max(content);
             height = height.max(m.block_max_coord);
