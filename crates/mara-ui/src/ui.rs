@@ -11,6 +11,7 @@ use crate::overlay::popup::PopupState;
 use crate::overlay::tooltip::TooltipState;
 use crate::paint::{DisplayList, paint};
 use crate::port::{Command, Port};
+use crate::safe_area::Told;
 use crate::selection::SelectionState;
 use crate::style::Inherited;
 use crate::text::{SharedText, TextStyle, TextSystem};
@@ -147,7 +148,7 @@ pub struct Ui {
     pub(crate) touch: TouchState,
     pub(crate) selection: SelectionState,
     pub(crate) requests: Vec<HostRequest>,
-    port: Port,
+    pub(crate) port: Port,
     /// Focus asked for through the port, applied once styles are current.
     port_focus: Option<NodeId>,
     /// The focused element went in a rebuild; its successor is looked for.
@@ -157,6 +158,10 @@ pub struct Ui {
     window_size: Size,
     window_scale: f32,
     pub(crate) zoom: f32,
+    /// What lies over the window, as the host said.
+    pub(crate) told: Told,
+    /// A keyboard came up, so the field it writes in has to be shown.
+    pub(crate) reveal_field: bool,
     /// Whether the system asks for reduced motion.
     system_motion: bool,
     /// The input method area last sent to the host.
@@ -165,7 +170,7 @@ pub struct Ui {
     pub(crate) clock: Rc<dyn Fn() -> Instant>,
     /// The timers of this window's scopes, on the same time as `clock`.
     timers: Clock,
-    viewport: Size,
+    pub(crate) viewport: Size,
     scale: f32,
     clear: Color,
     base: Rc<Inherited>,
@@ -260,6 +265,8 @@ impl Ui {
             window_size: config.size,
             window_scale: valid_scale(config.scale),
             zoom: 1.0,
+            told: Told::default(),
+            reveal_field: false,
             system_motion: config.reduced_motion,
             ime_area: None,
             modifiers: Modifiers::NONE,
@@ -375,6 +382,7 @@ impl Ui {
         let size = self.window_size;
         self.set_viewport(Size::new(size.width / self.zoom, size.height / self.zoom));
         self.set_scale(self.window_scale * self.zoom);
+        self.apply_covered();
         self.ime_area = None;
         self.tree.access_changed.set(true);
         self.refresh_popup_areas();
@@ -488,6 +496,10 @@ impl Ui {
             // Handles asked before there were sizes to go by.
             if self.run_scroll_commands() {
                 // The app moved the content, so momentum must not undo it.
+                self.stop_fling();
+                continue;
+            }
+            if self.reveal_field() {
                 self.stop_fling();
                 continue;
             }
@@ -630,6 +642,7 @@ impl Ui {
             for root in self.tree.overlay_roots() {
                 self.tree.invalidate_layout(root);
             }
+            self.apply_covered();
         }
     }
 
@@ -777,6 +790,14 @@ impl WindowContent for Ui {
                 if self.port.high_contrast.get_untracked() != on {
                     self.port.high_contrast.set(on);
                 }
+            }
+            WindowEvent::SafeAreaChanged(insets) => {
+                self.told.hardware = insets;
+                self.apply_covered();
+            }
+            WindowEvent::KeyboardAreaChanged(area) => {
+                self.told.keyboard = area;
+                self.apply_covered();
             }
             WindowEvent::AccentColorChanged(accent) => {
                 self.port.change_look(|look| look.accent = accent);

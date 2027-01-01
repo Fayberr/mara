@@ -183,9 +183,9 @@ impl Ui {
             .map_or(Motion::Still, |&at| Motion::Waiting(at))
     }
 
-    /// Tells the host where the input method window belongs, when that changes.
-    pub(crate) fn sync_ime_area(&mut self) {
-        let area = self.input.focus.and_then(|focus| {
+    /// The focused element if it is written in, and where in the view its caret is.
+    pub(crate) fn field_with_caret(&self) -> Option<(NodeId, Rect)> {
+        self.input.focus.and_then(|focus| {
             let (&id, &inside) = self
                 .tree
                 .leaf
@@ -198,13 +198,19 @@ impl Ui {
                 bounds.x + layout.border.left + layout.padding.left,
                 bounds.y + layout.border.top + layout.padding.top,
             );
-            Some(Rect::new(
+            let caret = Rect::new(
                 origin.x + inside.x,
                 origin.y + inside.y,
                 inside.width,
                 inside.height,
-            ))
-        });
+            );
+            Some((focus, caret))
+        })
+    }
+
+    /// Tells the host where the input method window belongs, when that changes.
+    pub(crate) fn sync_ime_area(&mut self) {
+        let area = self.field_with_caret().map(|(_, caret)| caret);
         if area != self.ime_area {
             self.ime_area = area;
             let zoom = self.zoom;

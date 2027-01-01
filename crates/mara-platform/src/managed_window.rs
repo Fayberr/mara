@@ -48,6 +48,13 @@ pub(crate) struct ManagedWindow {
     pub(crate) maximized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) ime_allowed: bool,
+    /// Wakes the event loop, for services that call back.
+    #[cfg(windows)]
+    pub(crate) waker: Arc<dyn Fn() + Send + Sync>,
+    #[cfg(windows)]
+    pub(crate) keyboard_asked: bool,
+    #[cfg(windows)]
+    pub(crate) screen_keyboard: Option<crate::screen_keyboard::ScreenKeyboard>,
     pub(crate) cursor: Cursor,
     /// The pointer is a picture that is not shown yet: only the event loop can make one.
     pub(crate) cursor_due: bool,
@@ -249,6 +256,8 @@ impl ManagedWindow {
                             if !self.ime_allowed {
                                 self.window.set_ime_allowed(true);
                                 self.ime_allowed = true;
+                                #[cfg(windows)]
+                                self.follow_screen_keyboard();
                             }
                             self.window.set_ime_cursor_area(
                                 LogicalPosition::new(rect.x, rect.y),

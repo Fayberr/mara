@@ -59,6 +59,7 @@ mod overlay;
 mod paint;
 mod port;
 mod query;
+mod safe_area;
 mod scroll;
 mod selection;
 mod sizing;
@@ -101,6 +102,7 @@ pub use port::{
     accent_color, copy_to_clipboard, focus, high_contrast, less_transparency, reduced_motion,
     set_direction, set_reduced_motion, set_zoom, text_scale,
 };
+pub use safe_area::{keyboard_area, safe_area};
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};
 pub use style::{

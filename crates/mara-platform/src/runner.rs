@@ -392,6 +392,12 @@ impl App {
             maximized,
             fullscreen: false,
             ime_allowed: false,
+            #[cfg(windows)]
+            waker: self.ui_waker.clone(),
+            #[cfg(windows)]
+            keyboard_asked: false,
+            #[cfg(windows)]
+            screen_keyboard: None,
             cursor: Cursor::default(),
             cursor_due: false,
             cursor_visible: true,
@@ -764,6 +770,8 @@ impl ApplicationHandler<LoopMessage> for App {
                 );
                 w.refresh_csd_cursor_override();
                 let _ = w.content.handle(WindowEvent::Resized(logical));
+                #[cfg(windows)]
+                w.report_screen_keyboard();
                 self.popups.refresh(w);
                 w.apply_requests(&mut self.clipboard);
                 w.report_bounds(&mut self.clipboard);
@@ -778,6 +786,8 @@ impl ApplicationHandler<LoopMessage> for App {
             }
             WinitEvent::Moved(_) => {
                 w.update_refresh_rate();
+                #[cfg(windows)]
+                w.report_screen_keyboard();
                 if w.desk_edge_reserve.is_some() {
                     w.refresh_edge_reserve();
                 }
@@ -1049,6 +1059,11 @@ impl ApplicationHandler<LoopMessage> for App {
         for wid in ids {
             if let Some(w) = self.windows.get_mut(&wid) {
                 w.check_minimized_state();
+                #[cfg(windows)]
+                if w.screen_keyboard.as_ref().is_some_and(|k| k.take_changed()) {
+                    w.report_screen_keyboard();
+                    w.apply_requests(&mut self.clipboard);
+                }
                 if std::mem::take(&mut w.report_size) {
                     let size = w.window.inner_size();
                     if size.width > 0 && size.height > 0 {

@@ -378,6 +378,17 @@ impl TestApp {
         self.render_frame();
     }
 
+    /// Opens a keyboard on the screen over the lowest `height` logical pixels of the window, or
+    /// closes it with 0.
+    pub fn screen_keyboard(&mut self, height: f32) {
+        let (view, zoom) = (self.ui.viewport().0, self.ui.zoom());
+        let (width, bottom) = (view.width * zoom, view.height * zoom);
+        let area = Rect::new(0.0, bottom - height, width, height);
+        self.send_event(WindowEvent::KeyboardAreaChanged(
+            (height > 0.0).then_some(area),
+        ));
+    }
+
     /// Delivers clipboard text to the UI (`WindowEvent::ClipboardText`).
     pub fn paste(&mut self, text: &str) {
         self.send_event(WindowEvent::ClipboardText(Some(SharedStr::from(

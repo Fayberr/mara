@@ -3,7 +3,7 @@
 use crate::{Case, case};
 use mara_testing::TestApp;
 use mara_types::WindowEvent;
-use mara_ui::{accent_color, less_transparency, prelude::*, text_scale};
+use mara_ui::{accent_color, less_transparency, prelude::*, safe_area, text_scale};
 use mara_widgets::{
     Theme, Tone, badge, button, card, checkbox, link, switch, text_input, themed, use_theme,
 };
@@ -39,7 +39,48 @@ pub const CASES: &[Case] = &[
         .scale(1.25)
         .prepare(plain)
         .own(SYSTEM),
+    case("system-keyboard-area", form, "")
+        .size(260, 240)
+        .prepare(keyboard)
+        .own("the reference browser has no keyboard on the screen"),
+    case("system-keyboard-area-125", form, "")
+        .size(260, 240)
+        .scale(1.25)
+        .prepare(keyboard)
+        .own("the reference browser has no keyboard on the screen"),
 ];
+
+/// Writes in the last field, with a keyboard over the lower 100 pixels. The blue part is what
+/// it covers.
+fn keyboard(app: &mut TestApp) {
+    app.scroll(mara_testing::test_id("fields"), (0.0, -1000.0));
+    app.click(mara_testing::test_id("field 7"));
+    app.screen_keyboard(100.0);
+    app.advance(12_000); // the scrollbar fades, the caret rests
+}
+
+fn form(cx: Scope) -> Element {
+    let fields = column()
+        .test_id("fields")
+        .grow(1.0)
+        .basis(0.0)
+        .padding(12.0)
+        .gap(8.0)
+        .bg(Color::WHITE)
+        .overflow(Overflow::Scroll)
+        .children((0..8).map(|i| {
+            let line = cx.signal(format!("Field {i}"));
+            text_input(line)
+                .test_id(format!("field {i}"))
+                .height(34.0)
+                .shrink(0.0)
+        }));
+    column()
+        .full()
+        .bg(Color::hex(0x93c5fd))
+        .padding_rx(safe_area)
+        .child(fields)
+}
 
 fn accent(app: &mut TestApp, rgb: u32) {
     app.window_event(WindowEvent::AccentColorChanged(Some(Color::hex(rgb))));

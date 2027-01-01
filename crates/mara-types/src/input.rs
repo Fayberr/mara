@@ -396,6 +396,13 @@ pub enum WindowEvent {
     TextScaleChanged(f32),
     /// The user turned the system's transparency effects off (`true`) or on.
     LessTransparencyChanged(bool),
+    /// How far the screen's own shape, such as a notch or round corners, reaches into the window
+    /// from each edge, in logical pixels. No system that Mara runs on has such screens or says so
+    /// yet; this is for hosts that know.
+    SafeAreaChanged(crate::Insets),
+    /// Where the keyboard on the screen lies over the window, in logical pixels from its top
+    /// left, or `None` once it is gone.
+    KeyboardAreaChanged(Option<crate::Rect>),
     /// `true` while no part of the window is visible.
     Occluded(bool),
     /// The window became maximized or was restored.

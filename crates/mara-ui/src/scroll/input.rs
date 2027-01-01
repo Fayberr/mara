@@ -339,6 +339,19 @@ impl Ui {
     /// Scrolls every container around `id` as little as needed to show it.
     /// With `only`, just that container.
     pub(crate) fn reveal(&mut self, id: NodeId, only: Option<NodeId>, smooth: bool) {
+        if let Some(rect) = self.tree.window_rect(id) {
+            self.reveal_rect(id, rect, only, smooth);
+        }
+    }
+
+    /// The same for a part of `id`, given in the window.
+    pub(crate) fn reveal_rect(
+        &mut self,
+        id: NodeId,
+        rect: Rect,
+        only: Option<NodeId>,
+        smooth: bool,
+    ) {
         let path = self.tree.path_to(id);
         // What inner containers are about to move the element by.
         let mut shift = Point::ZERO;
@@ -347,15 +360,14 @@ impl Ui {
             if !(sx || sy) || only.is_some_and(|o| o != container) {
                 continue;
             }
-            let (Some(rect), Some(around)) =
-                (self.tree.window_rect(id), self.tree.window_rect(container))
-            else {
+            let Some(around) = self.tree.window_rect(container) else {
                 continue;
             };
             let Some(node) = self.tree.nodes.get(container) else {
                 continue;
             };
             let view = around.inset(crate::layout::frame(&node.layout));
+            let view = self.tree.covered.leaves(view);
             let rect = rect.translate(Point::new(-shift.x, -shift.y));
             let need = |start: f32, end: f32, from: f32, to: f32| {
                 let by = if start < from {

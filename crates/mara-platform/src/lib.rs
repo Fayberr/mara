@@ -39,6 +39,8 @@ mod prefs;
 mod presenter;
 mod runner;
 mod scheduler;
+#[cfg(windows)]
+mod screen_keyboard;
 mod system;
 mod titlebar;
 #[cfg(windows)]

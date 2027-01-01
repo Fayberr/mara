@@ -2,6 +2,7 @@
 //! timer or a task has no [`Event`](crate::Event) to ask through.
 
 use crate::events::FocusHandle;
+use crate::safe_area::Covered;
 use crate::text::Direction;
 use mara_reactive::{Scope, Signal, untrack};
 use mara_types::{Color, SharedStr};
@@ -37,6 +38,7 @@ pub(crate) struct Port {
     pub reduced_motion: Signal<bool>,
     pub high_contrast: Signal<bool>,
     look: Signal<Look>,
+    pub covered: Signal<Covered>,
     /// Whether code of this window read the look, so that the host has to follow it.
     look_asked: Rc<Cell<bool>>,
     #[cfg(feature = "3d")]
@@ -64,6 +66,7 @@ impl Port {
                 less_transparency: false,
             }),
             look_asked: Rc::default(),
+            covered: root.signal(Covered::default()),
             #[cfg(feature = "3d")]
             card: root.signal(None),
             waker: Rc::default(),

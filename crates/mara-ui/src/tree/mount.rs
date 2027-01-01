@@ -36,6 +36,7 @@ impl Tree {
             leaf: Default::default(),
             scale: 1.0,
             reduced_motion: false,
+            covered: Default::default(),
             animating: Default::default(),
             fits: Default::default(),
             sized: Default::default(),

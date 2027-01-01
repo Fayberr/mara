@@ -90,6 +90,9 @@ mod guide_pointer;
 #[path = "../examples/guide_reading_list.rs"]
 mod guide_reading_list;
 #[allow(dead_code)]
+#[path = "../examples/guide_safe_area.rs"]
+mod guide_safe_area;
+#[allow(dead_code)]
 #[path = "../examples/guide_scrollbar.rs"]
 mod guide_scrollbar;
 #[allow(dead_code)]
@@ -474,6 +477,18 @@ fn chapter_examples_run_headless() {
         matches!(request, mara_testing::HostRequest::SetCursorPicture(p) if p.image_for(1.25).size == (30, 30))
     });
     assert!(asked, "the ring is the pointer");
+
+    let mut form = TestApp::builder()
+        .size(360.0, 480.0)
+        .build(guide_safe_area::view);
+    assert!(form.diagnostics().is_empty());
+    form.click(mara_testing::test_id("answer 8"));
+    form.screen_keyboard(220.0);
+    form.advance(400);
+    let field = form.find(mara_testing::test_id("answer 8"));
+    let field = form.ui().bounds(field.expect("mounted")).expect("placed");
+    assert!(field.bottom() <= 260.0, "above the keyboard: {field:?}");
+    assert!(form.find("Twelve questions").is_none());
 
     let mut lists = TestApp::builder()
         .size(500.0, 440.0)

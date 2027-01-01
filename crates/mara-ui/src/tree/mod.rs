@@ -463,6 +463,8 @@ pub(crate) struct Tree {
     /// Physical pixels per logical pixel, which line widths are snapped to.
     pub scale: f32,
     pub reduced_motion: bool,
+    /// What lies over the window.
+    pub covered: crate::safe_area::Covered,
     /// Some element has been sticky. Until then painting keeps no views for them.
     pub sticky: bool,
     /// Nodes with something running.

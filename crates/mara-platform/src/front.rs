@@ -38,6 +38,30 @@ pub(crate) fn request_attention(window: &Window, attention: Attention) {
     }));
 }
 
+/// Where a rectangle of the screen, given by its edges, lies over a window whose content starts
+/// at `origin`, in logical pixels of the window. `None` if it lies elsewhere. All input is in
+/// physical pixels.
+#[cfg(any(windows, test))]
+pub(crate) fn in_window(
+    (left, top, right, bottom): (i32, i32, i32, i32),
+    origin: (i32, i32),
+    size: (u32, u32),
+    scale: f64,
+) -> Option<mara_types::Rect> {
+    let side = |from: i32, to: i32, origin: i32, length: u32| {
+        let length = i64::from(length);
+        let from = (i64::from(from) - i64::from(origin)).clamp(0, length);
+        let to = (i64::from(to) - i64::from(origin)).clamp(0, length);
+        (to > from).then(|| {
+            let logical = |v: i64| (v as f64 / scale) as f32;
+            (logical(from), logical(to - from))
+        })
+    };
+    let (x, width) = side(left, right, origin.0, size.0)?;
+    let (y, height) = side(top, bottom, origin.1, size.1)?;
+    Some(mara_types::Rect::new(x, y, width, height))
+}
+
 #[cfg(windows)]
 fn hwnd(window: &Window) -> Option<windows::Win32::Foundation::HWND> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -119,6 +143,21 @@ pub(crate) fn reachable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyboard_on_the_screen_is_cut_to_the_window() {
+        let window = ((100, 200), (1000, 800));
+        let place = |rect, scale| in_window(rect, window.0, window.1, scale);
+        let rect = mara_types::Rect::new;
+        // The whole width of the screen, reaching below the window.
+        let docked = (0, 700, 1920, 1080);
+        assert_eq!(place(docked, 1.0), Some(rect(0.0, 500.0, 1000.0, 300.0)));
+        assert_eq!(place(docked, 1.25), Some(rect(0.0, 400.0, 800.0, 240.0)));
+        assert_eq!(place((0, 1000, 1920, 1080), 1.0), None, "below it");
+        assert_eq!(place((0, 0, 0, 0), 1.0), None);
+        let extreme = (i32::MIN, i32::MIN, i32::MAX, i32::MAX);
+        assert_eq!(place(extreme, 1.0), Some(rect(0.0, 0.0, 1000.0, 800.0)));
+    }
 
     const SCREENS: [Screen; 2] = [
         Screen {

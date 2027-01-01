@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 292, missing 20, not tested 9, together 321.**
+**Works 293, missing 20, not tested 10, together 323.**
 
 ## Text
 
@@ -444,7 +444,7 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 
 ## Pointer, window and page
 
-Cases: `crates/mara-visuals/src/cases/pointer.rs`
+Cases: `crates/mara-visuals/src/cases/pointer.rs` and `system.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -459,4 +459,6 @@ Cases: `crates/mara-visuals/src/cases/pointer.rs`
 | Small window above other programs (picture in picture) | not tested |  |
 | Own title bar with system buttons, area to drag | not tested |  |
 | Notifications, badge on the program icon | not tested |  |
-| Safe areas, on-screen keyboard | missing | no call |
+| Room for a keyboard on the screen | works | `system-keyboard-area`, `system-keyboard-area-125`, `crates/mara-widgets/tests/screen_keyboard.rs::a_field_under_the_keyboard_scrolls_above_it`, `crates/mara-widgets/tests/screen_keyboard.rs::a_dialog_is_centered_in_what_is_left`; with a made-up keyboard |
+| The touch keyboard of Windows | not tested | only compiled; Linux programs are not told about one |
+| Safe areas of the screen: notch, round corners | missing | `safe_area()` has room for them, but no system is asked |

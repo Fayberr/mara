@@ -507,6 +507,10 @@ fn root_element(state: OverlayState, content: Element) -> Element {
     if let Some(scrim) = options.scrim {
         root = root.bg(scrim);
     }
+    if options.anchor == Anchor::Window {
+        // The content is centered in what a keyboard on the screen leaves free.
+        root = root.padding_bottom_rx(crate::safe_area::docked_keyboard);
+    }
     // A covering overlay fades as a whole.
     if options.scrim.is_some() {
         for kind in [StateKind::Enter, StateKind::Exit] {

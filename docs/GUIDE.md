@@ -2716,6 +2716,57 @@ fn main() -> mara::Result<()> {
 
 **Common mistake:** making a new `Image` inside `.cursor_rx(...)`. Each is another picture to the system. Make the images once and clone them.
 
+### A keyboard on the screen
+
+On a tablet or a touch laptop a keyboard can slide over the lower part of the window. `mara::ui::safe_area()` is a reactive inset of what is covered; as padding it keeps the content in the free part. It is zero where nothing covers the window.
+
+```rust
+//! A form that stays usable while a keyboard on the screen covers part of it.
+
+use mara::prelude::*;
+use mara::ui::{keyboard_area, safe_area};
+use mara::widgets::text_input;
+
+pub fn view(cx: Scope) -> Element {
+    let fields = column()
+        .grow(1.0)
+        .basis(0.0)
+        .padding(16.0)
+        .gap(12.0)
+        .overflow(Overflow::Scroll)
+        .children((1..=12).map(|i| {
+            let value = cx.signal(String::new());
+            text_input(value)
+                .placeholder(format!("Answer {i}"))
+                .test_id(format!("answer {i}"))
+                .height(36.0)
+                .shrink(0.0)
+        }));
+    column()
+        .full()
+        // The background reaches the edge, the content stays in what is free.
+        .bg(Color::WHITE)
+        .padding_rx(safe_area)
+        .child(fields)
+        .child(show(
+            || keyboard_area().is_none(),
+            |_| row().padding(16.0).child("Twelve questions"),
+        ))
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Questions").size(360.0, 480.0), view)
+        .run()
+}
+```
+
+The field that has the keyboard is scrolled into the free part by itself, in every scroll container around it, and a large text area shows the line being written. Dialogs move to the middle of what is left. `keyboard_area()` is the rectangle itself, for a program that puts something beside a small floating keyboard. In a test, `app.screen_keyboard(220.0)` covers the lowest 220 pixels.
+
+Mara asks Windows for its touch keyboard, on computers with a touch screen. Programs on Linux are not told where one is: there the desktop may make the window smaller, which is an ordinary change of size. No system is asked about notches or round corners of the screen yet, so those sides stay zero.
+
+**Common mistake:** leaving out the padding. The last field of a form then has no room to scroll up into, and stays under the keyboard.
+
 ## Touch, touchpad and pen
 
 Views written for a mouse work under a finger without changes:
