@@ -773,18 +773,7 @@ impl ApplicationHandler<LoopMessage> for App {
                     return;
                 }
                 w.set_minimized(false);
-                let now_max = w.window.is_maximized();
-                if now_max != w.maximized {
-                    w.maximized = now_max;
-                    #[cfg(windows)]
-                    if let Some(state) = &w.win32_state {
-                        state.set_maximized(now_max);
-                    }
-                    let res = w.content.handle(WindowEvent::Maximized(now_max));
-                    if res.redraw {
-                        w.scheduler.needs_redraw = true;
-                    }
-                }
+                w.note_maximized(w.window.is_maximized());
                 let logical = w.translator.to_logical_size(phys_size);
                 w.report_size = false;
                 let immediate = w.scheduler.resize_event(
@@ -988,7 +977,7 @@ impl ApplicationHandler<LoopMessage> for App {
                         if w.double_click.record(Instant::now(), pos) {
                             let next = !w.window.is_maximized();
                             w.window.set_maximized(next);
-                            w.maximized = next;
+                            w.note_maximized(next);
                         } else {
                             let _ = w.window.drag_window();
                         }

@@ -200,6 +200,23 @@ impl ManagedWindow {
         true
     }
 
+    /// Every change comes through here, whoever caused it: the resize that follows finds nothing
+    /// new any more, so what is not told now is never told.
+    pub(crate) fn note_maximized(&mut self, maximized: bool) {
+        if self.maximized == maximized {
+            return;
+        }
+        self.maximized = maximized;
+        #[cfg(windows)]
+        if let Some(state) = &self.win32_state {
+            state.set_maximized(maximized);
+        }
+        let result = self.content.handle(WindowEvent::Maximized(maximized));
+        if result.redraw {
+            self.scheduler.needs_redraw = true;
+        }
+    }
+
     pub(crate) fn apply_requests(&mut self, clipboard: &mut Option<arboard::Clipboard>) {
         // Guard against unbounded request loops if content responds to ClipboardText with ReadClipboard.
         for _ in 0..8 {
@@ -291,11 +308,7 @@ impl ManagedWindow {
                     HostRequest::ToggleMaximize => {
                         let next = !self.window.is_maximized();
                         self.window.set_maximized(next);
-                        self.maximized = next;
-                        #[cfg(windows)]
-                        if let Some(state) = &self.win32_state {
-                            state.set_maximized(next);
-                        }
+                        self.note_maximized(next);
                         self.refresh_csd_cursor_override();
                     }
                     HostRequest::SetFullscreen(on) => {
