@@ -16,6 +16,8 @@ mod material;
 mod math;
 mod mesh;
 mod node;
+mod orbit;
+mod pick;
 mod tree;
 
 pub use camera::{Camera, View};
@@ -26,3 +28,5 @@ pub use material::Material;
 pub use math::{Turn, Vec3};
 pub use mesh::{Mesh, Vertex};
 pub use node::{Node, group, node};
+pub use orbit::Orbit;
+pub use pick::Hit;

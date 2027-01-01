@@ -5,9 +5,11 @@ use crate::light::{Kind, Light};
 use crate::material::Material;
 use crate::math::{Around, Mat4, Placed, Turn, Vec3};
 use crate::mesh::Mesh;
+use crate::pick::Handlers;
 use mara_scene::{Image, Space, SpaceDepth, SpaceDraw, SpaceId, SpaceShader};
 use mara_types::Color;
 use std::cmp::Ordering;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 /// Numbers of one instance: three rows of its place, color, surface and glow.
@@ -35,6 +37,7 @@ pub(crate) struct Item {
     pub mesh: Option<Mesh>,
     material: Material,
     shadow: bool,
+    pub handlers: Option<Rc<Handlers>>,
     /// Where it is in the scene, and whether it and all around it are shown.
     pub world: Placed,
     pub visible: bool,
@@ -80,7 +83,7 @@ fn kind(item: &Item) -> impl Ord + use<> {
 }
 
 /// A mirrored node shows the backs of its triangles.
-fn both_sides(item: &Item) -> bool {
+pub(crate) fn both_sides(item: &Item) -> bool {
     let Placed { x, y, z, .. } = item.world;
     item.material.two_sided || x.dot(y.cross(z)) < 0.0
 }
@@ -115,6 +118,7 @@ impl Tree {
             mesh,
             material: Material::default(),
             shadow,
+            handlers: None,
             world: Placed::HERE,
             visible: true,
             moved: true,
@@ -160,6 +164,17 @@ impl Tree {
         let some = |(id, item): (Id, &'_ Option<Item>)| item.is_some().then_some(id);
         let ids = self.items.iter().enumerate().filter_map(some);
         ids.filter_map(|id| Some((id, self.item(id)?)))
+    }
+
+    pub fn listen(&mut self, id: Id, handlers: Handlers) {
+        if let Some(item) = self.items.get_mut(id).and_then(Option::as_mut) {
+            item.handlers = (!handlers.is_empty()).then(|| Rc::new(handlers));
+        }
+    }
+
+    /// Whether any node wants to hear of the pointer.
+    pub fn listens(&self) -> bool {
+        self.items().any(|(_, item)| item.handlers.is_some())
     }
 
     /// Writes a value of a node and says whether that changed anything.

@@ -154,7 +154,7 @@ mod tests {
     fn the_shader_of_3d_scenes_translates_to_hlsl() {
         let source = include_str!("../../../mara-3d/src/scene.wgsl");
         let hlsl = hlsl::translate_space(source).expect("translates");
-        assert!(!hlsl.code.contains("naga"), "{}", hlsl.code);
+        assert!(!hlsl.code.contains("SamplerHeap"), "{}", hlsl.code);
         assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));
         for entry in [&hlsl.vertex, &hlsl.fragment] {
             assert!(hlsl.code.contains(&format!(" {entry}(")), "{entry}");

@@ -4,13 +4,15 @@ use crate::camera::Camera;
 use crate::light::Light;
 use crate::math::Vec3;
 use crate::node::{Children, Node, Value};
+use crate::orbit::Orbit;
+use crate::pick::Listener;
 use crate::tree::{Id, Tree};
 use mara_reactive::{Reactive, Scope, Signal, untrack};
 use mara_scene::{Op, Scene, SpaceOp};
-use mara_types::{Rect, Size};
+use mara_types::{Color, CursorIcon, Rect, Size};
 use mara_ui::{
-    Element, Interactive, IntoElement, Leaf, LeafCx, Overflow, StyleParts, Styled, column, dynamic,
-    graphics_card, leaf, show_else,
+    Element, Interactive, IntoElement, Leaf, LeafCx, Outline, Overflow, StyleParts, Styled,
+    TouchAction, column, dynamic, graphics_card, leaf, show_else,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,8 +24,14 @@ pub(crate) struct Shared {
     /// Whether the graphics card paints the window.
     card: Cell<bool>,
     painted: Cell<bool>,
+    /// Whether the app gave something to show without it.
+    stand_in: bool,
     /// Set once it is known that the card never will.
     missing: Signal<bool>,
+    /// The listening nodes under the pointer, and those that were pressed.
+    pub hovered: RefCell<Vec<Listener>>,
+    pub pressed: RefCell<Vec<Listener>>,
+    pub cursor: Signal<Option<CursorIcon>>,
 }
 
 impl Shared {
@@ -32,6 +40,20 @@ impl Shared {
         let changed = change(&mut self.tree.borrow_mut());
         if changed {
             self.changes.update(|n| *n += 1);
+        }
+    }
+
+    /// It is settled that the processor paints this window.
+    fn no_card(&self) {
+        if untrack(|| self.missing.get()) {
+            return;
+        }
+        self.missing.set(true);
+        if !self.stand_in {
+            eprintln!(
+                "mara: a 3D scene is shown as a gray box, because no graphics card paints this \
+                 window. Give it a `stand_in`, and build with the feature `gpu`."
+            );
         }
     }
 
@@ -48,6 +70,7 @@ impl Shared {
     fn mount(self: &Rc<Self>, node: Node, parent: Option<Id>, cx: Scope) -> Id {
         let mut tree = self.tree.borrow_mut();
         let id = tree.insert(parent, node.mesh, node.shadow);
+        tree.listen(id, node.handlers);
         drop(tree);
         node.at.bind(cx, self.setter::<Vec3>(id, Tree::set_at));
         node.turn.bind(cx, self.setter(id, Tree::set_turn));
@@ -96,8 +119,6 @@ impl Shared {
 
 struct Picture {
     shared: Rc<Shared>,
-    /// Whether the app gave something to show without a graphics card.
-    stand_in: bool,
 }
 
 impl Leaf for Picture {
@@ -116,14 +137,8 @@ impl Leaf for Picture {
             // that one knows.
             if !shared.painted.replace(true) {
                 cx.animate();
-            } else if !untrack(|| shared.missing.get()) {
-                shared.missing.set(true);
-                if !self.stand_in {
-                    eprintln!(
-                        "mara: a 3D scene is shown as a gray box, because no graphics card paints \
-                         this window. Give it a `stand_in`, and build with the feature `gpu`."
-                    );
-                }
+            } else {
+                shared.no_card();
             }
         }
         let space = shared.tree.borrow_mut().picture(size);
@@ -139,6 +154,7 @@ pub struct Scene3d {
     lights: Vec<Value<Light>>,
     nodes: Vec<Children>,
     stand_in: Option<StandIn>,
+    orbit: Option<Orbit>,
     /// Ordinary elements on top.
     over: Vec<Element>,
 }
@@ -181,6 +197,7 @@ pub fn scene3d() -> Scene3d {
         lights: Vec::new(),
         nodes: Vec::new(),
         stand_in: None,
+        orbit: None,
         over: Vec::new(),
     }
 }
@@ -193,6 +210,14 @@ impl Scene3d {
 
     pub fn camera_rx(mut self, camera: impl Reactive<Camera>) -> Self {
         self.camera = Value::live(camera);
+        self
+    }
+
+    /// Lets people turn, move and zoom the camera, see [`Orbit`]. The camera is then the
+    /// orbit's. The picture can be reached with Tab, so give the element an `aria_label`.
+    pub fn orbit(mut self, orbit: Orbit) -> Self {
+        self.camera = Value::live(move || orbit.camera());
+        self.orbit = Some(orbit);
         self
     }
 
@@ -255,6 +280,7 @@ struct Content {
     camera: Value<Camera>,
     lights: Vec<Value<Light>>,
     nodes: Vec<Children>,
+    orbit: Option<Orbit>,
 }
 
 fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
@@ -263,13 +289,19 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
         changes: cx.signal(0),
         card: Cell::new(false),
         painted: Cell::new(false),
+        stand_in: stand_in.is_some(),
         missing: cx.signal(false),
+        hovered: RefCell::default(),
+        pressed: RefCell::default(),
+        cursor: cx.signal(None),
     });
     let (this, missing) = (Rc::clone(&shared), shared.missing);
     cx.effect(move || {
         this.card.set(graphics_card());
         if this.card.get() {
             missing.set(false);
+        } else if this.painted.get() {
+            this.no_card();
         }
     });
     let this = Rc::clone(&shared);
@@ -285,13 +317,12 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
         shared.mount_children(nodes, None, cx);
     }
     let changes = shared.changes;
-    let has = stand_in.is_some();
+    let orbit = content.orbit;
     let picture = move |_: Scope| {
         let view = Picture {
             shared: Rc::clone(&shared),
-            stand_in: has,
         };
-        fill(leaf(view, changes))
+        listen(fill(leaf(view, changes)), &shared, orbit)
     };
     match stand_in {
         Some(stand_in) => show_else(
@@ -301,6 +332,34 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
         ),
         None => picture(cx),
     }
+}
+
+/// Brings pointer events to the nodes and to the orbit.
+fn listen(element: Element, shared: &Rc<Shared>, orbit: Option<Orbit>) -> Element {
+    let cursor = shared.cursor;
+    let [down, moved, up, left, clicked] = std::array::from_fn(|_| Rc::clone(shared));
+    let element = element
+        .focusable(orbit.is_some())
+        .cursor_rx(move || cursor.get().unwrap_or_default())
+        .on_pointer_down(move |e| down.pointer_down(e))
+        .on_pointer_move(move |e| moved.pointer_moved(e))
+        .on_pointer_up(move |e| up.pointer_up(e))
+        .on_pointer_leave(move |_| left.pointer_left())
+        .on_click_event(move |e| clicked.clicked(e));
+    let Some(orbit) = orbit else {
+        return element;
+    };
+    let ring = Outline::new(3.0, Color::hex(0x2563eb)).offset(-3.0);
+    element
+        .touch_action(TouchAction::None)
+        .focus_visible(move |s| s.outline_with(ring.clone()))
+        .on_pointer_down(move |e| orbit.pointer_down(e))
+        .on_pointer_move(move |e| orbit.pointer_moved(e))
+        .on_pointer_up(move |_| orbit.released())
+        .on_pointer_cancel(move |_| orbit.released())
+        .on_wheel(move |e| orbit.wheel(e))
+        .on_pinch(move |e| orbit.pinch(e))
+        .on_key_down(move |e| orbit.key(e))
 }
 
 fn fill(element: Element) -> Element {
@@ -313,6 +372,7 @@ impl IntoElement for Scene3d {
             camera: self.camera,
             lights: self.lights,
             nodes: self.nodes,
+            orbit: self.orbit,
         }));
         let stand_in = self.stand_in;
         // Reads no signal itself, so it runs once.

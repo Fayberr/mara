@@ -47,7 +47,7 @@ impl Stage {
         let now = self.app.now();
         let frame = self.app.ui_mut().frame(now);
         self.damage = self.tracker.update(frame.scene);
-        let damage = self.damage.clone();
+        let damage = self.damage;
         self.gpu
             .render(&mut self.canvas, frame.scene, damage, frame.glyphs)
             .expect("renders");

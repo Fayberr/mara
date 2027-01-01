@@ -3,7 +3,9 @@
 use crate::material::Material;
 use crate::math::{Turn, Vec3};
 use crate::mesh::Mesh;
+use crate::pick::{Handlers, Hit, Kind};
 use mara_reactive::{Reactive, Scope};
+use mara_types::CursorIcon;
 use std::rc::Rc;
 
 /// A value that stays, or one that is read again when what it depends on changes.
@@ -64,6 +66,7 @@ pub struct Node {
     pub(crate) size: Value<Vec3>,
     pub(crate) shown: Value<bool>,
     pub(crate) shadow: bool,
+    pub(crate) handlers: Handlers,
     pub(crate) children: Vec<Children>,
 }
 
@@ -94,6 +97,7 @@ pub fn group() -> Node {
         size: Value::Fixed(Vec3::ONE),
         shown: Value::Fixed(true),
         shadow: true,
+        handlers: Handlers::default(),
         children: Vec::new(),
     }
 }
@@ -151,6 +155,55 @@ impl Node {
     /// Throws no shadow itself, as a floor or the sky should not.
     pub fn no_shadow(mut self) -> Self {
         self.shadow = false;
+        self
+    }
+
+    /// A click or a tap on it or on something in it. Like all pointer events, it goes to the
+    /// nearest node that shows there, and then to the groups around that one.
+    ///
+    /// Nodes are out of reach for the keyboard and for screen readers, so offer the same with
+    /// ordinary elements too.
+    pub fn on_click<R>(mut self, mut run: impl FnMut() -> R + 'static) -> Self {
+        self.handlers.add(Kind::Click, move |_| run());
+        self
+    }
+
+    /// Like [`on_click`](Self::on_click), with the place.
+    pub fn on_click_event<R>(mut self, run: impl FnMut(&mut Hit) -> R + 'static) -> Self {
+        self.handlers.add(Kind::Click, run);
+        self
+    }
+
+    pub fn on_pointer_down<R>(mut self, run: impl FnMut(&mut Hit) -> R + 'static) -> Self {
+        self.handlers.add(Kind::Down, run);
+        self
+    }
+
+    pub fn on_pointer_up<R>(mut self, run: impl FnMut(&mut Hit) -> R + 'static) -> Self {
+        self.handlers.add(Kind::Up, run);
+        self
+    }
+
+    pub fn on_pointer_move<R>(mut self, run: impl FnMut(&mut Hit) -> R + 'static) -> Self {
+        self.handlers.add(Kind::Move, run);
+        self
+    }
+
+    /// The pointer came over it. Seen when the pointer moves, not when the node does.
+    pub fn on_pointer_enter<R>(mut self, run: impl FnMut(&mut Hit) -> R + 'static) -> Self {
+        self.handlers.add(Kind::Enter, run);
+        self
+    }
+
+    /// The pointer left it and everything in it.
+    pub fn on_pointer_leave<R>(mut self, mut run: impl FnMut() -> R + 'static) -> Self {
+        self.handlers.add(Kind::Leave, move |_| run());
+        self
+    }
+
+    /// The look of the pointer over it.
+    pub fn cursor(mut self, cursor: CursorIcon) -> Self {
+        self.handlers.cursor = Some(cursor);
         self
     }
 

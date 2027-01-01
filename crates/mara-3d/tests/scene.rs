@@ -20,7 +20,9 @@ fn flat(color: u32) -> Material {
 }
 
 /// A signal made inside the view, for the test to change.
-fn out<T: 'static>() -> (Rc<Cell<Option<Signal<T>>>>, Rc<Cell<Option<Signal<T>>>>) {
+type Out<T> = Rc<Cell<Option<Signal<T>>>>;
+
+fn out<T: 'static>() -> (Out<T>, Out<T>) {
     let cell = Rc::default();
     (Rc::clone(&cell), cell)
 }
