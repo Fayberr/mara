@@ -114,8 +114,16 @@ impl Pace {
 fn a_late_frame_counts_and_a_pause_does_not() {
     let start = Instant::now();
     let at = |ms: u64| start + Duration::from_millis(ms);
-    let pace = Pace::of([0, 16, 32, 72, 88, 2000, 2016].map(|ms| (at(ms), at(ms + 2))).into_iter());
+    let pace = Pace::of(
+        [0, 16, 32, 72, 88, 2000, 2016]
+            .map(|ms| (at(ms), at(ms + 2)))
+            .into_iter(),
+    );
     assert_eq!(pace.gaps.len(), 5);
     assert_eq!(pace.slow(), 0.2);
-    assert!(pace.words().starts_with("7 frames, 20 % slower"), "{}", pace.words());
+    assert!(
+        pace.words().starts_with("7 frames, 20 % slower"),
+        "{}",
+        pace.words()
+    );
 }

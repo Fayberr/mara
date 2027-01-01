@@ -16,13 +16,31 @@ const LOWER: f32 = 1.3;
 const UPPER: f32 = 1.1;
 
 /// What the controls change.
-#[derive(Clone, Copy)]
-struct Lamp {
-    lean: Signal<f32>,
-    reach: Signal<f32>,
-    light: Signal<f32>,
-    on: Signal<bool>,
-    paint: Signal<usize>,
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub lean: Signal<f32>,
+    pub reach: Signal<f32>,
+    pub light: Signal<f32>,
+    pub on: Signal<bool>,
+    pub paint: Signal<usize>,
+}
+
+impl Lamp {
+    pub fn new(cx: Scope) -> Self {
+        Self {
+            lean: cx.signal(25.0),
+            reach: cx.signal(70.0),
+            light: cx.signal(1.0),
+            on: cx.signal(true),
+            paint: cx.signal(0),
+        }
+    }
+}
+
+/// Where one looks at the lamp from at first, and how near one can go.
+pub fn orbit() -> Orbit {
+    let orbit = Orbit::new(Camera::new((2.6, 2.3, 5.2), (0.15, 0.95, 0.0)).angle(36.0));
+    orbit.zoom(2.0, 14.0)
 }
 
 /// An open cone: a shape of its own, made of vertices.
@@ -123,11 +141,12 @@ fn labelled(label: &'static str, control: impl IntoElement) -> Element {
         .child(control)
 }
 
-fn controls(lamp: Lamp) -> Element {
+pub fn controls(lamp: Lamp) -> Element {
+    let theme = use_theme();
     let swatch = move |(index, (name, color)): (usize, (&'static str, u32))| {
         let ring = move || match lamp.paint.get() == index {
-            true => (3.0, Color::hex(0x0f172a)),
-            false => (1.0, Color::hex(0x94a3b8)),
+            true => (3.0, theme.with(|t| t.colors.text)),
+            false => (1.0, theme.with(|t| t.colors.border_control)),
         };
         row()
             .size(32.0)
@@ -161,16 +180,8 @@ fn controls(lamp: Lamp) -> Element {
         ))
 }
 
-pub fn view(cx: Scope) -> Element {
-    let lamp = Lamp {
-        lean: cx.signal(25.0),
-        reach: cx.signal(70.0),
-        light: cx.signal(1.0),
-        on: cx.signal(true),
-        paint: cx.signal(0),
-    };
-    let orbit = Orbit::new(Camera::new((2.6, 2.3, 5.2), (0.15, 0.95, 0.0)).angle(36.0));
-    let orbit = orbit.zoom(2.0, 14.0);
+/// The lamp on its table, to turn, move and click.
+pub fn scene(lamp: Lamp, orbit: Orbit) -> Element {
     let shine = move || {
         let strength = if lamp.on.get() { lamp.light.get() } else { 0.0 };
         Light::point(bulb(lamp))
@@ -178,7 +189,7 @@ pub fn view(cx: Scope) -> Element {
             .strength(strength * 0.8)
             .reach(5.0)
     };
-    let scene = scene3d()
+    scene3d()
         .orbit(orbit)
         .light(Light::sun((-1.0, -1.8, -1.2)).strength(0.55).shadow())
         .light(Light::around(Color::hex(0xdfe7f5), Color::hex(0x8d8478)).strength(0.4))
@@ -195,6 +206,7 @@ pub fn view(cx: Scope) -> Element {
                 .full()
                 .align(Align::Center)
                 .justify(Justify::Center)
+                .color(Color::hex(0x0f172a))
                 .child("The lamp needs a graphics card.")
         })
         .aria_label("Desk lamp, turn it with the arrow keys")
@@ -210,13 +222,18 @@ pub fn view(cx: Scope) -> Element {
                 .right(12.0)
                 .top(12.0)
                 .child(button("Reset view").on_click(move || orbit.reset())),
-        );
+        )
+        .into_element()
+}
+
+pub fn view(cx: Scope) -> Element {
+    let lamp = Lamp::new(cx);
     row()
         .full()
         .padding(20.0)
         .gap(24.0)
         .bg(Color::WHITE)
-        .child(scene)
+        .child(scene(lamp, orbit()))
         .child(controls(lamp))
 }
 

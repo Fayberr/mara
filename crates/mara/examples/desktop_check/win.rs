@@ -390,9 +390,8 @@ mod system {
 
     /// Takes away the name and what Windows noted about it.
     pub fn unregister_app() {
-        let noted = format!(
-            r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{APP_ID}"
-        );
+        let noted =
+            format!(r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{APP_ID}");
         for key in [app_key(), noted] {
             // SAFETY: the text lives for the call. Both keys end with the name of this program.
             let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key)) };

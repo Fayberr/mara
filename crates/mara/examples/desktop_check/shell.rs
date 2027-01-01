@@ -48,16 +48,12 @@ pub fn view(cx: Scope, session: Session) -> Element {
             .on_key_down(on_key.clone())
             .child(show(windowed, title_bar))
             .child(
-                row()
-                    .grow(1.0)
-                    .min_height(0.0)
-                    .child(list(session))
-                    .child(
-                        column()
-                            .grow(1.0)
-                            .min_width(0.0)
-                            .child(dynamic(move |cx| page(cx, session, session.current.get()))),
-                    ),
+                row().grow(1.0).min_height(0.0).child(list(session)).child(
+                    column()
+                        .grow(1.0)
+                        .min_width(0.0)
+                        .child(dynamic(move |cx| page(cx, session, session.current.get()))),
+                ),
             )
     })
 }
@@ -239,7 +235,11 @@ fn list(session: Session) -> Element {
                     )
                     .child(show(
                         move || answer() == Some(Answer::Skipped),
-                        |_| text("skipped").font_size_rx(sized(|t| t.text.caption)).color_rx(tone(|p| p.text_muted)),
+                        |_| {
+                            text("skipped")
+                                .font_size_rx(sized(|t| t.text.caption))
+                                .color_rx(tone(|p| p.text_muted))
+                        },
                     )),
             )
     };
@@ -325,7 +325,10 @@ fn reminder(session: Session) -> Element {
                 .bg_rx(tone(|p| p.accent_subtle))
                 .child(
                     text_rx(move || {
-                        format!("Please remember to set back in Windows: {}.", open().join(", "))
+                        format!(
+                            "Please remember to set back in Windows: {}.",
+                            open().join(", ")
+                        )
                     })
                     .font_size_rx(sized(|t| t.text.body))
                     .line_height(1.45),
@@ -380,8 +383,15 @@ fn measured(probe: Probe) -> Element {
                                 })
                             })
                             .color_rx({
-                                let (bad, good) = (tone(|p| p.danger_text), tone(|p| p.success_text));
-                                move || if state() == Some(false) { bad() } else { good() }
+                                let (bad, good) =
+                                    (tone(|p| p.danger_text), tone(|p| p.success_text));
+                                move || {
+                                    if state() == Some(false) {
+                                        bad()
+                                    } else {
+                                        good()
+                                    }
+                                }
                             })
                         },
                     )),
@@ -406,7 +416,11 @@ fn answers(cx: Scope, session: Session, step: usize) -> Element {
     let old = session
         .record
         .with_untracked(|r| (r.steps[step].answer, r.steps[step].note.clone()));
-    let note = cx.signal(if old.0 == Answer::Wrong { old.1 } else { String::new() });
+    let note = cx.signal(if old.0 == Answer::Wrong {
+        old.1
+    } else {
+        String::new()
+    });
     let writing = cx.signal(old.0 == Answer::Wrong);
     let field = show(writing, move |_| {
         column()

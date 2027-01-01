@@ -48,11 +48,23 @@ pub fn words_of(r: IntRect) -> String {
 pub fn edges(cx: Scope, probe: Probe) -> Element {
     for (key, label) in [
         ("move", "Move the window by its title bar"),
-        ("maximize", "Double click the title bar: the window fills the screen"),
+        (
+            "maximize",
+            "Double click the title bar: the window fills the screen",
+        ),
         ("restore", "Double click again: the window is as before"),
-        ("snap", "Pull the window against the left or right side of the screen until it takes half of it"),
-        ("minimize", "Put the window away with the left one of the three buttons, and get it back from the taskbar"),
-        ("edges", "Pull at all four edges: left, right, top and bottom"),
+        (
+            "snap",
+            "Pull the window against the left or right side of the screen until it takes half of it",
+        ),
+        (
+            "minimize",
+            "Put the window away with the left one of the three buttons, and get it back from the taskbar",
+        ),
+        (
+            "edges",
+            "Pull at all four edges: left, right, top and bottom",
+        ),
     ] {
         probe.expect(key, label);
     }
@@ -77,7 +89,11 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
             return;
         }
         if now.maximized != before.maximized {
-            probe.event(if now.maximized { "maximized" } else { "no longer maximized" });
+            probe.event(if now.maximized {
+                "maximized"
+            } else {
+                "no longer maximized"
+            });
             if now.maximized {
                 normal = Some(before.window);
                 // The frame of a maximized window hangs over the edges, its content must not.
@@ -180,17 +196,34 @@ pub fn set_full(session: Session, window: Option<&WindowHandle>, on: Option<bool
         let text = format!("{maximized}{}", words_of(now.window));
         let Some(was) = was else { return };
         let same = was == text;
-        probe.judge("back", same, if same { text } else { format!("{text}, before {was}") });
+        probe.judge(
+            "back",
+            same,
+            if same {
+                text
+            } else {
+                format!("{text}, before {was}")
+            },
+        );
     });
 }
 
 pub fn full_screen(cx: Scope, probe: Probe) -> Element {
     let session = probe.session;
     for (key, label) in [
-        ("button", "Full screen with the button covers the whole screen"),
-        ("key", "Full screen with the key F11 covers the whole screen"),
+        (
+            "button",
+            "Full screen with the button covers the whole screen",
+        ),
+        (
+            "key",
+            "Full screen with the key F11 covers the whole screen",
+        ),
         ("back", "Afterwards the window is where it was"),
-        ("maximized", "The same with a window that was as large as possible"),
+        (
+            "maximized",
+            "The same with a window that was as large as possible",
+        ),
     ] {
         probe.expect(key, label);
     }
@@ -211,9 +244,19 @@ pub fn full_screen(cx: Scope, probe: Probe) -> Element {
             session.full,
             {
                 let press = press.clone();
-                move |_| button("Leave full screen").large().primary().on_click(press.clone())
+                move |_| {
+                    button("Leave full screen")
+                        .large()
+                        .primary()
+                        .on_click(press.clone())
+                }
             },
-            move |_| button("Full screen").large().primary().on_click(press.clone()),
+            move |_| {
+                button("Full screen")
+                    .large()
+                    .primary()
+                    .on_click(press.clone())
+            },
         ))
         .child(hint("or the key F11, and Esc to leave"))
 }
@@ -233,13 +276,13 @@ fn small_view(theme: Signal<Theme>) -> impl FnOnce(Scope) -> Element {
                     .justify(Justify::SpaceBetween)
                     .bg_rx(tone(|p| p.surface))
                     .child(words("I stay above other programs. Pull me anywhere."))
-                    .child(row().child(titlebar_interactive(
-                        row().child(button("Close me").on_click(move || {
+                    .child(row().child(titlebar_interactive(row().child(
+                        button("Close me").on_click(move || {
                             if let Some(window) = &close {
                                 window.close();
                             }
-                        })),
-                    ))),
+                        }),
+                    )))),
             )
         })
     }
@@ -299,7 +342,12 @@ pub fn small(cx: Scope, probe: Probe) -> Element {
             probe.judge("above", above, "");
         }
     });
-    line().child(button("Open the small window").large().primary().on_click(open))
+    line().child(
+        button("Open the small window")
+            .large()
+            .primary()
+            .on_click(open),
+    )
 }
 
 /// Notes a visit to another screen. Returns its number if the window is on another one than at
@@ -336,7 +384,10 @@ pub fn second_screen(cx: Scope, probe: Probe) -> Element {
         if steady.replace(now) != Some(now) || now.maximized || now.minimized {
             return;
         }
-        let (size, scale) = (window.size().get_untracked(), window.scale_factor().get_untracked());
+        let (size, scale) = (
+            window.size().get_untracked(),
+            window.scale_factor().get_untracked(),
+        );
         let real = (now.content.width as f32, now.content.height as f32);
         let fits = (size.width * scale - real.0).abs() <= 1.0
             && (size.height * scale - real.1).abs() <= 1.0
@@ -344,7 +395,13 @@ pub fn second_screen(cx: Scope, probe: Probe) -> Element {
         let same = (size.width - start.width).abs() <= 2.0;
         let text = format!(
             "{:.0} %, {:.0} x {:.0} (at the start {:.0} x {:.0}), {} x {} real pixels",
-            scale * 100.0, size.width, size.height, start.width, start.height, real.0, real.1
+            scale * 100.0,
+            size.width,
+            size.height,
+            start.width,
+            start.height,
+            real.0,
+            real.1
         );
         if other.is_some() {
             visited = true;
@@ -380,7 +437,11 @@ pub fn second_screen(cx: Scope, probe: Probe) -> Element {
                         .gap(14.0)
                         .align(Align::Center)
                         .child(lines.width(120.0).height(32.0))
-                        .child(hint("Fine upright lines, all equally dark").grow(1.0).min_width(0.0)),
+                        .child(
+                            hint("Fine upright lines, all equally dark")
+                                .grow(1.0)
+                                .min_width(0.0),
+                        ),
                 ),
         )
 }

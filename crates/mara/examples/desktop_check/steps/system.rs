@@ -70,7 +70,10 @@ pub fn follow(cx: Scope, session: Session) {
         };
         for setting in &SETTINGS {
             let value = (setting.value)(&settings);
-            if session.record.with_untracked(|r| r.fact(setting.at_start).is_none()) {
+            if session
+                .record
+                .with_untracked(|r| r.fact(setting.at_start).is_none())
+            {
                 session.fact(setting.at_start, value.clone());
             }
             session.fact(setting.now, value);
@@ -91,7 +94,12 @@ fn by_mara() -> Settings {
 }
 
 fn sample(key: &str) -> Element {
-    let frame = row().width(120.0).height(56.0).shrink(0.0).radius(8.0).center();
+    let frame = row()
+        .width(120.0)
+        .height(56.0)
+        .shrink(0.0)
+        .radius(8.0)
+        .center();
     match key {
         "accent" => {
             let own = tone(|p| p.accent);
@@ -123,10 +131,22 @@ fn sample(key: &str) -> Element {
                         .radius(6.0)
                         .center()
                         .backdrop_blur(8.0)
-                        .bg_rx(move || if less_transparency() { solid() } else { clear() })
+                        .bg_rx(move || {
+                            if less_transparency() {
+                                solid()
+                            } else {
+                                clear()
+                            }
+                        })
                         .child(
-                            text_rx(|| if less_transparency() { "Solid" } else { "Glass" })
-                                .font_size(13.0),
+                            text_rx(|| {
+                                if less_transparency() {
+                                    "Solid"
+                                } else {
+                                    "Glass"
+                                }
+                            })
+                            .font_size(13.0),
                         ),
                 )
         }
@@ -138,13 +158,18 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     for s in &SETTINGS {
         let name = s.name.trim_start_matches("the ");
         probe.expect(s.key, &format!("The window follows a change of the {name}"));
-        probe.expect(&format!("{} back", s.key), &format!("The {name} is as before"));
+        probe.expect(
+            &format!("{} back", s.key),
+            &format!("The {name} is as before"),
+        );
     }
     let problem = cx.signal(String::new());
     let mut seen = win::settings();
     let mut since = [None::<Instant>; 3];
     watch(cx, 100, move || {
-        let Some(system) = win::settings() else { return };
+        let Some(system) = win::settings() else {
+            return;
+        };
         let mara = mara::ui::prelude::untrack(by_mara);
         let before = seen.replace(system).unwrap_or(system);
         for (setting, since) in SETTINGS.iter().zip(&mut since) {
@@ -168,14 +193,19 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
                 }
             } else if late > 3.0 {
                 *since = None;
-                probe.differs(setting.key, format!("Windows has {now}, the window {shown}"));
+                probe.differs(
+                    setting.key,
+                    format!("Windows has {now}, the window {shown}"),
+                );
             }
         }
     });
     let entry = |setting: &'static Setting| {
         let value = setting.value;
         let start = move || {
-            let fact = session.record.with(|r| r.fact(setting.at_start).map(str::to_owned));
+            let fact = session
+                .record
+                .with(|r| r.fact(setting.at_start).map(str::to_owned));
             fact.unwrap_or_else(|| "not known".into())
         };
         let open = move || {

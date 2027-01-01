@@ -24,10 +24,30 @@ enum Kind {
 
 const KINDS: [(Kind, &str, &str, &str); 5] = [
     (Kind::One, "one", "Open one file", "One file was chosen"),
-    (Kind::Several, "several", "Open several files", "Several files were chosen at once"),
-    (Kind::Folder, "folder", "Choose a folder", "A folder was chosen"),
-    (Kind::Save, "save", "Save as", "A name for saving was chosen"),
-    (Kind::Cancel, "cancel", "Open, then cancel", "Cancel in the dialog chooses nothing"),
+    (
+        Kind::Several,
+        "several",
+        "Open several files",
+        "Several files were chosen at once",
+    ),
+    (
+        Kind::Folder,
+        "folder",
+        "Choose a folder",
+        "A folder was chosen",
+    ),
+    (
+        Kind::Save,
+        "save",
+        "Save as",
+        "A name for saving was chosen",
+    ),
+    (
+        Kind::Cancel,
+        "cancel",
+        "Open, then cancel",
+        "Cancel in the dialog chooses nothing",
+    ),
 ];
 
 pub fn page(cx: Scope, probe: Probe) -> Element {
@@ -56,7 +76,11 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
             };
             busy.set(false);
             let full = paths.iter().all(|p: &PathBuf| p.is_absolute());
-            let took = format!("{} chosen, open for {:.1} s", paths.len(), begun.elapsed().as_secs_f32());
+            let took = format!(
+                "{} chosen, open for {:.1} s",
+                paths.len(),
+                begun.elapsed().as_secs_f32()
+            );
             probe.event(format!("{key}: {took}"));
             let good = match kind {
                 Kind::Cancel => paths.is_empty(),
@@ -76,7 +100,11 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
                 Kind::Several => "only one was chosen, please mark at least two",
                 _ => "one full path was expected",
             };
-            probe.judge(key, good, if good { String::new() } else { expected.into() });
+            probe.judge(
+                key,
+                good,
+                if good { String::new() } else { expected.into() },
+            );
         });
     };
     let buttons = KINDS.map(|(kind, key, label, _)| {
@@ -112,14 +140,12 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
         .child(show(
             move || chosen.with(Option::is_some),
             move |_| {
-                panel()
-                    .child(hint("You chose"))
-                    .child(
-                        text_rx(move || chosen.get().unwrap_or_default())
-                            .font_size_rx(sized(|t| t.text.body))
-                            .max_lines(4)
-                            .ellipsis(true),
-                    )
+                panel().child(hint("You chose")).child(
+                    text_rx(move || chosen.get().unwrap_or_default())
+                        .font_size_rx(sized(|t| t.text.body))
+                        .max_lines(4)
+                        .ellipsis(true),
+                )
             },
         ))
         .child(words("And a file field, as in a form:"))

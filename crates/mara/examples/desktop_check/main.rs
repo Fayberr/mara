@@ -8,6 +8,9 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod frames;
+#[path = "../model.rs"]
+#[allow(dead_code)]
+mod model;
 mod record;
 mod session;
 mod shell;
@@ -114,7 +117,10 @@ fn guard(record: &mut Record, card: bool) -> Option<End> {
         good: status.success(),
         seen,
         why: panic.unwrap_or_else(|| {
-            format!("ended by itself, code {}", code.unwrap_or_else(|| "unknown".into()))
+            format!(
+                "ended by itself, code {}",
+                code.unwrap_or_else(|| "unknown".into())
+            )
         }),
     })
 }
@@ -128,7 +134,10 @@ fn tell(line: &str) {
 fn show_window(record: Record, card: bool, guarded: bool) -> mara::Result<()> {
     if guarded {
         std::panic::set_hook(Box::new(|panic| {
-            let what = panic.payload_as_str().unwrap_or("no words").replace('\n', " ");
+            let what = panic
+                .payload_as_str()
+                .unwrap_or("no words")
+                .replace('\n', " ");
             // Only the file's name: the rest of the path is of the computer that built this.
             let at = panic.location().map_or(String::new(), |at| {
                 let file = at.file().rsplit(['/', '\\']).next().unwrap_or_default();
@@ -147,7 +156,11 @@ fn show_window(record: Record, card: bool, guarded: bool) -> mara::Result<()> {
         .size(width, height)
         .min_size(width.min(720.0), height.min(460.0))
         .frameless(true)
-        .render_mode(if card { RenderMode::LowCpu } else { RenderMode::LowRam })
+        .render_mode(if card {
+            RenderMode::LowCpu
+        } else {
+            RenderMode::LowRam
+        })
         .on_after_present(move |frame| {
             count.presented(frame);
             if first.replace(false) && guarded {

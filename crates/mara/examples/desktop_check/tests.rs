@@ -78,11 +78,23 @@ fn answers_go_into_the_file_and_can_be_changed() {
     say(&mut app, "Save and go on");
     say(&mut app, "Skip");
     let text = folder.result();
-    assert!(text.contains("1. Title bar and edges\r\n   answer: looks right ("), "{text}");
+    assert!(
+        text.contains("1. Title bar and edges\r\n   answer: looks right ("),
+        "{text}"
+    );
     assert!(text.contains("answer: SOMETHING IS WRONG"), "{text}");
-    assert!(text.contains("stays \u{fc}ber it\r\n         second line"), "{text}");
-    assert!(text.contains("3. Small window on top\r\n   answer: skipped"), "{text}");
-    assert!(text.contains("1 look right, 1 wrong, 1 skipped, 9 not answered"), "{text}");
+    assert!(
+        text.contains("stays \u{fc}ber it\r\n         second line"),
+        "{text}"
+    );
+    assert!(
+        text.contains("3. Small window on top\r\n   answer: skipped"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 look right, 1 wrong, 1 skipped, 9 not answered"),
+        "{text}"
+    );
 
     // Back to the second one, with the note still there, and another answer.
     say(&mut app, "Back");
@@ -91,7 +103,10 @@ fn answers_go_into_the_file_and_can_be_changed() {
     say(&mut app, "Cancel");
     say(&mut app, "Looks right");
     let text = folder.result();
-    assert!(!text.contains("SOMETHING IS WRONG") && !text.contains("\u{fc}ber it"), "{text}");
+    assert!(
+        !text.contains("SOMETHING IS WRONG") && !text.contains("\u{fc}ber it"),
+        "{text}"
+    );
 
     // Any step from the list, and the end.
     app.click(test_id("step-12"));
@@ -101,7 +116,10 @@ fn answers_go_into_the_file_and_can_be_changed() {
     say(&mut app, "Save and go on");
     assert!(app.find("Thank you!").is_some());
     assert!(app.find("blurred").is_some());
-    assert!(app.find(text_contains("8 steps are still without an answer")).is_some());
+    assert!(
+        app.find(text_contains("8 steps are still without an answer"))
+            .is_some()
+    );
     assert_eq!(session.current.get_untracked(), STEPS);
 }
 
@@ -166,7 +184,9 @@ fn filled() -> Record {
 fn a_record_survives_the_way_to_a_new_process() {
     let mut record = filled();
     record.steps[1].note.push_str("\ta tab \\t");
-    record.steps[3].errors.push("index out of bounds (files.rs:7)".into());
+    record.steps[3]
+        .errors
+        .push("index out of bounds (files.rs:7)".into());
     record.current = 3;
     let line = record.pack();
     assert!(!line.contains('\n'));
@@ -204,9 +224,15 @@ fn settings_that_are_not_back_are_named() {
     record.set_fact("Text size now", "120 %".into());
     record.set_fact("Transparency at the start", "on".into());
     record.set_fact("Transparency now", "on".into());
-    assert_eq!(crate::steps::system::not_back(&record), ["the text size (100 %)"]);
+    assert_eq!(
+        crate::steps::system::not_back(&record),
+        ["the text size (100 %)"]
+    );
     let (app, _) = open(record, vec![], &USUAL);
-    assert!(app.find(text_contains("set back in Windows: the text size (100 %)")).is_some());
+    assert!(
+        app.find(text_contains("set back in Windows: the text size (100 %)"))
+            .is_some()
+    );
 }
 
 #[test]
@@ -224,8 +250,14 @@ fn windows_are_told_apart_by_how_they_changed() {
         scale: 1.0,
         ..win::Place::default()
     };
-    assert_eq!(snapped(&place(IntRect::new(-7, 0, 974, 1047))), Some("left"));
-    assert_eq!(snapped(&place(IntRect::new(960, 0, 960, 1040))), Some("right"));
+    assert_eq!(
+        snapped(&place(IntRect::new(-7, 0, 974, 1047))),
+        Some("left")
+    );
+    assert_eq!(
+        snapped(&place(IntRect::new(960, 0, 960, 1040))),
+        Some("right")
+    );
     assert_eq!(snapped(&place(IntRect::new(0, 0, 1920, 1040))), None);
     assert_eq!(snapped(&place(start)), None);
 }
@@ -246,10 +278,18 @@ fn draw_all(setup: Setup) {
             assert!(app.find(title.as_str()).is_some(), "{title}");
             // At twice the size a name of two long words leaves one of them alone, which is fine.
             let report = match setup.text > 1.0 {
-                true => app.lint_builder().allow_rule(LintRule::OrphanWord, "large text").run(),
+                true => app
+                    .lint_builder()
+                    .allow_rule(LintRule::OrphanWord, "large text")
+                    .run(),
                 false => app.lint(),
             };
-            assert!(report.is_clean(), "step {}: {:#?}", step + 1, report.findings());
+            assert!(
+                report.is_clean(),
+                "step {}: {:#?}",
+                step + 1,
+                report.findings()
+            );
             if let Some(folder) = &folder {
                 let theme = if dark { "dark" } else { "light" };
                 let file = format!(

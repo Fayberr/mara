@@ -35,7 +35,9 @@ impl Session {
     }
 
     pub fn save(self) {
-        let text = self.record.with_untracked(|r| r.report(&crate::steps::NAMES));
+        let text = self
+            .record
+            .with_untracked(|r| r.report(&crate::steps::NAMES));
         let result = self.folders.with_untracked(|folders| write(&text, folders));
         self.saved.set(Some(result));
     }
@@ -71,10 +73,6 @@ impl Session {
             self.record.update(|r| r.set_fact(name, value));
         }
     }
-}
-
-pub fn session() -> Session {
-    use_context::<Session>().expect("every page is inside the shell")
 }
 
 /// Writes down what one step measures.
@@ -126,16 +124,6 @@ impl Probe {
         let status = |r: &Record| r.check(self.step, key).map(|c| c.status);
         let record = self.session.record;
         record.with_untracked(status).unwrap_or_default()
-    }
-
-    /// Reactive: whether `key` still waits for its turn.
-    pub fn waits(self, key: &'static str) -> impl Fn() -> bool + Copy + 'static {
-        move || {
-            self.session.record.with(|r| {
-                r.check(self.step, key)
-                    .is_none_or(|c| c.status == Status::Waiting)
-            })
-        }
     }
 
     fn set(self, key: &str, label: Option<&str>, status: Status, detail: String) {

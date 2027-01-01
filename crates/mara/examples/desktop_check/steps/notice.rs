@@ -13,7 +13,10 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
         ("show", "Windows accepts the notification"),
         ("click", "The click on the notification arrives here"),
         ("button", "The click on its button arrives here"),
-        ("badge", "Badge and bar on the icon in the taskbar are switched on"),
+        (
+            "badge",
+            "Badge and bar on the icon in the taskbar are switched on",
+        ),
         ("clear", "Badge and bar are taken away again"),
     ] {
         probe.expect(key, label);
@@ -61,7 +64,11 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     };
     let badge = move |on: bool| {
         let bar = Taskbar::new("mara-desktop-check.desktop", win::window(TITLE));
-        let state = if on { ProgressState::Normal } else { ProgressState::None };
+        let state = if on {
+            ProgressState::Normal
+        } else {
+            ProgressState::None
+        };
         bar.and_then(|bar| {
             bar.set_badge(on.then_some(3))?;
             bar.set_progress(state, if on { 0.5 } else { 0.0 })
