@@ -14,7 +14,7 @@ use super::{D3d11Device, Texture, error, pipeline};
 use crate::device::space::{
     Attachment, BufId, BufKind, Cover, SAMPLES, SpaceDevice, SpacePass, attributes,
 };
-use crate::device::{Blend, Format, GpuError, ShaderId, TexDesc, TexId};
+use crate::device::{Blend, Device, Format, GpuError, ShaderId, TexDesc, TexId};
 use crate::shader::hlsl;
 
 /// Nothing here exists before the first 3D picture.
@@ -482,6 +482,15 @@ impl SpaceDevice for D3d11Device {
         (width, height): (u32, u32),
         kind: Attachment,
     ) -> Result<TexId, GpuError> {
+        // Every pass has a depth target, so this comes before anything else that needs it.
+        let unread = match &self.spaces.common {
+            Some(common) => common.near.clone(),
+            None => {
+                let made =
+                    common(&self.device).map_err(|e| self.lost().map_or(e, GpuError::lost))?;
+                self.spaces.common.insert(made).near.clone()
+            }
+        };
         let (format, bind, samples) = match kind {
             Attachment::Color => (
                 DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -560,8 +569,10 @@ impl SpaceDevice for D3d11Device {
         };
         created.map_err(|e| self.removed(e, "creating a view"))?;
         // Nobody reads the targets of several samples; the entry needs some view.
-        let unread = self.spaces.common.as_ref().map(|c| c.near.clone());
-        let view = made("CreateShaderResourceView", view.or(unread))?;
+        let view = match kind {
+            Attachment::Map => made("CreateShaderResourceView", view)?,
+            Attachment::Color | Attachment::Depth => unread,
+        };
         let id = self.insert(Texture {
             texture,
             view,
@@ -580,9 +591,6 @@ impl SpaceDevice for D3d11Device {
     }
 
     fn create_space_shader(&mut self, wgsl: &str) -> Result<ShaderId, String> {
-        if self.spaces.common.is_none() {
-            self.spaces.common = Some(common(&self.device).map_err(|e| e.to_string())?);
-        }
         self.spaces.shaders.push(Shader {
             translated: hlsl::translate_space(wgsl)?,
             main: None,
