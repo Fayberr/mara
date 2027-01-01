@@ -2,9 +2,9 @@
 
 pub use mara_text::{
     BoxAlign, DecorationStyle, Direction, FeatureSettings, InlineBox, LineBreaks, LineHeight,
-    RichText, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration,
-    TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings,
-    WrapStyle, find_in_text, without_soft_hyphens,
+    RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
+    TextDecoration, TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap,
+    VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 

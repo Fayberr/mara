@@ -45,6 +45,7 @@ pub fn flaws() -> Result<Vec<&'static Case>, String> {
         images::FLAWS,
         shadows::FLAWS,
         text::FLAWS,
+        text_lines::FLAWS,
         transforms::FLAWS,
     ];
     let mut cases: Vec<_> = groups.into_iter().flatten().collect();

@@ -108,9 +108,9 @@ pub use style::{
 };
 pub use text::{
     BoxAlign, DecorationStyle, Direction, FeatureSettings, InlineBox, LineBreaks, LineHeight,
-    RichText, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns, TextDecoration,
-    TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings,
-    WrapStyle, find_in_text, without_soft_hyphens,
+    RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
+    TextDecoration, TextEnding, TextIndent, TextOptions, TextStyle, TextTrim, TextWrap,
+    VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -161,9 +161,9 @@ pub mod prelude {
         Backgrounds, BgLayer, BoxArea, CornerShape, Frame, GapLine, Outline, OvalCorners, Repeat,
     };
     pub use crate::{
-        DecorationStyle, Direction, FeatureSettings, RichText, Span, SpanStyle, TextBaseline,
-        TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap, VariationSettings,
-        WrapStyle,
+        DecorationStyle, Direction, FeatureSettings, RichText, Ruby, RubyPosition, Span, SpanStyle,
+        TextBaseline, TextCase, TextDecoration, TextIndent, TextOptions, TextStyle, TextWrap,
+        VariationSettings, WrapStyle,
     };
     pub use crate::{Filters, RgbaMatrix};
     pub use crate::{GridAreas, cell_row, cell_table, header_row, track_between, track_up_to};

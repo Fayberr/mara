@@ -64,6 +64,7 @@ pub(crate) struct BoxAt {
     pub height: f32,
     pub align: BoxAlign,
     pub tab: Option<f32>,
+    pub ruby_edge: Option<bool>,
 }
 
 /// Text ready to shape: segments are sorted, disjoint and cover all of it.
@@ -213,6 +214,7 @@ pub(crate) fn prepare(rich: &RichText) -> (Source, BoxMap) {
             width: sane(b.width),
             height: sane(b.height),
             tab: None,
+            ruby_edge: None,
             align: match b.align {
                 BoxAlign::OwnBaseline(at) => BoxAlign::OwnBaseline(sane(at)),
                 BoxAlign::Raised { baseline, by } => BoxAlign::Raised {
@@ -379,6 +381,7 @@ impl Source {
                 height: 0.0,
                 align: BoxAlign::Baseline,
                 tab: Some(width),
+                ruby_edge: None,
             }));
         self.boxes.sort_unstable_by_key(|b| b.at);
         map.push_display(changes);

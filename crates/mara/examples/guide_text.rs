@@ -10,6 +10,7 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .child(headline())
         .child(notes())
+        .child(readings())
         .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
@@ -67,6 +68,16 @@ fn notes() -> Element {
             span("2").text_baseline(TextBaseline::Superscript),
         ]))
         .child(text("Small Capitals").small_caps(true))
+}
+
+/// A reading above two Japanese letters and a note below a letter.
+fn readings() -> Element {
+    rich_text([
+        span("東京").ruby("とうきょう"),
+        span(" in example "),
+        span("A").ruby(Ruby::new("appendix").under()),
+    ])
+    .selectable()
 }
 
 /// A story in two columns with a big first letter, beside a mark as tall as its title.

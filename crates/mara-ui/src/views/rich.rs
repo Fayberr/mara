@@ -3,7 +3,7 @@
 use crate::element::{Element, IntoElement, Kind};
 use crate::style::Background;
 use crate::text::{
-    BoxAlign, InlineBox, LineBreaks, RichText, Span, SpanStyle, TextBaseline, TextCase,
+    BoxAlign, InlineBox, LineBreaks, RichText, Ruby, Span, SpanStyle, TextBaseline, TextCase,
     TextDecoration, TextEnding,
 };
 use crate::tree::{MountCx, NodeUpdate, Sink};
@@ -136,6 +136,14 @@ impl TextRun {
             change(style);
         }
         self
+    }
+
+    /// Places a small reading above or below the whole run of base text.
+    pub fn ruby(self, reading: impl Into<Ruby>) -> Self {
+        self.styled(|style| {
+            let options = style.options.get_or_insert_with(Default::default);
+            std::sync::Arc::make_mut(options).ruby = Some(reading.into());
+        })
     }
 
     /// Where an [`inline`] element stands in its line. Every choice but

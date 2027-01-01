@@ -427,3 +427,43 @@ fn first_letter(_: Scope) -> Element {
         .text_trim(TextTrim::Top),
     )
 }
+
+// Mara includes the full reading line box in the paragraph, including at the
+// outer edges. Chromium lets some of the first and last annotations overhang.
+pub const FLAWS: &[Case] = &[
+    case("text-ruby", ruby, RUBY).text(),
+    case("text-ruby-125", ruby, RUBY).scale(1.25).text(),
+];
+
+const RUBY: &str = r#"
+    <style>
+      .examples { margin: 20px; font-size: 24px; color: #152034 }
+      rt { font-size: 50%; }
+      .ruby-inverted { margin-top: 16px; padding: 8px; background: #152034; color: white; }
+      .ruby-under { ruby-position: under; }
+      ruby { ruby-align: center; ruby-overhang: none; }
+    </style>
+    <div class="examples">
+      <div><ruby>an<rt>article</rt></ruby> example</div>
+      <div class="ruby-inverted">See <ruby class="ruby-under">A<rt>example</rt></ruby> today</div>
+    </div>
+"#;
+
+fn ruby(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .gap(16.0)
+        .font_size(24.0)
+        .color(Color::hex(0x152034))
+        .children([
+            rich_text([span("an").ruby("article"), span(" example")]),
+            rich_text([
+                span("See "),
+                span("A").ruby(Ruby::new("example").under()),
+                span(" today"),
+            ])
+            .padding(8.0)
+            .bg(Color::hex(0x152034))
+            .color(Color::WHITE),
+        ])
+}

@@ -285,6 +285,8 @@ impl TextColumns {
 /// property inherits the value underneath it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextOptions {
+    /// A reading attached to a span of base text.
+    pub ruby: Option<crate::Ruby>,
     pub underline: Option<TextDecoration>,
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
@@ -324,6 +326,7 @@ impl TextOptions {
             (None, _) => local.clone(),
             (_, None) => parent.clone(),
             (Some(p), Some(l)) => Some(Arc::new(Self {
+                ruby: l.ruby.clone().or_else(|| p.ruby.clone()),
                 underline: l.underline.or(p.underline),
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
@@ -381,7 +384,8 @@ impl TextOptions {
     }
 
     pub(crate) fn has_shaping(&self) -> bool {
-        self.baseline.is_some()
+        self.ruby.is_some()
+            || self.baseline.is_some()
             || self.font_width.is_some()
             || self.font_features.is_some()
             || self.font_variations.is_some()
@@ -399,6 +403,7 @@ impl TextOptions {
         if !self.has_shaping() {
             return;
         }
+        self.ruby.hash(h);
         self.font_width.map(f32::to_bits).hash(h);
         self.word_spacing.map(f32::to_bits).hash(h);
         self.tab_width.map(f32::to_bits).hash(h);
@@ -430,7 +435,8 @@ impl TextOptions {
         match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => {
-                a.baseline == b.baseline
+                a.ruby == b.ruby
+                    && a.baseline == b.baseline
                     && a.font_width == b.font_width
                     && a.font_features == b.font_features
                     && a.font_variations == b.font_variations

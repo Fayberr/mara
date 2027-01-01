@@ -471,6 +471,12 @@ impl LayoutData {
 
     fn visual_step(&self, pos: TextPosition, right: bool) -> TextPosition {
         let mut cursor = self.cursor(pos);
+        let synthetic_positions = !self.boxes_map.display.is_empty()
+            || self
+                .boxes_map
+                .extras
+                .as_ref()
+                .is_some_and(|e| !e.ruby.is_empty());
         loop {
             let next = if right {
                 cursor.next_visual(&self.layout)
@@ -478,7 +484,7 @@ impl LayoutData {
                 cursor.previous_visual(&self.layout)
             };
             let shown = self.to_user(next);
-            if self.boxes_map.display.is_empty() || shown.index != pos.index || next == cursor {
+            if !synthetic_positions || shown.index != pos.index || next == cursor {
                 return shown;
             }
             cursor = next;

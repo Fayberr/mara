@@ -24,6 +24,7 @@ pub(crate) struct Extras {
     pub hyphens: Vec<Hyphen>,
     /// The boxes that text flows around.
     pub sides: Vec<Side>,
+    pub ruby: Vec<crate::ruby::Slot>,
 }
 
 /// The hyphen of one style, starting at zero.
@@ -35,7 +36,10 @@ pub(crate) struct Hyphen {
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.tabs.is_empty() && self.soft.is_empty() && self.sides.is_empty()
+        self.tabs.is_empty()
+            && self.soft.is_empty()
+            && self.sides.is_empty()
+            && self.ruby.is_empty()
     }
 
     /// Whether the lines have to be broken one by one.

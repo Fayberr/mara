@@ -2332,6 +2332,7 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .child(headline())
         .child(notes())
+        .child(readings())
         .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
@@ -2389,6 +2390,16 @@ fn notes() -> Element {
             span("2").text_baseline(TextBaseline::Superscript),
         ]))
         .child(text("Small Capitals").small_caps(true))
+}
+
+/// A reading above two Japanese letters and a note below a letter.
+fn readings() -> Element {
+    rich_text([
+        span("東京").ruby("とうきょう"),
+        span(" in example "),
+        span("A").ruby(Ruby::new("appendix").under()),
+    ])
+    .selectable()
 }
 
 /// A story in two columns with a big first letter, beside a mark as tall as its title.
@@ -2474,6 +2485,15 @@ has a generic family such as `sans-serif`, which makes it a chain of fallbacks. 
 takes the place of an installed family of the same name.
 
 **Common mistake:** calling `.child(...)` on a `text(...)` element. Text nodes cannot take normal children (it records a diagnostic and drops them); use `rich_text` with `inline(...)` instead.
+
+### Readings over or under text
+
+In a rich paragraph, call `.ruby("とうきょう")` on `span("東京")` to attach one
+reading to both letters. `Ruby::new("appendix").under()` places it below the
+base. A reading uses half the starting letter's size and takes up room when it
+is wider than the base. Both use the text's fonts and color. The base is what
+you select and copy. A screen reader gets the base and its reading together.
+With `mara_text`, use `RichText::with_ruby` with a byte range of whole graphemes.
 
 ### Lines, columns and what stands beside the text
 

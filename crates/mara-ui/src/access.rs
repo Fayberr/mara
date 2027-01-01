@@ -349,7 +349,9 @@ impl Ui {
             _ if here.secret => SharedStr::default(),
             // Most texts are read as they are.
             (None, NodeKind::Text(text))
-                if node.children.is_empty() && text.content.text.is_ascii() =>
+                if node.children.is_empty()
+                    && text.content.text.is_ascii()
+                    && text.content.spans.is_empty() =>
             {
                 text.content.text.clone()
             }
@@ -490,7 +492,7 @@ impl Ui {
     /// A text as it is read aloud: big letters in their words, no soft hyphens.
     #[inline(never)]
     fn read_text(&self, node: &Node, content: &RichText) -> SharedStr {
-        let read = self.with_big_letters(node, content);
+        let read = self.with_readings_and_big_letters(node, content);
         let read = read.map_or_else(|| content.text.clone(), SharedStr::from);
         match without_soft_hyphens(&read) {
             std::borrow::Cow::Borrowed(_) => read,
@@ -498,21 +500,40 @@ impl Ui {
         }
     }
 
-    /// The text of a paragraph with its big letters in their words, if it has any.
-    fn with_big_letters(&self, node: &Node, content: &RichText) -> Option<String> {
-        if node.children.is_empty() {
+    /// Insert readings after their bases and join large initial letters to their words.
+    fn with_readings_and_big_letters(&self, node: &Node, content: &RichText) -> Option<String> {
+        let readings = content.ruby_readings();
+        if readings.is_empty() && node.children.is_empty() {
             return None;
         }
-        let mut out: Option<String> = None;
-        let mut added = 0;
+        let mut additions: Vec<_> = readings
+            .into_iter()
+            .map(|(range, reading)| (range.end, reading.text.as_str(), true))
+            .collect();
         for (nth, &child) in node.children.iter().enumerate() {
             if let Some(letter) = self.big_letter(content, nth, child) {
-                let text = out.get_or_insert_with(|| content.text.as_str().to_owned());
-                text.insert_str(content.boxes[nth].index + added, letter);
-                added += letter.len();
+                additions.push((content.boxes[nth].index, letter, false));
             }
         }
-        out
+        if additions.is_empty() {
+            return None;
+        }
+        additions.sort_by_key(|&(at, _, _)| at);
+        let mut read = String::new();
+        let mut from = 0;
+        for (at, text, reading) in additions {
+            read.push_str(&content.text[from..at]);
+            if reading {
+                read.push_str(" (");
+            }
+            read.push_str(text);
+            if reading {
+                read.push(')');
+            }
+            from = at;
+        }
+        read.push_str(&content.text[from..]);
+        Some(read)
     }
 
     /// The text of the shown, not secret, text nodes inside `id`.
@@ -531,7 +552,7 @@ impl Ui {
                 && !self.is_big_letter(id, node)
             {
                 // Separate texts are separate words to a screen reader.
-                let joined = self.with_big_letters(node, &text.content);
+                let joined = self.with_readings_and_big_letters(node, &text.content);
                 let part = without_soft_hyphens(joined.as_deref().unwrap_or(&text.content.text));
                 if !out.is_empty()
                     && !out.ends_with(char::is_whitespace)

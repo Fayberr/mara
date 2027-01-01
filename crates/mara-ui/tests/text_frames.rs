@@ -259,3 +259,44 @@ fn columns_are_cut_to_the_height_and_fade_in_the_last_one() {
     assert_eq!(dark_rows(&mut app, end(406.0)), None);
     assert!(dark_rows(&mut app, Rect::new(150.0, 22.0, 50.0, 18.0)).is_some());
 }
+
+#[test]
+fn ruby_is_read_once_and_selection_copies_the_base() {
+    let tint = Rc::new(Cell::new(None));
+    let out = tint.clone();
+    let mut app = TestApp::builder()
+        .size(260.0, 100.0)
+        .scale(1.25)
+        .build(move |cx| {
+            let color = cx.signal(Color::hex(0x18243a));
+            out.set(Some(color));
+            column().padding(10.0).child(
+                rich_text([
+                    span("A "),
+                    span("word").ruby("reading").color_rx(move || color.get()),
+                    span(" follows"),
+                ])
+                .selectable()
+                .test_id("t"),
+            )
+        });
+    let tree = app.ui_mut().access_tree();
+    let names: Vec<_> = tree
+        .iter()
+        .filter(|n| !n.name.is_empty())
+        .map(|n| n.name.as_str())
+        .collect();
+    assert_eq!(names, ["A word (reading) follows"]);
+    let b = bounds(&app, "t");
+    drag(
+        &mut app,
+        Point::new(b.x + 0.1, b.bottom() - 2.0),
+        Point::new(b.right() - 0.1, b.bottom() - 2.0),
+    );
+    assert_eq!(selected(&mut app), "A word follows");
+
+    // TestApp checks that painting just the damage agrees with a full scene.
+    tint.get().expect("mounted").set(Color::hex(0x8a2030));
+    app.advance(0);
+    app.render();
+}

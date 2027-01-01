@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 280, missing 30, not tested 7, together 317.**
+**Works 281, missing 29, not tested 7, together 317.**
 
 ## Text
 
@@ -60,7 +60,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Text along a curve | missing | no call |
 | Right to left text and mixed directions | works | `text-bidi` |
 | Arabic joining, combining marks | works | `text-arabic` |
-| Small readings above letters (ruby) | missing | no call |
+| Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. Browser comparisons `text-ruby`, `text-ruby-125` show the different space at the edges of the paragraph: Mara reserves the full reading line box, while Chromium lets part of it overhang. |
 | Emoji in color, inside text | works | `text-emoji` |
 | Pictures and elements inside a line | works | `text-inline-elements`, `text-inline-baseline`, `text-inline-baseline-125`, `text-inline-align`, `text-inline-align-125`, `crates/mara-ui/tests/rich_text.rs::an_inline_element_keeps_its_place_when_its_size_changes`; on the baseline, raised, or at the top, middle or bottom of the line. Without a choice, elements without text are centered on the capitals |
 | Links inside text | works | `text-links`, `crates/mara-visuals/tests/text.rs::links_inside_text_report_which_one_was_clicked` |

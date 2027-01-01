@@ -317,6 +317,17 @@ impl TextSystem {
                 spans,
                 &source.text,
             );
+            for span in &text.spans {
+                if let Some(ruby) = span.style.options.as_ref().and_then(|o| o.ruby.as_ref()) {
+                    on_demand.prepare(
+                        &mut self.fcx.collection,
+                        &mut self.fcx.source_cache,
+                        style,
+                        span.style.family.as_deref().into_iter(),
+                        &ruby.text,
+                    );
+                }
+            }
             if let Some(TextEnding::Text(text, over)) = ending(style) {
                 on_demand.prepare(
                     &mut self.fcx.collection,
@@ -339,20 +350,6 @@ impl TextSystem {
         for family in std::iter::once(&style.family).chain(spans).chain(last) {
             self.families.check(&mut self.fcx.collection, family);
         }
-        if (style
-            .options
-            .as_ref()
-            .is_some_and(|o| o.tab_width.is_some())
-            || source.segments.iter().any(|s| {
-                s.style
-                    .options
-                    .as_ref()
-                    .is_some_and(|o| o.tab_width.is_some())
-            }))
-            && source.text.contains('\t')
-        {
-            source.prepare_tabs(style, &mut boxes);
-        }
         let empty = source.text.is_empty();
         if empty {
             source.text.push(' ');
@@ -372,6 +369,25 @@ impl TextSystem {
             Direction::ByText if part.rtl => BaseDirection::Rtl,
             Direction::ByText => BaseDirection::Auto,
         };
+        let ruby = if text.spans.is_empty() {
+            Vec::new()
+        } else {
+            crate::ruby::prepare_slots(&mut shaper, text, &mut source, &mut boxes, direction)
+        };
+        if (style
+            .options
+            .as_ref()
+            .is_some_and(|o| o.tab_width.is_some())
+            || source.segments.iter().any(|s| {
+                s.style
+                    .options
+                    .as_ref()
+                    .is_some_and(|o| o.tab_width.is_some())
+            }))
+            && source.text.contains('\t')
+        {
+            source.prepare_tabs(style, &mut boxes);
+        }
         let mut layout = shaper.shape(&source, direction);
         if extended && !empty {
             boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
@@ -389,6 +405,7 @@ impl TextSystem {
         let sides = source.boxes.iter().filter(|b| b.align.is_side());
         let min_content = sides.fold(min_content + widest, |w, b| w.max(b.width * scale));
         let extras = Extras {
+            ruby,
             tabs: source.tab_stops(),
             soft,
             hyphens,
@@ -582,6 +599,7 @@ impl TextSystem {
     fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
         let frame = self.frame(&a);
+        let ruby = a.boxes.extras.as_ref().map_or(&[][..], |e| &e.ruby);
         // How much each line added, for moving it to where it shows.
         let mut added = frame.is_some().then(Vec::new);
         let mut paint = if a.hidden || a.empty {
@@ -598,7 +616,17 @@ impl TextSystem {
             )
         } else {
             let base = a.style.options.as_deref();
-            let source = decorated(a.input, a.style).then(|| source::prepare(a.input).0);
+            let source = decorated(a.input, a.style).then(|| {
+                if ruby.is_empty() {
+                    source::prepare(a.input).0
+                } else {
+                    let mut augmented = a.input.clone();
+                    augmented
+                        .boxes
+                        .extend(ruby.iter().flat_map(|slot| slot.boxes));
+                    source::prepare(&augmented).0
+                }
+            });
             let decoration = source
                 .as_ref()
                 .map(|source| crate::decoration::DecorationSource {
@@ -675,6 +703,16 @@ impl TextSystem {
             paint.reframe(frame, added);
         }
         paint.runs.append(&mut hyphen_runs);
+        if !ruby.is_empty() && !a.hidden {
+            crate::ruby::paint(
+                ruby,
+                &a.layout,
+                a.visible,
+                frame.as_deref(),
+                &mut self.registry,
+                &mut paint,
+            );
+        }
         let mut hyphens = hyphens.into_iter().peekable();
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
@@ -682,7 +720,12 @@ impl TextSystem {
             .boxes
             .iter()
             .filter(|(id, _)| a.boxes.tabs().binary_search_by_key(id, |t| t.0).is_err())
-            .filter(|(id, _)| !a.boxes.is_side(*id))
+            .filter(|(id, _)| {
+                !a.boxes.is_side(*id)
+                    && !ruby
+                        .iter()
+                        .any(|slot| slot.boxes.iter().any(|edge| edge.id == *id))
+            })
             .copied()
             .chain(frame.iter().filter(|_| !a.hidden).flat_map(|f| f.sides()))
             .map(|(id, rect)| PlacedBox {

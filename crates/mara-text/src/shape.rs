@@ -190,6 +190,22 @@ impl<'a> Shaper<'a> {
                 builder.push(StyleProperty::Brush(ink), range);
             }
         }
+        // Like other atomic inline content, this group can wrap at its outside edges.
+        let mut ruby_start = None;
+        for b in &source.boxes {
+            match b.ruby_edge {
+                Some(true) => ruby_start = Some(b.at),
+                Some(false) => {
+                    if let Some(start) = ruby_start.take() {
+                        builder.push(
+                            StyleProperty::TextWrapMode(TextWrapMode::NoWrap),
+                            start..b.at,
+                        );
+                    }
+                }
+                None => {}
+            }
+        }
         for (b, (baseline, vertical_align)) in source.boxes.iter().zip(placed) {
             let side = b.align.is_side();
             builder.push_inline_box(InlineBox {
