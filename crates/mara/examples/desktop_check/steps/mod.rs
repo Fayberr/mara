@@ -53,7 +53,7 @@ pub const GUIDES: [Guide; STEPS] = [
     },
     Guide {
         todo: "Show the notification and click on it, then show it again and click its button. After that, switch the badge in the taskbar on and off. The notification is sent without a sound, but Windows may still play one.",
-        see: "a notification at the edge of the screen, and a red 3 with a half filled green bar on the program's icon in the taskbar.",
+        see: "a notification at the edge of the screen, and a red 3, with a half filled bar, blue on Windows 11 and green before, on the program's icon in the taskbar.",
     },
     Guide {
         todo: "The framed area is a small web page. Press its button, type something, scroll it down to the end, and then make this window wider or narrower.",

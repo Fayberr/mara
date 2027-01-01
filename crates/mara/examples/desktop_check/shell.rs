@@ -85,6 +85,12 @@ const CROSS: &str = "M1.35 .65 6 5.3 10.65 .65 11.35 1.35 6.7 6 11.35 10.65 10.6
                      11.35 .65 10.65 5.3 6 .65 1.35Z";
 
 fn title_bar(_: Scope) -> Element {
+    let session = use_context::<Session>();
+    let on_maximize = move |there: bool| {
+        if let Some(session) = session {
+            session.on_maximize.set(there);
+        }
+    };
     let window = try_use_window();
     let caption = |name: &'static str, shape: Element, close: bool, run: fn(&WindowHandle)| {
         let window = window.clone();
@@ -138,12 +144,16 @@ fn title_bar(_: Scope) -> Element {
                         false,
                         WindowHandle::minimize,
                     )))
-                    .child(titlebar_maximize(caption(
-                        "Maximize or restore",
-                        middle,
-                        false,
-                        WindowHandle::toggle_maximize,
-                    )))
+                    .child(titlebar_maximize(
+                        caption(
+                            "Maximize or restore",
+                            middle,
+                            false,
+                            WindowHandle::toggle_maximize,
+                        )
+                        .on_pointer_enter(move |_| on_maximize(true))
+                        .on_pointer_leave(move |_| on_maximize(false)),
+                    ))
                     .child(titlebar_interactive(caption(
                         "Close",
                         drawn(CROSS),
@@ -243,6 +253,7 @@ fn list(session: Session) -> Element {
                     )),
             )
     };
+    let asked = session.record.with_untracked(|r| r.asked.clone());
     column()
         .width_rx(sized(|t| (t.text.body * 17.0).min(330.0)))
         .shrink(0.0)
@@ -250,7 +261,7 @@ fn list(session: Session) -> Element {
         .overflow_y(Overflow::Scroll)
         .padding((4.0, 10.0, 12.0, 10.0))
         .gap(2.0)
-        .children(NAMES.iter().enumerate().map(|(i, name)| entry(i, name)))
+        .children(asked.into_iter().map(|i| entry(i, NAMES[i])))
         .child(entry(STEPS, "Finish"))
 }
 
@@ -269,10 +280,15 @@ fn page(cx: Scope, session: Session, step: usize) -> Element {
         Some(error) => broken(error, failed),
         None => steps::page(cx, probe),
     });
+    let number = session.record.with_untracked(|r| match r.asked.len() {
+        STEPS => format!("Step {} of {STEPS}", step + 1),
+        // The numbers stay those of the whole check, which the file uses as well.
+        _ => format!("Step {}", step + 1),
+    });
     let head = column()
         .gap(6.0)
         .child(
-            text(format!("Step {} of {STEPS}", step + 1))
+            text(number)
                 .font_size_rx(sized(|t| t.text.small))
                 .font_weight(weight::MEDIUM)
                 .color_rx(tone(|p| p.accent_text)),
@@ -435,7 +451,8 @@ fn answers(cx: Scope, session: Session, step: usize) -> Element {
                     .autofocus(),
             )
     });
-    let back = button("Back").ghost().disabled(step == 0);
+    let before = session.record.with_untracked(|r| r.before(step));
+    let back = button("Back").ghost().disabled(before.is_none());
     let plain = move |_: Scope| {
         line()
             .child(button("Skip").on_click(move || session.answer(step, Answer::Skipped, "")))
@@ -468,7 +485,7 @@ fn answers(cx: Scope, session: Session, step: usize) -> Element {
                 .gap(10.0)
                 .align(Align::Center)
                 .justify(Justify::SpaceBetween)
-                .child(back.on_click(move || session.go(step.saturating_sub(1))))
+                .child(back.on_click(move || session.go(before.unwrap_or(step))))
                 .child(show_else(writing, wrong, plain)),
         )
 }
@@ -476,8 +493,7 @@ fn answers(cx: Scope, session: Session, step: usize) -> Element {
 fn finish(session: Session) -> Element {
     let steps_with = move |answer: Answer| {
         session.record.with(move |r: &Record| {
-            let steps = r.steps.iter().enumerate();
-            let those = steps.filter(|(_, s)| s.answer == answer);
+            let those = r.shown().filter(|(_, s)| s.answer == answer);
             those.map(|(i, s)| (i, s.note.clone())).collect::<Vec<_>>()
         })
     };

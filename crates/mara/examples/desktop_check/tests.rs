@@ -1,5 +1,5 @@
-use crate::record::{Answer, Check, FILE, Record, STEPS, Status, keep_earlier};
-use crate::session::Session;
+use crate::record::{Answer, Check, FILE, Record, STEPS, Status, asked, keep_earlier};
+use crate::session::{Session, watch_hidden};
 use crate::{shell, win};
 use mara::prelude::*;
 use mara::types::IntRect;
@@ -334,4 +334,100 @@ fn every_page_with_large_text() {
         scale: 1.0,
         text: 2.0,
     });
+}
+
+#[test]
+fn f11_and_esc_work_while_nothing_has_the_keyboard() {
+    let (mut app, session) = open(Record::default(), Vec::new(), &USUAL);
+    app.key("F11");
+    assert!(session.full.get_untracked(), "before anything was clicked");
+    app.advance(400);
+    app.key("Escape");
+    assert!(!session.full.get_untracked());
+    app.advance(400);
+
+    // The button that had the keyboard is gone once full screen begins.
+    app.click(test_id("step-2"));
+    app.advance(400);
+    // The first one with that name is the entry in the list.
+    let button = app.find_all(role_name(Role::Button, "Full screen"))[1];
+    let at = app.ui().bounds(button).expect("laid out").center();
+    app.click_at(at.x, at.y);
+    assert!(session.full.get_untracked());
+    app.key("Escape");
+    assert!(!session.full.get_untracked(), "after the button");
+    app.advance(400);
+    app.click(text_contains("What you should see"));
+    app.key("F11");
+    assert!(session.full.get_untracked(), "after a click on plain text");
+}
+
+#[test]
+fn a_window_that_was_put_away_is_noticed_when_it_is_back() {
+    let told = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (out, slot) = (told.clone(), Rc::new(Cell::new(None)));
+    let give = slot.clone();
+    let mut app = TestApp::builder().build(move |cx| {
+        let hidden = cx.signal(false);
+        give.set(Some(hidden));
+        watch_hidden(cx, hidden, move |hidden| out.borrow_mut().push(hidden));
+        column()
+    });
+    let hidden: Signal<bool> = slot.take().expect("mounted");
+    app.advance(100);
+    assert!(told.borrow().is_empty());
+    // No frame in between, as with a minimized window.
+    hidden.set(true);
+    hidden.set(false);
+    app.advance(100);
+    assert_eq!(told.borrow().last(), Some(&false));
+}
+
+#[test]
+fn a_hidden_taskbar_keeps_one_pixel() {
+    use crate::steps::window::room;
+    let screen = IntRect::new(0, 0, 2560, 1440);
+    assert_eq!(
+        room(screen, [false, false, false, true]),
+        IntRect::new(0, 0, 2560, 1439)
+    );
+    assert_eq!(
+        room(screen, [true, false, false, false]),
+        IntRect::new(1, 0, 2559, 1440)
+    );
+    assert_eq!(room(screen, [false; 4]), screen);
+}
+
+#[test]
+fn only_the_steps_asked_for_are_shown_and_written() {
+    let of = |words: &[&str]| asked(words.iter().map(|w| (*w).to_owned()));
+    assert_eq!(of(&["--steps", "11, 1,2,2"]), Some(vec![0, 1, 10]));
+    assert_eq!(of(&["--steps=5"]), Some(vec![4]));
+    assert_eq!(of(&["--steps", "0,13,x"]), None);
+    assert_eq!(of(&["--steps"]), None);
+    assert_eq!(of(&[]), None);
+
+    let folder = Folder::new("asked");
+    let record = Record::of(vec![1, 4, 10]);
+    assert_eq!(Record::unpack(&record.pack()), Some(record.clone()));
+    let (mut app, session) = open(record, vec![folder.0.clone()], &USUAL);
+    assert!(app.find("Step 2").is_some());
+    assert!(app.find(test_id("step-3")).is_none());
+    say(&mut app, "Looks right");
+    assert!(app.find("Step 5").is_some());
+    say(&mut app, "Back");
+    assert!(app.find("Step 2").is_some());
+    say(&mut app, "Looks right");
+    say(&mut app, "Skip");
+    say(&mut app, "Looks right");
+    assert_eq!(session.current.get_untracked(), STEPS);
+    let text = folder.result();
+    assert!(
+        text.contains("2 look right, 0 wrong, 1 skipped, 0 not answered"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n11. Movement") && !text.contains("\n3. "),
+        "{text}"
+    );
 }

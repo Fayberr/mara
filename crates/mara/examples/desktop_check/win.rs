@@ -26,12 +26,39 @@ pub struct Settings {
     pub transparency: bool,
 }
 
+/// What is at the pointer, for the button that Windows shows its layouts at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnderPointer {
+    /// On the desktop.
+    pub at: (i32, i32),
+    /// Our window calls it the maximize button.
+    pub maximize: bool,
+    /// A little below the pointer is a window of another program, as the layouts are.
+    pub other_below: bool,
+    /// For the file.
+    pub words: String,
+}
+
+/// A dialog that belongs to our window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dialog {
+    /// From the middle of our window to its own.
+    pub off: (i32, i32),
+    /// It touches the edge of the free area, and so could not be in the middle.
+    pub at_edge: bool,
+    /// Our window takes no input meanwhile.
+    pub waits: bool,
+}
+
+/// The class of the window that Mara's picture comes to with the graphics card.
+pub const SURFACE: &str = "MaraGpuSurface";
+
 /// What notifications are sent as.
 pub const APP_ID: &str = "Mara.DesktopCheck";
 
 #[cfg(not(windows))]
 mod system {
-    use super::{Place, Settings};
+    use super::{Dialog, Place, Settings, UnderPointer};
     use std::path::Path;
 
     pub fn version() -> String {
@@ -47,6 +74,18 @@ mod system {
         None
     }
     pub fn covers_taskbar(_window: isize) -> Option<bool> {
+        None
+    }
+    pub fn taskbar_hides_at(_window: isize) -> [bool; 4] {
+        [false; 4]
+    }
+    pub fn under_pointer(_window: isize) -> Option<UnderPointer> {
+        None
+    }
+    pub fn children(_window: isize) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn dialog_over(_window: isize) -> Option<Dialog> {
         None
     }
     pub fn above_other_program(_window: isize) -> Option<bool> {
@@ -77,10 +116,10 @@ mod system {
 
 #[cfg(windows)]
 mod system {
-    use super::{APP_ID, Place, Settings};
+    use super::{APP_ID, Dialog, Place, Settings, UnderPointer};
     use mara::types::IntRect;
     use std::path::Path;
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT, RECT};
+    use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
         ClientToScreen, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICEW, EnumDisplayDevicesW,
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
@@ -93,13 +132,19 @@ mod system {
         RegCloseKey, RegCreateKeyW, RegDeleteTreeW, RegGetValueW, RegSetValueExW,
     };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+    use windows::Win32::UI::Shell::{
+        ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
+        SHAppBarMessage, ShellExecuteW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, FindWindowExW, FindWindowW, GA_ROOT, GW_HWNDNEXT, GWL_EXSTYLE,
-        GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow,
-        GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsZoomed,
-        SPI_GETWORKAREA, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-        WS_EX_TOPMOST, WindowFromPoint,
+        AllowSetForegroundWindow, FindWindowExW, FindWindowW, GA_ROOT, GW_CHILD, GW_ENABLEDPOPUP,
+        GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetClientRect,
+        GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW,
+        GetWindowRect, GetWindowThreadProcessId, HTMAXBUTTON, IsIconic, IsWindowVisible, IsZoomed,
+        SPI_GETWORKAREA, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW,
+        SystemParametersInfoW, WM_NCHITTEST, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_THICKFRAME,
+        WindowFromPoint,
     };
     use windows::core::{HSTRING, PCWSTR, w};
 
@@ -189,14 +234,16 @@ mod system {
         process == std::process::id()
     }
 
-    /// The window of this program with that title.
+    /// The window of this program with that title. Not a dialog of it, which may have the same.
     pub fn window(title: &str) -> Option<isize> {
         let title = HSTRING::from(title);
         let mut after = None;
         loop {
             // SAFETY: the title lives for the call, and `after` came from the same call.
             let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }.ok()?;
-            if is_ours(found) {
+            // SAFETY: asks about a window; one without an owner is an error.
+            let owned = unsafe { GetWindow(found, GW_OWNER) }.is_ok_and(|w| !w.is_invalid());
+            if is_ours(found) && !owned {
                 return Some(found.0 as isize);
             }
             after = Some(found);
@@ -253,6 +300,124 @@ mod system {
             let there = GetAncestor(WindowFromPoint(middle), GA_ROOT);
             Some(there == handle(window))
         }
+    }
+
+    /// At which edges of its screen a taskbar hides itself: left, top, right, bottom.
+    pub fn taskbar_hides_at(window: isize) -> [bool; 4] {
+        let Some(place) = place(window) else {
+            return [false; 4];
+        };
+        let m = place.monitor;
+        [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].map(|edge| {
+            let mut bar = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                uEdge: edge,
+                rc: RECT {
+                    left: m.x,
+                    top: m.y,
+                    right: m.right(),
+                    bottom: m.bottom(),
+                },
+                ..Default::default()
+            };
+            // SAFETY: `bar` is writable and says its size, its edge and the screen.
+            unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0 }
+        })
+    }
+
+    fn class_of(window: HWND) -> String {
+        let mut name = [0u16; 128];
+        // SAFETY: `name` is writable. A window that is gone has no name.
+        let length = unsafe { GetClassNameW(window, &mut name) };
+        String::from_utf16_lossy(&name[..length.max(0) as usize])
+    }
+
+    pub fn under_pointer(window: isize) -> Option<UnderPointer> {
+        let hwnd = handle(window);
+        let mut at = POINT::default();
+        // SAFETY: `at` is writable, the rest asks about windows. Our window lives on this thread,
+        // so the message is answered at once.
+        unsafe {
+            GetCursorPos(&mut at).ok()?;
+            let there = WindowFromPoint(at);
+            let position = LPARAM(((at.y as u16 as isize) << 16) | at.x as u16 as isize);
+            let hit = SendMessageW(hwnd, WM_NCHITTEST, None, Some(position)).0;
+            let down = (50.0 * GetDpiForWindow(hwnd) as f32 / 96.0) as i32;
+            let below = WindowFromPoint(POINT {
+                x: at.x,
+                y: at.y + down,
+            });
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let has = |bit: u32| if style & bit != 0 { "yes" } else { "no" };
+            let whose = |w| {
+                if is_ours(w) {
+                    "ours"
+                } else {
+                    "another program's"
+                }
+            };
+            Some(UnderPointer {
+                at: (at.x, at.y),
+                maximize: there == hwnd && hit == HTMAXBUTTON as isize,
+                other_below: !below.is_invalid() && !is_ours(below),
+                words: format!(
+                    "the window there is {} ({}), ours answers {hit} ({HTMAXBUTTON} is right), \
+                     below it is {} ({}), may be maximized: {}, sizable frame: {}, in front: {}",
+                    class_of(there),
+                    whose(there),
+                    class_of(below),
+                    whose(below),
+                    has(WS_MAXIMIZEBOX.0),
+                    has(WS_THICKFRAME.0),
+                    if GetForegroundWindow() == hwnd {
+                        "yes"
+                    } else {
+                        "no"
+                    },
+                ),
+            })
+        }
+    }
+
+    /// The classes of the visible windows directly in this one, from the top.
+    pub fn children(window: isize) -> Vec<String> {
+        let mut names = Vec::new();
+        // SAFETY: only walks the children; one that goes away meanwhile ends the walk.
+        unsafe {
+            let mut next = GetWindow(handle(window), GW_CHILD).ok();
+            while let Some(at) = next {
+                if IsWindowVisible(at).as_bool() {
+                    names.push(class_of(at));
+                }
+                next = GetWindow(at, GW_HWNDNEXT).ok();
+            }
+        }
+        names
+    }
+
+    /// The dialog that is open for our window.
+    pub fn dialog_over(window: isize) -> Option<Dialog> {
+        let hwnd = handle(window);
+        // SAFETY: asks about windows; one that is gone is an error.
+        let (dialog, waits) = unsafe {
+            let dialog = GetWindow(hwnd, GW_ENABLEDPOPUP).ok()?;
+            if dialog == hwnd || !IsWindowVisible(dialog).as_bool() {
+                return None;
+            }
+            (dialog, !IsWindowEnabled(hwnd).as_bool())
+        };
+        let (own, over) = (place(dialog.0 as isize)?.window, place(window)?);
+        let (over, free) = (over.window, over.work);
+        let middle = |r: IntRect| (r.x + r.width / 2, r.y + r.height / 2);
+        let (a, b) = (middle(own), middle(over));
+        Some(Dialog {
+            off: (a.0 - b.0, a.1 - b.1),
+            at_edge: own.x == free.x
+                || own.y == free.y
+                || own.right() == free.right()
+                || own.bottom() == free.bottom(),
+            waits,
+        })
     }
 
     /// Whether our window is above the window of another program that has the keyboard. `None`

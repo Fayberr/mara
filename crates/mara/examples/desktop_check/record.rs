@@ -53,6 +53,8 @@ pub struct Record {
     pub facts: Vec<(String, String)>,
     pub steps: Vec<StepRecord>,
     pub current: usize,
+    /// The steps to go through, in rising order. Never empty.
+    pub asked: Vec<usize>,
 }
 
 impl Default for Record {
@@ -61,8 +63,29 @@ impl Default for Record {
             facts: Vec::new(),
             steps: vec![StepRecord::default(); STEPS],
             current: 0,
+            asked: (0..STEPS).collect(),
         }
     }
+}
+
+/// The steps named after `--steps`, as in `--steps 1,2,5`. `None` without it, or if it names none.
+pub fn asked(arguments: impl IntoIterator<Item = String>) -> Option<Vec<usize>> {
+    let mut arguments = arguments.into_iter();
+    let list = loop {
+        let argument = arguments.next()?;
+        if argument == "--steps" {
+            break arguments.next()?;
+        }
+        if let Some(list) = argument.strip_prefix("--steps=") {
+            break list.to_owned();
+        }
+    };
+    let numbers = list.split(',').filter_map(|n| n.trim().parse().ok());
+    let steps: std::collections::BTreeSet<usize> = numbers
+        .filter(|n| (1..=STEPS).contains(n))
+        .map(|n| n - 1)
+        .collect();
+    (!steps.is_empty()).then(|| steps.into_iter().collect())
 }
 
 impl Answer {
@@ -92,6 +115,30 @@ impl Status {
 }
 
 impl Record {
+    /// For these steps only.
+    pub fn of(asked: Vec<usize>) -> Self {
+        Self {
+            current: asked.first().copied().unwrap_or(0),
+            asked,
+            ..Self::default()
+        }
+    }
+
+    /// The one to go to after `step`, or the last page.
+    pub fn after(&self, step: usize) -> usize {
+        let mut later = self.asked.iter().filter(|&&s| s > step);
+        later.next().copied().unwrap_or(STEPS)
+    }
+
+    pub fn before(&self, step: usize) -> Option<usize> {
+        self.asked.iter().rev().find(|&&s| s < step).copied()
+    }
+
+    /// The steps asked for, with their numbers.
+    pub fn shown(&self) -> impl Iterator<Item = (usize, &StepRecord)> {
+        self.asked.iter().map(|&i| (i, &self.steps[i]))
+    }
+
     pub fn set_fact(&mut self, name: &str, value: String) {
         match self.facts.iter_mut().find(|(n, _)| n == name) {
             Some(fact) => fact.1 = value,
@@ -141,7 +188,7 @@ impl Record {
         for (name, value) in &self.facts {
             out += &format!("{name}: {value}\n");
         }
-        let count = |answer| self.steps.iter().filter(|s| s.answer == answer).count();
+        let count = |answer| self.shown().filter(|(_, s)| s.answer == answer).count();
         out += &format!(
             "Answers: {} look right, {} wrong, {} skipped, {} not answered\n",
             count(Answer::Right),
@@ -149,7 +196,7 @@ impl Record {
             count(Answer::Skipped),
             count(Answer::Open)
         );
-        for (i, step) in self.steps.iter().enumerate() {
+        for (i, step) in self.shown() {
             let name = names.get(i).copied().unwrap_or_default();
             out += &format!("\n{}. {name}\n", i + 1);
             out += &format!("   answer: {}", step.answer.word());
@@ -182,6 +229,10 @@ impl Record {
         let mut out = Vec::new();
         let count = |out: &mut Vec<String>, n: usize| out.push(n.to_string());
         count(&mut out, self.current);
+        count(&mut out, self.asked.len());
+        for &step in &self.asked {
+            count(&mut out, step);
+        }
         count(&mut out, self.facts.len());
         for (name, value) in &self.facts {
             out.extend([name.clone(), value.clone()]);
@@ -230,6 +281,12 @@ impl Record {
             current: number(next())?,
             ..Self::default()
         };
+        record.asked.clear();
+        for _ in 0..number(next())? {
+            record
+                .asked
+                .push(number(next()).filter(|&step| step < STEPS)?);
+        }
         for _ in 0..number(next())? {
             record.facts.push((next()?, next()?));
         }

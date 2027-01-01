@@ -4,6 +4,8 @@
 //!
 //! The program runs twice: the first process only waits for the second, which has the window. If a
 //! step ends the second one, the first notes that and starts it again at the same place.
+//!
+//! `--steps 1,2,5` asks only for those steps.
 
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
@@ -21,7 +23,7 @@ mod win;
 
 use frames::Frames;
 use mara::prelude::*;
-use record::{Record, folders, keep_earlier, write};
+use record::{Record, asked, folders, keep_earlier, write};
 use session::{Session, TITLE};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -48,7 +50,10 @@ fn main() -> mara::Result<()> {
     win::quiet_failures();
     let folders = folders();
     keep_earlier(&folders);
-    let mut record = Record::default();
+    let mut record = match asked(std::env::args().skip(1)) {
+        Some(steps) => Record::of(steps),
+        None => Record::default(),
+    };
     let (mut card, mut unseen) = (true, 0);
     for _ in 0..MOST_STARTS {
         let Some(end) = guard(&mut record, card) else {

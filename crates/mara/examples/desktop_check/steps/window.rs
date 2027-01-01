@@ -41,6 +41,18 @@ pub fn pulled(before: IntRect, after: IntRect) -> Vec<&'static str> {
     }
 }
 
+/// What a maximized window has to fill: the screen without the taskbar. Where a taskbar hides itself
+/// Mara leaves one pixel at that edge, or the taskbar could not be called up any more.
+pub fn room(work: IntRect, hides_at: [bool; 4]) -> IntRect {
+    let [left, top, right, bottom] = hides_at.map(i32::from);
+    IntRect::from_ltrb(
+        work.x + left,
+        work.y + top,
+        work.right() - right,
+        work.bottom() - bottom,
+    )
+}
+
 pub fn words_of(r: IntRect) -> String {
     format!("{} x {} at {}, {}", r.width, r.height, r.x, r.y)
 }
@@ -53,6 +65,11 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
             "Double click the title bar: the window fills the screen",
         ),
         ("restore", "Double click again: the window is as before"),
+        (
+            "light",
+            "Rest the pointer on the middle one of the three buttons: it lights up",
+        ),
+        ("layouts", "And Windows shows its layouts below it"),
         (
             "snap",
             "Pull the window against the left or right side of the screen until it takes half of it",
@@ -68,6 +85,13 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
     ] {
         probe.expect(key, label);
     }
+    if let Some(window) = try_use_window() {
+        watch_hidden(cx, window.occluded(), move |hidden| match hidden {
+            true => probe.event("put away"),
+            false => probe.ok("minimize", ""),
+        });
+    }
+    rest_on_maximize(cx, probe);
     let mut last: Option<Place> = None;
     let mut normal: Option<IntRect> = None;
     let mut done: Vec<&str> = Vec::new();
@@ -80,12 +104,7 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
         if now == before {
             return;
         }
-        if now.minimized {
-            probe.event("minimized");
-            return;
-        }
-        if before.minimized {
-            probe.ok("minimize", "");
+        if now.minimized || before.minimized {
             return;
         }
         if now.maximized != before.maximized {
@@ -97,10 +116,16 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
             if now.maximized {
                 normal = Some(before.window);
                 // The frame of a maximized window hangs over the edges, its content must not.
-                let fits = now.content == now.work;
+                let hides_at = win::window(TITLE).map(win::taskbar_hides_at);
+                let room = room(now.work, hides_at.unwrap_or_default());
+                let fits = now.content == room;
                 let text = format!("content {}", words_of(now.content));
-                let more = format!(", free area {}", words_of(now.work));
-                probe.judge("maximize", fits, if fits { text } else { text + &more });
+                let more = match (fits, room == now.work) {
+                    (true, true) => String::new(),
+                    (true, false) => ", one pixel is left for the hidden taskbar".into(),
+                    (false, _) => format!(", expected {}", words_of(room)),
+                };
+                probe.judge("maximize", fits, text + &more);
             } else if let Some(normal) = normal {
                 let text = match now.window == normal {
                     true => String::new(),
@@ -140,6 +165,35 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
     show(|| false, |_| column())
 }
 
+/// Measures what happens while the pointer rests on the maximize button. If nothing does, the file
+/// tells whose fault it is: Windows asks the window what is there and gets another answer, another
+/// window is in between, or the answer is right and Windows still shows nothing.
+fn rest_on_maximize(cx: Scope, probe: Probe) {
+    const LOOK: u64 = 150;
+    // The layouts appear after about half a second.
+    const RESTED: u32 = 1500 / LOOK as u32;
+    let mut at = None;
+    let mut looks = 0;
+    watch(cx, LOOK, move || {
+        let Some(now) = win::window(TITLE).and_then(win::under_pointer) else {
+            return;
+        };
+        if at.replace(now.at) != Some(now.at) {
+            looks = 0;
+            return;
+        }
+        looks += 1;
+        let lit = probe.session.on_maximize.get_untracked();
+        // Either side may be the one that is wrong.
+        if looks != RESTED || !(now.maximize || lit) {
+            return;
+        }
+        probe.judge("light", lit, "");
+        probe.judge("layouts", now.other_below, "");
+        probe.event(format!("rested on the maximize button: {}", now.words));
+    });
+}
+
 /// Switches full screen, or sets it, and measures the result a moment later.
 pub fn set_full(session: Session, window: Option<&WindowHandle>, on: Option<bool>, by: &str) {
     let on = on.unwrap_or(!session.full.get_untracked());
@@ -167,7 +221,8 @@ pub fn set_full(session: Session, window: Option<&WindowHandle>, on: Option<bool
     if on {
         probe.info("place before", about);
     }
-    mara::ui::prelude::spawn(async move {
+    // Not in the scope of the button, which full screen replaces by another one.
+    session.scope.spawn(async move {
         // Windows may animate the change.
         sleep(Duration::from_millis(700)).await;
         let Some(now) = here().filter(|_| session.full.get_untracked() == on) else {

@@ -2,6 +2,7 @@
 //! step. Messages need an address, which a page given as a string does not have.
 
 use crate::session::*;
+use crate::win;
 use mara::prelude::*;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -98,6 +99,7 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     }
     for (key, label) in [
         ("load", "The page is there"),
+        ("above", "Nothing of this window lies over the page"),
         ("hello", "The page's button reaches the program"),
         ("answer", "The answer of the program reaches the page"),
         ("typed", "Typing in the page works"),
@@ -174,6 +176,15 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     let view = view.on_event(move |event| match event {
         WebViewEvent::NavigationFinished { success, .. } => {
             probe.judge("load", success, "");
+            let Some(window) = win::window(TITLE) else {
+                return;
+            };
+            let children = win::children(window);
+            // The whole window is drawn into that one, so what is below it cannot be seen.
+            let surface = children.iter().position(|c| c == win::SURFACE);
+            let good = children.len() > 1 && surface.is_none_or(|at| at + 1 == children.len());
+            let order = format!("from the top: {}", children.join(", "));
+            probe.judge("above", good || surface.is_none(), order);
         }
         WebViewEvent::Message { text, .. } => hear.borrow_mut()(&text),
         WebViewEvent::Failed(error) => {

@@ -1,6 +1,7 @@
 //! Dialogs for files. Only the names are shown, nothing is opened, read or written.
 
 use crate::session::*;
+use crate::win;
 use mara::prelude::*;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -55,8 +56,29 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
         probe.expect(key, label);
     }
     probe.expect("field", "The file field takes a file");
+    probe.expect("over", "The dialogs open in the middle of this window");
+    probe.expect("waits", "This window cannot be used meanwhile");
     let busy = cx.signal(false);
     let chosen = cx.signal(None::<String>);
+    let mut seen = false;
+    watch(cx, 100, move || {
+        let dialog = win::window(TITLE).and_then(win::dialog_over);
+        // Only where it opens counts: afterwards it may be pulled elsewhere.
+        if std::mem::replace(&mut seen, dialog.is_some()) {
+            return;
+        }
+        if let Some(dialog) = dialog {
+            let (x, y) = dialog.off;
+            let good = dialog.at_edge || (x.abs() <= 2 && y.abs() <= 2);
+            let words = match dialog.at_edge {
+                true => "as far as the screen has room",
+                false => "",
+            };
+            let off = format!("{x} and {y} pixels from the middle");
+            probe.judge("over", good, if good { words.into() } else { off });
+            probe.judge("waits", dialog.waits, "");
+        }
+    });
     let ask = move |kind: Kind, key: &'static str, into: Signal<Option<String>>| {
         if busy.get_untracked() {
             return;

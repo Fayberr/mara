@@ -16,9 +16,13 @@ pub struct Session {
     pub current: Signal<usize>,
     pub saved: Signal<Option<Result<PathBuf, String>>>,
     pub full: Signal<bool>,
+    /// The pointer is on the maximize button, as far as Mara was told.
+    pub on_maximize: Signal<bool>,
     pub dark: Signal<bool>,
     pub screens: Signal<Vec<MonitorInfo>>,
     folders: Signal<Vec<PathBuf>>,
+    /// That of the window. What a button sets off in its own is over once the button is gone.
+    pub scope: Scope,
 }
 
 impl Session {
@@ -28,9 +32,11 @@ impl Session {
             record: cx.signal(record),
             saved: cx.signal(None),
             full: cx.signal(false),
+            on_maximize: cx.signal(false),
             dark: cx.signal(false),
             screens: cx.signal(Vec::new()),
             folders: cx.signal(folders),
+            scope: cx,
         }
     }
 
@@ -50,13 +56,13 @@ impl Session {
             step.time = now();
         });
         self.save();
-        self.go(step + 1);
+        self.go(self.record.with_untracked(|r| r.after(step)));
     }
 
     pub fn go(self, step: usize) {
         let last = STEPS - 1;
         let only_one = self.screens.with_untracked(|s| s.len() == 1);
-        let open = |r: &Record| r.steps[last].answer == Answer::Open;
+        let open = |r: &Record| r.asked.contains(&last) && r.steps[last].answer == Answer::Open;
         // Nothing to do there with one screen.
         if step == last && only_one && self.record.with_untracked(open) {
             self.record.update(|r| r.current = last);
@@ -152,6 +158,19 @@ pub fn watch(cx: Scope, every: u64, look: impl FnMut() + 'static) {
     if try_use_window().is_some() {
         cx.interval(Duration::from_millis(every), look);
     }
+}
+
+/// Tells that the window was put away and when it is back. `hidden` is the window's own word for it:
+/// while nobody can see a window its timers stand still, so [`watch`] never looks at such a moment.
+pub fn watch_hidden(cx: Scope, hidden: Signal<bool>, mut tell: impl FnMut(bool) + 'static) {
+    let mut first = true;
+    cx.effect(move || {
+        let hidden = hidden.get();
+        // Both changes may be seen as one, once the window is back. Then only the return is told.
+        if !std::mem::take(&mut first) {
+            untrack(|| tell(hidden));
+        }
+    });
 }
 
 /// This window as Windows sees it.
