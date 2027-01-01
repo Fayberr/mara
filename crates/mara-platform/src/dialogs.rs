@@ -39,6 +39,10 @@ impl FileFilter {
 /// All terminal methods spawn a background thread (STA on Windows) and return a
 /// [`Future`] suitable for `cx.spawn(...)`.
 ///
+/// On Windows the dialog belongs to the window it was opened from: it opens centered over it, and
+/// that window cannot be used until the dialog is closed. Open it from the window's own thread, as
+/// handlers and `cx.spawn` do. On Linux the dialog is a window of another program.
+///
 /// ```no_run
 /// use mara_platform::FileDialog;
 /// let fut = FileDialog::new()
@@ -155,8 +159,14 @@ where
     T: Default + Send + 'static,
     F: FnOnce(Vec<PathBuf>) -> T + Send + 'static,
 {
+    #[cfg(windows)]
+    let owner = owner::current();
     DialogFuture::run("mara-file-dialog", move || {
-        convert(run_native_dialog(&dialog, mode))
+        #[cfg(windows)]
+        let paths = run_native_dialog(&dialog, mode, owner);
+        #[cfg(not(windows))]
+        let paths = run_native_dialog(&dialog, mode);
+        convert(paths)
     })
 }
 
@@ -192,8 +202,30 @@ impl<T: Default + Send + 'static> DialogFuture<T> {
     }
 }
 
+/// The upper left corner of a dialog of that size in the middle of a window, but on the free part
+/// of its screen. Both are given by their edges.
+#[cfg(any(windows, test))]
+fn middle(
+    (width, height): (i32, i32),
+    over: (i32, i32, i32, i32),
+    free: (i32, i32, i32, i32),
+) -> (i32, i32) {
+    let along = |from: i32, to: i32, size: i32, first: i32, last: i32| {
+        // The title bar is at the upper left, so that side wins where there is not enough room.
+        (from + (to - from - size) / 2).min(last - size).max(first)
+    };
+    (
+        along(over.0, over.2, width, free.0, free.2),
+        along(over.1, over.3, height, free.1, free.3),
+    )
+}
+
 #[cfg(windows)]
-fn run_native_dialog(dialog: &FileDialog, mode: Mode) -> Vec<PathBuf> {
+#[path = "dialog_owner_win32.rs"]
+mod owner;
+
+#[cfg(windows)]
+fn run_native_dialog(dialog: &FileDialog, mode: Mode, owner: Option<owner::Owner>) -> Vec<PathBuf> {
     use windows::Win32::System::Com::{
         CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
         CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -300,8 +332,9 @@ fn run_native_dialog(dialog: &FileDialog, mode: Mode) -> Vec<PathBuf> {
             };
             let base: IFileDialog = windows::core::Interface::cast(&dlg).expect("IFileDialog");
             apply_common(&base, false);
-            // SAFETY: modal dialog shown on dedicated STA thread with no owner window.
-            if unsafe { dlg.Show(None) }.is_err() {
+            // SAFETY: modal dialog shown on dedicated STA thread. An owner that is gone by then only
+            // makes it fail.
+            if owner::centered(owner, |window| unsafe { dlg.Show(window) }).is_err() {
                 return Vec::new();
             }
             // SAFETY: `Show` succeeded so `GetResult` returns the chosen item.
@@ -320,8 +353,9 @@ fn run_native_dialog(dialog: &FileDialog, mode: Mode) -> Vec<PathBuf> {
             };
             let base: IFileDialog = windows::core::Interface::cast(&dlg).expect("IFileDialog");
             apply_common(&base, false);
-            // SAFETY: modal dialog shown on dedicated STA thread with no owner window.
-            if unsafe { dlg.Show(None) }.is_err() {
+            // SAFETY: modal dialog shown on dedicated STA thread. An owner that is gone by then only
+            // makes it fail.
+            if owner::centered(owner, |window| unsafe { dlg.Show(window) }).is_err() {
                 return Vec::new();
             }
             // SAFETY: `Show` succeeded so `GetResults` yields the selected items.
@@ -350,8 +384,9 @@ fn run_native_dialog(dialog: &FileDialog, mode: Mode) -> Vec<PathBuf> {
             };
             let base: IFileDialog = windows::core::Interface::cast(&dlg).expect("IFileDialog");
             apply_common(&base, matches!(mode, Mode::PickFolder));
-            // SAFETY: modal dialog shown on dedicated STA thread with no owner window.
-            if unsafe { dlg.Show(None) }.is_err() {
+            // SAFETY: modal dialog shown on dedicated STA thread. An owner that is gone by then only
+            // makes it fail.
+            if owner::centered(owner, |window| unsafe { dlg.Show(window) }).is_err() {
                 return Vec::new();
             }
             // SAFETY: `Show` succeeded so `GetResult` returns the chosen item.
@@ -519,6 +554,24 @@ mod tests {
         assert_eq!(kdialog[1], "/tmp/notes/readme.md");
         assert_eq!(kdialog[2], "*.md *.markdown | Markdown");
         assert_eq!(&kdialog[3..], ["--title", "Open note"]);
+    }
+
+    #[test]
+    fn a_dialog_is_in_the_middle_of_its_window_and_on_the_screen() {
+        let screen = (0, 0, 1920, 1040);
+        assert_eq!(
+            middle((800, 600), (100, 100, 1300, 900), screen),
+            (300, 200)
+        );
+        let corner = (1500, 700, 2100, 1100);
+        assert_eq!(middle((800, 600), corner, screen), (1120, 440));
+        let left = (-1900, 50, -1500, 350);
+        assert_eq!(middle((800, 600), left, (-1920, 0, 0, 1080)), (-1920, 0));
+        assert_eq!(
+            middle((3000, 2000), (0, 0, 800, 600), screen),
+            (0, 0),
+            "too large for the screen: its title bar stays in reach"
+        );
     }
 
     #[test]
