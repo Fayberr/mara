@@ -4442,6 +4442,8 @@ The scene is drawn again when something in it changes, and at no other time. Onl
 
 **Camera.** `Camera::new(at, target)` stands at one place and looks at another. `.angle(degrees)` is how much it sees from the bottom to the top; `.flat(height)` has no perspective, for boards and plans. An `Orbit` holds a camera that people can move: drag to turn it, drag with the right button or Shift to move it, use the wheel or two fingers to zoom. With the keyboard the arrows turn, Shift and the arrows move, plus and minus zoom, and Home goes back.
 
+Code can move an `Orbit` too, for buttons or a tour: `orbit.turn_by(right, up)` in degrees, never over the top; `orbit.zoom_by(1.25)` comes nearer and `zoom_by(0.8)` goes back, within the limits of `.zoom(least, most)`; `orbit.move_by(right, up)` moves it in parts of the height seen, so `0.5` is half a picture. `orbit.set(camera)` puts it anywhere and `orbit.camera()` reads it. They jump; to glide, animate a number and call `set` in an effect.
+
 Here is a small stage with all of it:
 
 ```rust
@@ -4588,7 +4590,7 @@ fn chest(cx: Scope) -> Element {
 
 **Placing it.** `model(..)` is a node, with `.at`, `.turn`, `.size`, `.on_click` and the rest. `camera.frame(file.bounds())` moves a camera so that all of it is seen. The cameras and lights of the file are an offer: `file.cameras()` and `file.lights()`, for a model that stands in the middle.
 
-**Parts.** What a 3D program calls an object is a part: `.part("Lid", |part| ..)` gives you a group around its content. Place, turn and size come on top of those in the file, `.color(..)` and `.material(..)` go to all shapes in it, `.shown_rx` hides it, and nodes you add with `.child` move along, such as a sword in a hand. `.surface("Wood", color)` recolors everything that has the material of this name and keeps its pictures. `file.parts()` and `file.surfaces()` list the names, and a wrong name prints them.
+**Parts.** What a 3D program calls an object is a part: `.part("Lid", |part| ..)` gives you a group around its content. Place, turn and size come on top of those in the file, `.color(..)` and `.material(..)` go to all shapes in it, `.shown_rx` hides it, and nodes you add with `.child` move along, such as a sword in a hand. `.surface("Wood", color)` recolors everything that has the material of this name and keeps its pictures; `.surface_rx("Wood", signal)` follows a signal. `file.parts()` and `file.surfaces()` list the names, and a wrong name prints them.
 
 **Movements.** `.play("Walk")` plays a movement of the file over and over. `Play::new("Walk")` takes `.once()`, `.on(playback)` to pause it, set its speed or move it to a time, and `.mix(share)`: give two movements shares that add up to 1 and animate them, and one passes over into the other. `file.clips()` lists them. Nodes, bones and shape keys move. Frames are asked for only while something moves, and a movement without an end waits while the scene is out of view.
 
