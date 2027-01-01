@@ -172,7 +172,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view .field_view
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
-  text_area(Signal<String>)               // .rows(min, max) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
+  text_area(Signal<String>)               // .rows(min, max) .resizable(mara::widgets::AreaResize::{Height,Width,Both}) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)
   .caret(Caret::new().color(Color).width(px).shape(CaretShape::{Line,Block,Underline}).blink(None | Some(Duration))) | .caret_rx(..) on text_input and text_area
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)
   card().child(..).children(..) | label(text) -> Element | link(text) | divider() -> Element

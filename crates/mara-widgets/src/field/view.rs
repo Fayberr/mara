@@ -12,7 +12,7 @@ use mara_scene::{Clip, Layer, Op, RectOp, Scene, Shape};
 use mara_text::{Constraints, PaintLayer, TextLayout, TextPosition, TextStyle, TextWrap};
 use mara_types::{Color, Point, Rect, Size};
 use mara_ui::{Leaf, LeafCx};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -30,6 +30,7 @@ pub(super) struct FieldView {
     /// Its anchor is the first element held.
     pub completer: Option<Rc<Completer>>,
     pub speller: Option<Rc<Speller>>,
+    pub resize_min_height: Option<Rc<Cell<f32>>>,
 }
 
 fn style_for(cx: &LeafCx<'_>, multiline: bool) -> TextStyle {
@@ -101,6 +102,9 @@ impl Leaf for FieldView {
             completer.line.set(line);
         }
         let (min, max) = field.rows;
+        if let Some(height) = &self.resize_min_height {
+            height.set(min as f32 * line);
+        }
         let content: f32 = layout.lines().iter().map(|l| l.height).sum();
         let height = content.clamp(min as f32 * line, max.max(min) as f32 * line);
         Size::new(width.unwrap_or(PREFERRED_WIDTH), height)

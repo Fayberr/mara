@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 269, missing 29, not tested 8, together 306.**
+**Works 270, missing 29, not tested 7, together 306.**
 
 ## Text
 
@@ -406,7 +406,7 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Placeholder, invalid, required look | works | `controls-text-fields` |
 | Option list showing several rows | works | `controls-list-box`; by hand |
 | Marks and labels along a slider | works | `controls-range-slider`, `controls-range-slider-dark` |
-| Field that grows with its text, corner to drag | not tested | growing works (`controls-text-area`); a corner to drag was not tried |
+| Field that grows with its text, corner to drag | works | `controls-text-area`, `controls-area-resize`, `controls-area-resize-dark`; mouse, touch, arrow keys, reset, minimum rows, RTL, disabled behavior and scrolling in `crates/mara-widgets/tests/area_resize.rs::mouse_drag_and_double_click_restore_content_sizing` and its companion tests |
 | File field, file dialog | not tested | only the look of the field compared (`controls-file-field`); the dialog was not opened |
 | Preview that follows while dragging | works | `controls-drag-sort` |
 | Controls from right to left | works | `controls-rtl-inputs`, `controls-rtl-inputs-dark`, `controls-rtl-values`, `controls-rtl-values-dark`, `controls-rtl-navigation`, `controls-rtl-navigation-dark`, `controls-rtl-overlays`, `controls-rtl-overlays-dark`, `controls-rtl-dialog`, `controls-rtl-dialog-dark`; the saturation and brightness area of the color picker keeps its axes |

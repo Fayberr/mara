@@ -51,8 +51,8 @@ pub use display::{
     spinner,
 };
 pub use field::{
-    Caret, CaretShape, Insertion, SpellCheck, Suggestion, SuggestionReply, Suggestions, TextArea,
-    TextHandle, TextHandleExt, TextInput, rich_text_area, text_area, text_input,
+    AreaResize, Caret, CaretShape, Insertion, SpellCheck, Suggestion, SuggestionReply, Suggestions,
+    TextArea, TextHandle, TextHandleExt, TextInput, rich_text_area, text_area, text_input,
 };
 pub use items::{EmptyState, ListItem, empty_state, kbd, list_item, sidebar_item};
 /// The content of a [`rich_text_area`].

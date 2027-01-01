@@ -2626,6 +2626,8 @@ On X11 the scale is one value for the whole desktop on most setups (`Xft.dpi`), 
 
 `text_area` edits a `Signal<String>`. `rich_text_area` edits a `Signal<Document>`: text plus atomic objects such as mentions and custom emoji, each a `TextObject` with a kind, an id and a plain form. An object is one step for the caret and one unit for deletion, copies as its plain form and pastes back as itself. `object_view(...)` shows each one as any element or image.
 
+Add `.resizable(AreaResize::Height)` to put a resize grip in the text area's bottom corner. Import `AreaResize` from `mara::widgets` and choose `Width` or `Both` for sideways resizing. Drag with the mouse or a finger, or Tab to the grip and use the arrow keys. Shift plus an arrow moves farther. A manual height stays fixed at or above the minimum set by `rows`. Double-click the grip to restore automatic sizing.
+
 Four optional hooks, each for both kinds of area:
 
 - `submit_on_enter(true)`: Enter sends, Shift+Enter breaks the line, never while an input method composes.

@@ -118,6 +118,17 @@ pub const CASES: &[Case] = &[
         .size(280, 300)
         .prepare(settle)
         .own(OWN),
+    case("controls-area-resize", |cx| resize_areas(cx, Theme::light()), "")
+        .size(320, 260)
+        .prepare(resize_hover)
+        .text()
+        .own(OWN),
+    case("controls-area-resize-dark", |cx| resize_areas(cx, Theme::dark()), "")
+        .size(320, 260)
+        .scale(1.25)
+        .prepare(resize_focus_and_press)
+        .text()
+        .own(OWN),
     case("controls-highlight", highlighted, "")
         .size(280, 120)
         .scale(1.25)
@@ -724,6 +735,49 @@ fn areas(cx: Scope) -> Element {
         .child(text_area(fixed).rows(3, 3))
         .child(text_area(grown).rows(1, 8))
         .child(text_area(empty).rows(1, 8).placeholder("Grows as you type"))
+}
+
+fn resize_areas(cx: Scope, theme: Theme) -> Element {
+    let canvas = theme.colors.canvas;
+    themed(cx.signal(theme), move |cx| {
+        let notes = cx.signal(String::from("Field notes\nFollow the trail to the bridge"));
+        let rtl = cx.signal(String::from("הערות\nכאן מתחיל השביל"));
+        let closed = cx.signal(String::from("Archived notes"));
+        column()
+            .bg(canvas)
+            .padding(16.0)
+            .gap(12.0)
+            .child(text_area(notes).rows(2, 4).resizable(AreaResize::Both))
+            .child(
+                column()
+                    .direction(Direction::RightToLeft)
+                    .child(text_area(rtl).rows(2, 4).resizable(AreaResize::Height)),
+            )
+            .child(
+                text_area(closed)
+                    .rows(2, 4)
+                    .resizable(AreaResize::Height)
+                    .disabled(true),
+            )
+    })
+}
+
+fn resize_hover(app: &mut TestApp) {
+    let grips = app.find_all(mara_testing::role(Role::Separator));
+    let grip = app.ui().bounds(grips[0]).expect("first grip bounds");
+    app.move_to(grip.x + 8.0, grip.y + 8.0);
+    settle(app);
+}
+
+fn resize_focus_and_press(app: &mut TestApp) {
+    app.key("Tab");
+    app.key("Tab");
+    app.key("Down");
+    let grips = app.find_all(mara_testing::role(Role::Separator));
+    let rtl = app.ui().bounds(grips[1]).expect("RTL grip bounds");
+    app.touch_down(1, rtl.x + 8.0, rtl.y + 8.0);
+    app.touch_move(1, rtl.x + 8.0, rtl.y + 20.0);
+    settle(app);
 }
 
 fn highlighted(cx: Scope) -> Element {

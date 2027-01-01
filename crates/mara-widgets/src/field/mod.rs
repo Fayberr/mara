@@ -5,6 +5,7 @@ mod area;
 mod caret;
 mod clipboard;
 mod completion;
+mod corner;
 mod handle;
 mod highlight;
 mod input;
@@ -18,6 +19,7 @@ mod view;
 pub use area::{TextArea, rich_text_area, text_area};
 pub use caret::{Caret, CaretShape};
 pub use completion::{Insertion, Suggestion, SuggestionReply, Suggestions};
+pub use corner::AreaResize;
 pub use handle::{TextHandle, TextHandleExt};
 pub(crate) use look::framed;
 pub use spelling::SpellCheck;
@@ -71,6 +73,7 @@ struct Parts {
     options: Options,
     placeholder: SharedStr,
     rows: (usize, usize),
+    resize_min_height: Option<Rc<Cell<f32>>>,
     invalid: Flag,
     is_password: Rc<Cell<bool>>,
     on_change: TextRun,
@@ -116,6 +119,7 @@ fn bare(value: Bound, root: Element, multiline: bool) -> Parts {
         },
         placeholder: SharedStr::default(),
         rows: (3, 8),
+        resize_min_height: None,
         invalid: Flag::default(),
         is_password,
         on_change: TextRun::default(),
@@ -346,6 +350,7 @@ impl Parts {
             options,
             placeholder,
             rows,
+            resize_min_height,
             invalid: _,
             is_password: _,
             on_change,
@@ -448,6 +453,7 @@ impl Parts {
         }
 
         let view = FieldView {
+            resize_min_height,
             colors: theme.with_untracked(|t| t.colors),
             field: link.field.clone(),
             theme,
@@ -854,6 +860,13 @@ fn clip(text: Element, caret: Caret) -> Element {
         .margin_x(-caret.room())
         .overflow(Overflow::Hidden)
         .child(text)
+}
+
+/// The same in a field that can be dragged to a size of its own, which the text then fills.
+fn filling_clip(text: Element, caret: Caret) -> Element {
+    clip(text.grow(1.0).min_height(0.0), caret)
+        .grow(1.0)
+        .min_height(0.0)
 }
 
 /// Maps a UTF-8 byte offset in `doc`'s editor buffer (where each atomic object

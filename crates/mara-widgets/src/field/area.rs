@@ -1,5 +1,6 @@
 //! The multiline field, plain or rich.
 
+use super::corner::{self, AreaResize};
 use super::methods::common_methods;
 use super::objects::{self, ObjectView};
 use super::{Bound, Parts, parts};
@@ -7,11 +8,13 @@ use mara_reactive::{Reactive, Signal};
 use mara_text::{Document, TextObject};
 use mara_types::SharedStr;
 use mara_ui::{Element, Interactive, IntoElement, StyleParts, Styled, column};
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// A multiline text field. Built by [`text_area`] or [`rich_text_area`].
 pub struct TextArea {
     parts: Parts,
+    resize: Option<AreaResize>,
 }
 common_methods!(TextArea);
 
@@ -51,6 +54,7 @@ fn area(value: Bound) -> TextArea {
         .line_height(1.45);
     TextArea {
         parts: parts(value, root, true),
+        resize: None,
     }
 }
 
@@ -75,10 +79,28 @@ impl TextArea {
         self
     }
 
-    /// The fewest and most lines shown.
+    /// The fewest and most lines shown before a manual height is set.
     pub fn rows(mut self, min: usize, max: usize) -> Self {
         let min = min.max(1);
         self.parts.rows = (min, max.max(min));
+        self
+    }
+
+    /// Puts a corner in the field that drags it to another size, also with the arrow keys
+    /// while it has the keyboard. It gets no lower than the fewest [`rows`](Self::rows).
+    /// A manual height stops automatic growth. Double-click the corner to restore
+    /// the automatic size.
+    ///
+    /// ```
+    /// use mara_reactive::Scope;
+    /// use mara_widgets::{AreaResize, text_area};
+    /// let cx = Scope::new_root();
+    /// # mara_reactive::with_owner(cx, || {
+    /// let notes = text_area(cx.signal(String::new())).resizable(AreaResize::Height);
+    /// # });
+    /// ```
+    pub fn resizable(mut self, way: AreaResize) -> Self {
+        self.resize = Some(way);
         self
     }
 
@@ -100,6 +122,11 @@ impl IntoElement for TextArea {
         let rich = self.parts.options.rich;
         let theme = self.parts.theme;
         let view = self.parts.object_view.take();
+        let min_height = self
+            .resize
+            .filter(|way| way.height())
+            .map(|_| Rc::new(Cell::new(0.0)));
+        self.parts.resize_min_height = min_height.clone();
         let (root, mut text, link) = self.parts.build();
         let caret = link.field.borrow().caret;
         if rich {
@@ -107,6 +134,18 @@ impl IntoElement for TextArea {
             let view = view.unwrap_or_else(|| Rc::new(move |o| objects::pill(theme, o)));
             text = text.child(objects::list(theme, link.objects, view));
         }
-        root.child(super::clip(text, caret))
+        match self.resize {
+            None => root.child(super::clip(text, caret)),
+            Some(way) => {
+                let viewport = if way.height() {
+                    super::filling_clip(text, caret)
+                } else {
+                    super::clip(text, caret)
+                };
+                // Keep the marks clear of a full last line at the corner.
+                let root = root.child(viewport.margin_bottom(6.0));
+                corner::add(root, way, &link.field, min_height, theme)
+            }
+        }
     }
 }

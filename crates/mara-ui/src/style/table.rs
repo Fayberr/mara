@@ -121,6 +121,24 @@ macro_rules! style_table {
 
             $(setter_pair!($mode, [$(#[$doc])*], $variant, $name, $rx, $ty);)*
 
+            /// A size somebody drags an element to: where there is none, what else was said
+            /// about the width and the height counts. For the widgets of Mara.
+            #[doc(hidden)]
+            fn dragged_size_rx(
+                mut self,
+                width: impl Reactive<Option<f32>>,
+                height: impl Reactive<Option<f32>>,
+            ) -> Self {
+                let parts = self.style_parts();
+                parts.bind(width, |w: Option<f32>| {
+                    w.map_or(Setting::Unset, |w| Setting::Width(w.into()))
+                });
+                parts.bind(height, |h: Option<f32>| {
+                    h.map_or(Setting::Unset, |h| Setting::Height(h.into()))
+                });
+                self
+            }
+
             /// Lets one drag select the text of this element and everything
             /// in it, in reading order, with double click for words, triple
             /// click for lines, Shift+click, Ctrl+A and Ctrl+C. Elements in one
