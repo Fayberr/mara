@@ -1,5 +1,9 @@
 //! Effects that the app writes: a small program for every pixel of an element.
 
+#[cfg(feature = "dev")]
+#[path = "effect_files.rs"]
+mod files;
+
 use crate::style::Background;
 use crate::tree::NodeId;
 use mara_scene::effect::{EffectCode, EffectCpu, EffectImage, EffectParam, MAX_IMAGES, ParamKind};
@@ -59,6 +63,9 @@ struct Body {
     follows_pointer: bool,
     stand_in: Option<Background>,
     origin: SharedStr,
+    /// Where the source is from, if it is read again.
+    #[cfg(feature = "dev")]
+    file: Option<Arc<std::path::Path>>,
     /// Put together when the effect is first painted.
     code: OnceLock<Arc<EffectCode>>,
 }
@@ -84,11 +91,25 @@ impl Effect {
                 follows_pointer: false,
                 stand_in: None,
                 origin: format!("made at {}:{}", at.file(), at.line()).into(),
+                #[cfg(feature = "dev")]
+                file: None,
                 code: OnceLock::new(),
             }),
             values: Arc::default(),
             images: Arc::default(),
         }
+    }
+
+    /// What `mara::effect_file!` makes. `source` is the text of the file `path`, which is given
+    /// from the source file `beside` of the package at `manifest`.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn from_file(source: &'static str, manifest: &str, beside: &str, path: &str) -> Self {
+        let effect = Self::new(source).change(|body| body.origin = format!("in {path}").into());
+        #[cfg(feature = "dev")]
+        let effect = effect.follow(manifest, beside, path);
+        let _ = (manifest, beside);
+        effect
     }
 
     /// Declares a parameter with the value it has where nothing else is said. Its type is

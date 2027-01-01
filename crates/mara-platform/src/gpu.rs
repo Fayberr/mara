@@ -228,7 +228,7 @@ impl GpuOutput {
         for _ in 0..2 {
             let presented = gpu.present(surface, scene, update, glyphs)?;
             for error in gpu.take_shader_errors() {
-                eprintln!("mara: a shader does not compile: {}", error.message);
+                eprintln!("mara: {error}");
             }
             if let Some(error) = gpu.video_error()
                 && self.video_error.as_deref() != Some(error)

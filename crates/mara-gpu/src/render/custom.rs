@@ -25,7 +25,7 @@ const PRELUDE: &str = include_str!("../wgsl/custom.wgsl");
 ///
 /// ```ignore
 /// for error in gpu.take_shader_errors() {
-///     eprintln!("{}", error.message);
+///     eprintln!("{error}");
 /// }
 /// ```
 #[derive(Clone, Debug)]
@@ -34,6 +34,18 @@ pub struct ShaderError {
     pub source: SharedStr,
     /// Compiler output, with line numbers of `source`.
     pub message: String,
+    /// Where the app made the effect, if it is one of an element.
+    pub effect: Option<SharedStr>,
+}
+
+impl std::fmt::Display for ShaderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let message = self.message.trim_end();
+        match &self.effect {
+            Some(made) => write!(f, "the effect {made} does not work: {message}"),
+            None => write!(f, "a shader does not compile: {message}"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -49,16 +61,27 @@ pub(crate) struct Effects {
 }
 
 /// Parses and validates `source` with the prelude, returning the full module
-/// text and the size of the application's uniform block.
-fn check(source: &str) -> Result<(String, usize), String> {
+/// text and the size of the application's uniform block. `own` is how many lines
+/// the application wrote, if something of Mara's follows them.
+fn check(source: &str, own: Option<u32>) -> Result<(String, usize), String> {
     let full = format!("{source}\n{PRELUDE}");
-    let module = naga::front::wgsl::parse_str(&full).map_err(|e| e.emit_to_string(&full))?;
+    let explain = |at: Option<naga::SourceLocation>, what: String, whole: String| {
+        beyond(&full, own, at.map(|at| at.line_number), &what).unwrap_or(whole)
+    };
+    let module = naga::front::wgsl::parse_str(&full)
+        .map_err(|e| explain(e.location(&full), e.to_string(), e.emit_to_string(&full)))?;
     naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         naga::valid::Capabilities::empty(),
     )
     .validate(&module)
-    .map_err(|e| e.emit_to_string(&full))?;
+    .map_err(|e| {
+        explain(
+            e.location(&full),
+            e.as_inner().to_string(),
+            e.emit_to_string(&full),
+        )
+    })?;
     let mut layouter = naga::proc::Layouter::default();
     layouter
         .update(module.to_ctx())
@@ -91,21 +114,57 @@ fn check(source: &str) -> Result<(String, usize), String> {
     Ok((full, uniform_size))
 }
 
+/// Says what a mistake is about that shows only behind the lines of the application, where
+/// Mara uses what it wrote.
+fn beyond(full: &str, own: Option<u32>, line: Option<u32>, what: &str) -> Option<String> {
+    let (own, line) = (own?, line?);
+    if line <= own {
+        return None;
+    }
+    let text = full
+        .lines()
+        .nth(line as usize - 1)
+        .unwrap_or_default()
+        .trim();
+    if text.contains("paint(") || what.contains("`paint`") {
+        return Some(format!(
+            "it needs the function `fn paint(at: Place) -> vec4<f32>` ({what})"
+        ));
+    }
+    Some(format!(
+        "a name in it is one that WGSL or Mara uses itself: {what}, at `{text}`"
+    ))
+}
+
+/// The lines the application wrote of the WGSL of an element's effect, and where it is made.
+fn origin(effect: &ShaderEffect) -> Option<(u32, SharedStr)> {
+    #[cfg(feature = "effects")]
+    if let Some(element) = &effect.element {
+        return Some((element.code.lines(), element.code.origin().clone()));
+    }
+    let _ = effect;
+    None
+}
+
 impl Effects {
-    fn compile<D: Device>(&mut self, device: &mut D, source: &SharedStr) -> Option<Compiled> {
+    fn compile<D: Device>(&mut self, device: &mut D, effect: &ShaderEffect) -> Option<Compiled> {
+        let source = &effect.wgsl;
         if let Some(known) = self.shaders.get(source) {
             return *known;
         }
-        let result = check(source).and_then(|(full, uniform_size)| {
-            let id = device.create_shader(&full)?;
-            Ok(Compiled { id, uniform_size })
-        });
+        let origin = origin(effect);
+        let result =
+            check(source, origin.as_ref().map(|o| o.0)).and_then(|(full, uniform_size)| {
+                let id = device.create_shader(&full)?;
+                Ok(Compiled { id, uniform_size })
+            });
         let compiled = match result {
             Ok(compiled) => Some(compiled),
             Err(message) => {
                 self.errors.push(ShaderError {
                     source: source.clone(),
                     message,
+                    effect: origin.map(|o| o.1),
                 });
                 None
             }
@@ -165,10 +224,10 @@ impl<D: Device> Renderer<D> {
             self.effects.errors.push(ShaderError {
                 source: effect.wgsl.clone(),
                 message: format!(
-                    "the effect {} has pictures that are broken or together larger than the \
-                     {max} pixels this graphics card takes",
-                    element.code.origin()
+                    "its pictures are broken or together larger than the {max} pixels this \
+                     graphics card takes"
                 ),
+                effect: Some(element.code.origin().clone()),
             });
         }
         fits
@@ -248,7 +307,7 @@ impl<D: Device> Renderer<D> {
         if !self.holds_pictures(effect) {
             return None;
         }
-        self.effects.compile(&mut self.device, &effect.wgsl)
+        self.effects.compile(&mut self.device, effect)
     }
 
     /// The texture with the pictures of an effect, and where in it each one begins.

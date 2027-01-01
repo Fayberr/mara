@@ -79,6 +79,7 @@ pub struct EffectCode {
     wgsl: SharedStr,
     params: Box<[EffectParam]>,
     images: usize,
+    lines: u32,
     cpu: Option<EffectCpu>,
     origin: SharedStr,
     told: AtomicBool,
@@ -140,6 +141,7 @@ impl EffectCode {
             wgsl: wgsl.into(),
             params,
             images,
+            lines: source.lines().count() as u32,
             cpu,
             origin: origin.into(),
             told: AtomicBool::new(false),
@@ -156,6 +158,11 @@ impl EffectCode {
         &self.wgsl
     }
 
+    /// How many of its lines the application wrote. They are the first ones.
+    pub fn lines(&self) -> u32 {
+        self.lines
+    }
+
     pub fn params(&self) -> &[EffectParam] {
         &self.params
     }
@@ -165,7 +172,7 @@ impl EffectCode {
     }
 
     /// What messages call it.
-    pub fn origin(&self) -> &str {
+    pub fn origin(&self) -> &SharedStr {
         &self.origin
     }
 

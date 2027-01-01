@@ -320,3 +320,56 @@ fn software_gpu_partial_repaints_match_full_for_effects() -> Result<()> {
     }
     Ok(())
 }
+
+/// Draws one element with a WGSL effect over it, and gives what was said about it.
+fn mistakes(wgsl: &str, param: &'static str) -> Result<Vec<String>> {
+    use mara_gpu::Canvas;
+    use mara_scene::{Damage, host::WindowContent};
+    use mara_testing::TestApp;
+    use mara_ui::{Effect, prelude::*};
+
+    let effect = Effect::new(wgsl.to_owned()).param(param, 1.0);
+    let mut gpu = Gpu::headless(Adapter::Software)?;
+    let mut app = TestApp::builder().size(60.0, 20.0).build(move |_| {
+        let red = || row().size(20.0).bg(Color::new(1.0, 0.0, 0.0, 1.0));
+        row()
+            .child(red().effect(effect.clone()))
+            .child(red().backdrop_effect(effect.clone()))
+            .child(red().bg_effect(effect.stand_in(Color::WHITE)))
+    });
+    let now = app.now();
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        let frame = app.ui_mut().frame(now);
+        let mut canvas = Canvas::default();
+        gpu.render(&mut canvas, frame.scene, Damage::Full, frame.glyphs)?;
+        let pixels = gpu.read(&canvas)?;
+        // Without the effect, and the stand-in where there is one.
+        let row = &pixels[60 * 10..60 * 11];
+        assert_eq!([row[10], row[30], row[50]], [0xffff_0000, 0xffff_0000, !0]);
+        gpu.release(canvas);
+        said.extend(gpu.take_shader_errors().iter().map(ToString::to_string));
+    }
+    Ok(said)
+}
+
+#[test]
+fn a_mistake_in_an_effect_is_told_once_with_its_line() -> Result<()> {
+    let wrong = "fn paint(at: Place) -> vec4<f32> {\n    return vec4<f32>(nothing);\n}";
+    let missing = "fn other(at: Place) -> f32 { return at.time; }";
+    let other = "fn paint(at: vec2<f32>) -> vec4<f32> { return vec4<f32>(at.x); }";
+    let fine = "fn paint(at: Place) -> vec4<f32> { return vec4<f32>(1.0); }";
+    for (wgsl, param, expected) in [
+        (wrong, "size", "wgsl:2:"),
+        (missing, "size", "needs the function `fn paint(at: Place)"),
+        (other, "size", "needs the function `fn paint(at: Place)"),
+        (fine, "struct", "one that WGSL or Mara uses"),
+    ] {
+        let said = mistakes(wgsl, param)?;
+        println!("{said:#?}");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains(expected), "{}", said[0]);
+        assert!(said[0].contains("made at") && said[0].contains("gpu.rs:"));
+    }
+    Ok(())
+}

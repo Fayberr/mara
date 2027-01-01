@@ -30,7 +30,7 @@ media = ["dep:mara-picture", "mara-dylib?/media"]
 clipboard-image = ["mara-platform/clipboard-image"]
 lottie = ["dep:mara-lottie"]
 # Live reload under `mara-dev`: kept state, `tweak!`, the build error overlay.
-dev = ["dep:mara-dev", "mara-platform/dev"]
+dev = ["dep:mara-dev", "mara-platform/dev", "mara-ui/dev"]
 # Debug builds only: Mara as one shared library, so that a rebuild of the app links only the app.
 dynamic = ["dep:mara-dylib"]
 # OS screen reader support via AccessKit.

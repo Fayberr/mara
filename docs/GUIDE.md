@@ -3701,16 +3701,12 @@ fn wave() -> Effect {
     .cpu(paint)
 }
 
-/// Turns everything behind a pane to one tint. Where it cannot run, a plain color shows.
+/// Turns everything behind a pane to one tint. Its WGSL is in a file next to this one. Where
+/// it cannot run, a plain color shows.
 fn tint() -> Effect {
-    Effect::new(
-        "fn paint(at: Place) -> vec4<f32> {
-            let light = dot(picture(at.pos).xyz, vec3<f32>(0.3, 0.6, 0.1));
-            return blend(vec4<f32>(0.0, 0.0, 0.0, 1.0), params.color, light);
-        }",
-    )
-    .param("color", Color::hex(0xfbbf24))
-    .stand_in(Color::rgba8(0xfb, 0xbf, 0x24, 0x80))
+    mara::effect_file!("guide_tint.wgsl")
+        .param("color", Color::hex(0xfbbf24))
+        .stand_in(Color::rgba8(0xfb, 0xbf, 0x24, 0x80))
 }
 
 pub fn view(cx: Scope) -> Element {
@@ -3773,6 +3769,17 @@ fn main() -> mara::Result<()> {
 **Helpers.** `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
 
 **Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once.
+
+**From a file.** `mara::effect_file!("tint.wgsl")` takes the WGSL from a file, with a path from the source file as in `include_str!`. The text is compiled in. With the `dev` feature the file is also watched, and saving it changes the running effect within a moment:
+
+```wgsl
+fn paint(at: Place) -> vec4<f32> {
+    let light = dot(picture(at.pos).xyz, vec3<f32>(0.3, 0.6, 0.1));
+    return blend(vec4<f32>(0.0, 0.0, 0.0, 1.0), params.color, light);
+}
+```
+
+**Mistakes.** If the WGSL has a mistake, the element is shown without the effect, or with its stand-in, and a message names the effect, the line in your WGSL and what is wrong with it. It is told once, and nothing is tried again until the source changes.
 
 ## Images
 

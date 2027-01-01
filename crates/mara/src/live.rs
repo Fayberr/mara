@@ -102,3 +102,25 @@ macro_rules! tweak {
         $value
     };
 }
+
+/// An [`Effect`](crate::ui::Effect) whose WGSL is in a file of its own. The path is given from
+/// the source file that uses it, as in `include_str!`.
+///
+/// The text is compiled into the program. With the `dev` feature the file is also watched: saving
+/// it changes the running effect within a moment, without compiling.
+///
+/// ```ignore
+/// let wave = mara::effect_file!("wave.wgsl").param("strength", 4.0).reach(4.0);
+/// ```
+#[cfg(feature = "effects")]
+#[macro_export]
+macro_rules! effect_file {
+    ($path:literal) => {
+        $crate::ui::Effect::from_file(
+            ::std::include_str!($path),
+            ::std::env!("CARGO_MANIFEST_DIR"),
+            ::std::file!(),
+            $path,
+        )
+    };
+}

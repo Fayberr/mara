@@ -30,16 +30,12 @@ fn wave() -> Effect {
     .cpu(paint)
 }
 
-/// Turns everything behind a pane to one tint. Where it cannot run, a plain color shows.
+/// Turns everything behind a pane to one tint. Its WGSL is in a file next to this one. Where
+/// it cannot run, a plain color shows.
 fn tint() -> Effect {
-    Effect::new(
-        "fn paint(at: Place) -> vec4<f32> {
-            let light = dot(picture(at.pos).xyz, vec3<f32>(0.3, 0.6, 0.1));
-            return blend(vec4<f32>(0.0, 0.0, 0.0, 1.0), params.color, light);
-        }",
-    )
-    .param("color", Color::hex(0xfbbf24))
-    .stand_in(Color::rgba8(0xfb, 0xbf, 0x24, 0x80))
+    mara::effect_file!("guide_tint.wgsl")
+        .param("color", Color::hex(0xfbbf24))
+        .stand_in(Color::rgba8(0xfb, 0xbf, 0x24, 0x80))
 }
 
 pub fn view(cx: Scope) -> Element {

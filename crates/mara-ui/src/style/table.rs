@@ -165,8 +165,7 @@ macro_rules! style_table {
             /// ```
             #[cfg(feature = "effects")]
             fn bg_effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
-                self.style_parts()
-                    .push(Setting::Effect(EffectSlot::Background, effect.into()));
+                set_effect(self.style_parts(), EffectSlot::Background, effect.into());
                 self
             }
 
@@ -177,7 +176,7 @@ macro_rules! style_table {
                 source: impl Reactive<V>,
             ) -> Self {
                 self.style_parts().bind(source, |value: V| {
-                    Setting::Effect(EffectSlot::Background, value.into())
+                    Setting::Effect(EffectSlot::Background, current(value.into()))
                 });
                 self
             }
@@ -188,8 +187,7 @@ macro_rules! style_table {
             /// the element is. Filters, opacity, masks and clips of the element come after it.
             #[cfg(feature = "effects")]
             fn effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
-                self.style_parts()
-                    .push(Setting::Effect(EffectSlot::Over, effect.into()));
+                set_effect(self.style_parts(), EffectSlot::Over, effect.into());
                 self
             }
 
@@ -200,7 +198,7 @@ macro_rules! style_table {
                 source: impl Reactive<V>,
             ) -> Self {
                 self.style_parts().bind(source, |value: V| {
-                    Setting::Effect(EffectSlot::Over, value.into())
+                    Setting::Effect(EffectSlot::Over, current(value.into()))
                 });
                 self
             }
@@ -209,8 +207,7 @@ macro_rules! style_table {
             /// rounded corners and after the backdrop filters and the glass.
             #[cfg(feature = "effects")]
             fn backdrop_effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
-                self.style_parts()
-                    .push(Setting::Effect(EffectSlot::Behind, effect.into()));
+                set_effect(self.style_parts(), EffectSlot::Behind, effect.into());
                 self
             }
 
@@ -221,7 +218,7 @@ macro_rules! style_table {
                 source: impl Reactive<V>,
             ) -> Self {
                 self.style_parts().bind(source, |value: V| {
-                    Setting::Effect(EffectSlot::Behind, value.into())
+                    Setting::Effect(EffectSlot::Behind, current(value.into()))
                 });
                 self
             }
@@ -348,6 +345,26 @@ impl Setting {
                 | Self::AddRotate(_)
         )
     }
+}
+
+#[cfg(feature = "effects")]
+fn set_effect(style: &mut StyleParts, slot: EffectSlot, effect: Option<Effect>) {
+    #[cfg(feature = "dev")]
+    if effect.as_ref().is_some_and(Effect::is_followed) {
+        // Its file may be saved while it is shown.
+        let source = move || effect.clone();
+        style.bind(source, move |effect| Setting::Effect(slot, current(effect)));
+        return;
+    }
+    style.push(Setting::Effect(slot, effect));
+}
+
+/// An effect from a file as the file is now.
+#[cfg(feature = "effects")]
+fn current(effect: Option<Effect>) -> Option<Effect> {
+    #[cfg(feature = "dev")]
+    let effect = effect.map(Effect::current);
+    effect
 }
 
 /// A color set after a fill wins over it.
