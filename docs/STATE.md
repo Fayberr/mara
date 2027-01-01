@@ -47,7 +47,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
-- 3D scenes were tested with a software graphics driver on Linux. On Direct3D 11 they were only compiled, never run.
+- 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver, all without a window. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels. Nobody has turned a scene by hand in a real window yet.
 - Only the sun of a 3D scene throws a shadow, panes of glass that cut through each other mix wrongly, and exported pictures show a gray box in place of the scene.
 - Pictures in an own effect have no smaller versions, so they flicker when shown much smaller. Popups do not tell effects where the pointer is.
 - Turned text is a little softer than in Chromium.
