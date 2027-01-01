@@ -68,7 +68,7 @@ impl Rasterizer {
                 return Some(outline);
             }
             let mut glyph = color()?;
-            glyph.data = glyph.data.chunks_exact(4).map(|p| p[3]).collect();
+            glyph.data = glyph.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
             glyph.format = mara_scene::GlyphFormat::A8;
             return Some(glyph);
         }

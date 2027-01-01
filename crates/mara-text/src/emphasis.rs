@@ -148,7 +148,7 @@ impl Sign {
             match glyphs.next().filter(|run| run.glyphs().any(|g| g.id != 0)) {
                 Some(run) => {
                     let base_run = run.run();
-                    let (rise, fall) = crate::annotation::normalized_em(&base_run);
+                    let (rise, fall) = crate::annotation::normalized_em(base_run);
                     let center = glyph_center(&run).unwrap_or(layout.width() * 0.5);
                     (rise, fall, center, None)
                 }
@@ -198,7 +198,7 @@ fn glyph_center(run: &parley::layout::GlyphRun<'_, crate::shape::Ink>) -> Option
         .collect();
     let glyphs = font.glyph_metrics(Size::new(shaped.font_size()), LocationRef::new(&coords));
     let glyph = run.positioned_glyphs().next()?;
-    let bounds = glyphs.bounds(GlyphId::new(glyph.id.into()))?;
+    let bounds = glyphs.bounds(GlyphId::new(glyph.id))?;
     Some(glyph.x + (bounds.x_min.floor() + bounds.x_max.ceil()) * 0.5)
 }
 
