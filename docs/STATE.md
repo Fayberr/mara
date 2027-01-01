@@ -11,6 +11,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Drawing:** `canvas` draws shapes with holes, lines with any fill, text, parts of pictures and patterns, all of it turned, scaled, cut, faded and blended in nested groups. Paths tell whether a point is inside them or on their line. Edges can be drawn without smoothing.
 - **Movement:** transitions and springs that can be interrupted, scripts with stops that can be paused, moved, reversed and run at another speed, steps, several movements added up, movement along a path, and gliding to and from the size of the content.
 - **Effects:** free color matrices, several masks by alpha or brightness with own size, place and repetition, adding light and cutting modes, blending between backgrounds, and round gradients with a focus or between two circles.
+- **Own effects:** small WGSL functions on the background of an element, over it or on what is behind it, with parameters, time, pointer and up to four pictures; finished ones for ripple, dissolve, distortion, blur in one direction and mesh gradients (feature `effects`).
 - **Turning and tilting:** skew and free matrices, cards with a hidden back side, a movable vanishing point, blending kept inside a group, and sepia.
 - **Export:** a view or the content of a window as a picture or PNG at any scale (feature `export`).
 - **Right to left:** layout, text, scrolling, overlays and all controls, set for an element or a window or taken from the text, with start and end forms of the setters for sides.
@@ -35,7 +36,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - The Snap Layouts flyout, taskbar badges, a real installer run, and code signing.
 
 ## Missing
-- Convenient custom effects, 3D scenes, and playing video files with sound: the next steps in [ROADMAP.md](ROADMAP.md).
+- 3D scenes, and playing video files with sound: the next steps in [ROADMAP.md](ROADMAP.md).
 - Printing, game controllers and locking the mouse.
 - For a comparison with what a web page can show, see [VISUALS.md](VISUALS.md), which has the full list.
 
@@ -45,6 +46,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
+- Pictures in an own effect have no smaller versions, so they flicker when shown much smaller. Popups do not tell effects where the pointer is.
 - Turned text is a little softer than in Chromium.
 - Text drawn in a `canvas` cannot be selected and is not read aloud.
 - Replacing the entire content of a large view repaints everything (about 20 ms on the ARM server, processor renderer).

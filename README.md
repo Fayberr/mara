@@ -76,7 +76,7 @@ cargo run -p mara --example frameless
 ## What you get
 
 - **Layout:** rows, columns, stacks and grids with styling that will feel familiar if you know CSS, calculated sizes, masonry, tables that fit their content, content that adapts to the size of its container, and right to left as well as left to right.
-- **Looks:** gradients, several backgrounds and masks on one box, borders in many styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D tilts and flipping cards. Any element can be cut to a free shape, and clicks follow it.
+- **Looks:** gradients, several backgrounds and masks on one box, borders in many styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D tilts and flipping cards. Any element can be cut to a free shape, and clicks follow it. You can write your own effects, too.
 - **Text:** styled spans, wrapping, columns, text that flows around pictures, right-to-left scripts, color emoji, font features, gradients, outlines, input methods, selection and undo.
 - **Movement:** transitions, springs, scripts you can pause and reverse, and movement along a path.
 - **Drawing:** a canvas for your own shapes, lines, text and pictures, which knows what was clicked.
@@ -93,6 +93,7 @@ Other things sit behind features too, so you only compile what you use:
 | --- | --- |
 | `media` (on by default) | PNG, JPEG, WebP, GIF, BMP and ICO pictures |
 | `gpu` | drawing on the graphics card |
+| `effects` | your own visual effects, written as small WGSL functions, and a few finished ones such as ripple and dissolve |
 | `desktop` | tray icon, notifications, global shortcuts, file dialogs, single instance, installer |
 | `update`, `update-http` | updating an installed app |
 | `access` | screen reader support |
@@ -106,9 +107,9 @@ Other things sit behind features too, so you only compile what you use:
 
 ## What is missing
 
-The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 261 of 306 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
+The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 277 of 314 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
-- no 3D scenes, and custom shaders have no convenient API (both are next on the [roadmap](docs/ROADMAP.md))
+- no 3D scenes (next on the [roadmap](docs/ROADMAP.md))
 - no playing of video files and no sound: an app decodes the video and hands over the frames
 - no printing
 - no vertical text and no automatic hyphenation
