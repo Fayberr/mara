@@ -98,6 +98,40 @@ const GRID: &str = page!(
     </div>"#
 );
 
+/// The browser animates the sizes themselves and so lays out the content in every frame. Its own way
+/// to move a changed page, a view transition, would scale pictures of both states over each other,
+/// where the same number is seen twice at two sizes. Mara does the former on purpose.
+macro_rules! content {
+    ($at:literal) => {
+        page!(
+            $at,
+            r#"<style>
+      @keyframes a { from { left: 8px; top: 8px; width: 64px; height: 40px } to { left: 8px; top: 8px; width: 112px; height: 64px } }
+      @keyframes b { from { left: 80px; top: 8px; width: 64px; height: 40px } to { left: 128px; top: 8px; width: 104px; height: 64px } }
+      @keyframes c { from { left: 8px; top: 56px; width: 64px; height: 96px } to { left: 8px; top: 80px; width: 112px; height: 72px } }
+      @keyframes d { from { left: 152px; top: 56px; width: 64px; height: 48px } to { left: 128px; top: 80px; width: 96px; height: 72px } }
+      .at { border-radius: 6px; color: white; line-height: 1.5; display: flex }
+    </style>
+    <div style="position: relative; width: 240px; height: 160px">
+      <div class="at" style="background: #0f766e; animation-name: a; align-items: center; justify-content: center; font-size: 20px"><div style="width: 24px">12</div></div>
+      <div class="at" style="background: #b45309; animation-name: b; align-items: flex-end; justify-content: flex-end; padding: 4px 8px"><div style="width: 44px">Dunes</div></div>
+      <div class="at" style="background: #1d4ed8; animation-name: c; padding: 4px 8px; font-size: 12px"><div>A text that breaks anew</div></div>
+      <div class="at" style="animation-name: d"><img src="assets/boxes-photo.png" style="object-fit: cover; width: 100%; height: 100%; border-radius: 6px"></div>
+    </div>"#
+        )
+    };
+}
+
+const NUMBER: &str = page!(
+    "-500ms",
+    r#"<style>
+      @keyframes n { from { left: 160px; top: 100px; width: 64px; height: 40px } to { left: 16px; top: 20px; width: 160px; height: 120px } }
+    </style>
+    <div style="position: relative; width: 240px; height: 160px">
+      <div class="at" style="background: #0f766e; color: white; line-height: 1.5; font-size: 20px; display: flex; align-items: center; justify-content: center; animation-name: n"><div style="width: 24px">12</div></div>
+    </div>"#
+);
+
 pub const CASES: &[Case] = &[
     case("moves-shared-start", cards, card!("0ms"))
         .prepare(click)
@@ -137,6 +171,40 @@ pub const CASES: &[Case] = &[
         .prepare(half)
         .animation(),
     case("moves-grid-125", grid_columns, GRID)
+        .scale(1.25)
+        .prepare(half)
+        .animation(),
+    case("moves-content-start", content, content!("0ms"))
+        .text()
+        .prepare(click)
+        .animation(),
+    case("moves-content-start-125", content, content!("0ms"))
+        .text()
+        .scale(1.25)
+        .prepare(click)
+        .animation(),
+    case("moves-content-middle", content, content!("-500ms"))
+        .text()
+        .prepare(half)
+        .animation(),
+    case("moves-content-middle-125", content, content!("-500ms"))
+        .text()
+        .scale(1.25)
+        .prepare(half)
+        .animation(),
+    case("moves-content-end", content, content!("-1000ms"))
+        .text()
+        .prepare(whole),
+    case("moves-content-end-125", content, content!("-1000ms"))
+        .text()
+        .scale(1.25)
+        .prepare(whole),
+    case("moves-shared-number", number, NUMBER)
+        .text()
+        .prepare(half)
+        .animation(),
+    case("moves-shared-number-125", number, NUMBER)
+        .text()
         .scale(1.25)
         .prepare(half)
         .animation(),
@@ -278,4 +346,78 @@ fn grid_columns(cx: Scope) -> Element {
         .child(tile(0xb45309))
         .child(tile(0x7c3aed));
     column().child(tiles)
+}
+
+/// Boxes that get another size, with a label in the middle, one at a corner, a text that breaks
+/// anew and a picture.
+fn content(cx: Scope) -> Element {
+    let large = cx.signal(false);
+    let tile = move |color: u32, from: [f32; 4], to: [f32; 4]| {
+        let now = move |i: usize| move || if large.get() { to[i] } else { from[i] };
+        row()
+            .absolute()
+            .left_rx(now(0))
+            .top_rx(now(1))
+            .width_rx(now(2))
+            .height_rx(now(3))
+            .radius(6.0)
+            .line_height(1.5)
+            .color(Color::WHITE)
+            .bg(Color::hex(color))
+            .glide(SECOND)
+    };
+    page()
+        .on_click(move || large.set(true))
+        .child(
+            tile(0x0f766e, [8.0, 8.0, 64.0, 40.0], [8.0, 8.0, 112.0, 64.0])
+                .center()
+                .child(text("12").font_size(20.0).width(24.0)),
+        )
+        .child(
+            tile(0xb45309, [80.0, 8.0, 64.0, 40.0], [128.0, 8.0, 104.0, 64.0])
+                .padding((4.0, 8.0))
+                .align(Align::End)
+                .justify(Justify::End)
+                .child(text("Dunes").width(44.0)),
+        )
+        .child(
+            tile(0x1d4ed8, [8.0, 56.0, 64.0, 96.0], [8.0, 80.0, 112.0, 72.0])
+                .padding((4.0, 8.0))
+                .child(
+                    text("A text that breaks anew")
+                        .font_size(12.0)
+                        .min_width(0.0),
+                ),
+        )
+        .child(
+            tile(
+                0xffffff,
+                [152.0, 56.0, 64.0, 48.0],
+                [128.0, 80.0, 96.0, 72.0],
+            )
+            .child(
+                image(super::backgrounds::picture("boxes-photo.png", 1))
+                    .fit(ImageFit::Cover)
+                    .radius(6.0)
+                    .width(pct(100.0))
+                    .height(pct(100.0)),
+            ),
+        )
+}
+
+fn number(cx: Scope) -> Element {
+    let plate = |x: f32, y: f32, width: f32, height: f32| {
+        at(x, y, width, height)
+            .center()
+            .line_height(1.5)
+            .color(Color::WHITE)
+            .bg(Color::hex(0x0f766e))
+            .shared("number", SECOND)
+            .child(text("12").font_size(20.0).width(24.0))
+    };
+    pages(
+        cx,
+        move || page().child(plate(160.0, 100.0, 64.0, 40.0)),
+        move || page().child(plate(16.0, 20.0, 160.0, 120.0)),
+    )
 }

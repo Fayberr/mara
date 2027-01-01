@@ -27,6 +27,7 @@ mod caption;
 mod fit;
 mod gaps;
 mod order;
+mod present;
 mod sized;
 use cache::uses_parent_size;
 pub(crate) use caption::{Notch, Part, Parts};

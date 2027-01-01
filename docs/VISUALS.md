@@ -374,8 +374,8 @@ Cases: `crates/mara-visuals/src/cases/animation.rs` and `moves.rs`
 | Pause, jump, reverse, change the speed of a running animation | works | `animation-playback`, `crates/mara-ui/tests/motion_control.rs::it_can_turn_around_jump_and_change_its_speed`; scripts, not transitions |
 | Appear and disappear | works | `animation-appear` |
 | Lists that glide when sorted | works | `animation-list-glide` |
-| One element turning into another (view transition) | works | `moves-shared-start`, `moves-shared-start-125`, `moves-shared-middle`, `moves-shared-middle-125`, `moves-shared-end`, `moves-shared-end-125`, `moves-shared-text`, `moves-shared-text-125`, `moves-shared-photo`, `moves-shared-photo-125`, `crates/mara-ui/tests/shared.rs::a_change_halfway_goes_back_from_there`; not with elements turned in space |
-| Boxes that glide when a grid changes | works | `moves-grid`, `moves-grid-125`, `crates/mara-ui/tests/shared.rs::a_sorted_list_and_a_changed_grid_glide_without_names` |
+| One element turning into another (view transition) | works | `moves-shared-start`, `moves-shared-start-125`, `moves-shared-middle`, `moves-shared-middle-125`, `moves-shared-end`, `moves-shared-end-125`, `moves-shared-text`, `moves-shared-text-125`, `moves-shared-photo`, `moves-shared-photo-125`, `moves-shared-number`, `moves-shared-number-125`, `crates/mara-ui/tests/shared.rs::a_change_halfway_goes_back_from_there`; not with elements turned in space |
+| Boxes that glide when a grid changes | works | `moves-grid`, `moves-grid-125`, `moves-content-start`, `moves-content-start-125`, `moves-content-middle`, `moves-content-middle-125`, `moves-content-end`, `moves-content-end-125`, `crates/mara-ui/tests/shared.rs::a_sorted_list_and_a_changed_grid_glide_without_names` |
 | Staggered start | works | `animation-stagger` |
 | Typing, counting, shimmer, spinner | works | `animation-typing`, `animation-spinner`, `crates/mara-visuals/tests/animation.rs::the_spinner_keeps_turning` |
 | Tied to pointer movement | works | `animation-pointer` |

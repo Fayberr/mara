@@ -704,3 +704,175 @@ fn pages_on_their_way_out_hand_over_each_time_one_goes_back_and_forth() {
     let all = Rect::new(0.0, 0.0, 300.0, 200.0);
     assert_eq!(differing(&ui.render(), &fresh.render(), all, 1.0, 0), 0);
 }
+
+/// A box that is made larger, with a label in its middle that is in a box of its own.
+fn labeled(large: Signal<bool>) -> Element {
+    row()
+        .height_rx(move || if large.get() { 120.0 } else { 40.0 })
+        .width_rx(move || if large.get() { 240.0 } else { 80.0 })
+        .bg(TEAL)
+        .glide(LINEAR)
+        .test_id("tile")
+        .child(
+            row()
+                .grow(1.0)
+                .center()
+                .child(row().size(20.0).bg(RED).test_id("label")),
+        )
+}
+
+fn count_of(ui: &Harness, color: Color) -> usize {
+    let hit = |op: &&Op| match op {
+        Op::Rect(r) => matches!(r.brush, Brush::Solid(c) if near(c.with_alpha(1.0), color)),
+        _ => false,
+    };
+    ui.ui.scene().ops().iter().filter(hit).count()
+}
+
+#[test]
+fn what_is_in_a_gliding_box_stands_where_it_belongs_and_keeps_its_size() {
+    let (mut ui, large) = with_signal(false, window(300.0, 200.0, 1.0), |_, large| {
+        column().align(Align::Start).child(labeled(large))
+    });
+    large.set(true);
+    ui.frame();
+    let want = [
+        (
+            Rect::new(0.0, 0.0, 80.0, 40.0),
+            Rect::new(30.0, 10.0, 20.0, 20.0),
+        ),
+        (
+            Rect::new(0.0, 0.0, 160.0, 80.0),
+            Rect::new(70.0, 30.0, 20.0, 20.0),
+        ),
+        (
+            Rect::new(0.0, 0.0, 240.0, 120.0),
+            Rect::new(110.0, 50.0, 20.0, 20.0),
+        ),
+    ];
+    for (i, (tile, label)) in want.into_iter().enumerate() {
+        if i > 0 {
+            step(&mut ui, 50);
+        }
+        assert_rect(place_of(&ui, TEAL), tile);
+        assert_rect(place_of(&ui, RED), label);
+        assert_eq!(count_of(&ui, RED), 1, "seen once");
+        // Found, and so clicked, where it is seen.
+        assert_rect(Some(ui.bounds("label")), label);
+    }
+    assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
+}
+
+#[test]
+fn a_glide_that_turns_around_goes_on_from_what_was_seen() {
+    let (mut ui, large) = with_signal(false, window(300.0, 200.0, 1.0), |_, large| {
+        column().align(Align::Start).child(labeled(large))
+    });
+    large.set(true);
+    ui.frame();
+    step(&mut ui, 50);
+    let there = (place_of(&ui, TEAL), place_of(&ui, RED));
+    large.set(false);
+    ui.frame();
+    assert_rect(place_of(&ui, TEAL), there.0.expect("painted"));
+    assert_rect(place_of(&ui, RED), there.1.expect("painted"));
+    step(&mut ui, 100);
+    assert_rect(place_of(&ui, RED), Rect::new(30.0, 10.0, 20.0, 20.0));
+}
+
+#[test]
+fn a_box_that_glides_in_a_gliding_one_goes_its_own_way_once() {
+    let (mut ui, large) = with_signal(false, window(300.0, 200.0, 1.0), |_, large| {
+        column().align(Align::Start).child(
+            row()
+                .width_rx(move || if large.get() { 240.0 } else { 80.0 })
+                .height(40.0)
+                .justify(Justify::End)
+                .bg(TEAL)
+                .glide(LINEAR)
+                .child(row().width(20.0).bg(RED).glide(LINEAR)),
+        )
+    });
+    large.set(true);
+    ui.frame();
+    assert_rect(place_of(&ui, RED), Rect::new(60.0, 0.0, 20.0, 40.0));
+    step(&mut ui, 50);
+    assert_rect(place_of(&ui, RED), Rect::new(140.0, 0.0, 20.0, 40.0));
+    step(&mut ui, 50);
+    assert_rect(place_of(&ui, RED), Rect::new(220.0, 0.0, 20.0, 40.0));
+}
+
+#[test]
+fn shared_boxes_with_the_same_content_show_it_once() {
+    let plate = |size: f32| {
+        row()
+            .size(size)
+            .center()
+            .bg(TEAL)
+            .shared("plate", LINEAR)
+            .child(row().size(20.0).bg(RED))
+            .child(text("12"))
+    };
+    for other in [false, true] {
+        let (mut ui, open) = with_signal(false, window(300.0, 200.0, 1.0), move |_, open| {
+            show_else(
+                move || open.get(),
+                move |_| match other {
+                    true => plate(160.0).child(text("more")),
+                    false => plate(160.0),
+                },
+                move |_| plate(80.0),
+            )
+            .into_element()
+        });
+        open.set(true);
+        ui.frame();
+        step(&mut ui, 50);
+        // Other content still fades from the one picture to the other.
+        assert_eq!(count_of(&ui, RED), if other { 2 } else { 1 });
+        let label = place_of(&ui, RED).expect("painted");
+        assert_eq!(label.width == 20.0, !other, "{label:?}");
+    }
+}
+
+#[test]
+fn after_a_glide_everything_is_as_if_it_had_always_been_there() {
+    let view = |large: Signal<bool>| {
+        row()
+            .width_rx(move || if large.get() { 280.0 } else { 90.0 })
+            .padding(6.0)
+            .gap(6.0)
+            .bg(Color::hex(0xdbeafe))
+            .glide(LINEAR)
+            .child(
+                text("Lines that break where the box ends right now, and not before")
+                    .grow(1.0)
+                    .min_width(0.0),
+            )
+            .child(
+                canvas(|p, size| p.fill_rect(Rect::new(0.0, 0.0, size.width, 8.0), BLUE))
+                    .width(pct(30.0))
+                    .height(8.0),
+            )
+    };
+    for scale in [1.0, 1.25] {
+        let config = || window(300.0, 200.0, scale);
+        let (mut ui, large) = with_signal(false, config(), |_, large| {
+            column().align(Align::Start).child(view(large))
+        });
+        for to in [true, false, true] {
+            large.set(to);
+            ui.frame();
+            for _ in 0..4 {
+                step(&mut ui, 30);
+            }
+            let (mut fresh, _) = with_signal(to, config(), |_, large| {
+                column().align(Align::Start).child(view(large))
+            });
+            let all = Rect::new(0.0, 0.0, 300.0, 200.0);
+            let (moved, fresh) = (ui.render(), fresh.render());
+            assert_eq!(differing(&moved, &fresh, all, scale, 0), 0, "{to} {scale}");
+            assert_eq!(ui.ui.next_wakeup(), Wakeup::Idle);
+        }
+    }
+}

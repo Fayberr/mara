@@ -3169,13 +3169,13 @@ fn main() -> mara::Result<()> {
 }
 ```
 
-- It starts with the place, size, round corners, background, border color, shadow, opacity and turn of the old one. What is in the box is scaled and fades from the old picture to the new one. Text with text in both grows with its letters, and the same image is fitted into the box anew instead of fading.
+- It starts with the place, size, round corners, background, border color, shadow, opacity and turn of the old one. What is in the box is scaled and fades from the old picture to the new one. Text with text in both grows with its letters, and the same image is fitted into the box anew instead of fading. Where both hold the same content, it is shown once: it is laid out in every frame for the size shown, and letters keep their size.
 - `timing` is a duration, `(ms(300), Ease::OUT)` or a `Spring`. The element that appears decides. Going back before it has arrived starts from where it is, at the speed it has.
 - While it moves it lies above everything else in its window, and no scroll container cuts it off. Clicks and screen readers find it at its final place from the start.
 - A name belongs to one element at a time. If two have it at once, only the first moves and `Ui::diagnostics` says so. An element that was not on screen has no place to start from, so the new one is simply there.
 - With reduced motion the new one is at its place at once. An element turned in space (3D) does not move either.
 
-For an element that stays and only gets another place or size, as in a sorted list or a grid with more columns, `.glide(timing)` does the same without a name. It stays inside its parent and is clicked where it is seen, and a resized window does not start it. Use `Prop::Position` instead where only the place should glide.
+For an element that stays and only gets another place or size, as in a sorted list or a grid with more columns, `.glide(timing)` does it without a name. What is in it is laid out in every frame for the size shown: a label stays in its middle or corner, text breaks anew, letters keep their size. Only a canvas is stretched, and a virtual list has the layout of the end from the start. The box stays inside its parent and is clicked where it is seen, and a resized window does not start it. Use `Prop::Position` instead where only the place should glide.
 
 ### Scripts under control
 

@@ -545,6 +545,7 @@ impl Ui {
                 }
                 self.tree
                     .start_shared(self.scene.ops(), self.viewport, frame);
+                let rest = self.tree.lay_out_present(&mut self.text.lock(), self.scale);
                 self.tree.paint_dirty = false;
                 // The old scene lets go of the fragments it shares, so scrolling
                 // can move them in place, and its list is filled again.
@@ -560,6 +561,7 @@ impl Ui {
                     &self.popups.layers,
                     ops,
                 );
+                self.tree.put_to_rest(rest);
                 self.scene = painted.scene;
                 self.display = painted.display;
                 self.popups.set_layers(painted.popups);

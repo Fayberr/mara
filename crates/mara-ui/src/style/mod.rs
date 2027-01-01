@@ -15,7 +15,7 @@ pub use backgrounds::{Backgrounds, BgLayer, BoxArea, Repeat};
 pub(crate) use backgrounds::{Paints, TileSize, is_auto};
 pub use clip::ClipShape;
 pub(crate) use clip::{ClipData, ResolvedClip};
-pub(crate) use computed::{Computed, Inherited, PaintStyle};
+pub(crate) use computed::{Computed, Inherited, Look, PaintStyle};
 pub use edges::{
     BorderStyle, CornerShape, CornerShapes, GapLine, Outline, OvalCorners, SideRadius,
 };

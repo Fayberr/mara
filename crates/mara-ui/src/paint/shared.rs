@@ -4,7 +4,8 @@
 //! alone, and once more above everything else in its window, where it is seen. Its box is
 //! drawn at the size it has right now, so that corners and borders keep their shape. What is in
 //! it is scaled, and fades in from the old picture: both are added up in a group of their own,
-//! so what they have in common stays as it is.
+//! so what they have in common stays as it is. Content that is the same as before has been laid
+//! out for that size instead (`layout/present.rs`) and is simply drawn.
 
 use super::fragment::{Geometry, picture};
 use super::geom::{as_affine, physical_affine};
@@ -154,6 +155,8 @@ impl Moving {
         );
         let text = matches!(node.kind, NodeKind::Text(_));
         let along = if text { text_side(node) } else { 0.0 };
+        let laid = node.anim.as_ref().and_then(|a| a.morph.as_ref());
+        let laid = laid.is_some_and(|m| m.laid);
         let mut anchor = text_anchor(node, l);
         let mut pose = rest;
         let font = node.inherited.text.size;
@@ -206,10 +209,11 @@ impl Moving {
             at.layout.size.width = w;
             at.layout.size.height = h;
             at.place.moving = true;
-            let fitted = matches!(
-                node.kind,
-                NodeKind::Image { .. } | NodeKind::Path(_) | NodeKind::Video(_)
-            );
+            let fitted = laid
+                || matches!(
+                    node.kind,
+                    NodeKind::Image { .. } | NodeKind::Path(_) | NodeKind::Video(_)
+                );
             // Anything else is as it was laid out.
             let content = match fitted {
                 true => at.unscrolled.inset(pad),

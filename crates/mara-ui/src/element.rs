@@ -892,8 +892,10 @@ pub trait Interactive: Styled {
     }
 
     /// Moves to its new place and size whenever layout gives it another one, as when a list is
-    /// sorted or a grid gets more columns. Its picture is scaled meanwhile and fades into the
-    /// new one where the size changes; it stays in its parent and is clicked where it is seen.
+    /// sorted or a grid gets more columns. Where the size changes, what is in it is laid out in
+    /// every frame for the size shown, so a label stays in its middle or corner, text breaks
+    /// anew and letters keep their size. A canvas is stretched and a virtual list keeps the
+    /// layout of the end. The box stays in its parent and is clicked where it is seen.
     /// A resized window does not start it. [`Prop::Position`](crate::Prop::Position) does the
     /// same for the place alone.
     ///

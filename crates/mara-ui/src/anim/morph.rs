@@ -62,8 +62,6 @@ pub(crate) struct Ghost {
     pub depth: u8,
     /// What it is scaled by where the new content has its own size. Known once it has begun.
     zoom: Option<f32>,
-    /// How much of it is there at the start.
-    fade: f32,
 }
 
 /// The state of a movement in one frame, as differences from the final place.
@@ -98,6 +96,9 @@ pub(crate) struct Morph {
     /// Text that turns into text: the letters change their size, not their proportions.
     pub text: bool,
     pub ghost: Option<Ghost>,
+    /// The content is the same as before. It is neither scaled nor faded, but laid out for the size
+    /// the box has in each frame.
+    pub laid: bool,
 }
 
 /// An angle as the shorter way round.
@@ -114,7 +115,38 @@ impl Morph {
             timing,
             lifted,
             ghost,
+            laid: false,
         }
+    }
+
+    /// For content that only has to be laid out for another size.
+    pub fn laid(origin: Origin, timing: Timing, lifted: bool) -> Self {
+        let origin = Origin {
+            font: None,
+            anchor: Point::ZERO,
+            ..origin
+        };
+        Self {
+            laid: true,
+            ..Self::new(origin, timing, lifted, None)
+        }
+    }
+
+    /// The size the box is shown at, where `rest` is its final one.
+    pub fn present_size(&self, rest: Size) -> Size {
+        let grow = match &self.state {
+            // Nothing is known yet of how the new one is scaled from outside.
+            State::Waiting(from) => {
+                let (across, down) = from.pose.scale();
+                let was = from.pose.rect;
+                return Size::new(was.width * across, was.height * down);
+            }
+            State::Running(_) => self.shown().map_or(Size::ZERO, |s| s.grow),
+        };
+        Size::new(
+            (rest.width + grow.width).max(0.0),
+            (rest.height + grow.height).max(0.0),
+        )
     }
 
     pub fn waits(&self) -> bool {
@@ -131,12 +163,13 @@ impl Morph {
         let larger = (old.0 / new.0, old.1 / new.1);
         let width = from.pose.rect.width * larger.0;
         let zoom = match (from.font, font) {
+            _ if self.laid => 1.0,
             (Some(was), Some(is)) if is > 0.0 => was / is * larger.0,
             _ if to.rect.width > 0.0 => width / to.rect.width,
             _ => 1.0,
         }
         .max(1e-3);
-        let fade = self.ghost.as_ref().map_or(0.0, |g| g.fade * FINE);
+        let fade = if self.ghost.is_some() { FINE } else { 0.0 };
         let start = vec![
             a.x - b.x,
             a.y - b.y,
@@ -210,14 +243,7 @@ impl Ghost {
             whole: false,
             depth: 0,
             zoom: None,
-            fade: 1.0,
         }
-    }
-
-    /// The same one in a movement that has been given another place to go to.
-    pub fn goes_on(mut self, fade: f32) -> Self {
-        self.fade = fade;
-        self
     }
 
     /// From the old picture in the window to where it is shown: `affine` takes the moving box

@@ -30,6 +30,7 @@ type Tracks = Vec<(usize, Line<f32>)>;
 /// The tracks that an item covers.
 type Covered = Line<usize>;
 
+#[derive(Clone)]
 enum Placed {
     /// The rows and the columns, and which of each an item covers.
     Grid([Tracks; 2], Vec<[Covered; 2]>),
@@ -41,7 +42,7 @@ enum Placed {
     },
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Gaps(FxHashMap<NodeId, Placed>);
 
 fn tracks(info: &DetailedGridTracksInfo<String>) -> Tracks {

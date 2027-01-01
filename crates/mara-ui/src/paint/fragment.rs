@@ -585,12 +585,20 @@ pub(crate) fn build(
             let (wake, animate, ime_area) = (cx.wake, cx.animate, cx.ime_area);
             leaves.record(id, wake, animate, ime_area);
         }
-        NodeKind::Canvas { ops: drawn, .. } => {
+        NodeKind::Canvas {
+            ops: drawn, canvas, ..
+        } => {
+            // Drawn for its final size, and stretched while it is in a box that glides to its own.
+            let size = canvas.try_with(|c| c.size).unwrap_or(content.size());
+            let stretch = |now: f32, drawn: f32| match drawn > 0.0 && (now - drawn).abs() > 0.01 {
+                true => now / drawn,
+                false => 1.0,
+            };
             let place = Affine::new(
-                s,
+                s * stretch(content.width, size.width),
                 0.0,
                 0.0,
-                s,
+                s * stretch(content.height, size.height),
                 (content.x * s).round(),
                 (content.y * s).round(),
             );

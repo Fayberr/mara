@@ -6,9 +6,10 @@
 
 use super::{NodeId, NodeKind, Tree};
 use crate::anim::{Ghost, Morph, NodeAnim, Origin, Pose, Start, Timing};
-use crate::style::{Computed, ImageFit};
-use crate::text::TextAlign;
-use mara_scene::{Image, Op};
+use crate::element::BoxLayout;
+use crate::style::{Computed, ImageFit, Look, PaintStyle};
+use crate::text::{RichText, TextAlign, TextStyle};
+use mara_scene::{Image, ImageId, Op};
 use mara_types::{Affine, Point, Rect, SharedStr, Size};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -53,6 +54,7 @@ struct Gone {
     seen: Seen,
     picture: Picture,
     computed: Computed,
+    content: Option<Vec<Part>>,
 }
 
 /// What is needed of an old element besides its operations.
@@ -121,6 +123,45 @@ pub(crate) fn text_anchor(node: &super::Node, l: &taffy::Layout) -> Point {
     );
     let width = (l.size.width - left - right).max(0.0);
     Point::new(left + text_side(node) * width, l.border.top + l.padding.top)
+}
+
+/// One element of the content of a box, to tell whether that of another is the same.
+#[derive(PartialEq)]
+struct Part {
+    drawn: Drawn,
+    layout: taffy::Style,
+    /// That of the box itself turns into the new one.
+    paint: Option<PaintStyle>,
+    children: usize,
+}
+
+#[derive(PartialEq)]
+enum Drawn {
+    Box(BoxLayout),
+    Text(Box<(RichText, TextStyle, Look)>),
+    Image(ImageId, ImageFit),
+}
+
+/// The style of a box without what only says how large it is and where.
+fn inner_layout(style: &taffy::Style) -> taffy::Style {
+    let usual = taffy::Style::default();
+    taffy::Style {
+        position: usual.position,
+        inset: usual.inset,
+        size: usual.size,
+        min_size: usual.min_size,
+        max_size: usual.max_size,
+        aspect_ratio: usual.aspect_ratio,
+        margin: usual.margin,
+        align_self: usual.align_self,
+        justify_self: usual.justify_self,
+        flex_basis: usual.flex_basis,
+        flex_grow: usual.flex_grow,
+        flex_shrink: usual.flex_shrink,
+        grid_row: usual.grid_row,
+        grid_column: usual.grid_column,
+        ..style.clone()
+    }
 }
 
 fn picture(node: &super::Node) -> Picture {
@@ -225,6 +266,7 @@ impl Tree {
                 seen,
                 picture: picture(node),
                 computed: node.computed.clone(),
+                content: self.content_of(id),
             });
         }
     }
@@ -248,7 +290,7 @@ impl Tree {
             self.match_names(fresh, gone, last, now);
         }
         if self.shared.gliding {
-            self.glide_listed(last, viewport, now);
+            self.glide_listed(viewport, now);
         }
     }
 
@@ -322,20 +364,62 @@ impl Tree {
         let parent = self.inherited_above(id);
         let text = gone.picture.font.is_some() && matches!(node.kind, NodeKind::Text(_));
         let whole = !NodeAnim::box_blends(&gone.computed, &node.computed, &parent);
+        let same = !whole && gone.content.is_some() && gone.content == self.content_of(id);
         let others: Vec<_> = apart
             .iter()
             .filter(|r| **r != gone.seen.all)
             .cloned()
             .collect();
-        let ghost = self.ghost(id, &gone.seen, &gone.picture, text, whole, last, &others);
+        let ghost = match same {
+            true => None,
+            false => self.ghost(id, &gone.seen, &gone.picture, text, whole, last, &others),
+        };
         let origin = Origin {
             pose: gone.seen.pose,
             font: gone.picture.font.filter(|_| text),
             anchor: if text { gone.seen.anchor } else { Point::ZERO },
             speed: gone.picture.speed,
         };
-        let morph = Morph::new(origin, timing, true, ghost);
+        let morph = match same {
+            true => Morph::laid(origin, timing, true),
+            false => Morph::new(origin, timing, true, ghost),
+        };
         self.set_off(id, Some(&gone.computed), morph, now);
+    }
+
+    /// What is in an element, from the element itself on. `None` if that cannot be compared, or if
+    /// something in it moves by itself.
+    fn content_of(&self, id: NodeId) -> Option<Vec<Part>> {
+        let mut parts = Vec::new();
+        let mut open = vec![id];
+        while let Some(at) = open.pop() {
+            let node = self.nodes.get(at)?;
+            if node.listed && at != id {
+                return None;
+            }
+            let drawn = match &node.kind {
+                NodeKind::Box(layout) => Drawn::Box(*layout),
+                NodeKind::Text(text) => Drawn::Text(Box::new((
+                    text.content.clone(),
+                    node.inherited.text.clone(),
+                    (*node.inherited.look).clone(),
+                ))),
+                NodeKind::Image { image, fit } => Drawn::Image(image.id, *fit),
+                _ => return None,
+            };
+            let own = at == id;
+            parts.push(Part {
+                drawn,
+                layout: match own {
+                    true => inner_layout(&node.computed.layout),
+                    false => (*node.computed.layout).clone(),
+                },
+                paint: (!own).then(|| (*node.computed.paint).clone()),
+                children: node.layout_children.len(),
+            });
+            open.extend(node.layout_children.iter().rev());
+        }
+        Some(parts)
     }
 
     fn inherited_above(&self, id: NodeId) -> std::rc::Rc<crate::style::Inherited> {
@@ -417,7 +501,7 @@ impl Tree {
     }
 
     /// Sets off the elements that layout has put elsewhere or made larger or smaller.
-    fn glide_listed(&mut self, last: &[Op], viewport: Size, now: Option<Instant>) {
+    fn glide_listed(&mut self, viewport: Size, now: Option<Instant>) {
         let calm = std::mem::replace(&mut self.shared.viewport, viewport) != viewport
             || self.reduced_motion;
         let mut moved = Vec::new();
@@ -433,44 +517,31 @@ impl Tree {
             let off = |a: f32, b: f32| (a - b).abs() > 0.01;
             let resized = off(from.width, to.width) || off(from.height, to.height);
             if resized || off(from.x, to.x) || off(from.y, to.y) {
-                moved.push((id, timing, from, resized));
+                moved.push((id, timing, from));
             }
         }
         // The same order each time, whatever the map makes of it.
         moved.sort_unstable_by_key(|m| m.0);
-        for (id, timing, from, resized) in moved {
-            self.glide_from(id, timing, from, resized, last, now);
+        for (id, timing, from) in moved {
+            self.glide_from(id, timing, from, now);
         }
     }
 
-    fn glide_from(
-        &mut self,
-        id: NodeId,
-        timing: Timing,
-        mut from: Rect,
-        resized: bool,
-        last: &[Op],
-        now: Option<Instant>,
-    ) {
+    fn glide_from(&mut self, id: NodeId, timing: Timing, mut from: Rect, now: Option<Instant>) {
         let Some(node) = self.nodes.get(id) else {
             return;
         };
         let l = &node.layout;
-        let end = text_anchor(node, l);
         let to = Pose {
             affine: Affine::IDENTITY,
             rect: Rect::new(l.location.x, l.location.y, l.size.width, l.size.height),
         };
-        let seen = self.shared.nodes.get(&id).and_then(|l| l.seen.clone());
-        let old = picture(node);
-        let text = old.font.is_some();
-        let running = node.anim.as_ref().and_then(|a| a.morph.as_ref());
+        let old = node.anim.as_ref().and_then(|a| a.morph.as_ref());
         // On its way from another element it heads for its place wherever that is.
-        if running.is_some_and(|m| m.lifted) {
+        if old.is_some_and(|m| m.lifted) {
             return;
         }
-        let mut anchor = seen.as_ref().map_or(Point::ZERO, |s| s.anchor);
-        if let Some(now) = running.and_then(|m| m.shown()) {
+        if let Some(now) = old.and_then(|m| m.shown()) {
             let middle = from.center();
             let (w, h) = (from.width + now.grow.width, from.height + now.grow.height);
             from = Rect::new(
@@ -480,33 +551,45 @@ impl Tree {
                 h,
             );
         }
-        if !text {
-            anchor = Point::ZERO;
-        }
-        let ghost = if resized {
-            seen.and_then(|seen| self.ghost(id, &seen, &old, text, false, last, &[]))
-        } else {
-            let morph = self
-                .nodes
-                .get_mut(id)
-                .and_then(|n| n.anim.as_mut()?.morph.as_mut());
-            morph.and_then(|m| {
-                let fade = m.shown()?.fade;
-                m.ghost.take().map(|ghost| ghost.goes_on(fade))
-            })
-        };
         let origin = Origin {
             pose: Pose {
                 affine: Affine::IDENTITY,
                 rect: from,
             },
-            font: old.font,
-            anchor,
-            speed: old.speed,
+            font: None,
+            anchor: Point::ZERO,
+            speed: old.and_then(|m| m.speed()),
         };
-        let mut morph = Morph::new(origin, timing, false, ghost);
-        morph.begin(to, old.font, end, now);
+        let mut morph = Morph::laid(origin, timing, false);
+        morph.begin(to, None, Point::ZERO, now);
         self.set_off(id, None, morph, now);
+    }
+
+    /// The gliding elements whose content is laid out for the size they have now, if that is not
+    /// the final one.
+    pub(crate) fn present_sizes(&self) -> Vec<(NodeId, taffy::geometry::Size<f32>)> {
+        let mut sizes = Vec::new();
+        for &id in self.shared.nodes.keys() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
+            };
+            let morph = node.anim.as_ref().and_then(|a| a.morph.as_ref());
+            let Some(morph) = morph.filter(|m| m.laid) else {
+                continue;
+            };
+            let rest = node.layout.size;
+            let now = morph.present_size(Size::new(rest.width, rest.height));
+            if (now.width - rest.width).abs() > 0.001 || (now.height - rest.height).abs() > 0.001 {
+                sizes.push((
+                    id,
+                    taffy::geometry::Size {
+                        width: now.width,
+                        height: now.height,
+                    },
+                ));
+            }
+        }
+        sizes
     }
 
     /// After painting: what was not reached has no place to go to.

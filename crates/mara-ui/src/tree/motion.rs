@@ -160,7 +160,7 @@ impl Tree {
         self.restructure(id);
     }
 
-    fn subtree(&self, root: NodeId) -> Vec<NodeId> {
+    pub(crate) fn subtree(&self, root: NodeId) -> Vec<NodeId> {
         let mut all = vec![root];
         let mut i = 0;
         while let Some(&id) = all.get(i) {
