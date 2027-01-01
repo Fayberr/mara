@@ -360,3 +360,82 @@ fn a_dissolving_element_is_whole_at_first_and_gone_at_the_end() {
         }
     }
 }
+
+#[test]
+fn a_border_and_odd_corners_do_not_move_the_place_in_the_box() {
+    // The color tells the place: red across, green down.
+    let place = || {
+        Effect::new("fn paint(at: Place) -> vec4<f32> { return vec4<f32>(at.uv, 0.0, 1.0); }")
+            .cpu(|at| Color::new(at.uv.x, at.uv.y, 0.0, 1.0))
+    };
+    let tile = move || row().size(40.0).radius(12.0).bg_effect(place());
+    let at = |element: Element, x: u32, y: u32| {
+        let mut app = app(move |_| element);
+        app.render().rgba_at(x, y)
+    };
+    let expected = at(tile(), 20, 14);
+    assert_eq!(expected, [131, 92, 0, 255]);
+    let bordered = tile().border(4.0, Color::BLACK);
+    assert_eq!(at(bordered, 20, 14), expected);
+    let cut = || tile().corner_shape(CornerShape::Cut);
+    assert_eq!(at(cut(), 20, 14), expected);
+    assert_eq!(at(cut(), 3, 3), [255; 4], "the corner is cut off");
+    assert_eq!(at(tile().ellipse(), 20, 14), expected);
+}
+
+#[test]
+fn a_picture_exported_larger_shows_the_effect_as_a_larger_window_does() {
+    use mara_ui::{UiConfig, export::Options};
+
+    let view = |_: Scope| {
+        let box_ = || row().absolute().size(30.0);
+        stack()
+            .full()
+            .bg(linear_gradient(
+                90.0,
+                [Color::hex(0xb74546), Color::hex(0xedf0e9)],
+            ))
+            .child(
+                box_()
+                    .left(10.0)
+                    .top(10.0)
+                    .bg(Color::hex(0x2f6091))
+                    .effect(wave(6.0)),
+            )
+            .child(box_().left(50.0).top(10.0).backdrop_effect(wave(6.0)))
+            .child(
+                box_()
+                    .left(50.0)
+                    .top(50.0)
+                    .rotate(20.0)
+                    .backdrop_effect(invert()),
+            )
+            .child(box_().left(10.0).top(50.0).bg_effect(sweep()))
+    };
+    let config = |scale| UiConfig {
+        size: mara_types::Size::new(90.0, 90.0),
+        scale,
+        system_fonts: false,
+        ..UiConfig::default()
+    };
+    let direct = mara_ui::export::element(view, config(2.0)).expect("drawn at 2");
+    let mut ui = mara_ui::Ui::new(view, config(1.0));
+    mara_scene::host::WindowContent::frame(&mut ui, std::time::Instant::now());
+    let enlarged = ui
+        .export_picture(Options {
+            scale: 2.0,
+            clear: None,
+        })
+        .expect("drawn at 1 and enlarged");
+    assert_eq!(enlarged.size, direct.size);
+    let far = enlarged
+        .pixels
+        .iter()
+        .zip(direct.pixels.iter())
+        .filter(|(a, b)| {
+            let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
+            a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 2)
+        })
+        .count();
+    assert_eq!(far, 0);
+}
