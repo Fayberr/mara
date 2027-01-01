@@ -1,4 +1,8 @@
-//! Scenes in a window without a screen, drawn by the software graphics driver.
+//! Scenes in a window without a screen, drawn by the software graphics driver, or by the graphics
+//! card with `MARA_GPU_ADAPTER=hardware`.
+//!
+//! On another machine than the one that built them, the tests find their pictures in the folder
+//! `MARA_3D_PICTURES` names.
 #![allow(dead_code)]
 
 use mara_gpu::{Adapter, Canvas, FrameStats, Gpu};
@@ -9,6 +13,22 @@ use mara_testing::{Pixels, TestApp};
 use mara_types::{Color, WindowEvent};
 use mara_ui::Element;
 use std::path::PathBuf;
+
+fn adapter() -> Adapter {
+    match std::env::var("MARA_GPU_ADAPTER").as_deref() {
+        Ok("hardware") => Adapter::Hardware,
+        _ => Adapter::Software,
+    }
+}
+
+/// The folder of the pictures to compare with.
+fn pictures() -> PathBuf {
+    let built = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pictures");
+    match std::env::var_os("MARA_3D_PICTURES") {
+        Some(named) if !built.is_dir() => named.into(),
+        _ => built,
+    }
+}
 
 pub struct Stage {
     pub app: TestApp,
@@ -34,7 +54,7 @@ impl Stage {
         app.window_event(WindowEvent::GraphicsCard(true));
         Self {
             app,
-            gpu: Gpu::headless(Adapter::Software).expect("a software driver"),
+            gpu: Gpu::headless(adapter()).expect("a graphics driver"),
             canvas: Canvas::default(),
             tracker: DamageTracker::new(),
             damage: Damage::None,
@@ -68,12 +88,17 @@ impl Stage {
 
 /// Compares with `tests/pictures/<name>.png`; `MARA_UPDATE_SNAPSHOTS=1` writes it.
 pub fn reference(name: &str, got: &Pixels) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/pictures/{name}.png"));
+    let path = pictures().join(format!("{name}.png"));
     if std::env::var_os("MARA_UPDATE_SNAPSHOTS").is_some() {
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
         return got.save(&path).expect("writes");
     }
-    let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let file = std::fs::File::open(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e} (MARA_3D_PICTURES names another folder)",
+            path.display()
+        )
+    });
     let mut reader = png::Decoder::new(std::io::BufReader::new(file))
         .read_info()
         .expect("a png");
@@ -89,7 +114,9 @@ pub fn reference(name: &str, got: &Pixels) {
         .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 3))
         .count();
     if off * 500 > want.len() / 4 {
-        let seen = std::env::temp_dir().join(format!("{name}.png"));
+        let folder = std::env::temp_dir().join("mara-3d-failures");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let seen = folder.join(format!("{name}.png"));
         got.save(&seen).expect("writes");
         panic!("{name}: {off} pixels differ, see {}", seen.display());
     }

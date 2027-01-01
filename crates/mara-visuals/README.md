@@ -38,3 +38,5 @@ The GPU test defaults to the software adapter, which requires a software Vulkan 
 3. In PowerShell, set `$env:MARA_VISUALS_ROOT = (Get-Location).Path` from that directory.
 4. Set `$env:MARA_GPU_ADAPTER = 'hardware'` or `'software'` and optionally `$env:MARA_VISUALS_ONLY = 'borders'` to select case IDs by substring.
 5. Run `.\gpu-<hash>.exe gpu_matches_cpu --exact --nocapture`. Omit `gpu_matches_cpu --exact` to run the full GPU test binary.
+
+The 3D tests run the same way: cross-compile with `scripts/cargo xwin test -p mara-gpu -p mara-3d --features mara-gpu/3d --test space --test scene --target x86_64-pc-windows-msvc --no-run`, copy both programs and `crates/mara-3d/tests/pictures`, and set `$env:MARA_3D_PICTURES` to the full path of that folder besides `$env:MARA_GPU_ADAPTER`. A picture that differs is written to `mara-3d-failures` in the temporary folder, and the test prints its path.
