@@ -40,6 +40,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 ## Missing
 - Playing video files with sound: the next step in [ROADMAP.md](ROADMAP.md).
 - Printing, game controllers and locking the mouse.
+- Holding back a window that is about to close (to ask about unsaved work), a signal for full screen, and the handle of a Windows window (`HWND`), which `Taskbar` needs there.
 - For a comparison with what a web page can show, see [VISUALS.md](VISUALS.md), which has the full list.
 
 ## Known weak spots
@@ -68,6 +69,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - On the processor renderer, the first picture of a page full of large gradients, glass or pictures takes 27 to 32 ms on the ARM server, because nothing is cached yet. Scrolling such a page takes 8 to 10 ms per frame, at worst 15 (before the row work of December 2026: 21 to 43, at worst 56).
 - Scrolling that rests on items was tried with made-up touchpad and finger events only.
 - `scroll_into_view` can leave a row under a sticky heading, as in Chromium.
+- When the whole bar of an own title bar is removed from the view, its place still moves the window until another bar is there. Hide it instead.
 - Alt alone, which reaches the menu bar, was tested with made-up key events, not under a real window manager or on Windows.
 - Own effects were drawn on a real graphics card without a window only.
 - The roles for tables, trees, dividers and number fields were tested in the accessibility tree, not with a screen reader. Row and column numbers may not reach the system yet.
