@@ -18,7 +18,7 @@ Current supported features, untested platforms and hardware, missing capabilitie
 - **Widgets:** buttons, text inputs and text areas, sliders (including range, vertical, and labeled marks), tabs, segmented controls, menus, menu bars with shortcuts, dialogs, popovers, tooltips, toasts, collapsible sections, split panes, number fields, date/range calendars and date fields, time fields, color picker, virtualized data tables (100,000+ rows with sorting, frozen columns, column resize/reorder), and trees (100,000+ nodes with lazy loading and drag-and-drop). Built-in widgets support per-part visual customization.
 - **Layout and scrolling:** flexbox, grid (named areas, dense packing, masonry), content-sized tables (`cell_table`), calculated lengths, content-based sizing, container-size queries, reversed wrapping, visual ordering, gap divider lines, sticky positioning, scroll snapping, overscroll bounce, custom scrollbars with gutter reservation, and scroll containment.
 - **Images and video frames:** PNG, JPEG, WebP, GIF, BMP, ICO, animated PNG/GIF, a vector subset of Lottie, clipboard images, bounded image cache eviction, and rendering app-supplied video frames (NV12, I420, BGRA).
-- **Windows:** multi-window apps, custom frameless title bars, full screen, transparent and always-on-top windows, popups extending past window bounds (Windows and X11), and special window settings (click-through, non-activating focus policy, hide from taskbar, window layer, screen-edge reservation, explicit monitor placement).
+- **Windows:** multi-window apps, custom frameless title bars (regions cleared automatically on removal), full screen with a reactive `fullscreen()` signal, close interception (`on_close_requested`), native `HWND` access and `WindowHandle::taskbar`, transparent and always-on-top windows, popups extending past window bounds (Windows and X11), and special window settings (click-through, non-activating focus policy, hide from taskbar, window layer, screen-edge reservation, explicit monitor placement).
 - **Desktop integration (`desktop` feature):** tray icons, notifications, global shortcuts, single instance, deep links, native file dialogs, drag-and-drop (outgoing drag not supported on Wayland), system accent color, text scale, reduced transparency, custom cursor images, screen keyboard safe area, and screen color picking.
 - **Accessibility (`access` feature):** OS screen reader bridge via AccessKit on Windows and Linux.
 - **Tools:** deterministic headless test driver (`mara-testing`), headless CLI and daemon (`mara-headless` with snapshots, JSON trees, visual lint, scripts, filmstrips, and video output via `ffmpeg`), live reload (`mara-dev`), and packaging/installer helpers (`mara-ship`).
@@ -39,7 +39,6 @@ Current supported features, untested platforms and hardware, missing capabilitie
 - macOS support.
 - Video file decoding and audio playback (planned, see [ROADMAP.md](ROADMAP.md)).
 - Printing, game controller input, and pointer lock.
-- Window close interception (for unsaved-changes prompts) and a reactive fullscreen state signal.
 - Wide-gamut color (Display P3) and HDR output.
 - Vertical text layout.
 - 3D environment maps (skyboxes/IBL), spot lights, and compressed glTF meshes (Draco/meshopt) or KTX textures.
@@ -47,7 +46,7 @@ Current supported features, untested platforms and hardware, missing capabilitie
 
 ## Known issues
 
-- **Custom title bar on Windows:** hovering the maximize button does not trigger Windows Snap Layouts (`Win+Z` works), and the maximize icon does not switch to a restore glyph while maximized. Removing a custom title bar element leaves its hit region active until replaced. Hide it with zero height to disable it.
+- **Custom title bar on Windows:** hovering the maximize button does not trigger Windows Snap Layouts (`Win+Z` works), and the maximize icon does not switch to a restore glyph while maximized.
 - **WebView2 initial click:** the first click into an embedded web view on Windows can focus the page's first focusable element.
 - **Long non-virtualized lists:** resizing a window with a large plain `each` list re-lays out every row (roughly 60 ms per update at 20,000 rows). Use `virtual_list` for large lists.
 - **Text layout limitations:** text floats only support rectangular side boxes, multi-column text applies within a single text element, and neither is supported in text inputs. Turned text uses grayscale antialiasing and appears slightly softer than Chromium. Text drawn on a `canvas` cannot be selected or read by screen readers.

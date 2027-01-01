@@ -2944,7 +2944,7 @@ fn bar(search: Signal<String>, full: Signal<bool>) -> Element {
 - `titlebar_interactive(element)`: not here. Wrap every control in the bar with it: buttons, tabs, fields.
 - `titlebar_maximize(element)`: a control as well, and the one place at which Windows may show its layouts. Only one element can have this mark. An app that does not want them leaves the mark away and uses `titlebar_interactive` for that button too; it works the same.
 
-The marks follow the layout by themselves. One limit: when the last marked element is removed, its place stays, and on Linux a press there still moves the window, even in full screen. So keep the bar, give it no height and hide it, as above. Each mark adds an invisible child to its element, so put them on a row, column or stack, not on a text. They do nothing outside a window, so a view with a bar also runs in a test.
+The marks follow the layout by themselves, and removing the last marked element clears its regions on the next frame. Each mark adds an invisible child to its element, so put them on a row, column or stack, not on a text. They do nothing outside a window, so a view with a bar also runs in a test.
 
 **Common mistake:** a field or button inside `titlebar_drag` without its own mark. It looks right, but a press moves the window and never reaches it.
 
@@ -3010,14 +3010,15 @@ pub fn view(cx: Scope) -> Element {
 | `set_title(title)` | the title in the bar of the system, the taskbar and the window list |
 | `drag()` | moves the window with the press that is going on, for an area that decides by itself |
 | `size()`, `bounds()`, `focused()`, `scale_factor()` | signals that follow the window |
-| `maximized()` | a signal, `true` while maximized; see below |
+| `maximized()`, `fullscreen()` | signals, `true` while maximized or filling the screen |
 | `occluded()` | a signal, `true` while nobody can see the window |
+| `on_close_requested(f)` | runs on OS close requests (close button, Alt+F4, window manager close). Return `CloseDecision::Prevent` to keep the window open or `CloseDecision::Allow` to close it. |
 
-Full screen has no signal, so the view above remembers it. `occluded()` is `true` for a minimized window, and on X11 also for one that the server reports as completely covered, which it seldom does where a compositor runs. On Windows a covered window counts as visible. Mara stops painting while it is `true`; use it to pause your own work, such as a download of previews.
+`fullscreen()` updates when the app calls `set_fullscreen(bool)` and when the window manager changes fullscreen state. In the example above, the view keeps its own signal because it also runs in `TestApp` without a window handle. `occluded()` is `true` for a minimized window, and on X11 also for one that the server reports as completely covered, which it seldom does where a compositor runs. On Windows a covered window counts as visible. Mara stops painting while it is `true`: use it to pause your own work, such as a download of previews.
 
 `maximized()` follows what the system or the user does, such as snapping to the top. It does not yet change after `toggle_maximize()` or, on Linux, after a double click on your own bar. That is why the button above keeps one icon.
 
-`close()` closes at once. There is no call yet to hold back a window that the system closes, for example to ask about unsaved work: save while people work instead.
+`window.close()` and `mara::close_window(id)` close immediately and bypass `on_close_requested`, so a "Discard" button in an unsaved-work prompt can call `window.close()` directly. Handlers registered with `on_close_requested` are removed automatically when their reactive scope is disposed.
 
 ### More than one window
 
@@ -5207,7 +5208,7 @@ fn taskbar(cx: Scope, hwnd: Option<isize>, unread: Signal<u32>, done: Signal<f32
 
 `Taskbar` shows a number with `set_badge`, and a bar with `set_progress(state, share)`, whose states are `Normal`, `Paused`, `Error`, `Indeterminate` and `None`. `flash(times)` and `clear_flash()` ask for attention; for that, `request_attention` on the window handle is simpler.
 
-- **Windows** needs the handle of the window (`HWND`) as a number. Mara does not hand it out yet, so the app has to find its window by title, as `window` in `crates/mara/examples/desktop_check/win.rs` does. Without one, `Taskbar::new` returns an error. The badge is a red dot with one digit, and a plus sign from ten on.
+- **Windows** needs the native `HWND` as an `isize`. Use `window.hwnd()` on `WindowHandle`, or call `window.taskbar(desktop_id)` (with feature `desktop`) to pass it automatically on Windows and `None` on Linux. Without an `HWND`, `Taskbar::new` returns an error. The badge is a red dot with one digit, and a plus sign from ten on.
 - **Linux** needs the name of the app's `.desktop` file. Only docks that know the launcher protocol of Unity show anything, and none of them says so. All states but `None` look the same there.
 
 ### The window where it was last
