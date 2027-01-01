@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 284, missing 26, not tested 7, together 317.**
+**Works 285, missing 25, not tested 7, together 317.**
 
 ## Text
 
@@ -93,9 +93,9 @@ Cases: `crates/mara-visuals/src/cases/fonts.rs`
 | Color fonts | works | `text-emoji`, `crates/mara-visuals/tests/fonts.rs::a_color_bitmap_font_keeps_its_own_colors`; two of the color font formats tried |
 | Icon fonts | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
 | Smooth text on any scale (1.25, 1.5, 2) | works | `fonts-scale-125`, `fonts-scale-150`, `fonts-scale-200`; at 1.25 some lines sit 1 px lower |
-| Color palettes of color fonts, emoji as plain text | missing | no call |
+| Color palettes of color fonts, emoji as plain text | missing | `fonts-custom-palette`, `fonts-custom-palette-125` check COLR palette overrides and color emoji. Monochrome emoji has a raster test. Browser comparisons for the text presentation and bitmap fallback are still missing. |
 | Kerning and optical size on or off | works | `fonts-typography-controls`. `kern` as a feature, optical sizing as a switch or explicit `opsz` |
-| Match a fallback font in size | missing | no call |
+| Match a fallback font in size | works | `fonts-fallback-size`, `fonts-fallback-size-125` check a per-family size factor. X-height matching uses the primary and fallback face metrics when supplied. |
 | Bigger text by system setting | missing | not read |
 
 ## Color

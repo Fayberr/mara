@@ -101,7 +101,11 @@ effects-over-125 e6777f8fddd1f3eb
 effects-streak e058916886a718e0
 effects-streak-125 771cd0dc1214ce93
 flex-row 0c534fa7c231e36b
+fonts-custom-palette 1f2b9801e8829d42
+fonts-custom-palette-125 a57e4a10ac89ffab
 fonts-fallback 0a80755723b7fddd
+fonts-fallback-size 66859cd8ad8002ed
+fonts-fallback-size-125 63491bd837bcf9c0
 fonts-scale-125 5ec9c6fac23f5407
 fonts-scale-150 fd2aab6cfc958391
 fonts-scale-200 a9f4f9958a349b15

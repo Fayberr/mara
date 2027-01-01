@@ -2510,6 +2510,16 @@ font has is reported once in `Ui::diagnostics` and on standard error in debug bu
 has a generic family such as `sans-serif`, which makes it a chain of fallbacks. A font you register
 takes the place of an installed family of the same name.
 
+Use `.font_size_adjust(FontSizeAdjust::XHeight)` to match a fallback face to the
+primary face's x-height, when both report it. To size a particular face, use
+`FontSizeAdjust::Family("Noto Sans Hebrew".into(), 1.2)`.
+
+Use `.emoji_presentation(EmojiPresentation::Text)` or `Color` to choose a
+presentation. Explicit presentation selectors in the source keep their meaning.
+If a requested text glyph has only color layers, Mara can draw its alpha as a
+monochrome silhouette. Use `.font_palette(FontPalette::new(0).with_colors([(7, Color::BLACK)]))`
+to select a CPAL palette and replace individual entries.
+
 **Common mistake:** calling `.child(...)` on a `text(...)` element. Text nodes cannot take normal children (it records a diagnostic and drops them); use `rich_text` with `inline(...)` instead.
 
 ### Readings over or under text

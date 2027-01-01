@@ -12,12 +12,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// name two faces, even after its text system is gone. Four billion faces do not happen.
 static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
+#[derive(Debug)]
+pub(crate) struct Face {
+    pub font: FontData,
+    pub appearance: Option<(bool, Option<crate::FontPalette>)>,
+}
+
 /// Every face a layout has used. Ids stay valid for the life of the text system, because
 /// renderers key their glyph caches on them.
 #[derive(Debug, Default)]
 pub(crate) struct FontRegistry {
     ids: HashMap<(u64, u32), FontId>,
-    fonts: HashMap<FontId, FontData>,
+    fonts: HashMap<FontId, Face>,
+    variants: HashMap<FontId, Vec<FontId>>,
 }
 
 impl FontRegistry {
@@ -27,13 +34,53 @@ impl FontRegistry {
             return id;
         }
         let id = FontId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
-        self.fonts.insert(id, font.clone());
+        self.fonts.insert(
+            id,
+            Face {
+                font: font.clone(),
+                appearance: None,
+            },
+        );
         self.ids.insert(key, id);
         id
     }
 
-    pub fn get(&self, id: FontId) -> Option<&FontData> {
+    pub fn appearance(
+        &mut self,
+        font: FontId,
+        text: bool,
+        palette: Option<&crate::FontPalette>,
+    ) -> FontId {
+        let variants = self.variants.entry(font).or_default();
+        if let Some(&id) = variants.iter().find(|id| {
+            self.fonts
+                .get(id)
+                .and_then(|face| face.appearance.as_ref())
+                .is_some_and(|(mono, p)| *mono == text && p.as_ref() == palette)
+        }) {
+            return id;
+        }
+        let Some(face) = self.fonts.get(&font) else {
+            return font;
+        };
+        let id = FontId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        self.fonts.insert(
+            id,
+            Face {
+                font: face.font.clone(),
+                appearance: Some((text, palette.cloned())),
+            },
+        );
+        variants.push(id);
+        id
+    }
+
+    pub fn face(&self, id: FontId) -> Option<&Face> {
         self.fonts.get(&id)
+    }
+
+    pub fn get(&self, id: FontId) -> Option<&FontData> {
+        Some(&self.face(id)?.font)
     }
 }
 

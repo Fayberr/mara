@@ -74,7 +74,10 @@ impl TextSystem {
                                 .as_ref()
                                 .is_none_or(|e| e.ruby.is_empty())
                             && !style.options.as_ref().is_some_and(|o| {
-                                o.small_caps == Some(true) || o.autospace == Some(true)
+                                o.small_caps == Some(true)
+                                    || o.autospace == Some(true)
+                                    || o.font_size_adjust.is_some()
+                                    || o.emoji_presentation.is_some()
                             })
                             && !text.spans.iter().any(|s| {
                                 s.style

@@ -24,8 +24,9 @@ use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
-    FeatureSettings, HangingPunctuation, LineBreaks, TextBaseline, TextCase, TextColumns,
-    TextDecoration, TextEmphasis, TextEnding, TextFit, TextIndent, TextTrim, VariationSettings,
+    EmojiPresentation, FeatureSettings, FontPalette, FontSizeAdjust, HangingPunctuation,
+    LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis, TextEnding,
+    TextFit, TextIndent, TextTrim, VariationSettings,
 };
 use mara_types::{Affine, Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -1019,13 +1020,19 @@ style_table! {
     Strikethrough: val strikethrough_with / strikethrough_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).strikethrough = Some(v);
     /// Configures the line above text.
     Overline: val overline_with / overline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).overline = Some(v);
-    /// Small marks above or below the letters.
     /// Allow opening or closing punctuation in the paragraph margins.
     HangingPunctuation: val hanging_punctuation / hanging_punctuation_rx HangingPunctuation => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).hanging_punctuation = Some(v);
     /// Insert spacing between adjacent Latin and East Asian graphemes.
     TextAutospace: val text_autospace / text_autospace_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).autospace = Some(v);
+    /// Adjust the size of fallback fonts.
+    FontSizeAdjust: val font_size_adjust / font_size_adjust_rx FontSizeAdjust => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_size_adjust = Some(v);
+    /// Prefer text or color forms of emoji.
+    EmojiPresentation: val emoji_presentation / emoji_presentation_rx EmojiPresentation => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).emoji_presentation = Some(v);
+    /// Select a color font palette and override its entries.
+    FontPalette: val font_palette / font_palette_rx FontPalette => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).font_palette = Some(v);
     /// Choose the largest font size that fits the paragraph.
     TextFit: val text_fit / text_fit_rx TextFit => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).fit = Some(v);
+    /// Small marks above or below the letters.
     Emphasis: val text_emphasis / text_emphasis_rx TextEmphasis => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).emphasis = Some(v);
     /// Raises, lowers or scales text relative to the line baseline.
     TextBaseline: val text_baseline / text_baseline_rx TextBaseline => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).baseline = Some(v);

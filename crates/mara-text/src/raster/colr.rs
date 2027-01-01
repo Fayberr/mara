@@ -25,7 +25,12 @@ const MAX_BOUNDS_OUTLINES: usize = 16_384;
 const FOREGROUND: u16 = 0xFFFF;
 
 /// Returns `None` for glyphs without color layers.
-pub(super) fn rasterize(face: &FontRef<'_>, id: GlyphId, key: &GlyphKey) -> Option<GlyphBitmap> {
+pub(super) fn rasterize(
+    face: &FontRef<'_>,
+    id: GlyphId,
+    key: &GlyphKey,
+    override_palette: Option<&crate::FontPalette>,
+) -> Option<GlyphBitmap> {
     let color_glyph = face.color_glyphs().get(id)?;
     let upem = f32::from(face.head().ok()?.units_per_em().max(1));
     let scale = key.size.to_px() / upem;
@@ -64,7 +69,7 @@ pub(super) fn rasterize(face: &FontRef<'_>, id: GlyphId, key: &GlyphKey) -> Opti
     let mut painter = Painter {
         face,
         location,
-        palette: palette(face),
+        palette: palette(face, override_palette),
         transforms: vec![base],
         clips: Vec::new(),
         targets: vec![sk::Pixmap::new(width, height)?],
@@ -91,16 +96,27 @@ pub(super) fn rasterize(face: &FontRef<'_>, id: GlyphId, key: &GlyphKey) -> Opti
     })
 }
 
-fn palette(face: &FontRef<'_>) -> Vec<[u8; 4]> {
-    face.color_palettes()
-        .get(0)
+fn palette(face: &FontRef<'_>, options: Option<&crate::FontPalette>) -> Vec<[u8; 4]> {
+    let palettes = face.color_palettes();
+    let mut colors: Vec<_> = palettes
+        .get(options.map_or(0, |p| p.index))
+        .or_else(|| palettes.get(0))
         .map(|p| {
             p.colors()
                 .iter()
                 .map(|c| [c.red, c.green, c.blue, c.alpha])
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(options) = options {
+        for &(index, color) in options.overrides.iter() {
+            if let Some(entry) = colors.get_mut(usize::from(index)) {
+                *entry = [color.r, color.g, color.b, color.a]
+                    .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            }
+        }
+    }
+    colors
 }
 
 struct PathSink(sk::PathBuilder);
@@ -552,7 +568,7 @@ mod tests {
             skew: 0.0.into(),
             embolden: false,
         };
-        rasterize(&face, GlyphId::new(u32::from(glyph)), &key)
+        rasterize(&face, GlyphId::new(u32::from(glyph)), &key, None)
     }
 
     #[test]

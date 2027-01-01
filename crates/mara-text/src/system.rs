@@ -418,12 +418,20 @@ impl TextSystem {
             source.prepare_tabs(style, &mut boxes);
         }
         let options = style.options.as_deref();
+        if let Some(presentation) = options.and_then(|o| o.emoji_presentation) {
+            crate::font_style::emoji(&mut source, &mut boxes, presentation);
+        }
         if options.is_some_and(|o| o.autospace == Some(true)) {
             crate::spacing::autospace(&mut source, style);
         }
         let mut layout = shaper.shape(&source, direction);
         if extended && !empty {
             boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
+        }
+        if let Some(adjust) = options.and_then(|o| o.font_size_adjust.as_ref())
+            && crate::font_style::adjust(&layout, &mut source, style, adjust)
+        {
+            layout = shaper.shape(&source, direction);
         }
         let hang = options
             .and_then(|o| o.hanging_punctuation)
@@ -791,6 +799,14 @@ impl TextSystem {
                 &mut paint,
             );
         }
+        let palette = base.and_then(|o| o.font_palette.as_ref());
+        let monochrome =
+            base.and_then(|o| o.emoji_presentation) == Some(crate::EmojiPresentation::Text);
+        if monochrome || palette.is_some() {
+            for run in &mut paint.runs {
+                run.font = self.registry.appearance(run.font, monochrome, palette);
+            }
+        }
         let mut hyphens = hyphens.into_iter().peekable();
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
@@ -1011,8 +1027,14 @@ struct Assembly<'a> {
 impl GlyphSource for TextSystem {
     /// Rasterizes a glyph of a font that one of this system's layouts used.
     fn rasterize(&mut self, key: &GlyphKey) -> Option<GlyphBitmap> {
-        let font = self.registry.get(key.font)?;
-        self.raster.rasterize(font, key)
+        let face = self.registry.face(key.font)?;
+        match &face.appearance {
+            Some((monochrome, palette)) => {
+                self.raster
+                    .rasterize_with(&face.font, key, *monochrome, palette.as_ref())
+            }
+            None => self.raster.rasterize(&face.font, key),
+        }
     }
 }
 

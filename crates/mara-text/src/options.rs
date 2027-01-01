@@ -295,6 +295,12 @@ pub struct TextOptions {
     pub autospace: Option<bool>,
     /// Choose a base font size from the available paragraph width.
     pub fit: Option<crate::TextFit>,
+    /// Size adjustment for fallback fonts.
+    pub font_size_adjust: Option<crate::FontSizeAdjust>,
+    /// Preferred emoji presentation.
+    pub emoji_presentation: Option<crate::EmojiPresentation>,
+    /// Paint palette for color font glyphs.
+    pub font_palette: Option<crate::FontPalette>,
     pub underline: Option<TextDecoration>,
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
@@ -339,6 +345,12 @@ impl TextOptions {
                 hanging_punctuation: l.hanging_punctuation.or(p.hanging_punctuation),
                 autospace: l.autospace.or(p.autospace),
                 fit: l.fit.or(p.fit),
+                font_size_adjust: l
+                    .font_size_adjust
+                    .clone()
+                    .or_else(|| p.font_size_adjust.clone()),
+                emoji_presentation: l.emoji_presentation.or(p.emoji_presentation),
+                font_palette: l.font_palette.clone().or_else(|| p.font_palette.clone()),
                 underline: l.underline.or(p.underline),
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
@@ -401,6 +413,9 @@ impl TextOptions {
             || self.hanging_punctuation.is_some()
             || self.autospace.is_some()
             || self.fit.is_some()
+            || self.font_size_adjust.is_some()
+            || self.emoji_presentation.is_some()
+            || self.font_palette.is_some()
             || self.baseline.is_some()
             || self.font_width.is_some()
             || self.font_features.is_some()
@@ -424,6 +439,17 @@ impl TextOptions {
         self.hanging_punctuation.hash(h);
         self.autospace.hash(h);
         self.fit.map(crate::TextFit::bits).hash(h);
+        self.emoji_presentation.hash(h);
+        if let Some(crate::FontSizeAdjust::Family(family, factor)) = &self.font_size_adjust {
+            (family, factor.to_bits()).hash(h);
+        }
+        if let Some(palette) = &self.font_palette {
+            palette.index.hash(h);
+            for (index, color) in palette.overrides.iter() {
+                index.hash(h);
+                crate::types::hash_color(*color, h);
+            }
+        }
         self.font_width.map(f32::to_bits).hash(h);
         self.word_spacing.map(f32::to_bits).hash(h);
         self.tab_width.map(f32::to_bits).hash(h);
@@ -460,6 +486,9 @@ impl TextOptions {
                     && a.hanging_punctuation == b.hanging_punctuation
                     && a.autospace == b.autospace
                     && a.fit == b.fit
+                    && a.font_size_adjust == b.font_size_adjust
+                    && a.emoji_presentation == b.emoji_presentation
+                    && a.font_palette == b.font_palette
                     && a.baseline == b.baseline
                     && a.font_width == b.font_width
                     && a.font_features == b.font_features

@@ -81,6 +81,10 @@ pub const CASES: &[Case] = &[
         },
         RASTER,
     ),
+    case("fonts-custom-palette", custom_palette, CUSTOM_PALETTE).text(),
+    case("fonts-custom-palette-125", custom_palette, CUSTOM_PALETTE).scale(1.25).text(),
+    case("fonts-fallback-size", fallback_size, FALLBACK_SIZE).text(),
+    case("fonts-fallback-size-125", fallback_size, FALLBACK_SIZE).scale(1.25).text(),
 ];
 
 pub const FLAWS: &[Case] = &[];
@@ -166,3 +170,50 @@ const TYPOGRAPHY_LIMITS: Limits = Limits {
     mean: 2.15,
 };
 const TYPOGRAPHY_DIFFERENCE: &str = "FreeType and Skia round glyph origins and cover edges differently, with a one-pixel baseline difference at 1.25";
+
+const CUSTOM_PALETTE: &str = r#"
+<style>
+@font-palette-values --custom {
+    font-family: 'Noto Color Emoji';
+    base-palette: 0;
+    override-colors: 7 #a71995, 29 #323495;
+}
+.palette { margin: 20px; font-family: 'Noto Color Emoji'; font-size: 24px; line-height: 36px }
+</style>
+<div class="palette"><div>🌈</div><div style="font-palette: --custom">🌈</div></div>
+"#;
+
+fn custom_palette(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .font_family("Noto Color Emoji")
+        .font_size(24.0)
+        .line_height(LineHeight::Px(36.0))
+        .child(text("🌈").emoji_presentation(EmojiPresentation::Color))
+        .child(
+            text("🌈").font_palette(
+                FontPalette::new(0)
+                    .with_colors([(7, Color::hex(0xa71995)), (29, Color::hex(0x323495))]),
+            ),
+        )
+}
+
+const FALLBACK_SIZE: &str = r#"
+<div style="margin:20px;font-family:'JetBrains Mono','Noto Sans Hebrew';font-size:20px;line-height:36px">
+  <div>Sea <span style="font-size:24px">שלום</span> tide</div>
+  <div>Sea שלום tide</div>
+</div>
+"#;
+
+fn fallback_size(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .font_family("JetBrains Mono, Noto Sans Hebrew")
+        .font_size(20.0)
+        .line_height(LineHeight::Px(36.0))
+        .child(
+            text("Sea שלום tide")
+                .font_size_adjust(FontSizeAdjust::Family("Noto Sans Hebrew".into(), 1.2)),
+        )
+        .child(text("Sea שלום tide"))
+}

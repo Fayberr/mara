@@ -41,15 +41,38 @@ pub(crate) struct Rasterizer {
 
 impl Rasterizer {
     pub fn rasterize(&mut self, font: &FontData, key: &GlyphKey) -> Option<GlyphBitmap> {
+        self.rasterize_with(font, key, false, None)
+    }
+
+    pub fn rasterize_with(
+        &mut self,
+        font: &FontData,
+        key: &GlyphKey,
+        monochrome: bool,
+        palette: Option<&crate::FontPalette>,
+    ) -> Option<GlyphBitmap> {
         let px = key.size.to_px();
         if !(px > 0.0 && px <= MAX_PX) {
             return None;
         }
         let face = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
         let glyph = GlyphId::new(key.glyph);
-        colr::rasterize(&face, glyph, key)
-            .or_else(|| bitmap::rasterize(&face, glyph, key))
-            .or_else(|| self.outlines.rasterize(font, key))
+        let color = || {
+            colr::rasterize(&face, glyph, key, palette)
+                .or_else(|| bitmap::rasterize(&face, glyph, key))
+        };
+        if monochrome {
+            if let Some(outline) = self.outlines.rasterize(font, key).filter(|image| {
+                image.format != mara_scene::GlyphFormat::Bgra && !image.data.is_empty()
+            }) {
+                return Some(outline);
+            }
+            let mut glyph = color()?;
+            glyph.data = glyph.data.chunks_exact(4).map(|p| p[3]).collect();
+            glyph.format = mara_scene::GlyphFormat::A8;
+            return Some(glyph);
+        }
+        color().or_else(|| self.outlines.rasterize(font, key))
     }
 }
 

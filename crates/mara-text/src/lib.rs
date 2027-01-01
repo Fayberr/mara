@@ -26,6 +26,7 @@ mod ellipsis;
 mod emphasis;
 mod families;
 mod fit;
+mod font_style;
 #[cfg(target_os = "linux")]
 mod fontconfig;
 mod fonts;
@@ -48,6 +49,7 @@ mod types;
 pub use editor::{Document, Motion, OBJECT, Piece, TextEditor, TextObject, word_at};
 pub use emphasis::{EmphasisMark, TextEmphasis};
 pub use fit::TextFit;
+pub use font_style::{EmojiPresentation, FontPalette, FontSizeAdjust};
 pub use layout::{PaintLayer, TextLayout};
 pub use lines::{find_in_text, without_soft_hyphens};
 pub use options::*;

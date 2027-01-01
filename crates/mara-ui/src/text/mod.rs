@@ -1,11 +1,11 @@
 //! The one place mara-ui touches text: the layouts of each text node.
 
 pub use mara_text::{
-    BoxAlign, DecorationStyle, Direction, EmphasisMark, FeatureSettings, HangingPunctuation,
-    InlineBox, LineBreaks, LineHeight, RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign,
-    TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis, TextEnding, TextFit,
-    TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle,
-    find_in_text, without_soft_hyphens,
+    BoxAlign, DecorationStyle, Direction, EmojiPresentation, EmphasisMark, FeatureSettings,
+    FontPalette, FontSizeAdjust, HangingPunctuation, InlineBox, LineBreaks, LineHeight, RichText,
+    Ruby, RubyPosition, Span, SpanStyle, TextAlign, TextBaseline, TextCase, TextColumns,
+    TextDecoration, TextEmphasis, TextEnding, TextFit, TextIndent, TextOptions, TextStyle,
+    TextTrim, TextWrap, VariationSettings, WrapStyle, find_in_text, without_soft_hyphens,
 };
 pub(crate) use mara_text::{TextLayout, TextSystem};
 
