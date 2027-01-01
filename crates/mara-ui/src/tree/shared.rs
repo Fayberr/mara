@@ -8,10 +8,11 @@ use super::{NodeId, NodeKind, Tree};
 use crate::anim::{Ghost, Morph, NodeAnim, Origin, Pose, Start, Timing};
 use crate::element::BoxLayout;
 use crate::style::{Computed, ImageFit, Look, PaintStyle};
-use crate::text::{RichText, TextAlign, TextStyle};
+use crate::text::{RichText, SharedText, TextAlign, TextStyle, TextSystem};
 use mara_scene::{Image, ImageId, Op};
 use mara_types::{Affine, Point, Rect, SharedStr, Size};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::any::Any;
 use std::ops::Range;
 use std::time::Instant;
 
@@ -69,11 +70,17 @@ struct Picture {
 struct Hooks {
     start: fn(&mut Tree, &[Op], Size, Option<Instant>),
     keep_picture: fn(&mut Tree, NodeId),
+    present: fn(&mut Tree, &mut TextSystem, f32) -> Option<PutBack>,
 }
+
+/// Undoes the layout for the sizes shown now. A closure, so that what it keeps and how it is put
+/// back are only linked along with the hook that makes it.
+pub(crate) type PutBack = Box<dyn FnOnce(&mut Tree)>;
 
 static HOOKS: Hooks = Hooks {
     start: Tree::start_transitions,
     keep_picture: Tree::keep_transition_picture,
+    present: Tree::lay_out_present,
 };
 
 #[derive(Default)]
@@ -83,7 +90,8 @@ pub(crate) struct Shared {
     nodes: FxHashMap<NodeId, Listed>,
     /// New ones with a name, in the order of the tree.
     fresh: Vec<NodeId>,
-    gone: Vec<Gone>,
+    /// Each a [`Gone`]. Their type is hidden so that only the hooks link what drops them.
+    gone: Vec<Box<dyn Any>>,
     /// Set off, but not painted yet.
     pub waiting: Vec<NodeId>,
     gliding: bool,
@@ -260,14 +268,14 @@ impl Tree {
         }) = listed
             && let Some(node) = self.nodes.get(id)
         {
-            self.shared.gone.push(Gone {
+            self.shared.gone.push(Box::new(Gone {
                 id,
                 name,
                 seen,
                 picture: picture(node),
                 computed: node.computed.clone(),
                 content: self.content_of(id),
-            });
+            }));
         }
     }
 
@@ -277,6 +285,13 @@ impl Tree {
         if let Some(hooks) = self.shared.hooks {
             (hooks.start)(self, last, viewport, now);
         }
+    }
+
+    /// Just before painting: lays out what is in gliding boxes for the sizes they have now. What
+    /// it gives back is to be called right after painting.
+    pub fn show_present(&mut self, text: &SharedText, scale: f32) -> Option<PutBack> {
+        let hooks = self.shared.hooks?;
+        (hooks.present)(self, &mut text.lock(), scale)
     }
 
     fn start_transitions(&mut self, last: &[Op], viewport: Size, now: Option<Instant>) {
@@ -297,7 +312,7 @@ impl Tree {
     fn match_names(
         &mut self,
         fresh: Vec<NodeId>,
-        gone: Vec<Gone>,
+        gone: Vec<Box<dyn Any>>,
         last: &[Op],
         now: Option<Instant>,
     ) {
@@ -311,8 +326,8 @@ impl Tree {
             }
         }
         let mut old: FxHashMap<SharedStr, Gone> = FxHashMap::default();
-        for gone in gone {
-            old.entry(gone.name.clone()).or_insert(gone);
+        for gone in gone.into_iter().filter_map(|g| g.downcast::<Gone>().ok()) {
+            old.entry(gone.name.clone()).or_insert(*gone);
         }
         let mut pairs = Vec::new();
         for id in fresh {

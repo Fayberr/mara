@@ -9,7 +9,7 @@ mod restyle;
 mod shared;
 mod turn;
 
-pub(crate) use shared::{Seen, Wish, text_anchor, text_side};
+pub(crate) use shared::{PutBack, Seen, Wish, text_anchor, text_side};
 
 use crate::anim::NodeAnim;
 use crate::element::{BoxLayout, PathData};

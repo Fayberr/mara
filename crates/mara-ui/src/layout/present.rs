@@ -7,7 +7,7 @@
 
 use super::{Gaps, LayoutTree};
 use crate::text::TextSystem;
-use crate::tree::{NodeId, NodeKind, Tree};
+use crate::tree::{NodeId, NodeKind, PutBack, Tree};
 use rustc_hash::FxHashSet;
 use taffy::geometry::{Line, Size as TSize};
 use taffy::style::AvailableSpace;
@@ -22,27 +22,29 @@ struct Kept {
     suppressed: bool,
 }
 
-#[derive(Default)]
-pub(crate) struct AtRest {
+struct AtRest {
     nodes: Vec<Kept>,
-    gaps: Option<Gaps>,
+    gaps: Gaps,
 }
 
 impl Tree {
-    /// Lays out what is in the gliding boxes for the sizes they have now.
-    pub(crate) fn lay_out_present(&mut self, text: &mut TextSystem, scale: f32) -> AtRest {
-        let mut rest = AtRest::default();
+    /// Lays out what is in the gliding boxes for the sizes they have now. Reached only through the
+    /// hooks in `tree/shared.rs`, so a program without such boxes is linked without it.
+    pub(crate) fn lay_out_present(&mut self, text: &mut TextSystem, scale: f32) -> Option<PutBack> {
         let sizes = self.present_sizes();
         if sizes.is_empty() {
-            return rest;
+            return None;
         }
+        let mut rest = AtRest {
+            nodes: Vec::new(),
+            gaps: self.gaps.clone(),
+        };
         // From the outside in: a box that glides in another one has a size of its own.
         let mut boxes: Vec<_> = sizes
             .into_iter()
             .map(|(id, size)| (self.path_to(id).len(), id, size))
             .collect();
         boxes.sort_unstable_by_key(|&(depth, id, _)| (depth, id));
-        rest.gaps = Some(self.gaps.clone());
         let mut known = FxHashSet::default();
         for (_, id, size) in boxes {
             let inside = self.subtree(id);
@@ -87,7 +89,7 @@ impl Tree {
             );
             self.keep_own_ways(id, &inside, &rest);
         }
-        rest
+        Some(Box::new(move |tree| tree.put_to_rest(rest)))
     }
 
     /// What moves by itself in the box at `outer` is on its way from its old place to its final
@@ -125,10 +127,8 @@ impl Tree {
     }
 
     /// Puts back what layout had found, which everything but painting goes by.
-    pub(crate) fn put_to_rest(&mut self, rest: AtRest) {
-        if let Some(gaps) = rest.gaps {
-            self.gaps = gaps;
-        }
+    fn put_to_rest(&mut self, rest: AtRest) {
+        self.gaps = rest.gaps;
         for kept in rest.nodes {
             let Some(node) = self.nodes.get_mut(kept.id) else {
                 continue;
