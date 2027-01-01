@@ -24,8 +24,8 @@ use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
 use mara_scene::{BlendMode, Glass};
 use mara_text::{
-    FeatureSettings, LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis,
-    TextEnding, TextIndent, TextTrim, VariationSettings,
+    FeatureSettings, HangingPunctuation, LineBreaks, TextBaseline, TextCase, TextColumns,
+    TextDecoration, TextEmphasis, TextEnding, TextIndent, TextTrim, VariationSettings,
 };
 use mara_types::{Affine, Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
 use std::rc::Rc;
@@ -1020,6 +1020,10 @@ style_table! {
     /// Configures the line above text.
     Overline: val overline_with / overline_with_rx TextDecoration => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).overline = Some(v);
     /// Small marks above or below the letters.
+    /// Allow opening or closing punctuation in the paragraph margins.
+    HangingPunctuation: val hanging_punctuation / hanging_punctuation_rx HangingPunctuation => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).hanging_punctuation = Some(v);
+    /// Insert spacing between adjacent Latin and East Asian graphemes.
+    TextAutospace: val text_autospace / text_autospace_rx bool => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).autospace = Some(v);
     Emphasis: val text_emphasis / text_emphasis_rx TextEmphasis => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).emphasis = Some(v);
     /// Raises, lowers or scales text relative to the line baseline.
     TextBaseline: val text_baseline / text_baseline_rx TextBaseline => |s, v| Arc::make_mut(s.text.options.get_or_insert_with(Default::default)).baseline = Some(v);

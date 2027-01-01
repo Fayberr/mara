@@ -307,6 +307,37 @@ fn merge(base: &mut SpanStyle, over: &SpanStyle) {
 }
 
 impl Source {
+    pub(crate) fn space_after(&mut self, gaps: Vec<(Range<usize>, f32)>) {
+        if gaps.is_empty() {
+            return;
+        }
+        let mut gaps = gaps.into_iter().peekable();
+        let mut segments = Vec::with_capacity(self.segments.len());
+        for mut segment in std::mem::take(&mut self.segments) {
+            while let Some((gap, spacing)) = gaps.next_if(|(gap, _)| gap.start < segment.range.end)
+            {
+                if segment.range.start < gap.start {
+                    segments.push(Segment {
+                        range: segment.range.start..gap.start,
+                        style: segment.style.clone(),
+                    });
+                }
+                let end = gap.end.min(segment.range.end);
+                let mut style = segment.style.clone();
+                style.letter_spacing = Some(spacing);
+                segments.push(Segment {
+                    range: gap.start..end,
+                    style,
+                });
+                segment.range.start = end;
+            }
+            if !segment.range.is_empty() {
+                segments.push(segment);
+            }
+        }
+        self.segments = segments;
+    }
+
     /// Rewrites displayed characters while keeping source positions and inline boxes aligned.
     pub(crate) fn rewrite(
         &mut self,

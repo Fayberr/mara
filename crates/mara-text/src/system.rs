@@ -410,10 +410,20 @@ impl TextSystem {
         {
             source.prepare_tabs(style, &mut boxes);
         }
+        let options = style.options.as_deref();
+        if options.is_some_and(|o| o.autospace == Some(true)) {
+            crate::spacing::autospace(&mut source, style);
+        }
         let mut layout = shaper.shape(&source, direction);
         if extended && !empty {
             boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
         }
+        let hang = options
+            .and_then(|o| o.hanging_punctuation)
+            .filter(|&p| p != crate::HangingPunctuation::None)
+            .map_or_else(Default::default, |policy| {
+                crate::spacing::Hang::new(&layout, &source, policy)
+            });
         let min_content = if empty {
             0.0
         } else {
@@ -428,6 +438,7 @@ impl TextSystem {
         let min_content = sides.fold(min_content + widest, |w, b| w.max(b.width * scale));
         let extras = Extras {
             ruby,
+            hang,
             tabs: source.tab_stops(),
             soft,
             hyphens,
@@ -794,6 +805,11 @@ impl TextSystem {
             })
             .collect();
 
+        let hang = a
+            .boxes
+            .extras
+            .as_deref()
+            .map_or(Default::default(), |e| e.hang);
         let mut width: f32 = 0.0;
         let mut height: f32 = 0.0;
         let mut lines = Vec::with_capacity(a.visible);
@@ -805,7 +821,19 @@ impl TextSystem {
                 line_width(&a.layout, index)
             };
             let hyphen = hyphens.next_if(|h| h.0 == index).map_or(0.0, |h| h.1);
-            let content = content + hyphen;
+            let (left, right) = hang.sides(
+                index == 0,
+                !a.cut && line.text_range().contains(&hang.last_byte),
+                rtl,
+            );
+            let content = (content + hyphen - left - right).max(0.0);
+            if left > 0.0 || right > 0.0 {
+                let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
+                let x = m.offset + m.inline_min_coord + by.x;
+                let ink =
+                    Rect::new(x, m.block_min_coord + by.y, m.advance, m.line_height).outset(2.0);
+                paint.shifted_bounds = paint.shifted_bounds.union(ink);
+            }
             width = width.max(content);
             height = height.max(m.block_max_coord);
             let hanging = if a.layout.is_rtl() {

@@ -18,13 +18,13 @@ skrifa = "0.50"
 tiny-skia.workspace = true
 # Decodes the PNG strikes of CBDT and sbix emoji.
 png.workspace = true
+# Unicode scripts and punctuation (already compiled for parley).
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 freetype-rs.workspace = true
 # Asks for single fonts by need (already compiled for fontique, which loads everything).
 yeslogic-fontconfig-sys = "6.0"
-# Scripts and emoji of characters that need a fallback font (already compiled for parley).
-icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_DirectWrite"] }

@@ -25,6 +25,7 @@ pub(crate) struct Extras {
     /// The boxes that text flows around.
     pub sides: Vec<Side>,
     pub ruby: Vec<crate::ruby::Slot>,
+    pub hang: crate::spacing::Hang,
 }
 
 /// The hyphen of one style, starting at zero.
@@ -40,11 +41,12 @@ impl Extras {
             && self.soft.is_empty()
             && self.sides.is_empty()
             && self.ruby.is_empty()
+            && !self.hang.active()
     }
 
     /// Whether the lines have to be broken one by one.
     pub fn guides_lines(&self) -> bool {
-        !self.soft.is_empty() || !self.sides.is_empty()
+        !self.soft.is_empty() || !self.sides.is_empty() || self.hang.active()
     }
 
     fn hyphen(&self, nth: usize) -> Option<&Hyphen> {
@@ -181,6 +183,7 @@ pub(crate) fn break_guided(
     limit: impl Fn(usize) -> Option<f32>,
 ) -> Placed {
     let extras = guide.extras;
+    let width = width.or_else(|| extras.hang.active().then_some(extras.hang.natural.ceil()));
     let mut anchors: Vec<(usize, Side)> = layout
         .inline_boxes()
         .filter_map(|b| Some((b.index, *extras.sides.iter().find(|s| s.id == b.id)?)))
@@ -262,7 +265,9 @@ fn break_beside(
         };
         let mut waiting = sides.iter().peekable();
         let mut breaker = layout.break_lines();
-        breaker.state_mut().set_layout_max_advance(outer);
+        breaker
+            .state_mut()
+            .set_layout_max_advance(outer + extras.hang.start + extras.hang.end);
         let mut number = 0;
         while !breaker.is_done() {
             let mut y = breaker.state().line_y() as f32;
@@ -280,15 +285,30 @@ fn break_beside(
                 };
                 let cap = limit(number).unwrap_or(outer).min(right - left).max(0.0);
                 let fit = fits.get(number).copied().unwrap_or(Fit { cap, room: 0.0 });
-                let state = breaker.state_mut();
-                state.set_line_x(left + if rtl { fit.room } else { 0.0 });
-                state.set_line_max_advance(fit.cap);
-                if start.is_some() {
-                    state.set_line_y(f64::from(y));
-                }
-                let Some(broken) = breaker.break_next() else {
-                    break;
+                let hang = extras.hang;
+                let end = hang.end > 0.0 && right - left == outer;
+                let original = end.then(|| breaker.state().clone());
+                let (mut hang_left, mut hang_right) = hang.sides(number == 0, end, rtl);
+                let set = |breaker: &mut parley::layout::BreakLines<'_, crate::shape::Ink>,
+                           left_hang: f32,
+                           right_hang: f32| {
+                    let state = breaker.state_mut();
+                    state.set_line_x(left - left_hang + if rtl { fit.room } else { 0.0 });
+                    state.set_line_max_advance(fit.cap + left_hang + right_hang);
+                    if start.is_some() {
+                        state.set_line_y(f64::from(y));
+                    }
+                    breaker.break_next()
                 };
+                let mut broken = set(&mut breaker, hang_left, hang_right);
+                if let Some(original) = original
+                    && !matches!(&broken, Some(YieldData::LineBreak(line)) if line.reason == BreakReason::None)
+                {
+                    breaker.revert_to(original);
+                    (hang_left, hang_right) = hang.sides(number == 0, false, rtl);
+                    broken = set(&mut breaker, hang_left, hang_right);
+                }
+                let Some(broken) = broken else { break };
                 // A word that does not fit beside a box goes below it.
                 if let (Some(start), YieldData::LineBreak(line)) = (&start, &broken)
                     && right - left < outer
@@ -302,7 +322,7 @@ fn break_beside(
                 }
                 if width.is_some() {
                     // The text is aligned in what the hyphen leaves.
-                    breaker.set_prior_line_width(right - left - fit.room);
+                    breaker.set_prior_line_width(right - left - fit.room + hang_left + hang_right);
                 }
                 if !sides.is_empty() {
                     placed.rooms.push((left, right));

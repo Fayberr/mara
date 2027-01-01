@@ -289,6 +289,10 @@ pub struct TextOptions {
     pub ruby: Option<crate::Ruby>,
     /// A mark repeated at each non-space grapheme.
     pub emphasis: Option<crate::TextEmphasis>,
+    /// Punctuation that hangs at the logical paragraph edges.
+    pub hanging_punctuation: Option<crate::HangingPunctuation>,
+    /// Space between adjoining Latin and East Asian graphemes.
+    pub autospace: Option<bool>,
     pub underline: Option<TextDecoration>,
     pub strikethrough: Option<TextDecoration>,
     pub overline: Option<TextDecoration>,
@@ -330,6 +334,8 @@ impl TextOptions {
             (Some(p), Some(l)) => Some(Arc::new(Self {
                 ruby: l.ruby.clone().or_else(|| p.ruby.clone()),
                 emphasis: l.emphasis.clone().or_else(|| p.emphasis.clone()),
+                hanging_punctuation: l.hanging_punctuation.or(p.hanging_punctuation),
+                autospace: l.autospace.or(p.autospace),
                 underline: l.underline.or(p.underline),
                 strikethrough: l.strikethrough.or(p.strikethrough),
                 overline: l.overline.or(p.overline),
@@ -389,6 +395,8 @@ impl TextOptions {
     pub(crate) fn has_shaping(&self) -> bool {
         self.ruby.is_some()
             || self.emphasis.is_some()
+            || self.hanging_punctuation.is_some()
+            || self.autospace.is_some()
             || self.baseline.is_some()
             || self.font_width.is_some()
             || self.font_features.is_some()
@@ -409,6 +417,8 @@ impl TextOptions {
         }
         self.ruby.hash(h);
         self.emphasis.hash(h);
+        self.hanging_punctuation.hash(h);
+        self.autospace.hash(h);
         self.font_width.map(f32::to_bits).hash(h);
         self.word_spacing.map(f32::to_bits).hash(h);
         self.tab_width.map(f32::to_bits).hash(h);
@@ -442,6 +452,8 @@ impl TextOptions {
             (Some(a), Some(b)) => {
                 a.ruby == b.ruby
                     && a.emphasis == b.emphasis
+                    && a.hanging_punctuation == b.hanging_punctuation
+                    && a.autospace == b.autospace
                     && a.baseline == b.baseline
                     && a.font_width == b.font_width
                     && a.font_features == b.font_features

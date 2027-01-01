@@ -39,7 +39,17 @@ pub(crate) fn truncate(
     let limit = max_lines.unwrap_or(usize::MAX);
     let too_wide = |width: f32| max_width.is_some_and(|max| width > max + FIT_EPSILON);
     let more_lines = full.len() > limit;
-    let overflows = (0..full.len().min(limit)).any(|i| too_wide(line_width(full, i)));
+    let hang = shaper
+        .extras
+        .map_or(Default::default(), |extras| extras.hang);
+    let overflows = full.lines().take(limit).enumerate().any(|(i, line)| {
+        let (left, right) = hang.sides(
+            i == 0,
+            line.text_range().contains(&hang.last_byte),
+            full.is_rtl(),
+        );
+        too_wide(line_width(full, i) - left - right)
+    });
     let direction = if full.is_rtl() {
         BaseDirection::Rtl
     } else {

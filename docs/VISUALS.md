@@ -72,7 +72,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
 | Letters grown to fill the line | missing | no call |
-| Punctuation hanging past the edge, spacing between scripts | missing | no call |
+| Punctuation hanging past the edge, spacing between scripts | missing | `text-hanging-punctuation`, `text-hanging-punctuation-125` check punctuation at both paragraph edges. Inter-script spacing has a layout test. Browser comparisons with drawn CJK glyphs and spacing at wrapped line ends are still missing. |
 | Own ending for cut text, fade, cut by height | works | `text-endings`, `text-endings-125`, `text-cut-to-height`, `text-cut-to-height-125`, `crates/mara-ui/tests/text_endings.rs::a_link_as_the_ending_is_clicked`, `crates/mara-ui/tests/text_endings.rs::text_is_cut_to_the_height_there_is`; the ending is one styled piece of text, which can be a link |
 | Error marks under words | works | `text-error-marks`, `crates/mara-visuals/tests/text.rs::misspelled_words_get_red_marks_and_others_do_not`; in text fields only, plain text has no call |
 | Own text cursor: shape, color, blinking | works | `text-caret-line`, `text-caret-block`, `text-caret-block-125`, `text-caret-underline`, `crates/mara-widgets/tests/caret_look.rs::it_blinks_at_its_own_pace_and_a_steady_one_never_wakes`; in `text_input` and `text_area` |

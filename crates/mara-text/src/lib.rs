@@ -40,6 +40,7 @@ mod relayout;
 mod ruby;
 mod shape;
 mod source;
+mod spacing;
 mod system;
 mod types;
 
@@ -51,5 +52,6 @@ pub use options::*;
 pub use outline::GlyphShape;
 pub use paint::SpanPaint;
 pub use ruby::{Ruby, RubyPosition};
+pub use spacing::HangingPunctuation;
 pub use system::TextSystem;
 pub use types::*;

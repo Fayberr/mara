@@ -71,6 +71,19 @@ pub const CASES: &[Case] = &[
     case("text-emphasis-125", emphasis, EMPHASIS)
         .scale(1.25)
         .text(),
+    case(
+        "text-hanging-punctuation",
+        hanging_punctuation,
+        HANGING_PUNCTUATION,
+    )
+    .text(),
+    case(
+        "text-hanging-punctuation-125",
+        hanging_punctuation,
+        HANGING_PUNCTUATION,
+    )
+    .scale(1.25)
+    .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -522,4 +535,34 @@ fn ruby_lines(_: Scope) -> Element {
     .margin(12.0)
     .font_size(24.0)
     .line_height(LineHeight::Px(36.0))
+}
+
+const HANGING_PUNCTUATION: &str = r#"
+<style>
+.hang { display: flex; flex-direction: column; gap: 12px; margin: 20px; font-size: 20px; font-family: 'JetBrains Mono'; }
+.hang div { width: 144px; background: #e5e9f0; line-height: 28px; }
+.hang .end { text-align: right; }
+.hang .start-mark { margin-inline-start: -1ch; }
+.hang .end-mark { margin-inline-end: -1ch; }
+</style>
+<div class="hang"><div><span class="start-mark">(</span>start)</div><div class="end">(end<span class="end-mark">)</span></div><div><span class="start-mark">(</span>both<span class="end-mark">)</span></div></div>
+"#;
+
+fn hanging_punctuation(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .gap(12.0)
+        .font_size(20.0)
+        .font_family("JetBrains Mono")
+        .line_height(LineHeight::Px(28.0))
+        .children(
+            [
+                text("(start)").hanging_punctuation(HangingPunctuation::Start),
+                text("(end)")
+                    .text_align(TextAlign::End)
+                    .hanging_punctuation(HangingPunctuation::End),
+                text("(both)").hanging_punctuation(HangingPunctuation::Both),
+            ]
+            .map(|line| line.width(144.0).bg(Color::hex(0xe5e9f0))),
+        )
 }

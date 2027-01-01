@@ -259,6 +259,8 @@ text-fill-word 45970f80df50059b
 text-first-letter b839689e9713b615
 text-first-letter-125 93b17af43a92a8ea
 text-glow cb946425c34bea6f
+text-hanging-punctuation 1abb16d4b3fdd8fd
+text-hanging-punctuation-125 fb4d77708493c5d4
 text-inline-align 5cf6f49eae9d0301
 text-inline-align-125 c4337f44d7642c7a
 text-inline-baseline e0fe5eaf67089f69

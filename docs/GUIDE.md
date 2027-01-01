@@ -2523,8 +2523,12 @@ With `mara_text`, use `RichText::with_ruby` with a byte range of whole graphemes
 Use `.text_emphasis(TextEmphasis::new(EmphasisMark::Dot))` on an element or
 `.emphasis(...)` on a span to place a sign over each non-space grapheme. Choose
 `Circle`, `Sesame`, or `Custom("…".into())` for another sign, and `.under()` to
-put it below. Emphasis increases line height and has no effect on the copied or
-spoken text.
+put it below. Annotations sit against the content em box and can use existing
+line spacing. Emphasis leaves the copied and spoken text as it was.
+
+Use `.hanging_punctuation(HangingPunctuation::Start)`, `End` or `Both` to allow eligible
+quotes and brackets into the paragraph margins. `.text_autospace(true)` adds spacing
+between adjoining Latin and East Asian graphemes. The source text retains its original bytes.
 
 ### Text along a path
 

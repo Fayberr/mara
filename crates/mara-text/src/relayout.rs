@@ -66,10 +66,9 @@ impl TextSystem {
                                 .extras
                                 .as_ref()
                                 .is_none_or(|e| e.ruby.is_empty())
-                            && !style
-                                .options
-                                .as_ref()
-                                .is_some_and(|o| o.small_caps == Some(true))
+                            && !style.options.as_ref().is_some_and(|o| {
+                                o.small_caps == Some(true) || o.autospace == Some(true)
+                            })
                             && !text.spans.iter().any(|s| {
                                 s.style
                                     .options
