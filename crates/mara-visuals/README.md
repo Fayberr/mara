@@ -20,12 +20,14 @@ The wrapper supplies a white canvas, black 14px Inter text, all five `mara-testi
 Run these commands from the repository root to refresh references and check results:
 
 ```sh
-scripts/cargo run -p mara-visuals -- refs small-square
-scripts/cargo run -p mara-visuals -- check small-square
-scripts/cargo run -p mara-visuals -- sheet --out /tmp/mara-sheets
-scripts/check mara-visuals
-scripts/cargo test -p mara-visuals --features gpu --test gpu -- --nocapture
+cargo run -p mara-visuals -- refs small-square
+cargo run -p mara-visuals -- check small-square
+cargo run -p mara-visuals -- sheet --out /tmp/mara-sheets
+cargo test -p mara-visuals
+cargo test -p mara-visuals --features gpu --test gpu -- --nocapture
 ```
+
+You can also run `scripts/check mara-visuals` for the full crate gate.
 
 Filters match substrings. With no filter, `refs` fills in missing or outdated references. Pass a filter to force a refresh after changing an asset or the browser. Set `MARA_VISUALS_BROWSER` to an absolute path for a Chromium headless shell, or use the newest shell under `~/.cache/ms-playwright`. Commit the PNGs and `refs/html-hashes.txt` together; the check and sheet commands read these files.
 
@@ -33,10 +35,10 @@ An off pixel is any pixel with a channel more than 32 levels away. Mean is the a
 
 The GPU test defaults to the software adapter, which requires a software Vulkan driver on Linux. Failed tests print the directory that contains their PNGs.
 
-1. Cross-compile with `scripts/cargo xwin test -p mara-visuals --features gpu --test gpu --target x86_64-pc-windows-msvc --no-run`.
+1. Cross-compile with `cargo xwin test -p mara-visuals --features gpu --test gpu --target x86_64-pc-windows-msvc --no-run`.
 2. Copy the printed `gpu-*.exe` and the `crates/mara-visuals/assets` folder to the Windows test directory.
 3. In PowerShell, set `$env:MARA_VISUALS_ROOT = (Get-Location).Path` from that directory.
 4. Set `$env:MARA_GPU_ADAPTER = 'hardware'` or `'software'` and optionally `$env:MARA_VISUALS_ONLY = 'borders'` to select case IDs by substring.
 5. Run `.\gpu-<hash>.exe gpu_matches_cpu --exact --nocapture`. Omit `gpu_matches_cpu --exact` to run the full GPU test binary.
 
-The 3D tests run the same way: cross-compile with `scripts/cargo xwin test -p mara-gpu -p mara-3d --features mara-gpu/3d --test space --test scene --target x86_64-pc-windows-msvc --no-run`, copy both programs and `crates/mara-3d/tests/pictures`, and set `$env:MARA_3D_PICTURES` to the full path of that folder besides `$env:MARA_GPU_ADAPTER`. A picture that differs is written to `mara-3d-failures` in the temporary folder, and the test prints its path. Set `$env:MARA_3D_GO_ON = '1'` and run with `--nocapture` to see every difference in one run: differing pictures are then only reported, not failed, and all drawn pictures are saved to `mara-3d-drawn`.
+The 3D tests run the same way: cross-compile with `cargo xwin test -p mara-gpu -p mara-3d --features mara-gpu/3d --test space --test scene --target x86_64-pc-windows-msvc --no-run`, copy both programs and `crates/mara-3d/tests/pictures`, and set `$env:MARA_3D_PICTURES` to the full path of that folder besides `$env:MARA_GPU_ADAPTER`. A picture that differs is written to `mara-3d-failures` in the temporary folder, and the test prints its path. Set `$env:MARA_3D_GO_ON = '1'` and run with `--nocapture` to see every difference in one run: differing pictures are then only reported, not failed, and all drawn pictures are saved to `mara-3d-drawn`.

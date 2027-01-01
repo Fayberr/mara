@@ -4949,8 +4949,8 @@ Other hosts:
 - **x86-64 Linux:** `rustc` already links with lld, so there is nothing to do.
 - **Windows (MSVC):** nothing to do. The linker is a small part of a rebuild there: a one-line edit
   took 2.35 s with `link.exe`, 2.10 s with the toolchain's own `rust-lld.exe` and 2.14 s with
-  `dynamic`. The generated `.cargo/config.toml` has the `rust-lld.exe` setting as a comment;
-  [tools/windows-link](../tools/windows-link/README.md) has the details and the measuring script.
+  `dynamic`. The generated `.cargo/config.toml` includes the optional `rust-lld.exe` linker
+  configuration as a comment if you want to enable it.
 - A project made by `mara-ship new` on Windows has no `linker.sh`, also when it is later built on
   ARM64 Linux. Add it as above.
 
@@ -5661,7 +5661,7 @@ Set these on `webview(..)` while building it:
 **Common mistake:** expecting a message on Linux. `status()` tells whether there is an embedded page: `Availability::External` means there is none.
 
 The local example runs with
-`scripts/cargo run -p mara --features webview --example webview_local`.
+`cargo run -p mara --features webview --example webview_local`.
 
 Windows starts with a private temporary profile. Its directory is removed
 when WebView2 reports that its process has released the files. A crash or

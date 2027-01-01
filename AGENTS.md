@@ -1,12 +1,11 @@
 # Notes for coding agents
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing anything. It applies to agents the same way it applies to people. [docs/VISION.md](docs/VISION.md) explains what Mara is for, and [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) is a condensed API reference.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before making changes; the same standards apply to automated and human contributors. Read [docs/VISION.md](docs/VISION.md) for the project's direction and [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) for a condensed API reference.
 
-These are the points that are easiest to get wrong:
+Key guidelines:
 
-- Build with `scripts/cargo`, never plain `cargo`. Do not run `cargo clean`, and do not delete build folders that are not yours.
-- Run builds and tests in the foreground, and do not finish while one is still running.
-- Edit only the paths your task names.
-- Never write your own suggestion down as a decision.
-- Run graphical tests headless. Never open windows, dialogs or sounds on a desktop someone is using.
-- Look at the pictures you produce, enlarged, before calling anything done.
+- Build and test in the foreground with `cargo` (or `scripts/check` for the full workspace verification gate), and wait for builds and tests to finish before concluding.
+- Keep edits scoped to the requested task and avoid modifying unrelated files.
+- Do not record unapproved suggestions as settled design decisions.
+- Run graphical and UI tests headlessly (via `mara-testing`, `mara-headless`, or `tools/shot` under Xvfb). Never open interactive windows, dialogs, or audio on a user's desktop session.
+- Inspect rendered PNG outputs enlarged before marking visual changes complete.

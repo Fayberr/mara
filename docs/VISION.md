@@ -1,55 +1,51 @@
-# What Mara is
+# Vision
 
 **If you can see it on a PC, you should be able to build it with Mara, and it should be lighter and faster than it would be with any comparable toolkit.**
 
-This page sets the direction of the project. If another document, comment, or example disagrees with it, this page is right and the other one needs fixing.
+This page defines the direction of the project. If another document, comment, or example conflicts with it, this document takes precedence.
 
 ## Goals
 
 ### Show anything
 
-I want Mara to show everything you can imagine on a PC, not just apps: overlays, a taskbar, replacements for parts of Windows, effects, and things nobody has thought of yet. Nothing visual should be impossible.
+Mara is meant to render anything you can build on a desktop, not just standard application windows: overlays, taskbars, desktop widgets, custom shaders, and effects that do not fit into a fixed component library. Nothing visual should be fundamentally out of reach.
 
-This comes from experience. While moving an app to another Rust toolkit, I kept running into visuals it couldn't draw. I don't want Mara to have walls like that. At the very least it should manage anything [Tauri](https://tauri.app) can, which means anything a web page can show, without shipping a browser.
-
-So "Mara cannot show that" is never a final answer. It is a gap: it gets written down in [STATE.md](STATE.md), and nothing in the core may be built in a way that rules that kind of picture out for good.
+At a minimum, Mara aims to match what [Tauri](https://tauri.app) and a modern web page can render, without shipping a browser engine. When something cannot be drawn today, it is treated as a gap to track in [STATE.md](STATE.md) rather than a permanent limitation of the core architecture.
 
 ### Lighter and faster
 
-I want Mara to be better than its competitors, such as Iced and egui, on every number that matters: memory, CPU, GPU, build time, build folder size, and speed. That is a goal, not a claim. Nothing is called better here unless it was measured, and the current numbers are in [ROADMAP.md](ROADMAP.md).
+Mara aims to beat comparable toolkits (such as Iced and egui) on the metrics that matter in practice: private memory, idle CPU, GPU usage, build time, build artifact size, and runtime speed. That is a goal, not an unverified claim. Measurements and comparisons are tracked in [ROADMAP.md](ROADMAP.md).
 
-### Not a kit of ready-made parts
+### A foundation, not a rigid widget kit
 
-Mara is not a website builder for desktop apps. It shouldn't push you into snapping finished blocks together. It gives you the means to draw and arrange whatever you want.
+Mara is not a preset app template system. It gives you composable primitives for layout, painting, text, animation, and custom effects so you can build whatever interface you need.
 
-### From the start
+### Core principles
 
-- Windows and Linux. macOS follows once there is a Mac to test on.
-- No CPU use when nothing happens.
-- Smooth animation, smooth edges, and care for small details.
-- No HTML or CSS engine.
-- Pleasant to write in Rust, for people and for coding agents.
+- **Windows and Linux first.** macOS will follow once there is hardware available to test it properly.
+- **Zero CPU when idle.** The event loop sleeps until input, a timer, or an explicit wakeup arrives.
+- **Visual craft.** Clean antialiasing, crisp pixel snapping, smooth motion, and attention to detail at every scale factor.
+- **No HTML or CSS engine.** Native Rust APIs and native rendering throughout.
+- **Ergonomic Rust.** Plain functions, concrete types, and readable compiler errors for both humans and coding agents.
 
 ## What this means in practice
 
-- Mara does not decide what your program looks like or what kind of program it is.
-- Buttons, text fields, lists, and the like are included for convenience. You can restyle them or ignore them. They are not the point of the project.
-- Parts that belong to one kind of app, such as profile cards or chat bubbles, do not belong in Mara, not even as templates.
-- You only pay for what you use. A small taskbar stays tiny even though Mara can do much more, and heavy abilities are optional.
-- Comparisons are like for like: a small window against a small window, a 3D scene against a 3D scene.
-- Mara shows things and puts them in the right place on the screen. What a program does, such as listing running programs or changing the volume, is that program's job. Mara is also not a game engine: no physics, no levels.
+- Mara does not dictate what your application looks like or what kind of program it is.
+- Standard widgets (buttons, text fields, lists, tables, dialogs) are included for convenience. You can restyle them, replace their parts, or skip them entirely.
+- Domain-specific UI patterns (such as chat bubbles or profile cards) do not belong in the framework.
+- You only pay for what you use. A lightweight taskbar or overlay stays small even though Mara supports 3D scenes and custom shaders behind opt-in features.
+- Benchmarks compare like for like: a small window against a small window, a 3D scene against a 3D scene.
+- Mara focuses on presentation, layout, and input. Application logic (such as querying OS processes or controlling system volume) belongs in the application. Mara is also not a game engine and does not aim to provide physics or level editors.
 
 ## Examples are not goals
 
-When a program is mentioned here or in an issue (a chat client, a password manager, a taskbar, a game overlay), it is an example of something that has to be possible. Mara is not built for any one of them.
+Specific applications (such as a chat client, password manager, taskbar, or game overlay) are useful stress tests, not the scope of the framework. Before adding a new feature, ask:
 
-It is easy to get this wrong: take one example as the target and spend weeks on the parts that only it needs, while things that many programs need stay missing. Before starting a piece of work, ask:
+- Does it let Mara render something new, or make it lighter or faster?
+- Would very different kinds of programs benefit from it (for example, an overlay, a drawing tool, and a taskbar)?
 
-- Does it let Mara show something new, or make it lighter or faster? If it does neither, it is probably not worth doing.
-- Would very different programs need it? Think of a game overlay, a drawing program, and a taskbar, not three kinds of chat app.
+## Open questions
 
-## Still open
+- Which built-in widgets should be included in `mara-widgets`, and how far their default behavior should go.
 
-- Which ordinary parts should be included, and how far each of them should go.
-
-The order of work is in [ROADMAP.md](ROADMAP.md).
+The planned order of work is in [ROADMAP.md](ROADMAP.md).

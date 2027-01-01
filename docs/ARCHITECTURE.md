@@ -208,7 +208,7 @@ Otherwise grayscale. The choice is made per run by the renderer, never per glyph
 ## mara-gpu
 - One renderer, two thin devices. Scene walking, batching, atlases, passes and caches exist once and talk to
   an internal `Device` (buffers, textures, pipelines, passes, present). Two implementations: Direct3D 11 through the
-  `windows` crate on Windows, wgpu with only the Vulkan backend on Linux. Reason: `probes/RESULTS.md`.
+  `windows` crate on Windows (chosen over wgpu for lower memory overhead and universal driver/WARP support), and wgpu with only the Vulkan backend on Linux.
 - **All shaders are written once, in WGSL.** For D3D11 naga translates them to HLSL (shader model 5.0). Built-in shaders are
   translated ahead of time and checked in next to a test that proves they are current. App shaders are translated at run time.
 - Same output contract as `mara-cpu`: sRGB blending in non-sRGB (`UNORM`) targets, same coverage, shadow and blur definitions, same

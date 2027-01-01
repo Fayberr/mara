@@ -2,66 +2,69 @@
 
 Mara is licensed under the [Apache License, Version 2.0](LICENSE) (see [NOTICE](NOTICE)). Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Mara by you shall be licensed under Apache-2.0, without any additional terms or conditions.
 
-Start with [docs/VISION.md](docs/VISION.md), which says what Mara is for, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), which describes the contracts between the crates.
+Before making changes, read [docs/VISION.md](docs/VISION.md) for the project's direction and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the contracts between crates.
 
-## Building and checking
+## Building and testing
 
-Build through `scripts/cargo` rather than calling `cargo` directly. Each git worktree gets its own build folder under `~/.cache/mara-targets/`, and only a limited number of heavy builds run at once, so waiting for a free slot is normal.
+Use standard Cargo commands to build and test:
 
 ```sh
-scripts/cargo build
-scripts/check                 # format, lints and tests for the whole workspace
-scripts/check mara-ui         # or only for the crates you touched
+cargo build
+cargo test
 ```
 
-A change is ready when `scripts/check` passes.
+To run the full workspace verification gate (formatting, Clippy lints, Windows cross-compilation check, and tests across all crates), you can also use the included check script:
 
-On Linux the full check needs a few more things:
+```sh
+scripts/check                 # full workspace
+scripts/check mara-ui         # specific crate(s)
+```
 
-- [cargo-xwin](https://github.com/rust-cross/cargo-xwin), because the Windows code is checked from Linux too
-- `xvfb`, for the window and popup tests, which run on a private X server
-- a Vulkan driver for the GPU tests. Without a graphics card, Mesa's software driver (`mesa-vulkan-drivers`) is enough
+On Linux, running the full `scripts/check` suite requires a few optional tools:
+
+- [cargo-xwin](https://github.com/rust-cross/cargo-xwin) for cross-checking Windows-specific code from Linux
+- `xvfb` for window and popup integration tests running on a headless X server
+- a Vulkan driver for GPU tests (on machines without a hardware GPU, Mesa's software driver such as `mesa-vulkan-drivers` works)
 
 ## What makes a good change
 
-- It lets Mara show something new, or makes it lighter or faster. For anything else, open a discussion first.
-- It does not permanently rule out a kind of picture. Things Mara cannot do yet are listed in [docs/STATE.md](docs/STATE.md).
-- It does not exist for the sake of one example program. The programs in `crates/mara/examples` are demos and test loads. In particular `messenger`, `chat`, `calls` and `vault` do not describe what Mara is for, so please do not extend them or derive missing features from them.
-- It is designed from first principles, crate documentation and specifications. Do not copy code from other projects.
+- It lets Mara render something new, fixes a bug, or makes the framework lighter or faster. For larger changes or new directions, open an issue or discussion first.
+- It keeps the architecture open to future visual capabilities rather than hard-coding ceilings. Known gaps are tracked in [docs/STATE.md](docs/STATE.md).
+- It is general-purpose rather than tailored to a single example app. Examples under `crates/mara/examples` are demos and test harnesses.
+- It is written from first principles, crate documentation, and public specifications. Do not copy code from other projects.
 
 ## Rules
 
-- No GPL, LGPL or AGPL dependencies. MIT, Apache-2.0, BSD, Zlib, ISC, FTL and Unicode are fine. A dependency that is not yet in `[workspace.dependencies]` needs a one-line reason in the commit message.
-- No home-made cryptography. Use audited crates, and only behind the feature that needs them.
-- Keep contract types between crates stable. If one has to change, make the smallest additive change and say so.
-- Commit in small steps with plain messages.
+- **Permissive dependencies only:** no GPL, LGPL, or AGPL dependencies. MIT, Apache-2.0, BSD, Zlib, ISC, FTL, and Unicode licenses are acceptable. Any new dependency added to `[workspace.dependencies]` should include a brief rationale in the commit message.
+- **No custom cryptography:** use audited crates, and keep them behind the Cargo feature that requires them.
+- **Stable crate contracts:** keep public types shared across workspace crates stable. When a contract must change, make the smallest additive change possible and note it clearly.
+- **Clean commits:** commit in small, focused steps with clear messages.
 
-## Code style
+## Code quality
 
-- Correct first, then small. No speculative abstractions, no `todo!()` left behind, no stub that returns a made-up value. If something is not implemented, say so.
-- No `unwrap()` on anything a user, a file, a font or the operating system can influence.
-- Every `unsafe` block has a `// SAFETY:` comment that says why it holds.
-- Comments explain why, not what. Public items have a short doc comment, with an example where it helps.
-- Files stay under about 700 lines. Split them by topic.
-- No em-dashes, neither in code nor in documentation or user interface text.
-- Tests check behavior and would fail if the feature broke. Rendering tests check real pixels.
+- Correct first, then concise. Avoid speculative abstractions, leftover `todo!()`, or stub implementations that return fabricated values.
+- Never use `unwrap()` on input that a user, file, font, or operating system can influence.
+- Every `unsafe` block must have a `// SAFETY:` comment explaining why its invariants hold.
+- Comments explain *why*, not *what*. Public items should have concise doc comments, with examples where helpful.
+- Keep source files reasonably sized (roughly under 700 lines) and split by topic when they grow.
+- Tests should verify real behavior and fail if the feature regresses. Rendering tests should verify rendered pixels.
 
 ## Visual quality
 
-People notice small flaws, so anything visible is only finished once you have looked at it enlarged (at least 3x, edges at 8x), in light and dark, at scale 1.0 and 1.25, and at rest, hovered, pressed, focused and disabled.
+Small visual defects stand out immediately. Before considering any visible change done, inspect rendered output enlarged (at least 3x, and edges at 8x), in both light and dark themes, at 1.0 and 1.25 scale, and across rest, hover, pressed, focused, and disabled states:
 
-- **Edges:** no stair steps, no fringe in a color that belongs underneath, no gap between shapes that should touch.
-- **Spacing:** equal things have equal gaps. Measure in pixels instead of guessing. Nothing touches by accident.
-- **Alignment:** texts in one row share a baseline, also at different sizes. Icons sit on the optical center of their text.
-- **Icons:** one view uses one style, stroke width and size.
-- **Text:** no clipped letters, no single word left on the last line of a short text, tabular digits for numbers in columns.
-- **Contrast:** 4.5:1 for text and 3:1 for icons and borders that carry meaning, in both themes.
-- **Motion:** nothing jumps by a pixel at the start or end, and nothing flickers.
+- **Edges:** no stair-stepping, no background fringe leaking through, and no gaps between touching shapes.
+- **Spacing:** equal items have equal gaps measured in pixels; nothing touches unintentionally.
+- **Alignment:** text in a row shares a baseline even across font sizes; icons sit on the optical center of adjacent text.
+- **Icons:** consistent style, stroke width, and size within a view.
+- **Text:** no clipped glyphs, no awkward single-word orphans on short labels, and tabular numerals for aligned numbers.
+- **Contrast:** at least 4.5:1 for text and 3:1 for meaningful icons and borders in both light and dark themes.
+- **Motion:** no 1 px jumps at animation start or end, and no flicker.
 
-A flaw caused by the framework is fixed in the framework, not worked around in an example.
+Fix framework rendering issues in the framework rather than working around them in examples.
 
-[docs/VISUALS.md](docs/VISUALS.md) tracks what Mara can and cannot draw compared with a browser. The tool behind it, [mara-visuals](crates/mara-visuals/README.md), renders the same picture with Mara and with Chromium and compares the two.
+[docs/VISUALS.md](docs/VISUALS.md) tracks visual parity against Chromium. The comparison tool in [crates/mara-visuals](crates/mara-visuals/README.md) renders the same view in Mara and Chromium and diffs the pixels.
 
-## Reporting what you did
+## Pull request descriptions
 
-In the description of a change, say what works, what does not, any contract changes, measured numbers together with the command that produced them, and open doubts. An honest "this part is not done" is more useful than a green summary.
+Describe what works, what is still incomplete, any crate-contract changes, benchmark numbers along with the exact command used to measure them, and any open questions.

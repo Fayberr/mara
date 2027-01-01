@@ -150,19 +150,15 @@ Common flags:
 
 Pass `--headless-help` for the full flag list. Set `MARA_HEADLESS_DISABLE=1` to bypass CLI interception.
 
-## On a real desktop
+## Manual desktop checklist
 
-Some things only a person in front of a screen can judge: whether a window snaps, a notification shows, or the pointer looks right. `crates/mara/examples/desktop_check` is a program that leads through twelve of them: title bar, full screen, a small window on top, file dialogs, notification and badge, a web page, settings of the system, pointers, picking a color, a 3D lamp, movement and a second screen. Each step says what to do and what should be seen, takes an answer, and notes what the program measures by itself. It is made for Windows; on Linux it starts, but measures little.
+Some OS integrations (window snapping, native notifications, custom cursors, and multi-monitor behavior) require visual verification on a live desktop. `crates/mara/examples/desktop_check` is an interactive 12-step checklist covering title bars, fullscreen, always-on-top windows, file dialogs, notifications, WebView2, system settings, cursors, screen color picking, 3D rendering, animation, and multi-monitor support (primarily targeting Windows).
 
 ```sh
-scripts/cargo build --release -p mara --features desktop,webview,3d,gpu --example desktop_check
-# for Windows, from Linux, with cargo-xwin:
-scripts/cargo xwin build --release -p mara --features desktop,webview,3d,gpu \
+cargo build --release -p mara --features desktop,webview,3d,gpu --example desktop_check
+# Cross-compile for Windows from Linux with cargo-xwin:
+cargo xwin build --release -p mara --features desktop,webview,3d,gpu \
   --example desktop_check --target x86_64-pc-windows-msvc
 ```
 
-The program is `desktop_check` or `desktop_check.exe` under `examples` in the build folder. It is one file that can be copied to another computer and started there. `desktop_check --steps 1,2,5` asks only for those steps. Set `MARA_COMMIT` while building to have the commit in the result.
-
-The answers go into `mara-check-result.txt` beside the program, or into the temporary folder if that place cannot be written. The file of an earlier run is kept as `mara-check-result-earlier-1.txt` and so on. Nothing is sent. If a step ends the program, it starts again at the same step and notes that.
-
-It opens windows, dialogs and notifications, so run it only on a desktop whose user wants that, never as part of the tests. Its own tests (`scripts/cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run without a window.
+Pass `--steps 1,2,5` to run specific steps. Results are saved locally to `mara-check-result.txt` beside the binary (previous runs are preserved as `mara-check-result-earlier-N.txt`). Because it opens real windows, dialogs, and notifications, run it interactively rather than in CI. Its unit tests (`cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run headlessly.

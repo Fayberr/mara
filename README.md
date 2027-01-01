@@ -1,8 +1,8 @@
 # Mara
 
-Mara is a GUI framework for Rust on Windows and Linux. The idea behind it: if you can see it on a PC, you should be able to build it. That covers ordinary apps, but also overlays, taskbars, pieces of the desktop, and whatever visual effect you have in mind, all without a browser engine underneath.
+Mara is a native GUI framework for Rust targeting Windows and Linux. Its goal is simple: if you can see it on a PC, you should be able to build it with Mara, covering standard desktop apps as well as overlays, taskbars, desktop widgets, custom shaders, and 3D scenes, without embedding a browser engine.
 
-Mara is in early development. A lot works, a fair amount does not exist yet, and the API will still change. It is not on crates.io.
+Mara is in early development. Much of the core framework works today, some areas are still missing or untested on all hardware, and the API will continue to evolve. It is not yet published on crates.io.
 
 ![The widgets demo, light and dark](docs/images/widgets.png)
 
@@ -31,38 +31,37 @@ fn main() -> mara::Result<()> {
 }
 ```
 
-The `counter` function runs once and builds the window. Clicking the button changes the signal, and only the text that reads it gets updated. Nothing redraws while nothing changes.
+The `counter` function runs once to build the retained UI tree. Clicking the button updates the signal, and only the text node that reads it refreshes. When nothing changes, Mara does not redraw and uses no CPU.
 
 ## Getting started
 
 You need Rust 1.100 or newer.
 
-On Linux, also install the FreeType and Fontconfig headers. On Ubuntu or Debian:
+On Linux, install the FreeType and Fontconfig development headers. On Ubuntu or Debian:
 
 ```sh
 sudo apt install pkg-config libfreetype-dev libfontconfig1-dev
 ```
 
-On Windows, the usual MSVC toolchain is enough.
+On Windows, the standard MSVC toolchain is sufficient.
 
-Add Mara to your project:
+Add Mara to your `Cargo.toml`:
 
 ```toml
 [dependencies]
 mara = { git = "https://github.com/Fayberr/mara" }
 ```
 
-Pixel drawing is very slow in unoptimized builds, so add this to your `Cargo.toml` as well:
+Pixel rendering is slow in unoptimized debug builds, so optimize dependencies in your `Cargo.toml`:
 
 ```toml
 [profile.dev.package."*"]
 opt-level = 2
 ```
 
-[Build speed](docs/GUIDE.md#optimized-dependencies) in the guide has a longer version of this that
-also makes the first build about a third cheaper.
+See [Optimized dependencies](docs/GUIDE.md#optimized-dependencies) in the guide for a tuned profile that also reduces clean build work.
 
-To look around first, clone the repository and run one of the demos:
+To try the included demos, clone the repository and run:
 
 ```sh
 cargo run -p mara --example counter
@@ -75,69 +74,66 @@ cargo run -p mara --example frameless
 
 ## What you get
 
-- **Layout:** rows, columns, stacks and grids with styling that will feel familiar if you know CSS, calculated sizes, masonry, tables that fit their content, content that adapts to the size of its container, and right to left as well as left to right.
-- **Looks:** gradients, several backgrounds and masks on one box, borders in many styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D tilts and flipping cards. Any element can be cut to a free shape, and clicks follow it. You can write your own effects, too.
-- **Text:** styled spans, wrapping, columns, text that flows around pictures, right-to-left scripts, color emoji, font features, gradients, outlines, input methods, selection and undo.
-- **Movement:** transitions, springs, scripts you can pause and reverse, movement along a path, and elements that turn into others when a page changes.
-- **3D:** scenes with light, shadow and clicks as ordinary elements, models from glTF files with their movements, and labels that follow a place in them.
-- **Drawing:** a canvas for your own shapes, lines, text and pictures, which knows what was clicked.
-- **Lists:** they stay quick with 100,000 rows, including drag to reorder, scrolling that rests on items, and headings that stick.
-- **Ready-made controls:** buttons, fields, sliders, menus, dialogs, a large table, a tree, split areas, date and time fields, a color picker and more. They are there for convenience, and you can restyle them or ignore them.
-- **At home on the system:** accent color, text size and less transparency as the user set them, file dialogs, notifications, tray icon, your own pictures as the mouse pointer.
-- **Windows:** several of them, custom title bars, see-through and always-on-top windows, popups that reach past the window edge (Windows and X11), and windows that are not normal apps, such as overlays, taskbars and desktop widgets.
-- **Tools:** headless testing with a fake clock and PNG snapshots, and live reload while you work.
+- **Layout:** flexbox, grid, stacks, masonry, content-sized tables, container-size queries, calculated lengths, and full left-to-right and right-to-left support.
+- **Visuals:** linear, radial, and conic gradients (including OKLCH), layered backgrounds and masks, rich border styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D perspective transforms, arbitrary clip shapes with accurate hit testing, and custom WGSL effects.
+- **Text:** rich styled spans, wrapping, multi-column text, inline elements and float-like side boxes, bidirectional text, color emoji, OpenType features and variable fonts, gradient fills, strokes, IME support, selection, and undo.
+- **Motion:** interruptible transitions, springs, controllable keyframe playback, motion along a path, layout glide animations, and shared-element transitions.
+- **3D:** 3D scenes embedded as ordinary UI elements with lighting, soft shadows, pointer picking, orbit camera, glTF 2.0 model loading with skeletal and morph-target animations, and 3D-pinned UI overlays.
+- **Canvas:** an immediate-mode 2D drawing canvas for custom paths, strokes, text, images, and patterns with path hit testing.
+- **Lists:** virtualized lists built for 100,000+ variable-height rows, drag-to-reorder, scroll snapping, scroll anchoring, and sticky headers.
+- **Widgets:** buttons, text inputs, sliders, menus, dialogs, data tables, trees, split panes, date/time pickers, color picker, and more. Every widget can be restyled or replaced piece by piece.
+- **Desktop integration:** system accent color, text scale, and reduced transparency, native file dialogs, notifications, tray icons, custom cursor images, global shortcuts, and screen color picking.
+- **Windows:** multi-window apps, custom title bars, transparent and always-on-top windows, popups extending past window bounds (Windows and X11), and special window modes for overlays, taskbars, and desktop widgets.
+- **Testing and developer tools:** deterministic headless testing with a fake clock, automatic damage verification, PNG snapshots, visual lint, and live reload.
 
-Drawing happens on the CPU by default, so a small app never loads a graphics driver. For heavier scenes, turn on the `gpu` feature, which uses Direct3D 11 on Windows and Vulkan on Linux.
+## Feature flags
 
-Other things sit behind features too, so you only compile what you use:
+By default, Mara renders on the CPU so small apps do not load a GPU driver. Enable `gpu` for hardware rendering (Direct3D 11 on Windows, Vulkan on Linux). Heavier capabilities sit behind opt-in Cargo features so you only compile what you use:
 
 | Feature | Adds |
 | --- | --- |
-| `media` (on by default) | PNG, JPEG, WebP, GIF, BMP and ICO pictures |
-| `gpu` | drawing on the graphics card |
-| `effects` | your own visual effects, written as small WGSL functions, and a few finished ones such as ripple and dissolve |
-| `3d` | 3D scenes as elements, with light, shadow and clicks, and labels that follow a place in them; needs `gpu` |
-| `gltf` | 3D models from glTF files, with their movements |
-| `desktop` | tray icon, notifications, global shortcuts, file dialogs, single instance, installer |
-| `update`, `update-http` | updating an installed app |
-| `access` | screen reader support |
-| `clipboard-image` | copying and pasting pictures |
-| `lottie` | Lottie animations (part of the format) |
-| `export` | saving a view or a window as a picture |
-| `webview` | an embedded system web view (WebView2 on Windows, opens the browser on Linux) |
-| `dev` | live reload |
-| `dynamic` | faster rebuilds: Mara as a shared library, in debug builds only |
-| `headless` | running an app without a window from the command line, for tests and coding agents |
+| `media` (default) | PNG, JPEG, WebP, GIF, BMP, and ICO image decoding |
+| `gpu` | GPU renderer (Direct3D 11 on Windows, Vulkan on Linux) |
+| `effects` | Custom per-pixel WGSL effects and built-in effects (ripple, dissolve, relief, and more) |
+| `3d` | Embedded 3D scenes with lighting, shadows, picking, and pinned overlays (requires `gpu`) |
+| `gltf` | glTF 2.0 model loading and animation for 3D scenes |
+| `desktop` | Tray icon, notifications, global shortcuts, file dialogs, single instance, and installer helpers |
+| `update`, `update-http` | App update support |
+| `access` | OS screen reader integration via AccessKit |
+| `clipboard-image` | Image copy and paste |
+| `lottie` | Vector subset of Lottie animations |
+| `export` | Off-screen export of elements or window frames to images and PNG |
+| `webview` | Embedded system web view (WebView2 on Windows, system browser fallback on Linux) |
+| `dev` | Live reload and hot restart support |
+| `dynamic` | Builds Mara as a shared library in debug builds for faster app rebuilds |
+| `headless` | CLI driver for running apps without a window (snapshots, trees, scripts, video) |
 
-## What is missing
+## Current status and limitations
 
-The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 312 of 331 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
+Mara targets visual parity with modern web rendering without shipping a browser engine. [docs/VISUALS.md](docs/VISUALS.md) tracks 331 visual capabilities item by item against Chromium (312 working today). The main limitations to be aware of:
 
-- 3D scenes are new: no sky pictures or spot lights yet, model files with compressed meshes are refused, and model files were not tried on a real graphics card
-- no playing of video files and no sound: an app decodes the video and hands over the frames
-- no printing
-- no vertical text; automatic hyphenation needs rules or a function from the app
-- colors are limited to sRGB, without wide color or HDR
+- **Platforms:** Windows and Linux only. macOS is not yet supported.
+- **Untested hardware paths:** touch and pen input, Wayland, and mixed-DPI multi-monitor setups exist in code but have not yet been verified on real hardware.
+- **3D:** early support. Environment maps and spot lights are not implemented yet, compressed glTF meshes (Draco/meshopt) are rejected, and glTF models have only been tested on software Vulkan so far.
+- **Media:** video frames can be rendered, but Mara does not decode video files or play audio yet.
+- **Text and color:** vertical text and printing are not implemented; automatic hyphenation requires an app-supplied callback; color output is sRGB only (no Display P3 or HDR).
 
-Some things exist but have never been tried on real hardware: touch and pen input, Wayland, monitors with different scales. [docs/STATE.md](docs/STATE.md) keeps the honest list. macOS is not supported.
+See [docs/STATE.md](docs/STATE.md) for the complete capability inventory and known issues.
 
-## Size and speed
+## Performance
 
-A counter app like the one above, on an ARM64 Linux server, uses 9.6 MB of private memory, opens its window in 33 ms, needs no CPU while idle and is 8.0 MB as a release binary (measured on January 1, 2027). The memory moves with what the system has in its file cache: the same program showed between 8 and 10 MB on different days. In a comparison in December 2026 Iced was close on memory and slower to start. egui and Tauri used far more memory in that test, though part of that comes from software graphics drivers on a machine without a graphics card. A lean egui setup was ahead on program size and rebuild work. The full table and how it was measured are in [docs/ROADMAP.md](docs/ROADMAP.md).
+In Linux CPU-renderer benchmarks of a small 480x320 counter app, Mara uses roughly 9 MB of private memory, opens its window in ~33 ms, consumes 0% CPU while idle, and compiles to an ~8 MB release binary. Full toolkit comparison numbers (against Iced, egui, and Tauri) and benchmark methodology are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 
-- [Guide](docs/GUIDE.md): from an empty project to a working app, then each topic in turn
-- [Testing](docs/TESTING.md): headless tests and snapshots
-- [Status](docs/STATE.md): what works, what was never tried on real hardware, and known weak spots
-- [Compared with the web](docs/VISUALS.md): what Mara can and cannot show, item by item
-- [Architecture](docs/ARCHITECTURE.md): how the crates fit together
-- [Vision](docs/VISION.md): what Mara is meant to become
-- [Roadmap](docs/ROADMAP.md): what comes next
-
-## Working on Mara
-
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and check the project, what makes a good change and how visible work is reviewed.
+- [Guide](docs/GUIDE.md): step-by-step introduction and topic reference
+- [Testing](docs/TESTING.md): headless testing, snapshots, visual lint, and the headless CLI
+- [Status](docs/STATE.md): supported features, untested platforms, and known issues
+- [Web visual parity](docs/VISUALS.md): item-by-item comparison against Chromium
+- [Architecture](docs/ARCHITECTURE.md): crate layout and internal contracts
+- [Vision](docs/VISION.md): project goals and design direction
+- [Roadmap](docs/ROADMAP.md): upcoming milestones and toolkit benchmarks
+- [Contributing](CONTRIBUTING.md): building, testing, code standards, and visual review
 
 ## License
 

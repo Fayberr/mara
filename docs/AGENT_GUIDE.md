@@ -196,7 +196,7 @@ Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .clos
 - **`each` vs `dynamic`:** `each(items, key, |cx, item_sig| ...)` keeps row nodes and local state alive and pushes updates through `item_sig`. `dynamic(|cx| ...)` destroys and rebuilds its entire subtree whenever any tracked read changes. Use `virtual_list` (with bounded height + `min_height(0.0)`) for large scrolling lists.
 - **Keys:** `.on_key_down` on the root of the view, also directly inside `themed(..)`, hears keys while nothing has focus (window-wide shortcuts). Without `e.prevent_default()` in `on_key_down`, default actions still run after bubbling: `Escape` closes overlays, `Tab` moves focus, `Enter`/`Space` clicks focused clickable nodes, and arrows/PageUp/PageDown/Home/End/Space scroll. Note: `WheelDelta` y is positive toward the top (opposite of `tools/shot --scroll`).
 - **Widgets and theme:** Call `provide_theme` or wrap root in `themed(theme, ...)` so widgets share your theme signal instead of a disconnected fallback light theme.
-- **Build gate:** Always use `scripts/cargo` (never plain `cargo`), foreground only.
+- **Build gate:** Build and test with `cargo` (or `scripts/check` for the full workspace check), in the foreground.
 
 ## Verified Compile Errors
 
