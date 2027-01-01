@@ -165,7 +165,7 @@ impl Mesh {
 
     /// An upright cylinder around the middle, closed at both ends.
     pub fn cylinder(radius: f32, height: f32) -> Self {
-        const PARTS: u32 = 64;
+        const PARTS: u32 = 128;
         let mut build = Build::default();
         let round = |u: f32| {
             let (sin, cos) = (u * TAU).sin_cos();
