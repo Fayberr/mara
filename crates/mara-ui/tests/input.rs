@@ -595,3 +595,47 @@ fn links_in_rich_text_can_be_clicked() {
     ui.up(line.right() - 30.0, y);
     assert_eq!(opened.get(), None);
 }
+
+#[test]
+fn keys_without_focus_reach_the_first_listener_inside_plain_wrappers() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let mut ui = Harness::new(move |_| {
+        let (root, field) = (log.clone(), log.clone());
+        // Two boxes around the view, as `themed` and an app's own frame put there.
+        column().child(show(
+            || true,
+            move |_| {
+                let (root, field) = (root.clone(), field.clone());
+                column().child(
+                    column()
+                        .on_key_down(move |_| root.borrow_mut().push("view"))
+                        .child(
+                            row()
+                                .size(20.0)
+                                .focusable(true)
+                                .on_key_down(move |_| field.borrow_mut().push("field")),
+                        ),
+                )
+            },
+        ))
+    });
+    ui.key(Key::Escape, Modifiers::default());
+    assert_eq!(*seen.borrow(), ["view"]);
+}
+
+#[test]
+fn keys_without_focus_are_not_put_into_what_could_be_focused() {
+    let heard = Rc::new(Cell::new(0));
+    let count = heard.clone();
+    let mut ui = Harness::new(move |_| {
+        column().child(
+            row()
+                .size(20.0)
+                .focusable(true)
+                .on_key_down(move |_| count.set(count.get() + 1)),
+        )
+    });
+    ui.key(Key::Escape, Modifiers::default());
+    assert_eq!(heard.get(), 0);
+}

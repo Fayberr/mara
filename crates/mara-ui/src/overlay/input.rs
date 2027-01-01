@@ -1,6 +1,7 @@
 //! How input treats overlays: dismissal, focus moving in and back, and Tab
 //! staying inside.
 
+use crate::events::{EventKind, Handler};
 use crate::tree::{NodeId, NodeKind};
 use crate::ui::Ui;
 
@@ -84,6 +85,9 @@ impl Ui {
     }
 
     /// Where keys go while nothing is focused: the top overlay, else the app.
+    ///
+    /// Boxes that only wrap one other, as `themed` does, are looked through up to the first that
+    /// listens to keys. What could be focused itself is not: it gets keys once it is.
     pub(crate) fn unfocused_key_target(&self) -> Option<NodeId> {
         let top = self
             .open_overlays()
@@ -95,10 +99,25 @@ impl Ui {
                     .is_some_and(|s| !s.options.passive)
             })
             .and_then(|r| self.tree.nodes.get(r)?.layout_children.first().copied());
-        top.or_else(|| {
+        let outer = top.or_else(|| {
             let root = self.tree.nodes.get(self.tree.root)?;
             root.layout_children.first().copied()
-        })
+        })?;
+        let mut at = outer;
+        while let Some(node) = self.tree.nodes.get(at) {
+            if at != outer && self.focusable(at) {
+                break;
+            }
+            let hears = |h: &Handler| matches!(h.kind, EventKind::KeyDown | EventKind::KeyUp);
+            if node.handlers.iter().any(hears) {
+                return Some(at);
+            }
+            let [only] = node.layout_children[..] else {
+                break;
+            };
+            at = only;
+        }
+        Some(outer)
     }
 
     /// Whether the keyboard must stay inside an overlay. A modal one holds it

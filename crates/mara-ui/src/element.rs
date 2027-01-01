@@ -674,6 +674,10 @@ pub trait Interactive: Styled {
 
     /// Keys pressed while this element or one of its children has focus. It
     /// does not make the element focusable; add `focusable(true)` for that.
+    ///
+    /// While nothing has focus, keys go to the root of the view, or of the topmost overlay. Where
+    /// it only wraps one other element, as `themed` does, they go to the first one in it that
+    /// listens. That is the place for shortcuts of the whole window.
     fn on_key_down<R>(self, mut run: impl FnMut(&mut Event) -> R + 'static) -> Self {
         listen(self, EventKind::KeyDown, false, move |e| {
             run(e);

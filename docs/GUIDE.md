@@ -2597,7 +2597,7 @@ a text field, `.caret(Caret::new().shape(CaretShape::Block).blink(None))` change
 
 ## Input and focus
 
-Events capture down from the root and bubble back up. Clickable elements are focusable by default; other elements need `.focusable(true)`. Call `e.prevent_default()` in `on_key_down` or `on_wheel` when you handle an event so defaults (like Tab movement, Escape closing overlays, or container scrolling) do not also run. Move focus programmatically with `cx.focus_handle()` and `e.focus(handle)`.
+Events capture down from the root and bubble back up. Clickable elements are focusable by default; other elements need `.focusable(true)`. Call `e.prevent_default()` in `on_key_down` or `on_wheel` when you handle an event so defaults (like Tab movement, Escape closing overlays, or container scrolling) do not also run. Move focus programmatically with `cx.focus_handle()` and `e.focus(handle)`. While nothing has focus, keys go to the root of the view: to the first element there that listens, looked for through boxes that only wrap one other, as `themed` does. Put shortcuts of the whole window there, as Ctrl+K below.
 
 ```rust
 //! Keyboard shortcuts, prevent_default, FocusHandle, pointer capture, and paste.
