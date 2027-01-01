@@ -46,8 +46,6 @@ Current supported features, untested platforms and hardware, missing capabilitie
 
 ## Known issues
 
-- **Custom title bar on Windows:** hovering the maximize button does not trigger Windows Snap Layouts (`Win+Z` works), and the maximize icon does not switch to a restore glyph while maximized.
-- **WebView2 initial click:** the first click into an embedded web view on Windows can focus the page's first focusable element.
 - **Long non-virtualized lists:** resizing a window with a large plain `each` list re-lays out every row (roughly 60 ms per update at 20,000 rows). Use `virtual_list` for large lists.
 - **Text layout limitations:** text floats only support rectangular side boxes, multi-column text applies within a single text element, and neither is supported in text inputs. Turned text uses grayscale antialiasing and appears slightly softer than Chromium. Text drawn on a `canvas` cannot be selected or read by screen readers.
 - **Fractional DPI scaling:** at scales like 1.25, a percentage-based border width can leave a 1 px gap beside content, a 1 px box used as a divider can round to 2 px (use borders or `divider`), and text selection can show a 1 px seam between lines.
