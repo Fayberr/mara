@@ -4,10 +4,12 @@ mod fill;
 mod group;
 mod hard;
 mod text;
+mod text_path;
 
 pub use fill::{Fill, Pattern};
 pub use group::{DrawGroup, DrawImage};
 pub use text::{DrawText, TextSide, TextSize};
+pub use text_path::{PathText, PathTextSide, text_on_path};
 
 use super::layers::{
     clip_path, clip_shape, cuts, filters_reach, spread_clearing, transform_filters, transform_path,

@@ -576,3 +576,37 @@ fn turned_pattern(_: Scope) -> Element {
         p.circle(Point::new(152.0, 68.0), 48.0, pattern);
     })
 }
+
+// The positions agree visually. Mara uses grayscale coverage on rotated glyphs
+// and Chromium uses colored subpixel coverage, with different edge placement.
+pub const FLAWS: &[Case] = &[
+    case("vector-text-path", curved_label, CURVED_LABEL).text(),
+    case("vector-text-path-125", curved_label, CURVED_LABEL)
+        .scale(1.25)
+        .text(),
+];
+
+const CURVED_LABEL: &str = r##"
+<svg width="240" height="160" style="display:block">
+  <path id="arc" d="M22 96 C53 19 152 22 218 96" fill="none" stroke="#adbac8"/>
+  <text fill="#152034" font-size="24" text-anchor="middle" style="font-optical-sizing:none">
+    <textPath href="#arc" startOffset="50%">Harbor lights</textPath>
+  </text>
+</svg>
+"##;
+
+fn curved_label(_: Scope) -> Element {
+    let path = Path::from_svg("M22 96 C53 19 152 22 218 96").expect("case path");
+    let length = Route::new(&path).length();
+    let options = PathText::new()
+        .color(Color::hex(0x152034))
+        .size(24.0)
+        .start_offset(length * 0.5)
+        .align(TextAlign::Center);
+    canvas(move |p, _| {
+        p.stroke_path(path.clone(), 1.0, Color::hex(0xadbac8));
+        p.text_on_path("Harbor lights", &path, &options);
+    })
+    .width(240.0)
+    .height(160.0)
+}

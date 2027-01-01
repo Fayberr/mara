@@ -12,6 +12,7 @@ pub fn view(cx: Scope) -> Element {
         .child(notes())
         .child(readings())
         .child(emphasis())
+        .child(curved_label())
         .child(story())
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
@@ -84,6 +85,24 @@ fn readings() -> Element {
 /// Emphasis follows each visible grapheme, including joined letters.
 fn emphasis() -> Element {
     text("Watch the tide").text_emphasis(TextEmphasis::new(EmphasisMark::Sesame).under())
+}
+
+/// A label centered on a curve.
+fn curved_label() -> Element {
+    let mut path = Path::new();
+    path.move_to(Point::new(12.0, 60.0))
+        .quad_to(Point::new(96.0, 12.0), Point::new(180.0, 60.0));
+    let middle = Route::new(&path).length() * 0.5;
+    text_on_path(
+        "Harbor lights",
+        path,
+        PathText::new()
+            .size(20.0)
+            .start_offset(middle)
+            .align(TextAlign::Center),
+    )
+    .width(192.0)
+    .height(70.0)
 }
 
 /// A story in two columns with a big first letter, beside a mark as tall as its title.

@@ -47,6 +47,7 @@ pub fn flaws() -> Result<Vec<&'static Case>, String> {
         text::FLAWS,
         text_lines::FLAWS,
         transforms::FLAWS,
+        vector::FLAWS,
     ];
     let mut cases: Vec<_> = groups.into_iter().flatten().collect();
     cases.sort_unstable_by_key(|case| case.id);

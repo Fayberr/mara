@@ -28,7 +28,10 @@ mod tiles;
 mod video;
 
 pub(crate) use canvas::Drawing;
-pub use canvas::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
+pub use canvas::{
+    DrawGroup, DrawImage, DrawText, Fill, Painter, PathText, PathTextSide, Pattern, TextSide,
+    TextSize, text_on_path,
+};
 pub(crate) use contour::Contour;
 pub(crate) use fragment::{Fragment, scale_corners};
 pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};

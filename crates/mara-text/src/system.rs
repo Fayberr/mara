@@ -37,7 +37,7 @@ use std::sync::Arc;
 pub struct TextSystem {
     fcx: FontContext,
     lcx: LayoutContext<Ink>,
-    registry: FontRegistry,
+    pub(crate) registry: FontRegistry,
     families: Families,
     /// Set when system fonts are off and generic families have to be assigned by hand.
     own: Option<OwnFamilies>,

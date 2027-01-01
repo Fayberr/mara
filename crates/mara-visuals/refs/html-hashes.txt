@@ -322,4 +322,6 @@ vector-path-morph 30e295360b3cdfb2
 vector-program-pixels ef3cafca7dc4ba18
 vector-stroke-caps-joins 134522bf5fdd50a2
 vector-text 1a6fbba653dbd8ab
+vector-text-path 22f6d32530b3e7d3
+vector-text-path-125 8dc505e6e7cbc4e4
 vector-turned-pattern 3ffa4999e1c232df

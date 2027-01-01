@@ -349,3 +349,44 @@ fn text_turned_in_the_drawing_looks_like_a_turned_element() {
         assert!(colors(&drawn) > 8);
     }
 }
+
+#[test]
+fn text_on_path_respects_anchor_direction_and_accessibility() {
+    let path = Path::from_svg("M20 50 H200").expect("path");
+    let options = PathText::new()
+        .size(20.0)
+        .start_offset(80.0)
+        .spacing(2.0)
+        .align(TextAlign::Center);
+    let (forward_path, forward_options) = (path.clone(), options.clone());
+    let forward = picture(1.25, move |_| {
+        text_on_path("AB\nignored", forward_path, forward_options)
+            .width(240.0)
+            .height(160.0)
+    });
+    let (reverse_path, reverse_options) =
+        (path.clone(), options.clone().side(PathTextSide::Reverse));
+    let reverse = picture(1.25, move |_| {
+        canvas(move |p, _| p.text_on_path("AB", &reverse_path, &reverse_options))
+            .width(240.0)
+            .height(160.0)
+    });
+    let ink = |pixels: &mara_testing::Pixels, area: Rect| {
+        let scale = 1.25;
+        let x = (area.x * scale) as u32..(area.right() * scale) as u32;
+        let y = (area.y * scale) as u32..(area.bottom() * scale) as u32;
+        y.into_iter()
+            .any(|y| x.clone().any(|x| pixels.rgb_at(x, y)[0] < 100))
+    };
+    assert!(ink(&forward, Rect::new(80.0, 25.0, 40.0, 25.0)));
+    assert!(!ink(&forward, Rect::new(0.0, 52.0, 240.0, 100.0)));
+    assert!(ink(&reverse, Rect::new(98.0, 50.0, 40.0, 25.0)));
+    assert!(!ink(&reverse, Rect::new(0.0, 0.0, 240.0, 48.0)));
+
+    let mut app = TestApp::builder()
+        .size(240.0, 160.0)
+        .build(|_| text_on_path("AB\nignored", path, options));
+    let tree = app.ui_mut().access_tree();
+    assert_eq!(tree.iter().filter(|n| n.name.as_str() == "AB").count(), 1);
+    assert!(app.ui_mut().selected_text().is_none());
+}

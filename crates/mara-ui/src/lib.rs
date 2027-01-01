@@ -91,7 +91,10 @@ pub use list::{ListExt, ListSignal};
 pub use mara_scene::effect::{EffectImage, EffectPixel};
 pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
-pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
+pub use paint::{
+    DrawGroup, DrawImage, DrawText, Fill, Painter, PathText, PathTextSide, Pattern, TextSide,
+    TextSize, text_on_path,
+};
 #[cfg(feature = "3d")]
 pub use port::graphics_card;
 pub use port::{
@@ -140,7 +143,10 @@ pub mod prelude {
     pub use crate::BoundsRef;
     pub use crate::TextStroke;
     pub use crate::font_families;
-    pub use crate::{Affine, DrawGroup, DrawImage, DrawText, Pattern, TextSide};
+    pub use crate::{
+        Affine, DrawGroup, DrawImage, DrawText, PathText, PathTextSide, Pattern, TextSide,
+        text_on_path,
+    };
     pub use crate::{
         Align, Background, BlendMode, BorderStyle, ClipShape, ClipboardImage, Color, Corners,
         CursorIcon, DataDropEvent, DragData, DragRequest, DragResult, Edges, Element, Event,

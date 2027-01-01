@@ -48,13 +48,13 @@ pub enum TextSide {
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawText {
-    style: Option<TextStyle>,
+    pub(super) style: Option<TextStyle>,
     size: Option<f32>,
     weight: Option<u16>,
     fill: Option<Fill>,
-    align: Option<TextAlign>,
+    pub(super) align: Option<TextAlign>,
     side: TextSide,
-    width: Option<f32>,
+    pub(super) width: Option<f32>,
 }
 
 impl DrawText {
@@ -163,7 +163,7 @@ impl Letters {
         self.found.is_some()
     }
 
-    fn find(&mut self) -> Option<&(SharedText, Rc<Inherited>)> {
+    pub(super) fn find(&mut self) -> Option<&(SharedText, Rc<Inherited>)> {
         if self.found.is_none() {
             let (canvas, scope) = self.canvas?;
             let engine = scope.use_context::<SharedText>()?;
@@ -175,8 +175,8 @@ impl Letters {
 }
 
 /// A text ready to be put somewhere.
-struct Shaped {
-    layout: TextLayout,
+pub(super) struct Shaped {
+    pub(super) layout: TextLayout,
     /// Device pixels per unit of the current coordinates.
     unit: f32,
     /// Whether the text is only moved and scaled, so that its letters can keep to the grid of
@@ -234,7 +234,7 @@ impl Painter {
             .map_or_else(TextStyle::default, |(_, inherited)| inherited.text.clone())
     }
 
-    fn shape(&mut self, text: &RichText, options: &DrawText) -> Option<Shaped> {
+    pub(super) fn shape(&mut self, text: &RichText, options: &DrawText) -> Option<Shaped> {
         let [a, b, c, d, _, _] = self.transform.0;
         let (engine, inherited) = self.text.find()?;
         let mut style = match &options.style {
