@@ -123,7 +123,7 @@ struct SharedState<T> {
     waker: Option<Waker>,
 }
 
-/// Future resolved when a native OS file dialog closes.
+/// Future resolved when a dialog of the system closes, or a pick from the screen ends.
 pub struct DialogFuture<T> {
     state: Arc<Mutex<SharedState<T>>>,
 }
@@ -152,31 +152,44 @@ impl<T> Future for DialogFuture<T> {
 
 fn spawn_dialog<T, F>(dialog: FileDialog, mode: Mode, convert: F) -> DialogFuture<T>
 where
-    T: Send + 'static,
+    T: Default + Send + 'static,
     F: FnOnce(Vec<PathBuf>) -> T + Send + 'static,
 {
-    let state = Arc::new(Mutex::new(SharedState {
-        result: None,
-        waker: None,
-    }));
-    let thread_state = state.clone();
-    std::thread::Builder::new()
-        .name("mara-file-dialog".into())
-        .spawn(move || {
-            let paths = run_native_dialog(&dialog, mode);
-            let value = convert(paths);
-            let waker = if let Ok(mut guard) = thread_state.lock() {
-                guard.result = Some(value);
-                guard.waker.take()
-            } else {
-                None
-            };
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-        })
-        .ok();
-    DialogFuture { state }
+    DialogFuture::run("mara-file-dialog", move || {
+        convert(run_native_dialog(&dialog, mode))
+    })
+}
+
+impl<T: Default + Send + 'static> DialogFuture<T> {
+    /// Runs `ask` on a thread of its own. Where there is none to be had, the answer is the one
+    /// for a canceled dialog.
+    pub(crate) fn run(name: &str, ask: impl FnOnce() -> T + Send + 'static) -> Self {
+        let state = Arc::new(Mutex::new(SharedState {
+            result: None,
+            waker: None,
+        }));
+        let thread_state = state.clone();
+        let started = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let value = ask();
+                let waker = if let Ok(mut guard) = thread_state.lock() {
+                    guard.result = Some(value);
+                    guard.waker.take()
+                } else {
+                    None
+                };
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            });
+        if started.is_err()
+            && let Ok(mut guard) = state.lock()
+        {
+            guard.result = Some(T::default());
+        }
+        DialogFuture { state }
+    }
 }
 
 #[cfg(windows)]

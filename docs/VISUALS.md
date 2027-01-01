@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 293, missing 20, not tested 10, together 323.**
+**Works 293, missing 19, not tested 12, together 324.**
 
 ## Text
 
@@ -399,7 +399,7 @@ Cases: `crates/mara-visuals/src/cases/controls.rs`
 | Text field, password, search | works | `controls-text-fields` |
 | Several lines of text | works | `controls-text-area` |
 | Text with formatting while typing | works | `controls-highlight` |
-| Number field, date field with calendar, color picker | works | `controls-value-fields`, `controls-value-fields-dark` |
+| Number field, date field with calendar, color picker | works | `controls-value-fields`, `controls-value-fields-dark`, `system-pipette`, `system-pipette-125` |
 | Time field | works | `controls-time-field`, `controls-time-field-pressed`, `controls-time-picker`, `controls-time-picker-dark` |
 | Range of days | works | `controls-date-range`, `controls-date-range-preview-dark` |
 | Drop-down, also with search | works | `controls-select`, `controls-combobox` |
@@ -439,7 +439,8 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | A web page inside | not tested | optional, Windows only |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |
-| Pick a color from the screen | missing | no call |
+| Pick a color from the screen on Linux | not tested | `crates/mara-platform/src/screen_color/portal.rs` only ran against a made-up session bus, not with a desktop |
+| Pick a color from the screen on Windows | not tested | the magnifier and the keys have unit tests, the window over the screen was only compiled |
 | VR and AR | missing | not planned |
 
 ## Pointer, window and page

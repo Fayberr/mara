@@ -97,10 +97,10 @@ impl Readable {
 #[cfg(target_os = "linux")]
 pub(crate) mod portal {
     use crate::dbus::{
-        MSG_METHOD_RETURN, MSG_SIGNAL, align4, align8, connect_session_bus, encode_call,
-        parse_header_fields, read_str_at, read_u32, sasl_auth,
+        MSG_METHOD_RETURN, MSG_SIGNAL, Value, align8, color_of, connect_session_bus, encode_call,
+        parse_header_fields, read_str_at, read_u32, sasl_auth, take_message, variant,
     };
-    use mara_types::{Color, ColorScheme, WindowEvent};
+    use mara_types::{ColorScheme, WindowEvent};
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
     use std::sync::{Mutex, PoisonError};
@@ -224,29 +224,6 @@ pub(crate) mod portal {
         }
     }
 
-    /// Removes the first whole message. `None` for bytes that are no message.
-    fn take_message(buf: &mut Vec<u8>) -> Option<Option<Vec<u8>>> {
-        if buf.len() < 16 {
-            return Some(None);
-        }
-        let le = match buf[0] {
-            b'l' => true,
-            b'B' => false,
-            _ => return None,
-        };
-        let body = read_u32(&buf[4..8], le) as usize;
-        let fields = read_u32(&buf[12..16], le) as usize;
-        // Nothing about settings is large.
-        if body > 64 * 1024 || fields > 64 * 1024 {
-            return None;
-        }
-        let total = align8(16 + fields) + body;
-        if buf.len() < total {
-            return Some(None);
-        }
-        Some(Some(buf.drain(..total).collect()))
-    }
-
     /// The setting a message carries, if it carries one.
     pub(super) fn understand(message: &[u8]) -> Option<WindowEvent> {
         let le = *message.first()? == b'l';
@@ -264,39 +241,6 @@ pub(crate) mod portal {
                 KEYS.contains(&(namespace, key)).then_some(())?;
                 setting(key, variant(body, after, le)?)
             }
-            _ => None,
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    enum Value {
-        Number(u32),
-        Real(f64),
-        Three([f64; 3]),
-    }
-
-    /// The value inside a variant, or inside a variant inside a variant.
-    fn variant(body: &[u8], pos: usize, le: bool) -> Option<Value> {
-        let len = usize::from(*body.get(pos)?);
-        let signature = body.get(pos + 1..pos + 1 + len)?;
-        let value = pos + 2 + len;
-        let real = |i: usize| {
-            let at = align8(value) + 8 * i;
-            let bytes = body.get(at..at + 8)?.try_into().ok()?;
-            Some(if le {
-                f64::from_le_bytes(bytes)
-            } else {
-                f64::from_be_bytes(bytes)
-            })
-        };
-        match signature {
-            b"v" => variant(body, value, le),
-            b"u" => {
-                let at = align4(value);
-                Some(Value::Number(read_u32(body.get(at..at + 4)?, le)))
-            }
-            b"d" => real(0).map(Value::Real),
-            b"(ddd)" => Some(Value::Three([real(0)?, real(1)?, real(2)?])),
             _ => None,
         }
     }
@@ -323,12 +267,9 @@ pub(crate) mod portal {
                 Some(WindowEvent::ReducedMotionChanged(value == 1))
             }
             // A part outside 0 to 1 says that no color is set.
-            ("accent-color", Value::Three(rgb)) => Some(WindowEvent::AccentColorChanged(
-                rgb.iter().all(|part| (0.0..=1.0).contains(part)).then(|| {
-                    let [r, g, b] = rgb.map(|part| part as f32);
-                    Color::new(r, g, b, 1.0)
-                }),
-            )),
+            ("accent-color", Value::Three(rgb)) => {
+                Some(WindowEvent::AccentColorChanged(color_of(rgb)))
+            }
             ("text-scaling-factor", Value::Real(factor)) => (factor.is_finite() && factor > 0.0)
                 .then_some(WindowEvent::TextScaleChanged(factor as f32)),
             _ => None,
@@ -339,6 +280,7 @@ pub(crate) mod portal {
     mod tests {
         use super::*;
         use crate::dbus::pad;
+        use mara_types::Color;
 
         /// A message with one header field: a member name or the serial answered.
         fn message(kind: u8, field: u8, value: &[u8], body: &[u8]) -> Vec<u8> {

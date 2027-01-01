@@ -1758,11 +1758,15 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .align(Align::Start)
         .color_rx(move || theme.with(|t| t.colors.text))
-        .child(color_picker(accent).swatches([
-            Color::hex(0x3465d9),
-            Color::hex(0xc93737),
-            Color::hex(0x1a7c44),
-        ]))
+        .child(
+            color_picker(accent)
+                .swatches([
+                    Color::hex(0x3465d9),
+                    Color::hex(0xc93737),
+                    Color::hex(0x1a7c44),
+                ])
+                .pipette("Pick from the screen", mara::pick_screen_color),
+        )
         .child(row().width(254.0).height(8.0).bg_rx(accent))
 }
 
@@ -1772,6 +1776,11 @@ fn main() -> mara::Result<()> {
         .run()
 }
 ```
+
+`.pipette(name, pick)` adds a button that takes a color from elsewhere; `pick` returns a future with an optional color. `mara::pick_screen_color()` is such a future for the whole screen, other programs included, and also works without a picker: `cx.spawn(async move { if let Some(color) = mara::pick_screen_color().await { brush.set(color) } })`. Escape cancels it, which gives `None`.
+
+- **Linux:** the desktop's own picker, asked for through the desktop portal. Where the desktop has none, the answer is `None` at once.
+- **Windows:** the screen stands still under a crosshair with a magnifier. A click takes the color, the arrow keys go by single pixels and Enter takes it, and a right click or another window coming to the front cancels.
 
 ### Tables
 

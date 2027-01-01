@@ -13,6 +13,7 @@ use mara_types::{Color, SharedStr};
 use mara_ui::{Element, IntoElement, Role, StyleParts, Styled, column, row};
 use model::Hsv;
 use std::cell::{Cell, RefCell};
+use std::pin::Pin;
 use std::rc::Rc;
 
 /// The state of one text field of a picker, for its view. Reactive.
@@ -148,6 +149,13 @@ impl Default for ColorNames {
 }
 
 type Changed = Rc<RefCell<Option<Box<dyn FnMut(Color)>>>>;
+type Picked = Pin<Box<dyn Future<Output = Option<Color>>>>;
+
+/// The button that takes a color from elsewhere.
+struct Pipette {
+    name: SharedStr,
+    pick: Box<dyn Fn() -> Picked>,
+}
 
 #[derive(Default)]
 struct Looks {
@@ -166,6 +174,7 @@ pub struct ColorPicker {
     swatches: Vec<Color>,
     names: ColorNames,
     changed: Changed,
+    pipette: Option<Pipette>,
     looks: Looks,
 }
 
@@ -206,6 +215,7 @@ pub fn color_picker(value: Signal<Color>) -> ColorPicker {
         swatches: Vec::new(),
         names: ColorNames::default(),
         changed: Changed::default(),
+        pipette: None,
         looks: Looks::default(),
     }
 }
@@ -221,6 +231,21 @@ impl ColorPicker {
     /// Colors to take with one click.
     pub fn swatches(mut self, colors: impl IntoIterator<Item = Color>) -> Self {
         self.swatches = colors.into_iter().collect();
+        self
+    }
+
+    /// Adds a button beside the hex field that takes a color from elsewhere, usually from the
+    /// screen: `.pipette("Pick from the screen", mara::pick_screen_color)`. `name` is its
+    /// tooltip and what a screen reader calls it. It does nothing more until `pick` is through;
+    /// with `None` the color stays. The alpha stays in any case.
+    pub fn pipette<F>(mut self, name: impl Into<SharedStr>, pick: impl Fn() -> F + 'static) -> Self
+    where
+        F: Future<Output = Option<Color>> + 'static,
+    {
+        self.pipette = Some(Pipette {
+            name: name.into(),
+            pick: Box::new(move || Box::pin(pick())),
+        });
         self
     }
 
@@ -341,6 +366,7 @@ impl IntoElement for ColorPicker {
             swatches,
             names,
             changed,
+            pipette,
             looks,
         } = self;
         let cx = Scope::current().expect("color_picker requires an active scope");
@@ -379,7 +405,8 @@ impl IntoElement for ColorPicker {
         let hex = row()
             .gap(8.0)
             .child(preview)
-            .child(fields::hex(&picker, theme, &names, &looks).grow(1.0));
+            .child(fields::hex(&picker, theme, &names, &looks).grow(1.0))
+            .child(pipette.map(|pipette| fields::pipette(&picker, pipette)));
         let numbers = fields::channels(&picker, &names, &looks);
         let swatches = (!swatches.is_empty())
             .then(|| track::swatches(&picker, theme, &names, &looks, swatches));

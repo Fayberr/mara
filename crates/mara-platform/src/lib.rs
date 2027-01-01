@@ -39,6 +39,7 @@ mod prefs;
 mod presenter;
 mod runner;
 mod scheduler;
+mod screen_color;
 #[cfg(windows)]
 mod screen_keyboard;
 mod system;
@@ -57,5 +58,6 @@ pub use options::{Decorations, PlatformError, RenderMode, WindowIcon, WindowId, 
 pub use runner::run_many_with_after_present;
 pub use runner::{PlatformHandle, RunnerHandle, WindowSpec, run, run_many};
 pub use scheduler::{DEFAULT_REFRESH_INTERVAL, LoopWait, WindowAction, WindowScheduler};
+pub use screen_color::pick_screen_color;
 pub use system::{prefers_high_contrast, prefers_reduced_motion, system_color_scheme};
 pub use titlebar::{CSD_RESIZE_BORDER, DoubleClickTracker, TitlebarHit};

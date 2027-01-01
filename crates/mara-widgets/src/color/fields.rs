@@ -1,14 +1,16 @@
 //! The hex field and the number fields of a picker.
 
 use super::model::{byte, hex as write_hex, read_hex};
-use super::{ColorFieldState, ColorNames, Looks, Picker};
+use super::{ColorFieldState, ColorNames, Looks, Picker, Pipette};
+use crate::button::{ButtonVariant, icon_button};
 use crate::field::{edit_on, framed};
+use crate::icons;
 use crate::number::{Steppers, number_field};
 use crate::theme::Theme;
 use mara_reactive::{Scope, Signal, untrack};
 use mara_types::{Color, Key, SharedStr};
 use mara_ui::{Element, Interactive, IntoElement, Styled, column, row, text};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The field for the hex form. Like a number field it takes an entry when it
@@ -95,6 +97,33 @@ pub(super) fn hex(
             }
         })
         .child(input)
+}
+
+/// The button that takes a color from the screen, or wherever the app looks for one.
+pub(super) fn pipette(picker: &Rc<Picker>, pipette: Pipette) -> Element {
+    let cx = Scope::current().expect("color_picker requires an active scope");
+    let Pipette { name, pick } = pipette;
+    let busy = Rc::new(Cell::new(false));
+    let picker = picker.clone();
+    let hint = name.clone();
+    icon_button(icons::PIPETTE, name)
+        .variant(ButtonVariant::Secondary)
+        // It keeps the keyboard focus meanwhile, so it is not disabled.
+        .on_click(move || {
+            if busy.replace(true) {
+                return;
+            }
+            let (picked, picker, busy) = (pick(), picker.clone(), busy.clone());
+            cx.spawn(async move {
+                let color = picked.await;
+                busy.set(false);
+                if let Some(color) = color {
+                    picker.set_color(color.with_alpha(picker.value.get_untracked().a));
+                }
+            });
+        })
+        .into_element()
+        .tooltip(crate::tooltip(hint))
 }
 
 /// Red, green and blue from 0 to 255, and alpha in percent.

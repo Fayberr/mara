@@ -1,12 +1,14 @@
 //! The little of the D-Bus wire protocol the platform layer speaks itself, so
 //! that asking the session bus a question needs no library.
 
+use mara_types::Color;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
 
 pub(crate) const MSG_METHOD_CALL: u8 = 1;
 pub(crate) const MSG_METHOD_RETURN: u8 = 2;
+pub(crate) const MSG_ERROR: u8 = 3;
 pub(crate) const MSG_SIGNAL: u8 = 4;
 
 pub(crate) const HDR_PATH: u8 = 1;
@@ -125,20 +127,28 @@ pub(crate) fn encode_call(
 ) -> Vec<u8> {
     let mut body = Vec::new();
     for s in args {
-        pad(&mut body, 4);
-        body.extend_from_slice(&(s.len() as u32).to_le_bytes());
-        body.extend_from_slice(s.as_bytes());
-        body.push(0);
+        push_str(&mut body, s);
     }
+    let signature = "s".repeat(args.len());
+    encode_call_with(serial, path, dest, iface, member, (&signature, &body))
+}
 
+/// A method call with arguments of any kind: their signature and the finished body.
+pub(crate) fn encode_call_with(
+    serial: u32,
+    path: &str,
+    dest: &str,
+    iface: &str,
+    member: &str,
+    (signature, body): (&str, &[u8]),
+) -> Vec<u8> {
     let mut fields = Vec::new();
     push_header_str(&mut fields, HDR_PATH, b'o', path);
     push_header_str(&mut fields, HDR_DESTINATION, b's', dest);
     push_header_str(&mut fields, HDR_INTERFACE, b's', iface);
     push_header_str(&mut fields, HDR_MEMBER, b's', member);
-    if !args.is_empty() {
-        let signature = "s".repeat(args.len());
-        push_header_str(&mut fields, HDR_SIGNATURE, b'g', &signature);
+    if !signature.is_empty() {
+        push_header_str(&mut fields, HDR_SIGNATURE, b'g', signature);
     }
 
     let mut msg = Vec::with_capacity(16 + fields.len() + 8 + body.len());
@@ -148,7 +158,7 @@ pub(crate) fn encode_call(
     msg.extend_from_slice(&(fields.len() as u32).to_le_bytes());
     msg.extend_from_slice(&fields);
     pad(&mut msg, 8);
-    msg.extend_from_slice(&body);
+    msg.extend_from_slice(body);
     msg
 }
 
@@ -221,4 +231,102 @@ pub(crate) fn parse_header_fields(fields: &[u8], le: bool) -> (Option<u32>, Opti
         }
     }
     (reply_serial, member)
+}
+
+/// Removes the first whole message. `None` for bytes that are no message.
+pub(crate) fn take_message(buf: &mut Vec<u8>) -> Option<Option<Vec<u8>>> {
+    if buf.len() < 16 {
+        return Some(None);
+    }
+    let le = match buf[0] {
+        b'l' => true,
+        b'B' => false,
+        _ => return None,
+    };
+    let body = read_u32(&buf[4..8], le) as usize;
+    let fields = read_u32(&buf[12..16], le) as usize;
+    // Nothing that is asked for here is large.
+    if body > 64 * 1024 || fields > 64 * 1024 {
+        return None;
+    }
+    let total = align8(16 + fields) + body;
+    if buf.len() < total {
+        return Some(None);
+    }
+    Some(Some(buf.drain(..total).collect()))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Value {
+    Number(u32),
+    Real(f64),
+    Three([f64; 3]),
+}
+
+/// The value inside a variant, or inside a variant inside a variant.
+pub(crate) fn variant(body: &[u8], pos: usize, le: bool) -> Option<Value> {
+    let len = usize::from(*body.get(pos)?);
+    let signature = body.get(pos + 1..pos + 1 + len)?;
+    let value = pos + 2 + len;
+    let real = |i: usize| {
+        let at = align8(value) + 8 * i;
+        let bytes = body.get(at..at + 8)?.try_into().ok()?;
+        Some(if le {
+            f64::from_le_bytes(bytes)
+        } else {
+            f64::from_be_bytes(bytes)
+        })
+    };
+    match signature {
+        b"v" => variant(body, value, le),
+        b"u" => {
+            let at = align4(value);
+            Some(Value::Number(read_u32(body.get(at..at + 4)?, le)))
+        }
+        b"d" => real(0).map(Value::Real),
+        b"(ddd)" => Some(Value::Three([real(0)?, real(1)?, real(2)?])),
+        _ => None,
+    }
+}
+
+/// Red, green and blue from 0 to 1. A part outside says that there is no color.
+pub(crate) fn color_of(rgb: [f64; 3]) -> Option<Color> {
+    rgb.iter().all(|part| (0.0..=1.0).contains(part)).then(|| {
+        let [r, g, b] = rgb.map(|part| part as f32);
+        Color::new(r, g, b, 1.0)
+    })
+}
+
+/// A text as the body of a message holds it.
+pub(crate) fn push_str(body: &mut Vec<u8>, text: &str) {
+    pad(body, 4);
+    body.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    body.extend_from_slice(text.as_bytes());
+    body.push(0);
+}
+
+/// The object a message comes from.
+pub(crate) fn path_of(message: &[u8]) -> Option<&str> {
+    let le = *message.first()? == b'l';
+    let len = read_u32(message.get(12..16)?, le) as usize;
+    let fields = message.get(16..16 + len)?;
+    let mut pos = 0;
+    loop {
+        pos = align8(pos);
+        let code = *fields.get(pos)?;
+        let kind = fields.get(pos + 1..pos + 4)?;
+        pos += 4;
+        match kind {
+            [1, b's' | b'o', 0] => {
+                let (text, next) = read_str_at(fields, pos, le)?;
+                if code == HDR_PATH {
+                    return Some(text);
+                }
+                pos = next;
+            }
+            [1, b'u', 0] => pos = align4(pos) + 4,
+            [1, b'g', 0] => pos += usize::from(*fields.get(pos)?) + 2,
+            _ => return None,
+        }
+    }
 }

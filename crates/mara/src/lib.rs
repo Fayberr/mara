@@ -34,7 +34,7 @@ pub use window::Window;
 
 pub use mara_platform::{
     Decorations, FileDialog, FileFilter, FramePresented, PlatformError, PresentBackend, RenderMode,
-    WindowIcon, WindowId, WindowOptions,
+    WindowIcon, WindowId, WindowOptions, pick_screen_color,
 };
 pub use mara_types::{
     Anchor, Attention, ClickThrough, ClipboardImage, DataDropEvent, DragData, DragRequest,

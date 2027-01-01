@@ -169,7 +169,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   DateRange::new(Date, Date)              // orders endpoints; .days() includes both; date_range .min_days(u32) .max_days(u32); calendar_range is an alias
   date_field(Signal<Option<Date>>)        // .order(DateOrder) .separator .min .max .blocked .today; commits on Enter or blur; Alt+Down opens the calendar; .frame_view .button_view .popup_view .calendar_view(|c| c)
   time_field(Signal<Option<Time>>)        // Time::new(hour, minute, second); .format(TimeFormat::Hour12) .seconds(bool) .min .max .step(seconds); Enter or blur commits, Alt+Down opens, arrows step the part at the caret; .frame_view .button_view .popup_view .option_view
-  color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view .field_view
+  color_picker(Signal<Color>)             // .alpha(false) .swatches([Color]) .names .on_change .track_view .thumb_view .swatch_view .preview_view .field_view .pipette(name, mara::pick_screen_color) (that is async -> Option<Color>, from anywhere on the screen; None: canceled or no way)
   menu_bar()                              // .menu(title, menu_items()).content(el) .title_view .collapsed_view .bar_view; Alt alone or F10 focus the first title (again or Escape goes back), Down/Enter/Space open; item shortcuts work from the content
   text_input(Signal<String>)              // .placeholder .max_length .invalid .password .prefix .suffix .on_change(|&str| R) .on_submit(|&str| R)
   text_area(Signal<String>)               // .rows(min, max) .resizable(mara::widgets::AreaResize::{Height,Width,Both}) .placeholder .max_length .invalid .on_change(|&str| R) .on_submit(|&str| R)

@@ -324,3 +324,46 @@ fn rtl_color_sliders_mirror_but_the_color_area_keeps_its_axis() {
         assert_eq!(said(&m.app, Role::Slider, "Alpha"), "25%");
     }
 }
+
+#[test]
+fn a_color_from_the_screen_is_taken_and_a_canceled_pick_is_not() {
+    use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+    let answers = Rc::new(RefCell::new(VecDeque::from([
+        None,
+        Some(Color::hex(0x1a7c44)),
+    ])));
+    let asked = answers.clone();
+    let mut m = mount_with(TestApp::builder().size(300.0, 420.0), move |cx| {
+        let s = State {
+            color: cx.signal(BLUE.with_alpha(0.5)),
+            changes: cx.signal(0),
+        };
+        let asked = asked.clone();
+        let picker = color_picker(s.color)
+            .pipette("Pick from the screen", move || {
+                let answer = asked.borrow_mut().pop_front().flatten();
+                // The user takes a while.
+                async move {
+                    mara_reactive::sleep(std::time::Duration::from_secs(2)).await;
+                    answer
+                }
+            })
+            .on_change(move |_| s.changes.update(|c| *c += 1));
+        (s, picker.into_element())
+    });
+    let button = || role_name(Role::Button, "Pick from the screen");
+    m.app.click(button());
+    m.app.advance(100);
+    m.app.click(button());
+    assert_eq!(answers.borrow().len(), 1, "one pick at a time");
+    m.app.advance(3000);
+    assert_eq!(m.state.color.get_untracked(), BLUE.with_alpha(0.5));
+    assert_eq!(m.state.changes.get_untracked(), 0);
+
+    m.app.click(button());
+    m.app.advance(3000);
+    assert!(answers.borrow().is_empty());
+    let taken = Color::hex(0x1a7c44).with_alpha(0.5);
+    assert_eq!(m.state.color.get_untracked(), taken);
+    assert_eq!(m.state.changes.get_untracked(), 1);
+}

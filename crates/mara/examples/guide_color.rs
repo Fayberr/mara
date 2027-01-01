@@ -9,11 +9,15 @@ pub fn view(cx: Scope) -> Element {
         .gap(12.0)
         .align(Align::Start)
         .color_rx(move || theme.with(|t| t.colors.text))
-        .child(color_picker(accent).swatches([
-            Color::hex(0x3465d9),
-            Color::hex(0xc93737),
-            Color::hex(0x1a7c44),
-        ]))
+        .child(
+            color_picker(accent)
+                .swatches([
+                    Color::hex(0x3465d9),
+                    Color::hex(0xc93737),
+                    Color::hex(0x1a7c44),
+                ])
+                .pipette("Pick from the screen", mara::pick_screen_color),
+        )
         .child(row().width(254.0).height(8.0).bg_rx(accent))
 }
 

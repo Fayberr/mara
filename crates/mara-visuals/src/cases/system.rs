@@ -5,7 +5,8 @@ use mara_testing::TestApp;
 use mara_types::WindowEvent;
 use mara_ui::{accent_color, less_transparency, prelude::*, safe_area, text_scale};
 use mara_widgets::{
-    Theme, Tone, badge, button, card, checkbox, link, switch, text_input, themed, use_theme,
+    Theme, Tone, badge, button, card, checkbox, color_picker, link, switch, text_input, themed,
+    use_theme,
 };
 
 const SYSTEM: &str = "the reference browser cannot be told about this setting of the system";
@@ -48,7 +49,37 @@ pub const CASES: &[Case] = &[
         .scale(1.25)
         .prepare(keyboard)
         .own("the reference browser has no keyboard on the screen"),
+    case("system-pipette", pipettes, "")
+        .size(560, 330)
+        .own(WIDGET),
+    case("system-pipette-125", pipettes, "")
+        .size(560, 330)
+        .scale(1.25)
+        .own(WIDGET),
 ];
+
+const WIDGET: &str = "a control of Mara's own look";
+
+/// The color picker with the button that takes a color from the screen.
+fn pipettes(cx: Scope) -> Element {
+    let side = |dark: bool| {
+        let color = cx.signal(Color::hex(0x3465d9));
+        themed(
+            cx.signal(if dark { Theme::dark() } else { Theme::light() }),
+            move |_| {
+                let theme = use_theme();
+                column()
+                    .width(280.0)
+                    .padding(13.0)
+                    .height(330.0)
+                    .bg_rx(move || theme.with(|t| t.colors.surface))
+                    .color_rx(move || theme.with(|t| t.colors.text))
+                    .child(color_picker(color).pipette("Pick from the screen", || async { None }))
+            },
+        )
+    };
+    row().child(side(false)).child(side(true))
+}
 
 /// Writes in the last field, with a keyboard over the lower 100 pixels. The blue part is what
 /// it covers.
