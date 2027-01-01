@@ -408,17 +408,20 @@ mod tests {
                 })
                 .collect();
             assert_eq!(signs.len(), 4);
-            for sign in signs {
-                let line = layout
-                    .lines()
-                    .iter()
-                    .min_by(|a, b| {
-                        let distance = |line: &crate::LineInfo| (line.baseline * 1.25 - sign).abs();
-                        distance(a).total_cmp(&distance(b))
-                    })
-                    .expect("mark has a base line");
-                assert_eq!(sign > line.baseline * 1.25, below);
+            let mut signs = signs.into_iter();
+            let graphemes = icu_segmenter::GraphemeClusterSegmenter::new();
+            for line in layout.lines() {
+                let text = &input.text[line.range.clone()];
+                let boundaries: Vec<_> = graphemes.segment_str(text).collect();
+                for range in boundaries.windows(2) {
+                    if text[range[0]..range[1]].trim().is_empty() {
+                        continue;
+                    }
+                    let sign = signs.next().expect("mark for each base grapheme");
+                    assert_eq!(sign > line.baseline * 1.25, below);
+                }
             }
+            assert!(signs.next().is_none());
         }
     }
 }
