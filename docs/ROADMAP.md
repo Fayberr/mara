@@ -6,7 +6,7 @@ The [vision](VISION.md) says where Mara is going. This page is about how it gets
 In this order. Large steps start with a written plan.
 
 1. **The web as the baseline** (in progress, 312 of 331 items work). [VISUALS.md](VISUALS.md) lists everything a web page can show, and therefore everything Tauri can show, and marks each item as "works", "missing" or "not tested". It is a checklist, not a plan to rebuild a browser: a few building blocks that combine freely should cover most of it. What is left are mostly small things, and a few large ones such as printing, vertical text and wide color.
-2. **Custom effects** (built, feature `effects`). A small WGSL function for the background of an element, over the element or on what is behind it, with parameters that signals and transitions move, pictures as input, reloading while the program runs and a stand-in for machines without a graphics card. Still to do: watch them in a window on a real card. An app cannot yet draw with the graphics device itself.
+2. **Custom effects** (built, feature `effects`). A small WGSL function for the background of an element, over the element or on what is behind it, with parameters that signals and transitions move, pictures as input, reloading while the program runs and a stand-in for machines without a graphics card. Finished ones for ripples, outlines, reliefs and more. Still to do: watch them in a window on a real card. An app cannot yet draw with the graphics device itself.
 3. **Real 3D inside a window** (built, features `3d` and `gltf`). Scenes as elements with ordinary content around and on top of them: shapes, materials, lights, a soft shadow, clicks that tell which object was hit, a camera to turn by hand, models from glTF files with their movements, and labels and buttons that follow a place in the scene. Still to do: try model files on a real card, pictures of the surroundings, spot lights, and let an app draw with the graphics device itself. An optional part on the same device. Mara stays no game engine: no physics and no levels.
 4. **Playing video files with sound** (planned), as an optional part that uses what Windows and Linux bring along.
 5. **Windows that are not normal apps** (built, not finished). Overlays, a taskbar, desktop widgets: windows that let clicks through, never take the keyboard, stay out of the taskbar, reserve a screen edge, sit behind other windows, or pick a monitor. See `crates/mara/examples/desk.rs`. Still to do: watch them on real desktops.
@@ -31,7 +31,7 @@ The same small counter app in each toolkit, built with the same settings, on a s
 | Build folder, debug and release | 1205 MB | 1404 MB | **1141 MB** | 2237 MB | 2010 MB |
 | Packages | 174 | 205 | **141** | 282 | 254 |
 
-Mara alone, measured again on December 31, 2026 after everything below: 7.9 MB private memory, 32 ms from start to window (29 to 38 in 7 runs), a program of 7.8 MB, and 1163 billion instructions for a clean release build. The others were not measured again, so the table keeps the older numbers for all.
+Mara alone, measured again on January 1, 2027 after everything below: 9.6 MB private memory, 33 ms from start to window (28 to 39 in 10 runs), a program of 8.0 MB, and 1207 billion instructions for a clean release build. The state of the night before, measured alternately with it: 9.3 MB, 33 ms, 7.8 MB and 1176 billion. Private memory depends on what the system has in its file cache (that same older state had shown 7.9 MB the day before), so only numbers taken side by side can be compared. The others were not measured again, so the table keeps the older numbers for all.
 
 The goal is the best value in every row. In this table Mara leads on memory, start time, and clean debug builds. The lean egui setup needs less work for a rebuild and a release build, and it has the smaller program, build folder, and package list. Tauri ships the smallest program, because the browser engine comes from the system.
 
@@ -87,8 +87,10 @@ A fifth round made the parts of the older controls replaceable, added sticky ele
 
 A sixth round closed gaps with the web: text styling and text in layouts, the canvas, animation control, calculated sizes, scrolling that rests on items, backgrounds, borders and ovals, masks, color filters and cutting modes, right to left, tables that fit their content, a time field and ranges of days. It also made heavy pages quicker to scroll on the processor (43 to 10 ms per frame in one demo, 21 to 8 in another) and has the graphics card move scrolled pixels instead of drawing them again. The two test programs became about 0.5 MB larger. At rest they need up to 1.8 percent more private memory, most of it program code, and no more work than before.
 
+A seventh round, finished on January 1, 2027, added own effects, 3D scenes and models, ruby, text along a curve and other abilities of text, elements that turn into others, settings taken from the system, and corrections from the first run on a real Windows desktop. None of it is used by the two test programs: they became 0.16 MB larger, and at rest, scrolling and with constant changes they need the same work as before (within 0.3 percent). Plain text takes 0.45 percent more work to lay out than before this round.
+
 ## Built so far
-CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, windows, a widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
+CPU and GPU drawing (Direct3D 11 on Windows, Vulkan on Linux), text, layout, signals, input, animation, own effects, 3D scenes, windows, a widget set, headless tests, live reload, and packaging. What works and what has never been tried: [STATE.md](STATE.md).
 
 Direct3D 11 was chosen over wgpu on Windows after it measured much lower on memory. See
 [probes/RESULTS.md](../probes/RESULTS.md).

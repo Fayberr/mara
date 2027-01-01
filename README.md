@@ -78,10 +78,12 @@ cargo run -p mara --example frameless
 - **Layout:** rows, columns, stacks and grids with styling that will feel familiar if you know CSS, calculated sizes, masonry, tables that fit their content, content that adapts to the size of its container, and right to left as well as left to right.
 - **Looks:** gradients, several backgrounds and masks on one box, borders in many styles, shadows, squircle and oval corners, blend modes, color filters, blur, refracting glass, 3D tilts and flipping cards. Any element can be cut to a free shape, and clicks follow it. You can write your own effects, too.
 - **Text:** styled spans, wrapping, columns, text that flows around pictures, right-to-left scripts, color emoji, font features, gradients, outlines, input methods, selection and undo.
-- **Movement:** transitions, springs, scripts you can pause and reverse, and movement along a path.
+- **Movement:** transitions, springs, scripts you can pause and reverse, movement along a path, and elements that turn into others when a page changes.
+- **3D:** scenes with light, shadow and clicks as ordinary elements, models from glTF files with their movements, and labels that follow a place in them.
 - **Drawing:** a canvas for your own shapes, lines, text and pictures, which knows what was clicked.
 - **Lists:** they stay quick with 100,000 rows, including drag to reorder, scrolling that rests on items, and headings that stick.
 - **Ready-made controls:** buttons, fields, sliders, menus, dialogs, a large table, a tree, split areas, date and time fields, a color picker and more. They are there for convenience, and you can restyle them or ignore them.
+- **At home on the system:** accent color, text size and less transparency as the user set them, file dialogs, notifications, tray icon, your own pictures as the mouse pointer.
 - **Windows:** several of them, custom title bars, see-through and always-on-top windows, popups that reach past the window edge (Windows and X11), and windows that are not normal apps, such as overlays, taskbars and desktop widgets.
 - **Tools:** headless testing with a fake clock and PNG snapshots, and live reload while you work.
 
@@ -111,22 +113,24 @@ Other things sit behind features too, so you only compile what you use:
 
 The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 312 of 331 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
-- 3D scenes are new: no sky pictures or spot lights yet, and model files with compressed meshes are refused
+- 3D scenes are new: no sky pictures or spot lights yet, model files with compressed meshes are refused, and model files were not tried on a real graphics card
 - no playing of video files and no sound: an app decodes the video and hands over the frames
 - no printing
 - no vertical text; automatic hyphenation needs rules or a function from the app
 - colors are limited to sRGB, without wide color or HDR
 
-Some things exist but have never been tried on real hardware: touch and pen input, Wayland, moving windows between monitors. [docs/STATE.md](docs/STATE.md) keeps the honest list. macOS is not supported.
+Some things exist but have never been tried on real hardware: touch and pen input, Wayland, monitors with different scales. [docs/STATE.md](docs/STATE.md) keeps the honest list. macOS is not supported.
 
 ## Size and speed
 
-A counter app like the one above, on an ARM64 Linux server, uses 7.9 MB of private memory, opens its window in 32 ms, needs no CPU while idle and is 7.8 MB as a release binary (measured on December 31, 2026). In an earlier comparison Iced was close on memory and slower to start. egui and Tauri used far more memory in that test, though part of that comes from software graphics drivers on a machine without a graphics card. A lean egui setup was ahead on program size and rebuild work. The full table and how it was measured are in [docs/ROADMAP.md](docs/ROADMAP.md).
+A counter app like the one above, on an ARM64 Linux server, uses 9.6 MB of private memory, opens its window in 33 ms, needs no CPU while idle and is 8.0 MB as a release binary (measured on January 1, 2027). The memory moves with what the system has in its file cache: the same program showed between 8 and 10 MB on different days. In a comparison in December 2026 Iced was close on memory and slower to start. egui and Tauri used far more memory in that test, though part of that comes from software graphics drivers on a machine without a graphics card. A lean egui setup was ahead on program size and rebuild work. The full table and how it was measured are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 
 - [Guide](docs/GUIDE.md): from an empty project to a working app, then each topic in turn
 - [Testing](docs/TESTING.md): headless tests and snapshots
+- [Status](docs/STATE.md): what works, what was never tried on real hardware, and known weak spots
+- [Compared with the web](docs/VISUALS.md): what Mara can and cannot show, item by item
 - [Architecture](docs/ARCHITECTURE.md): how the crates fit together
 - [Vision](docs/VISION.md): what Mara is meant to become
 - [Roadmap](docs/ROADMAP.md): what comes next

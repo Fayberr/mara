@@ -1,6 +1,6 @@
 # Status
 
-What works, what has not been tried on real hardware, and what is missing, as of December 2026. This is an inventory, not a to-do list. For where the project is heading, see the [vision](VISION.md) and the [roadmap](ROADMAP.md). For an item by item comparison with a web browser, see [VISUALS.md](VISUALS.md).
+What works, what has not been tried on real hardware, and what is missing, as of January 1, 2027. This is an inventory, not a to-do list. For where the project is heading, see the [vision](VISION.md) and the [roadmap](ROADMAP.md). For an item by item comparison with a web browser, see [VISUALS.md](VISUALS.md).
 
 ## Works, with tests
 - **Looks:** shapes, gradients (own center, oval, repeating, several color spaces), cutting any element to any shape with clicks that follow it, shadows, squircles, blend modes, masks, blur, glass, tilting flat surfaces in 3D, transitions, springs, and light and dark themes. Both renderers are compared pixel by pixel.
@@ -22,7 +22,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Sticky elements:** held at the edges of the area they scroll in, as `position: sticky` in a browser.
 - **Showcase:** `crates/mara/examples/showcase`, an app with nine pages. It was built for Windows but not tried there by its developers.
 - **Pictures:** PNG, JPEG, WebP, GIF, BMP, ICO, animated PNG, part of Lottie, and pictures on the clipboard. Pixels from an app can be handed over as straight RGBA or premultiplied BGRA. Pictures out of view give up their memory beyond a budget. Video frames can be shown; Mara does not decode video.
-- **Windows:** several windows, custom title bar, see-through, always on top, and popups past the window edge (Windows and X11).
+- **Windows:** several windows, custom title bar, full screen, see-through, always on top, and popups past the window edge (Windows and X11). On January 1, 2027 an own title bar, full screen, a small window on top, file dialogs, notifications, a web page, own pointers, picking a color and following the settings of Windows were clicked through on a real Windows 11 desktop with two screens (`crates/mara/examples/desktop_check`).
 - **Windows that are not normal apps:** let clicks through (all or outside chosen areas), never take the keyboard, stay out of the taskbar, stay behind or on top, reserve a screen edge, open on a chosen monitor. Tested under a virtual X11 display. On Windows a self-checking program confirmed the settings of the first four on a hidden desktop.
 - **Frames:** quick resizes are combined into one frame, and an app can be told when a frame was handed to the window system (`Window::on_after_present`).
 - **Desktop:** tray icon, notifications, global shortcuts, single instance, deep links, file dialogs, and dragging in and out (not out on Wayland).
@@ -44,11 +44,11 @@ What works, what has not been tried on real hardware, and what is missing, as of
 
 ## Known weak spots
 - Resizing a window with a long plain list (not `virtual_list`) still lays out every row again.
-- The December 2026 changes to resizing and frame timing were tested headless and under a virtual X11 display, not yet in a running Windows app.
+- Resizing by hand was tried only briefly in a running Windows app (January 1, 2027). Frames came on time there at about 160 per second, with a 3D scene and with gliding tiles.
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
-- Found on a real Windows 11 desktop on January 1, 2027 and not solved yet: resting on the maximize button of an own title bar does not open the Snap Layouts, file dialogs open beside the middle of their window, and after typing in a web page keys such as F11 do not reach the program.
+- Found on a real Windows 11 desktop on January 1, 2027 and not solved yet: resting on the maximize button of an own title bar does not open the Snap Layouts (Win+Z does), that button keeps the sign for maximizing while the window is maximized, and the first click into a web page goes to its first element instead of the one clicked.
 - The accent color and text size were never read from a real Linux desktop.
 - With larger text from the system, check boxes and switches keep their size.
 - 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver. The lamp of `examples/model.rs` was also turned, zoomed and clicked in a real window on the RTX, with no frame slower than 60 per second. Model files have not been tried there. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels.
@@ -69,5 +69,6 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - Scrolling that rests on items was tried with made-up touchpad and finger events only.
 - `scroll_into_view` can leave a row under a sticky heading, as in Chromium.
 - Alt alone, which reaches the menu bar, was tested with made-up key events, not under a real window manager or on Windows.
+- Own effects were drawn on a real graphics card without a window only.
 - The roles for tables, trees, dividers and number fields were tested in the accessibility tree, not with a screen reader. Row and column numbers may not reach the system yet.
 - Text at scale 1.25 can show a 1 px seam between selected lines (`paint/fragment.rs`).

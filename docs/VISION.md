@@ -50,7 +50,6 @@ It is easy to get this wrong: take one example as the target and spend weeks on 
 
 ## Still open
 
-- How real 3D should work.
 - Which ordinary parts should be included, and how far each of them should go.
 
 The order of work is in [ROADMAP.md](ROADMAP.md).
