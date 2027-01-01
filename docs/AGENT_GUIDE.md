@@ -176,8 +176,7 @@ Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   .caret(Caret::new().color(Color).width(px).shape(CaretShape::{Line,Block,Underline}).blink(None | Some(Duration))) | .caret_rx(..) on text_input and text_area
   progress(impl Reactive<f32>) -> Element | spinner().size(f32) | badge(label).tone(Tone) | avatar(name).image(img).size(f32)
   card().child(..).children(..) | label(text) -> Element | link(text) | divider() -> Element
-  Reorder::new(cx, order: impl Reactive<Vec<K>>)   // drag to reorder: .can_drag(|&K|) .accepts(|&K, Option<&K>|) .on_move(|Move{key, before}|)
-    .item(cx, key, row, preview) -> Element | .area(list) -> Element
+  Reorder::new(cx, order: impl Reactive<Vec<K>>)   // .can_drag(|&K|) .accepts(|&K, Option<&K>|) .on_move(|Move{key, before}|) .item(cx, key, row, preview) .area(list)
   menu(trigger) context_menu(area) | menu_item(label).icon(icons::..) | .icon_view(|| element); menus and menu_bar: .row_view(|MenuRow|) .popup_view .separator_view .heading_view .popup_inset | icons::{CHECK,MINUS,PLUS,CLOSE,SEARCH,TRASH,ARROW_RIGHT}
 With export feature: mara::export::element(view, UiConfig { size, scale, clear, .. }), png(&Image), clipboard_image(&Image), WindowHandle::export_picture(Options { scale, clear }, callback) for next content frame, Ui::export_picture(Options) for last painted frame
 Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rounded .circle .stroke_rect .fill_path .fill_path_rule(path, FillRule, fill) .stroke .stroke_fixed(path, Stroke, fill) .stroke_path .line .shadow .image .hard_edges(|p| ..)
