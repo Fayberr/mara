@@ -25,7 +25,7 @@ pub const NAMES: [&str; STEPS] = [
     "Small window on top",
     "Choosing files",
     "Notification and badge",
-    "Web page in the window",
+    "Web page",
     "Settings of Windows",
     "Own mouse pointers",
     "Color from the screen",
@@ -69,7 +69,7 @@ pub const GUIDES: [Guide; STEPS] = [
     },
     Guide {
         todo: "Each button starts picking a color from the screen. Pick one of the colored fields below, the way the button says.",
-        see: "a magnifier that follows the pointer, and afterwards the same color next to the button.",
+        see: "a magnifier that follows the pointer, and afterwards the same color in the small box below the fields.",
     },
     Guide {
         todo: "Turn the lamp with the mouse, zoom with the wheel and move it with the right mouse button. Click the lamp's head, pull the sliders, then let it turn by itself and keep your hands still for a few seconds.",

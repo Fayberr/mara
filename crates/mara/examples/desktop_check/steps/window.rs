@@ -136,7 +136,8 @@ pub fn edges(cx: Scope, probe: Probe) -> Element {
             probe.ok("edges", "");
         }
     });
-    column()
+    // The window itself is what is tried here.
+    show(|| false, |_| column())
 }
 
 /// Switches full screen, or sets it, and measures the result a moment later.

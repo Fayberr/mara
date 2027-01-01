@@ -158,9 +158,10 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     for s in &SETTINGS {
         let name = s.name.trim_start_matches("the ");
         probe.expect(s.key, &format!("The window follows a change of the {name}"));
+        let are = if name.ends_with('s') { "are" } else { "is" };
         probe.expect(
             &format!("{} back", s.key),
-            &format!("The {name} is as before"),
+            &format!("The {name} {are} as before"),
         );
     }
     let problem = cx.signal(String::new());

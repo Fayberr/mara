@@ -91,6 +91,7 @@ fn serve(mut stream: TcpStream) -> std::io::Result<()> {
 
 pub fn page(cx: Scope, probe: Probe) -> Element {
     if !cfg!(windows) {
+        probe.info("web page", "skipped, it exists on Windows only");
         return panel().child(words(
             "Skipped here: web pages in the window exist on Windows only.",
         ));
@@ -123,6 +124,7 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
         Err(_) => view,
     };
     let handle = view.handle();
+    let window = try_use_window();
     let mut first = None::<(i32, i32)>;
     let hear = move |text: &str| {
         let mut words = text.split(' ');
@@ -152,7 +154,12 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
                     now.width,
                     now.height
                 );
-                let good = (w - now.width).abs() <= 2.0 && (h - now.height).abs() <= 2.0;
+                // In real pixels: a larger text size of Windows gives the page fewer, larger ones.
+                let real = window
+                    .as_ref()
+                    .map_or(1.0, |w| w.scale_factor().get_untracked());
+                let good = (w * scale - now.width * real).abs() <= 2.0 * real
+                    && (h * scale - now.height * real).abs() <= 2.0 * real;
                 let size = (w as i32, h as i32);
                 if !good {
                     probe.differs("size", text);

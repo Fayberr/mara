@@ -67,7 +67,9 @@ pub fn page(cx: Scope, probe: Probe) -> Element {
     let mut before = 0.0;
     cx.effect(move || {
         let now = round.get();
-        untrack(|| orbit.turn_by(now - before, 0.0));
+        if now != before {
+            untrack(|| orbit.turn_by(now - before, 0.0));
+        }
         before = now;
     });
     let count = frames.clone();

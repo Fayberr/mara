@@ -24,10 +24,13 @@ use mara::prelude::*;
 use record::{Record, folders, keep_earlier, write};
 use session::{Session, TITLE};
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Set for the process with the window; the value says how it draws.
 const WITH_WINDOW: &str = "MARA_CHECK_WINDOW";
+/// The temporary folder of the first process. The second has one of its own, which goes with it.
+const TEMPORARY: &str = "MARA_CHECK_TEMPORARY";
 /// What the second process writes before a line for the first.
 const STATE: &str = "state:";
 const PANIC: &str = "panic:";
@@ -90,7 +93,25 @@ struct End {
 /// Starts the process with the window, keeps what it reports, and returns when it ends. `None` if
 /// it cannot be started.
 fn guard(record: &mut Record, card: bool) -> Option<End> {
+    let temporary = std::env::temp_dir();
+    // The web page keeps files while it is shown, and a program that ends cannot take them away.
+    let own = temporary.join(format!("mara-desktop-check-{}", std::process::id()));
+    std::fs::create_dir_all(&own).ok()?;
+    let end = run_window(record, card, &temporary, &own);
+    // The browser behind the page may need a moment to end.
+    for _ in 0..50 {
+        if std::fs::remove_dir_all(&own).is_ok() || !own.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    end
+}
+
+fn run_window(record: &mut Record, card: bool, temporary: &Path, own: &Path) -> Option<End> {
     let mut child = Command::new(std::env::current_exe().ok()?)
+        .env(TEMPORARY, temporary)
+        .envs(["TEMP", "TMP", "TMPDIR"].map(|name| (name, own)))
         .env(WITH_WINDOW, if card { "card" } else { "processor" })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

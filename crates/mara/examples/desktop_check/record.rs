@@ -276,10 +276,12 @@ fn without_user(text: &str) -> String {
 
 /// Where the file may go, best first: beside the program, else the temporary folder.
 pub fn folders() -> Vec<PathBuf> {
+    let temporary =
+        std::env::var_os(crate::TEMPORARY).map_or_else(std::env::temp_dir, PathBuf::from);
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    beside.into_iter().chain([std::env::temp_dir()]).collect()
+    beside.into_iter().chain([temporary]).collect()
 }
 
 /// Writes the report into the first folder that allows it.
