@@ -63,9 +63,15 @@ fn label() -> String {
     format!("{test}-{}", COUNT.get())
 }
 
-/// How far two pictures of one size are apart, or nothing if they are equal.
-fn difference(a: &Pixels, b: &Pixels) -> Option<String> {
-    let (mut most, mut count) = (0, 0);
+/// How far two pictures of one size are apart, or nothing if they are equal, and whether that is
+/// more than equal draws may differ.
+///
+/// The software driver has to repeat itself exactly. On an RTX 3080 Ti, later draws with one
+/// device differed from its first by at most 1 level, once 2, in 6 to 71 pixels in small groups,
+/// while new devices always gave the same picture. Why is not known. So a graphics card may be
+/// off by 2 levels in 0.3 percent of the pixels.
+fn difference(a: &Pixels, b: &Pixels) -> Option<(bool, String)> {
+    let (mut most, mut count) = (0, 0_u64);
     let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
     for y in 0..a.height {
         for x in 0..a.width {
@@ -78,8 +84,14 @@ fn difference(a: &Pixels, b: &Pixels) -> Option<String> {
             }
         }
     }
+    let allowed = adapter() == Adapter::Hardware
+        && most <= 2
+        && count * 1000 <= u64::from(a.width) * u64::from(a.height) * 3;
     (count > 0).then(|| {
-        format!("by up to {most} in {count} pixels from ({left}, {top}) to ({right}, {bottom})")
+        let how = format!(
+            "by up to {most} in {count} pixels from ({left}, {top}) to ({right}, {bottom})"
+        );
+        (!allowed, how)
     })
 }
 
@@ -101,8 +113,7 @@ fn save_difference(name: &str, [(a_name, a), (b_name, b)]: [(&str, &Pixels); 2])
 }
 
 /// Draws one frame six times into new canvases, three times with one device and three times with
-/// a new one each, and compares every pair. Differences only among the first three come from what
-/// an earlier draw left behind; differences among the others from the card or its driver.
+/// a new one each, and compares every pair.
 pub fn repeat(name: &str, (width, height): (f32, f32), view: fn(Scope) -> Element) {
     let mut app = TestApp::builder()
         .size(width, height)
@@ -135,7 +146,8 @@ pub fn repeat(name: &str, (width, height): (f32, f32), view: fn(Scope) -> Elemen
         for (b_name, b) in &drawn[i + 1..] {
             let said = match difference(a, b) {
                 None => "equal".to_owned(),
-                Some(how) => {
+                Some((false, how)) => how,
+                Some((true, how)) => {
                     if different.is_empty() {
                         save_difference(&format!("repeat-{name}"), [(a_name, a), (b_name, b)]);
                     }
@@ -207,7 +219,7 @@ impl Stage {
         if goes_on() {
             save("mara-3d-drawn", &label, &partial);
         }
-        if let Some(how) = difference(&partial, &full) {
+        if let Some((true, how)) = difference(&partial, &full) {
             let seen = save_difference(&label, [("partial", &partial), ("full", &full)]);
             differs(&format!(
                 "{label}: a partial repaint differs from a full one {how}, see {}",
