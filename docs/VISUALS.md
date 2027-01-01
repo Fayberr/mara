@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 302, missing 16, not tested 11, together 329.**
+**Works 303, missing 16, not tested 10, together 329.**
 
 ## Text
 
@@ -444,7 +444,7 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | A web page inside | not tested | optional, Windows only |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |
-| Pick a color from the screen on Linux | not tested | `crates/mara-platform/src/screen_color/portal.rs` only ran against a made-up session bus, not with a desktop |
+| Pick a color from the screen on Linux | works | One manual integration check picked `#22cc88` from a GTK window using `pick_screen_color` through the real GNOME portal, with nested Wayland on Xvfb and a private D-Bus session. The automated test `crates/mara-platform/src/screen_color/portal.rs::the_color_the_user_clicked_arrives` uses a simulated bus. |
 | Pick a color from the screen on Windows | not tested | the magnifier and the keys have unit tests, the window over the screen was only compiled |
 | VR and AR | missing | not planned |
 
