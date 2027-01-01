@@ -12,7 +12,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Movement:** transitions and springs that can be interrupted, scripts with stops that can be paused, moved, reversed and run at another speed, steps, several movements added up, movement along a path, gliding to and from the size of the content, elements that turn into others when a page changes, and boxes that glide when a list or grid is arranged anew.
 - **Effects:** free color matrices, several masks by alpha or brightness with own size, place and repetition, adding light and cutting modes, blending between backgrounds, and round gradients with a focus or between two circles.
 - **Own effects:** small WGSL functions on the background of an element, over it or on what is behind it, with parameters, time, pointer and up to four pictures; finished ones for ripple, dissolve, distortion, blur in one direction, mesh gradients, silhouettes that grow or shrink, and light that makes a relief (feature `effects`).
-- **3D scenes:** shapes of the app or ready-made ones in groups, with colors, pictures, metal and glass, sun, point and surrounding light, one soft shadow, clicks on things, and a camera that people can turn and zoom (feature `3d` with `gpu`).
+- **3D scenes:** shapes of the app or ready-made ones in groups, with colors, pictures, metal and glass, sun, point and surrounding light, one soft shadow, clicks on things, a camera that people can turn and zoom (feature `3d` with `gpu`), models from glTF files with bones and shape keys (feature `gltf`), and elements that follow a place in the scene.
 - **Turning and tilting:** skew and free matrices, cards with a hidden back side, a movable vanishing point, blending kept inside a group, and sepia.
 - **Export:** a view or the content of a window as a picture or PNG at any scale (feature `export`).
 - **Right to left:** layout, text, scrolling, overlays and all controls, set for an element or a window or taken from the text, with start and end forms of the setters for sides.
@@ -38,7 +38,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - The Snap Layouts flyout, taskbar badges, a real installer run, and code signing.
 
 ## Missing
-- Loading 3D model files and attaching elements to a 3D scene, and playing video files with sound: the next steps in [ROADMAP.md](ROADMAP.md).
+- Playing video files with sound: the next step in [ROADMAP.md](ROADMAP.md).
 - Printing, game controllers and locking the mouse.
 - For a comparison with what a web page can show, see [VISUALS.md](VISUALS.md), which has the full list.
 
@@ -51,6 +51,7 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - Of the things taken from the system, the Windows parts were only compiled, and the Linux parts ran against a made-up desktop service. Nobody has tried them on a real desktop.
 - With larger text from the system, check boxes and switches keep their size.
 - 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver, all without a window. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels. Nobody has turned a scene by hand in a real window yet.
+- Model files and their shaders were tested on the software graphics driver under Linux only. Pictures on models always repeat at their edges, cut out surfaces throw the shadow of the whole shape, and the smaller versions of large pictures are made in the window's thread, which can hold it up when a model first shows.
 - Only the sun of a 3D scene throws a shadow, panes of glass that cut through each other mix wrongly, and exported pictures show a gray box in place of the scene.
 - An element turned in space (3D tilt) does not turn into another one, it is simply there.
 - Outlines and reliefs made by the finished effects look at every pixel in their range, so large sizes cost much.
