@@ -15,6 +15,7 @@ Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is
 - [Text and rich text](#text-and-rich-text)
 - [Input and focus](#input-and-focus)
 - [Touch, touchpad and pen](#touch-touchpad-and-pen)
+- [Windows and their bar](#windows-and-their-bar)
 - [Several monitors](#several-monitors)
 - [Rich text editing with objects](#rich-text-editing-with-objects)
 - [Animation](#animation)
@@ -2822,11 +2823,244 @@ column().on_pinch(move |e| {
 })
 ```
 
+## Windows and their bar
+
+`Window::new("Notes")` gets the bar of the system. On Windows that means the bar, its title and icon, its three buttons and its colors belong to Windows: it moves, maximizes and snaps the window, and your view starts below it. An app that wants something else up there, such as tabs or a search field, turns the bar off with `.frameless(true)` and draws its own:
+
+```rust
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(
+            Window::new("Notes")
+                .size(760.0, 420.0)
+                .min_size(480.0, 240.0)
+                .frameless(true),
+            view,
+        )
+        .run()
+}
+```
+
+The bar is an ordinary row at the top of the view. Three functions tell the system what lies where:
+
+```rust
+/// One of the three buttons. `wash` is its color under the pointer.
+fn bar_button(
+    name: &'static str,
+    icon: &'static str,
+    wash: Color,
+    run: fn(&WindowHandle),
+) -> Element {
+    // `None` in a test without a window, where the button then does nothing.
+    let window = try_use_window();
+    row()
+        .width(46.0)
+        .height(40.0)
+        .center()
+        .role(Role::Button)
+        .aria_label(name)
+        .hover(move |s| s.bg(wash).color(Color::WHITE))
+        .active(move |s| s.bg(wash.mix(Color::BLACK, 0.2)).color(Color::WHITE))
+        .on_click(move || {
+            if let Some(window) = &window {
+                run(window);
+            }
+        })
+        // Filled, so that the icon takes the text color.
+        .child(svg_path(icon).view_box(0.0, 0.0, 12.0, 12.0).size(12.0))
+}
+
+fn bar(search: Signal<String>, full: Signal<bool>) -> Element {
+    const MINIMIZE: &str = "M1 6H11V7H1Z";
+    const MAXIMIZE: &str = "M1 1H11V11H1Z M2 2V10H10V2Z";
+    const CLOSE: &str = "M1.35 .65 6 5.3 10.65 .65 11.35 1.35 6.7 6 11.35 10.65 10.65 11.35 \
+                         6 6.7 1.35 11.35 .65 10.65 5.3 6 .65 1.35Z";
+    let gray = Color::hex(0x475569);
+    let red = Color::hex(0xc42b1c);
+
+    titlebar_drag(
+        row()
+            // Not taken away in full screen, but flat and hidden: see below.
+            .height_rx(move || if full.get() { 0.0 } else { 40.0 })
+            .visible_rx(move || !full.get())
+            .shrink(0.0)
+            .align(Align::Center)
+            .bg(Color::hex(0xe2e8f0))
+            .child(
+                row()
+                    .grow(1.0)
+                    .basis(0.0)
+                    .padding_left(14.0)
+                    .child(text("Notes").font_weight(weight::SEMIBOLD)),
+            )
+            // Without the mark, a press in the field would move the window.
+            .child(titlebar_interactive(
+                row().width(220.0).child(
+                    text_input(search)
+                        .placeholder("Search")
+                        .aria_label("Search")
+                        .height(28.0)
+                        .width(pct(100.0)),
+                ),
+            ))
+            .child(
+                row()
+                    .grow(1.0)
+                    .basis(0.0)
+                    .justify(Justify::End)
+                    .child(titlebar_interactive(bar_button(
+                        "Minimize",
+                        MINIMIZE,
+                        gray,
+                        WindowHandle::minimize,
+                    )))
+                    .child(titlebar_maximize(bar_button(
+                        "Maximize or restore",
+                        MAXIMIZE,
+                        gray,
+                        WindowHandle::toggle_maximize,
+                    )))
+                    .child(titlebar_interactive(bar_button(
+                        "Close",
+                        CLOSE,
+                        red,
+                        WindowHandle::close,
+                    ))),
+            ),
+    )
+}
+```
+
+- `titlebar_drag(element)`: pressing here moves the window, a double click maximizes or restores it.
+- `titlebar_interactive(element)`: not here. Wrap every control in the bar with it: buttons, tabs, fields.
+- `titlebar_maximize(element)`: a control as well, and the one place at which Windows may show its layouts. Only one element can have this mark. An app that does not want them leaves the mark away and uses `titlebar_interactive` for that button too; it works the same.
+
+The marks follow the layout by themselves. One limit: when the last marked element is removed, its place stays, and on Linux a press there still moves the window, even in full screen. So keep the bar, give it no height and hide it, as above. Each mark adds an invisible child to its element, so put them on a row, column or stack, not on a text. They do nothing outside a window, so a view with a bar also runs in a test.
+
+**Common mistake:** a field or button inside `titlebar_drag` without its own mark. It looks right, but a press moves the window and never reaches it.
+
+What still comes from the system:
+
+| | Windows | Linux |
+| --- | --- | --- |
+| Shadow and round corners | as for other windows | none from Mara, that is up to the desktop |
+| Resizing at the edges | its usual border, inside the window | 6 pixels inside the window |
+| Moving | like its own bar, with snapping | the window manager moves it, and snaps if it does that |
+| Layouts at the maximize button | where the mark is | do not exist, the mark only makes it a control |
+
+The outermost pixels of the bar resize the window too, so leave a little room above small controls.
+
+### Controlling a window
+
+`use_window()` gives the handle of the window a view is mounted in. It panics outside one; `try_use_window()` returns `None` there and is the one for views that tests mount. Take the handle while building the view and clone it into your closures.
+
+```rust
+pub fn view(cx: Scope) -> Element {
+    let search = cx.signal(String::new());
+    // The window does not report full screen, so the program remembers it.
+    let full = cx.signal(false);
+    let window = try_use_window();
+    let set_full = move |on: bool| {
+        full.set(on);
+        if let Some(window) = &window {
+            window.set_fullscreen(on);
+        }
+    };
+    column()
+        .full()
+        .on_key_down(move |e| {
+            let Some(key) = e.key() else { return };
+            let on = full.get_untracked();
+            match key.code {
+                KeyCode::Function(11) if !key.repeat => set_full(!on),
+                KeyCode::Escape if on => set_full(false),
+                _ => return,
+            }
+            e.prevent_default();
+        })
+        .child(bar(search, full))
+        .child(
+            column()
+                .grow(1.0)
+                .padding(24.0)
+                .gap(12.0)
+                .child(text_rx(move || match search.get().as_str() {
+                    "" => "All notes".to_owned(),
+                    words => format!("Notes with \"{words}\""),
+                }))
+                .child(text("F11 fills the screen, Esc goes back."))
+                .child(row().child(second_window(cx, search))),
+        )
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `minimize()`, `toggle_maximize()`, `close()` | what the three buttons do |
+| `set_fullscreen(bool)` | fills the screen the window is on, over the taskbar, and goes back |
+| `set_title(title)` | the title in the bar of the system, the taskbar and the window list |
+| `drag()` | moves the window with the press that is going on, for an area that decides by itself |
+| `size()`, `bounds()`, `focused()`, `scale_factor()` | signals that follow the window |
+| `maximized()` | a signal, `true` while maximized; see below |
+| `occluded()` | a signal, `true` while nobody can see the window |
+
+Full screen has no signal, so the view above remembers it. `occluded()` is `true` for a minimized window, and on X11 also for one that the server reports as completely covered, which it seldom does where a compositor runs. On Windows a covered window counts as visible. Mara stops painting while it is `true`; use it to pause your own work, such as a download of previews.
+
+`maximized()` follows what the system or the user does, such as snapping to the top. It does not yet change after `toggle_maximize()` or, on Linux, after a double click on your own bar. That is why the button above keeps one icon.
+
+`close()` closes at once. There is no call yet to hold back a window that the system closes, for example to ask about unsaved work: save while people work instead.
+
+### More than one window
+
+`App::window` can be called several times. While the program runs, `open_window` opens another one from a handler, and `mara::close_window(id)` closes it:
+
+```rust
+/// A button that opens one more window, or closes it again.
+fn second_window(cx: Scope, search: Signal<String>) -> Element {
+    let opened = cx.signal(None);
+    button("Show the search in a window")
+        .on_click(move || {
+            if let Some(id) = opened.get_untracked() {
+                let _ = mara::close_window(id);
+                return;
+            }
+            let window = Window::new("Search")
+                .size(280.0, 120.0)
+                .max_size(560.0, 240.0);
+            // The signal is the same one: typing in one window shows in the other.
+            match open_window(window, move |cx| {
+                // Runs when the window closes, whoever closed it.
+                cx.on_cleanup(move || {
+                    opened.set(None);
+                });
+                column()
+                    .padding(24.0)
+                    .child(text_rx(move || format!("Searching: {}", search.get())))
+            }) {
+                Ok(id) => {
+                    opened.set(Some(id));
+                }
+                Err(error) => eprintln!("no second window: {error}"),
+            }
+        })
+        .into_element()
+}
+```
+
+All windows live on the same thread, so they can share signals, as here. A signal belongs to the scope that made it: when the window of that scope closes, the other can no longer read it, so make what several windows need in the one that stays. A theme is not handed over; wrap the view of each window in `themed` with the same signal. The program ends when its last window is closed.
+
+### Options of a window
+
+- `.size(w, h)`, `.min_size(w, h)`, `.max_size(w, h)`: the content in logical pixels. `.resizable(false)` keeps the first.
+- `.render_mode(RenderMode::LowRam)` paints on the processor and is the default: least memory, no graphics driver. `LowCpu` paints on the graphics card. It needs the `gpu` feature, otherwise `run()` and `open_window` return an error; a computer without a usable card falls back to the processor. `Auto` starts on the processor and moves to the card when the window shows something that only the card can draw.
+- `.font(bytes)` adds a font from your program. `.system_fonts(false)` leaves out the installed ones: the text then looks the same everywhere, but what your fonts lack is missing.
+- `.transparent(true)`, `.icon(icon)`, `.maximized(true)`, `.reduced_motion(bool)` and `.direction(direction)` do what they say. Where a window was last is under [The window itself](#the-window-itself), and overlays, docks and widgets under [Non-normal windows](#non-normal-windows).
+
 ## Several monitors
 
 Sizes are logical pixels, so a window that moves to a monitor with another scale keeps its size in them and redraws sharp at the new scale. A maximized window keeps its physical pixels instead, and `use_window().size()` follows. Popups open inside the work area of the monitor that holds the middle of their anchor, painted at their window's scale.
 
-For windows that should come back where they were, `mara::desktop` has `save_placement`, `load_placement` and `clamp_to_monitors`, which moves a window whose monitor is gone onto the primary one. These are physical pixels of the virtual desktop. There is no call yet that reads a window's position or puts it at a physical one, and `Window::position` takes logical pixels, so restoring across monitors of different scale is not there.
+A window that should come back where it was uses `bounds()` of its handle and `Window::bounds`, see [The window itself](#the-window-itself). The position there is in physical pixels of the whole desktop, so it also fits monitors of different scale, and one that no screen shows any more is ignored. `Window::position` takes logical pixels. To put a window at a corner or edge of a certain monitor, use `on_monitor` or `place_on_monitor` under [Non-normal windows](#non-normal-windows).
 
 On X11 the scale is one value for the whole desktop on most setups (`Xft.dpi`), and a change is picked up where a settings daemon announces it (XSETTINGS, as GNOME and Xfce do); a change of the resource database alone is not noticed until the next start.
 
@@ -4875,7 +5109,7 @@ last word. Windows marks the taskbar button instead if the app has no right to t
 window manager applies its own rules, and Wayland only lets an app ask for attention.
 
 `bounds` is the window's place while it is neither maximized, fullscreen nor minimized, so saving it
-together with `maximized` is all that is needed. The position is in physical desktop pixels and is
+together with `maximized` is all that is needed (mind [its limits](#controlling-a-window)). The position is in physical desktop pixels and is
 `None` on Wayland. `Window::bounds` uses a saved position only if a screen still shows the title bar.
 
 ### Non-normal windows
@@ -4905,6 +5139,33 @@ independent window blocks on `Window` (and changed at runtime on `WindowHandle`)
   then `HMONITOR` hex); on X11, the RandR output name from winit (falling back to
   `pos:<x>,<y>:<w>x<h>`); on Wayland, the output name when exposed (falling back to
   `pos:<x>,<y>:<w>x<h>`). Duplicate ids are disambiguated with `#2`, `#3`, and so on.
+
+On the handle the same blocks can be changed while the window is open:
+
+| On `Window` | On the handle |
+| --- | --- |
+| `click_through(mode)` | `set_click_through(mode)` |
+| `focus_policy(policy)` | `set_focus_policy(policy)` |
+| `show_in_taskbar(bool)` | `set_show_in_taskbar(bool)` |
+| `layer(layer)` | `set_layer(layer)` |
+| `edge_reserve(reserve)` | `set_edge_reserve(Some(reserve))`, `None` gives the strip back |
+| `on_monitor(placement)` | `place_on_monitor(placement)`, moves it once |
+
+```rust,ignore
+// A small player that stays on top while the switch is on.
+let window = use_window();
+cx.effect(move || {
+    window.set_layer(if pinned.get() {
+        WindowLayer::AlwaysOnTop
+    } else {
+        WindowLayer::Normal
+    });
+});
+```
+
+`monitors()` asks for the list on its first call and then follows it. `refresh_monitors()` asks again,
+which is seldom needed. An element in `click_region` sets the click-through regions by itself, so do
+not mix it with `set_click_through`.
 
 Check `window.capabilities().get()` to see what the active backend supports (`Supported`, `Partial`,
 or `Unsupported` with a reason). Unsupported requests log a message and update

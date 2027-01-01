@@ -138,6 +138,9 @@ mod guide_theme;
 #[allow(dead_code)]
 #[path = "../examples/guide_video.rs"]
 mod guide_video;
+#[allow(dead_code)]
+#[path = "../examples/guide_window_bar.rs"]
+mod guide_window_bar;
 
 fn repo_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -675,6 +678,35 @@ fn own_look_example_behaves_like_the_themed_controls() {
     assert!(app.find("Version 1").is_some());
     assert!(app.find("Saved").is_none());
     assert!(app.diagnostics().is_empty());
+}
+
+#[test]
+fn guide_window_bar_gives_way_to_full_screen() {
+    for scale in [1.0, 1.25] {
+        let mut app = TestApp::builder()
+            .size(760.0, 420.0)
+            .scale(scale)
+            .verify_damage(true)
+            .build(guide_window_bar::view);
+        assert!(app.diagnostics().is_empty());
+        let close = role_name(Role::Button, "Close");
+        let at = app.ui().bounds(app.find(close.clone()).expect("button"));
+        assert_eq!(at.expect("placed").right(), 760.0);
+        app.hover(close.clone());
+        let corner = (716.0 * scale) as u32;
+        assert_eq!(app.render().rgb_at(corner, 4), [0xc4, 0x2b, 0x1c]);
+
+        app.click(role_name(Role::TextInput, "Search"));
+        app.type_text("tea");
+        assert!(app.find("Notes with \"tea\"").is_some());
+        app.key("F11");
+        assert!(app.find(close.clone()).is_none(), "no bar in full screen");
+        app.key("Escape");
+        assert!(app.find(close).is_some(), "the bar is back");
+        assert!(app.find("Notes with \"tea\"").is_some());
+        app.settle();
+        app.assert_idle();
+    }
 }
 
 #[test]

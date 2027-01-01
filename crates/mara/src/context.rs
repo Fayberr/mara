@@ -288,7 +288,8 @@ impl WindowHandle {
         self.state.maximized
     }
 
-    /// Whether the window is completely hidden behind other windows.
+    /// Whether nobody can see the window: it is minimized or, where the system reports that (X11),
+    /// completely covered by others.
     pub fn occluded(&self) -> Signal<bool> {
         self.state.occluded
     }
