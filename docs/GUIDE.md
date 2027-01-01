@@ -4138,6 +4138,8 @@ fn paint(at: Place) -> vec4<f32> {
 - `distort(strength)`: bent by turbulent noise with bumps of `size`. With `.timed()` it flows, `speed` bumps a second.
 - `streak(sigma)`: a blur in the direction `angle` only.
 - `grow(pixels, color)`: the silhouette of the element and its children grows in `color`, an outline around any shape or text. Below 0 it shrinks, and `color` shows at the rim; a transparent one only makes it thinner. Move `by`; `round` at 0 keeps corners square. Meant for some pixels: its cost grows with the square of `by`.
+- `relief(height, soft)`: light from afar on the element, whose alpha is its height. Its edges slope over about twice `soft` and are lit or in the shade; below 0 it is pressed in. Move `angle` (degrees clockwise from the right) and `elevation`; `diffuse`, `shine`, `sharpness` and `color` are the light on the colors, the highlight, how small that is, and the color of the light. Its cost grows with the square of `soft`.
+- `lamp(height, soft, above)`: the same with a lamp `above` pixels over the point `light`, measured from the corner of the element.
 - `mesh_gradient([((x, y), color), ..])`: a background whose colors flow into each other. `points` and `colors` can be moved.
 
 ## 3D scenes

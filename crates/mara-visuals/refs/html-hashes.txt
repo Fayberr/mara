@@ -106,6 +106,8 @@ filters-grow-round 30f52bcf7c3c5f3f
 filters-grow-round-125 c656a7f939f907d2
 filters-grow-text e038b9613a72953f
 filters-grow-text-125 5870573f87c51714
+filters-light 3c03c0f2e53e0008
+filters-light-125 0f0ffcd1bc5180f9
 flex-row 0c534fa7c231e36b
 fonts-custom-palette 1f2b9801e8829d42
 fonts-custom-palette-125 a57e4a10ac89ffab

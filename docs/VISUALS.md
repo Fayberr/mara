@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 296, missing 17, not tested 12, together 325.**
+**Works 297, missing 16, not tested 12, together 325.**
 
 ## Text
 
@@ -233,7 +233,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | Color filters on what is behind | works | `compositing-backdrop-colors` |
 | Refracting glass | works | `compositing-glass`, `crates/mara-visuals/tests/compositing.rs::glass_bends_what_is_behind_it_near_its_edge_only`; bends at the rim only |
 | Distortion and turbulence (SVG filters), ripple, dissolve | works | `effects-finished`, `effects-finished-125`, `crates/mara-visuals/tests/effects.rs::a_dissolving_element_is_whole_at_first_and_gone_at_the_end`; with `mara::ui::effects`; Mara's own noise, so not the same bumps as `feTurbulence` |
-| Lighting (SVG filters) | missing | no finished effect; an own one can read the alpha and light it |
+| Lighting (SVG filters) | works | `filters-light`, `filters-light-125` against `feDiffuseLighting` and `feSpecularLighting`, `filters-light-turned`, `filters-light-turned-125`, `crates/mara-visuals/tests/effects.rs::light_falls_on_the_edges_that_face_it_and_moves_with_a_signal`, `crates/mara-visuals/tests/effects.rs::a_lamp_is_brightest_under_it_and_follows_a_signal`; with `mara::ui::effects::relief` and `lamp`; no spot light |
 | Film grain and noise | works | `compositing-noise`, `crates/mara-visuals/tests/compositing.rs::noise_grains_the_pane_more_when_it_is_stronger`; only as a glass pane |
 | Add light, erase, keep the overlap (`plus-lighter`, `xor`) | works | `compositing-cover-elements`, `compositing-cover-elements-125`, `compositing-cover-drawing`, `compositing-cover-drawing-125`, `crates/mara-ui/tests/cutting.rs::an_element_cuts_all_of_its_group_and_nothing_behind_it`; on elements inside an `isolate(true)` one, and on groups in a drawing |
 | Blur in one direction | works | `effects-streak`, `effects-streak-125` against `feGaussianBlur`, `effects-finished` at an angle |

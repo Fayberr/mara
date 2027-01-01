@@ -507,3 +507,72 @@ fn a_translucent_element_stays_as_translucent_when_it_shrinks() {
     assert!((126..=129).contains(&pixels.rgba_at(25, 30)[0]));
     assert_eq!(pixels.rgba_at(22, 30), [255; 4]);
 }
+
+#[test]
+fn light_falls_on_the_edges_that_face_it_and_moves_with_a_signal() {
+    use mara_ui::effects;
+
+    let mut app = app(|cx| {
+        let angle = cx.signal(180.0);
+        let relief = effects::relief(4.0, 1.0).with("shine", 0.0);
+        stack().full().bg(Color::WHITE).child(
+            row()
+                .absolute()
+                .left(10.0)
+                .top(10.0)
+                .size(40.0)
+                .bg(Color::new(0.4, 0.4, 0.4, 1.0))
+                .test_id("plate")
+                .effect_rx(move || relief.with("angle", angle.get()))
+                .transition(Transition::new([Prop::Effect], ms(100), Ease::LINEAR))
+                .on_click(move || angle.set(360.0)),
+        )
+    });
+    app.render();
+    let red = |app: &TestApp, x, y| app.pixels().rgba_at(x, y)[0];
+    // Flat parts keep their color, the left edge is lit and the right one in the shade.
+    assert_eq!(red(&app, 30, 30), 102);
+    assert!(red(&app, 10, 30) > 130, "{}", red(&app, 10, 30));
+    assert!(red(&app, 49, 30) < 30, "{}", red(&app, 49, 30));
+    app.click(test_id("plate"));
+    app.advance(50);
+    // Halfway around the light comes from above.
+    assert!(red(&app, 30, 10) > 130 && red(&app, 30, 49) < 30);
+    app.settle();
+    assert!(red(&app, 49, 30) > 130 && red(&app, 10, 30) < 30);
+    assert_eq!(red(&app, 30, 30), 102);
+    // Nothing is painted beside it.
+    assert_eq!(app.pixels().rgba_at(8, 30), [255; 4]);
+    app.assert_idle();
+}
+
+#[test]
+fn a_lamp_is_brightest_under_it_and_follows_a_signal() {
+    use mara_ui::effects;
+
+    let mut app = app(|cx| {
+        let light = cx.signal(Point::new(10.0, 20.0));
+        let lamp = effects::lamp(2.0, 0.0, 12.0);
+        stack().full().bg(Color::WHITE).child(
+            row()
+                .absolute()
+                .left(10.0)
+                .top(10.0)
+                .size(40.0)
+                .bg(Color::new(0.4, 0.4, 0.4, 0.5))
+                .test_id("plate")
+                .effect_rx(move || lamp.with("light", light.get()))
+                .on_click(move || light.set(Point::new(30.0, 20.0))),
+        )
+    });
+    app.render();
+    let red = |app: &TestApp, x| app.pixels().rgba_at(x, 30)[0];
+    let (near, far) = (red(&app, 20), red(&app, 40));
+    assert!(near > far + 30, "{near} {far}");
+    // It stays half transparent: black and white on white are 127 and 255.
+    assert!(far >= 127);
+    app.click(test_id("plate"));
+    app.settle();
+    assert!(red(&app, 20).abs_diff(far) <= 2 && red(&app, 40).abs_diff(near) <= 2);
+    app.assert_idle();
+}
