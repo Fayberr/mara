@@ -3,6 +3,10 @@
 //!
 //! On another machine than the one that built them, the tests find their pictures in the folder
 //! `MARA_3D_PICTURES` names.
+//!
+//! What differs is written to `mara-3d-failures` in the temporary folder. With `MARA_3D_GO_ON=1`
+//! a difference between pictures is only printed and does not fail the test, and every picture
+//! drawn is saved to `mara-3d-drawn` beside it. Run with `--nocapture` then.
 #![allow(dead_code)]
 
 use mara_gpu::{Adapter, Canvas, FrameStats, Gpu};
@@ -12,6 +16,7 @@ use mara_scene::{Damage, DamageTracker};
 use mara_testing::{Pixels, TestApp};
 use mara_types::{Color, WindowEvent};
 use mara_ui::Element;
+use std::cell::Cell;
 use std::path::PathBuf;
 
 fn adapter() -> Adapter {
@@ -27,6 +32,122 @@ fn pictures() -> PathBuf {
     match std::env::var_os("MARA_3D_PICTURES") {
         Some(named) if !built.is_dir() => named.into(),
         _ => built,
+    }
+}
+
+fn goes_on() -> bool {
+    std::env::var_os("MARA_3D_GO_ON").is_some()
+}
+
+/// Fails the test, or only says so if it is to go on.
+fn differs(what: &str) {
+    assert!(goes_on(), "{what}");
+    println!("DIFFERS {what}");
+}
+
+/// Saves to a folder in the temporary one and says where.
+fn save(folder: &str, name: &str, pixels: &Pixels) -> PathBuf {
+    let folder = std::env::temp_dir().join(folder);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let path = folder.join(format!("{name}.png"));
+    pixels.save(&path).expect("writes");
+    path
+}
+
+/// The name of the test and a number that counts its pictures.
+fn label() -> String {
+    thread_local!(static COUNT: Cell<u32> = const { Cell::new(0) });
+    COUNT.set(COUNT.get() + 1);
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("test").replace("::", "-");
+    format!("{test}-{}", COUNT.get())
+}
+
+/// How far two pictures of one size are apart, or nothing if they are equal.
+fn difference(a: &Pixels, b: &Pixels) -> Option<String> {
+    let (mut most, mut count) = (0, 0);
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..a.height {
+        for x in 0..a.width {
+            let off = apart(a.rgba_at(x, y), b.rgba_at(x, y));
+            if off > 0 {
+                most = most.max(off);
+                count += 1;
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x), bottom.max(y));
+            }
+        }
+    }
+    (count > 0).then(|| {
+        format!("by up to {most} in {count} pixels from ({left}, {top}) to ({right}, {bottom})")
+    })
+}
+
+/// Saves two pictures and eight times their difference.
+fn save_difference(name: &str, [(a_name, a), (b_name, b)]: [(&str, &Pixels); 2]) -> PathBuf {
+    let amplified = a.raw().iter().zip(b.raw()).map(|(a, b)| {
+        let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
+        let [blue, green, red] = std::array::from_fn(|i| a[i].abs_diff(b[i]).saturating_mul(8));
+        u32::from_le_bytes([blue, green, red, 255])
+    });
+    let amplified = Pixels::from_raw(a.width, a.height, amplified.collect());
+    save("mara-3d-failures", &format!("{name}-{a_name}"), a);
+    save("mara-3d-failures", &format!("{name}-{b_name}"), b);
+    save(
+        "mara-3d-failures",
+        &format!("{name}-difference"),
+        &amplified,
+    )
+}
+
+/// Draws one frame six times into new canvases, three times with one device and three times with
+/// a new one each, and compares every pair. Differences only among the first three come from what
+/// an earlier draw left behind; differences among the others from the card or its driver.
+pub fn repeat(name: &str, (width, height): (f32, f32), view: fn(Scope) -> Element) {
+    let mut app = TestApp::builder()
+        .size(width, height)
+        .clear(Color::WHITE)
+        .build(view);
+    app.window_event(WindowEvent::GraphicsCard(true));
+    let now = app.now();
+    let frame = app.ui_mut().frame(now);
+    let (width, height) = frame.scene.size;
+    let mut drawn: Vec<(String, Pixels)> = Vec::new();
+    for (device, times) in [("same", 3), ("new-1", 1), ("new-2", 1), ("new-3", 1)] {
+        let mut gpu = Gpu::headless(adapter()).expect("a graphics driver");
+        for time in 1..=times {
+            let mut canvas = Canvas::default();
+            gpu.render(&mut canvas, frame.scene, Damage::Full, frame.glyphs)
+                .expect("renders");
+            assert_eq!(gpu.space_error(), None);
+            let pixels = Pixels::from_raw(width, height, gpu.read(&canvas).expect("reads"));
+            gpu.release(canvas);
+            let number = if times > 1 {
+                format!("-{time}")
+            } else {
+                String::new()
+            };
+            drawn.push((format!("{device}{number}"), pixels));
+        }
+    }
+    let mut different = Vec::new();
+    for (i, (a_name, a)) in drawn.iter().enumerate() {
+        for (b_name, b) in &drawn[i + 1..] {
+            let said = match difference(a, b) {
+                None => "equal".to_owned(),
+                Some(how) => {
+                    if different.is_empty() {
+                        save_difference(&format!("repeat-{name}"), [(a_name, a), (b_name, b)]);
+                    }
+                    different.push(format!("{a_name} and {b_name}"));
+                    how
+                }
+            };
+            println!("repeat {name}: {a_name} and {b_name}: {said}");
+        }
+    }
+    if !different.is_empty() {
+        differs(&format!("repeat {name}: {}", different.join(", ")));
     }
 }
 
@@ -79,10 +200,21 @@ impl Stage {
             .render(&mut whole, frame.scene, Damage::Full, frame.glyphs)
             .expect("renders");
         let (width, height) = frame.scene.size;
-        let same = partial == self.gpu.read(&whole).expect("reads");
+        let full = self.gpu.read(&whole).expect("reads");
         self.gpu.release(whole);
-        assert!(same, "a partial repaint differs from a full one");
-        Pixels::from_raw(width, height, partial)
+        let [partial, full] = [partial, full].map(|p| Pixels::from_raw(width, height, p));
+        let label = label();
+        if goes_on() {
+            save("mara-3d-drawn", &label, &partial);
+        }
+        if let Some(how) = difference(&partial, &full) {
+            let seen = save_difference(&label, [("partial", &partial), ("full", &full)]);
+            differs(&format!(
+                "{label}: a partial repaint differs from a full one {how}, see {}",
+                seen.display()
+            ));
+        }
+        partial
     }
 }
 
@@ -114,11 +246,11 @@ pub fn reference(name: &str, got: &Pixels) {
         .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 3))
         .count();
     if off * 500 > want.len() / 4 {
-        let folder = std::env::temp_dir().join("mara-3d-failures");
-        std::fs::create_dir_all(&folder).expect("a folder");
-        let seen = folder.join(format!("{name}.png"));
-        got.save(&seen).expect("writes");
-        panic!("{name}: {off} pixels differ, see {}", seen.display());
+        let seen = save("mara-3d-failures", name, got);
+        differs(&format!(
+            "{name}: {off} pixels differ from the picture kept, see {}",
+            seen.display()
+        ));
     }
 }
 

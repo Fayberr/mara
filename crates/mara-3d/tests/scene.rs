@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Stage, apart, reference};
+use common::{Stage, apart, reference, repeat};
 use mara_3d::{Camera, Light, Material, Mesh, Turn, Vec3, group, node, scene3d};
 use mara_reactive::Signal;
 use mara_scene::{Damage, host::Wakeup, host::WindowContent};
@@ -197,32 +197,41 @@ fn a_shadow_darkens_the_floor_behind_the_box_and_nothing_else() {
     assert!(darker(180, 225).abs() <= 1, "{}", darker(180, 225));
 }
 
+fn glass(_: Scope) -> Element {
+    let pane = |x: f32, z: f32, color: u32| {
+        node(Mesh::cube((1.6, 1.6, 0.1)))
+            .material(Material::new(Color::hex(color).with_alpha(0.45)).rough(0.1))
+            .at((x, 0.0, z))
+    };
+    scene3d()
+        .camera(Camera::new((1.5, 1.2, 5.0), Vec3::ZERO))
+        // Named from the front to the back, drawn the other way round.
+        .node(pane(0.5, 1.0, 0x2563eb))
+        .node(pane(-0.1, 0.0, 0xfacc15))
+        .node(pane(-0.6, -1.0, 0xdc2626))
+        .node(
+            node(Mesh::ball(0.5))
+                .material(Color::hex(0x334155))
+                .at((0.0, 0.0, -2.0)),
+        )
+        .width(240.0)
+        .height(200.0)
+        .into_element()
+}
+
 #[test]
 fn glass_shows_what_is_behind_it() {
-    let view = |_: Scope| {
-        let pane = |x: f32, z: f32, color: u32| {
-            node(Mesh::cube((1.6, 1.6, 0.1)))
-                .material(Material::new(Color::hex(color).with_alpha(0.45)).rough(0.1))
-                .at((x, 0.0, z))
-        };
-        scene3d()
-            .camera(Camera::new((1.5, 1.2, 5.0), Vec3::ZERO))
-            // Named from the front to the back, drawn the other way round.
-            .node(pane(0.5, 1.0, 0x2563eb))
-            .node(pane(-0.1, 0.0, 0xfacc15))
-            .node(pane(-0.6, -1.0, 0xdc2626))
-            .node(
-                node(Mesh::ball(0.5))
-                    .material(Color::hex(0x334155))
-                    .at((0.0, 0.0, -2.0)),
-            )
-            .width(240.0)
-            .height(200.0)
-            .into_element()
-    };
     for (scale, name) in [(1.0, "glass"), (1.25, "glass-125")] {
-        reference(name, &Stage::new((240.0, 200.0), scale, view).draw());
+        reference(name, &Stage::new((240.0, 200.0), scale, glass).draw());
     }
+}
+
+/// The same scene is the same picture, whatever was drawn before it.
+#[test]
+fn equal_draws_give_equal_pictures() {
+    repeat("shadow", (360.0, 240.0), |_| shapes(true));
+    repeat("no-shadow", (360.0, 240.0), |_| shapes(false));
+    repeat("glass", (240.0, 200.0), glass);
 }
 
 /// A picture of four colors, read at each side of a box.
