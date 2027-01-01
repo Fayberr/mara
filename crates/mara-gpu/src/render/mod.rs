@@ -760,6 +760,10 @@ impl<D: Device> Renderer<D> {
                 Op::Video(op) => self.video(op, context)?,
                 #[cfg(feature = "3d")]
                 Op::Space(op) => self.space(op, context)?,
+                // `mara-scene/3d` can be unified on without `mara-gpu/3d`.
+                #[cfg(not(feature = "3d"))]
+                #[allow(unreachable_patterns)]
+                _ => {}
             }
             i += 1;
         }

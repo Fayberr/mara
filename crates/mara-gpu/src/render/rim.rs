@@ -125,6 +125,10 @@ fn draw_bounds(op: &Op, next: Option<&Op>, rect: IntRect) -> (IntRect, usize) {
         Op::Space(s) => (bounds(s.transform.transform_rect(s.dest.rect)), 1),
         Op::Glyphs(g) => (glyph_bounds(g, rect), 1),
         Op::Shader(_) | Op::PushLayer(_) | Op::PopLayer => (rect, 1),
+        // `mara-scene/3d` can be unified on without `mara-gpu/3d`; `space` is skipped then.
+        #[cfg(not(feature = "3d"))]
+        #[allow(unreachable_patterns)]
+        _ => (EMPTY, 1),
     }
 }
 
