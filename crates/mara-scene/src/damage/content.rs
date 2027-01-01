@@ -296,6 +296,7 @@ impl Content<'_> {
         crate::effect::ElementEffect {
             code,
             values,
+            images,
             scale,
             time,
             pointer,
@@ -308,6 +309,11 @@ impl Content<'_> {
         (code.id(), input, values.len()).hash(self);
         for &value in values.iter() {
             self.floats([value]);
+        }
+        images.len().hash(self);
+        for picture in images.iter() {
+            self.image(&picture.image);
+            (picture.sampling, picture.repeat).hash(self);
         }
         self.floats([*scale, *time, *reach]);
         self.floats([outset.top, outset.right, outset.bottom, outset.left]);

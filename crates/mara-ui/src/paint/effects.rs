@@ -25,6 +25,7 @@ fn placed(
     ElementEffect {
         code: effect.code().clone(),
         values: effect.values().clone(),
+        images: effect.images().clone(),
         scale: s,
         time: if effect.is_timed() { live.time } else { 0.0 },
         pointer: live.pointer.filter(|_| effect.has_pointer()),

@@ -10,7 +10,9 @@ use super::draw::Geometry;
 use super::encode::Surface;
 use super::geom::{corners, intersect, xywh};
 use super::{Context, Renderer};
-use crate::device::{Blend, Device, Draw, GpuError, Pipeline, ShaderId};
+use crate::device::{Blend, Device, Draw, GpuError, Pipeline, ShaderId, TexId};
+#[cfg(feature = "effects")]
+use mara_scene::effect::EffectImage;
 
 /// Largest uniform block an application shader may use.
 const MAX_UNIFORMS: usize = 64 * 1024;
@@ -68,7 +70,7 @@ fn check(source: &str) -> Result<(String, usize), String> {
             continue;
         };
         let slot = (binding.group, binding.binding);
-        if !matches!(slot, (0, 0 | 1 | 4 | 6)) || bound.contains(&slot) {
+        if !matches!(slot, (0, 0 | 1 | 4 | 5 | 6)) || bound.contains(&slot) {
             return Err(format!(
                 "shaders may only declare `@group(0) @binding(1) var<uniform>`, \
                  not group {} binding {}",
@@ -118,12 +120,14 @@ impl Effects {
 }
 
 /// The bytes of the application's uniform block.
-fn uniforms(effect: &ShaderEffect, place: (Rect, Affine)) -> Vec<u8> {
+fn uniforms(effect: &ShaderEffect, place: (Rect, Affine), offsets: &[u32]) -> Vec<u8> {
     #[cfg(feature = "effects")]
     if let Some(element) = &effect.element {
-        return element.uniforms(place.0, place.1).unwrap_or_default();
+        return element
+            .uniforms(place.0, place.1, offsets)
+            .unwrap_or_default();
     }
-    let _ = place;
+    let _ = (place, offsets);
     effect.uniforms.to_vec()
 }
 
@@ -144,6 +148,32 @@ pub(super) fn layer_halo(op: &ShaderOp) -> i32 {
 
 #[cfg(feature = "effects")]
 impl<D: Device> Renderer<D> {
+    /// Whether the pictures of an effect fit into one texture. Says so once if not.
+    fn holds_pictures(&mut self, effect: &ShaderEffect) -> bool {
+        let Some(element) = &effect.element else {
+            return true;
+        };
+        let max = u64::from(self.device.max_texture_size());
+        let width: u64 = element
+            .images
+            .iter()
+            .map(|e| u64::from(e.image.size.0))
+            .sum();
+        let low = |e: &EffectImage| e.is_whole() && u64::from(e.image.size.1) <= max;
+        let fits = width <= max && element.images.iter().all(low);
+        if !fits && element.code.tell() {
+            self.effects.errors.push(ShaderError {
+                source: effect.wgsl.clone(),
+                message: format!(
+                    "the effect {} has pictures that are broken or together larger than the \
+                     {max} pixels this graphics card takes",
+                    element.code.origin()
+                ),
+            });
+        }
+        fits
+    }
+
     /// Replaces what has been drawn in a layer by what the effect makes of it.
     fn change_layer(&mut self, op: &ShaderOp, context: Context) -> Result<(), GpuError> {
         let layer = context.surface;
@@ -214,7 +244,32 @@ impl<D: Device> Renderer<D> {
 impl<D: Device> Renderer<D> {
     /// The compiled form of `effect`; `None` after a reported error.
     pub(super) fn compiled(&mut self, effect: &ShaderEffect) -> Option<Compiled> {
+        #[cfg(feature = "effects")]
+        if !self.holds_pictures(effect) {
+            return None;
+        }
         self.effects.compile(&mut self.device, &effect.wgsl)
+    }
+
+    /// The texture with the pictures of an effect, and where in it each one begins.
+    fn pictures(&mut self, effect: &ShaderEffect) -> Result<(Option<TexId>, Vec<u32>), GpuError> {
+        #[cfg(feature = "effects")]
+        if let Some(element) = &effect.element
+            && !element.images.is_empty()
+        {
+            let whole = |image: &mara_scene::Image| {
+                IntRect::new(0, 0, image.size.0 as i32, image.size.1 as i32)
+            };
+            let parts: Vec<_> = element
+                .images
+                .iter()
+                .map(|e| (&e.image, whole(&e.image)))
+                .collect();
+            let (texture, placed) = self.images.get(&mut self.device, &parts, false)?;
+            return Ok((Some(texture), placed.iter().map(|p| p.offset.0).collect()));
+        }
+        let _ = effect;
+        Ok((None, Vec::new()))
     }
 
     /// Runs `effect` over `area` into a pooled target. `place` is the shape's box and its
@@ -240,7 +295,8 @@ impl<D: Device> Renderer<D> {
         ] {
             params.extend(vector.iter().flat_map(|v| v.to_le_bytes()));
         }
-        let mut uniforms = uniforms(effect, place);
+        let (image, offsets) = self.pictures(effect)?;
+        let mut uniforms = uniforms(effect, place, &offsets);
         let length = uniforms
             .len()
             .max(compiled.uniform_size)
@@ -254,7 +310,7 @@ impl<D: Device> Renderer<D> {
         self.enc.draw(Draw {
             pipeline: Pipeline::Custom(compiled.id),
             blend: Blend::Replace,
-            textures: [None, None, None, backdrop.map(|b| b.texture), None],
+            textures: [None, None, None, backdrop.map(|b| b.texture), image],
             params: Some(params),
             app: Some(uniforms),
             instances: 0..1,

@@ -2,7 +2,7 @@
 
 use crate::style::Background;
 use crate::tree::NodeId;
-use mara_scene::effect::{EffectCode, EffectCpu, EffectParam, ParamKind};
+use mara_scene::effect::{EffectCode, EffectCpu, EffectImage, EffectParam, MAX_IMAGES, ParamKind};
 use mara_types::{Color, Point, SharedStr};
 use rustc_hash::FxHashMap;
 use std::panic::Location;
@@ -46,6 +46,7 @@ pub struct Effect {
     body: Arc<Body>,
     /// The numbers of all parameters, one after the other.
     values: Arc<[f32]>,
+    images: Arc<[EffectImage]>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +87,7 @@ impl Effect {
                 code: OnceLock::new(),
             }),
             values: Arc::default(),
+            images: Arc::default(),
         }
     }
 
@@ -122,8 +124,8 @@ impl Effect {
                 let mut values: Arc<[f32]> = self.values.clone();
                 Arc::make_mut(&mut values)[start..end].copy_from_slice(&value.n);
                 return Self {
-                    body: self.body.clone(),
                     values,
+                    ..self.clone()
                 };
             }
             start = end;
@@ -135,6 +137,40 @@ impl Effect {
             );
         }
         self.clone()
+    }
+
+    /// Adds a picture it can read: `image(0, uv)` in WGSL for the first, up to four. `uv` goes
+    /// from 0 to 1, and `image_size(0)` tells its size in pixels. It is read at its own size,
+    /// so one that is shown much smaller should be made smaller first.
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// use mara_ui::{Effect, EffectImage};
+    /// # let picture = Image::from_premul_bgra8(1, 1, vec![0xff00_0000].into()).unwrap();
+    /// let tiles = Effect::new(
+    ///     "fn paint(at: Place) -> vec4<f32> { return image(0, at.pos / 16.0); }",
+    /// )
+    /// .image(EffectImage::new(picture).sharp().repeat());
+    /// ```
+    pub fn image(mut self, image: impl Into<EffectImage>) -> Self {
+        if self.images.len() == MAX_IMAGES {
+            eprintln!(
+                "mara: the effect {} has more than {MAX_IMAGES} pictures, the last is left out",
+                self.body.origin
+            );
+            return self;
+        }
+        self.images = self.images.iter().cloned().chain([image.into()]).collect();
+        self.change(|_| {})
+    }
+
+    /// The same effect with another picture in the place of one it has, read the same way.
+    pub fn with_image(&self, index: usize, image: mara_scene::Image) -> Self {
+        let mut changed = self.clone();
+        if let Some(at) = Arc::make_mut(&mut changed.images).get_mut(index) {
+            at.image = image;
+        }
+        changed
     }
 
     /// How far from a pixel it may read or move, in logical pixels. An effect over an element
@@ -186,6 +222,7 @@ impl Effect {
             Arc::new(EffectCode::new(
                 &body.source,
                 body.params.clone(),
+                self.images.len(),
                 body.cpu,
                 body.origin.clone(),
             ))
@@ -199,9 +236,13 @@ impl Effect {
     /// The same effect with other numbers, as many as before.
     pub(crate) fn with_values(&self, values: &[f32]) -> Self {
         Self {
-            body: self.body.clone(),
             values: values.into(),
+            ..self.clone()
         }
+    }
+
+    pub(crate) fn images(&self) -> &Arc<[EffectImage]> {
+        &self.images
     }
 
     pub(crate) fn is_timed(&self) -> bool {
@@ -222,6 +263,9 @@ impl Effect {
 
     /// Whether only the values of the parameters may differ.
     pub(crate) fn same_kind(&self, other: &Self) -> bool {
+        if self.images != other.images {
+            return false;
+        }
         Arc::ptr_eq(&self.body, &other.body)
             || (self.body.reach == other.body.reach
                 && self.body.timed == other.body.timed

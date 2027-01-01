@@ -2,7 +2,7 @@ use crate::{Case, case};
 use mara_scene::effect::{EffectPixel, blend};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
-use mara_ui::{Effect, Element};
+use mara_ui::{Effect, EffectImage, Element};
 
 const BACKGROUND: &str = r##"
 <style>
@@ -62,6 +62,10 @@ pub const CASES: &[Case] = &[
         .text()
         .scale(1.25)
         .prepare(scroll),
+    case("effects-images", images, "").own(NO_BROWSER),
+    case("effects-images-125", images, "")
+        .own(NO_BROWSER)
+        .scale(1.25),
 ];
 
 fn ground() -> Element {
@@ -247,4 +251,71 @@ fn waves(_: Scope) -> Element {
 fn scroll(app: &mut TestApp) {
     app.scroll(test_id("list"), -9.0);
     app.settle();
+}
+
+/// Two small pictures: a mark of four colors with one transparent pixel in three, and a ramp.
+fn pictures() -> [Image; 2] {
+    let colors = [0xffb7_4546, 0xff2f_6091, 0, 0xffe9_b44c_u32];
+    let mark: Vec<u32> = (0..12).map(|i| colors[(i + i / 4) % 4]).collect();
+    let ramp: Vec<u32> = (0..8).map(|i| 0xff00_0000 | (i * 0x24_2424)).collect();
+    let image = |width, height, pixels: Vec<u32>| {
+        Image::from_premul_bgra8(width, height, pixels.into()).expect("all pixels of its size")
+    };
+    [image(4, 3, mark), image(8, 1, ramp)]
+}
+
+/// Smooth, sharp, repeated, and one picture that says where another shows.
+fn images(_: Scope) -> Element {
+    fn show(at: &EffectPixel<'_>) -> Color {
+        let zoom = at.number("zoom");
+        at.image(0, Point::new(at.uv.x * zoom - 0.25, at.uv.y * zoom - 0.25))
+    }
+    fn through(at: &EffectPixel<'_>) -> Color {
+        let color = at.image(0, Point::new(at.pos.x / 24.0, at.pos.y / 18.0));
+        let light = at.image(1, at.uv).r;
+        Color::new(color.r, color.g, color.b, color.a * light)
+    }
+    let show = |image: EffectImage| {
+        Effect::new(
+            "fn paint(at: Place) -> vec4<f32> {
+                return image(0, at.uv * params.zoom - vec2<f32>(0.25));
+            }",
+        )
+        .param("zoom", 1.5)
+        .image(image)
+        .cpu(show)
+    };
+    let [mark, ramp] = pictures();
+    let mark = || EffectImage::new(mark.clone());
+    let tile = || row().width(72.0).height(54.0);
+    ground()
+        .child(at(8.0, 16.0, tile().bg_effect(show(mark()))))
+        .child(at(84.0, 16.0, tile().bg_effect(show(mark().sharp()))))
+        .child(at(
+            160.0,
+            16.0,
+            tile().bg_effect(show(mark().repeat()).with("zoom", 4.0)),
+        ))
+        .child(at(
+            20.0,
+            88.0,
+            tile()
+                .rotate(10.0)
+                .bg_effect(show(mark().sharp().repeat()).with("zoom", 4.0)),
+        ))
+        .child(at(
+            120.0,
+            88.0,
+            row().width(100.0).height(54.0).radius(12.0).bg_effect(
+                Effect::new(
+                    "fn paint(at: Place) -> vec4<f32> {
+                        let color = image(0, at.pos / vec2<f32>(24.0, 18.0));
+                        return vec4<f32>(color.xyz, color.w * image(1, at.uv).x);
+                    }",
+                )
+                .image(mark().sharp().repeat())
+                .image(ramp)
+                .cpu(through),
+            ),
+        ))
 }

@@ -312,3 +312,28 @@ fn the_pointer_is_measured_in_the_turned_box_and_wakes_only_over_it() {
     assert_eq!(seen(&app), [102, 64, 0, 255]);
     app.assert_idle();
 }
+
+#[test]
+fn a_swapped_picture_shows_at_once() {
+    let plain = |pixel: u32| {
+        mara_ui::Image::from_premul_bgra8(1, 1, vec![pixel].into()).expect("one pixel")
+    };
+    let (red, blue) = (plain(0xffff_0000), plain(0xff00_00ff));
+    let mut app = app(move |cx| {
+        let swapped = cx.signal(false);
+        let effect = Effect::new("fn paint(at: Place) -> vec4<f32> { return image(0, at.uv); }")
+            .image(red)
+            .cpu(|at| at.image(0, at.uv));
+        row()
+            .size(20.0)
+            .test_id("box")
+            .bg_effect_rx(move || match swapped.get() {
+                true => effect.with_image(0, blue.clone()),
+                false => effect.clone(),
+            })
+            .on_click(move || swapped.set(true))
+    });
+    assert_eq!(app.render().rgba_at(10, 10), RED);
+    app.click(test_id("box"));
+    assert_eq!(app.pixels().rgba_at(10, 10), [0, 0, 255, 255]);
+}

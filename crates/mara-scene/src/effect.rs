@@ -1,7 +1,7 @@
 //! Effects of elements: app code that paints a box, changes what is drawn in it, or changes
 //! what is behind it. A renderer runs the WGSL on the graphics card, or a function per pixel.
 
-use crate::Brush;
+use crate::{Brush, Image, Sampling};
 use mara_types::{Affine, Color, Insets, Point, Rect, SharedStr, Size};
 use std::fmt::{self, Write as _};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -10,6 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Follows the application's source, so that its line numbers stay.
 const HELPERS: &str = include_str!("effect.wgsl");
+
+/// Follows the helpers where an effect has pictures.
+const IMAGE_HELPERS: &str = include_str!("effect_images.wgsl");
+
+/// How many pictures an effect can have.
+pub const MAX_IMAGES: usize = 4;
 
 /// The fields of `Params` in front of those of the application.
 const HEADER: &str = "struct Params {
@@ -72,6 +78,7 @@ pub struct EffectCode {
     id: u64,
     wgsl: SharedStr,
     params: Box<[EffectParam]>,
+    images: usize,
     cpu: Option<EffectCpu>,
     origin: SharedStr,
     told: AtomicBool,
@@ -94,10 +101,11 @@ impl PartialEq for EffectCode {
 
 impl EffectCode {
     /// `source` defines `fn paint(at: Place) -> vec4<f32>`. `origin` names the effect in
-    /// messages, best with the place where it is made.
+    /// messages, best with the place where it is made. `images` is the number of its pictures.
     pub fn new(
         source: &str,
         params: impl Into<Box<[EffectParam]>>,
+        images: usize,
         cpu: Option<EffectCpu>,
         origin: impl Into<SharedStr>,
     ) -> Self {
@@ -105,8 +113,13 @@ impl EffectCode {
         let mut hasher = DefaultHasher::new();
         source.hash(&mut hasher);
         params.hash(&mut hasher);
+        let images = images.min(MAX_IMAGES);
+        images.hash(&mut hasher);
         cpu.map(|cpu| cpu as usize).hash(&mut hasher);
         let mut wgsl = format!("{source}\n{HEADER}");
+        if images > 0 {
+            let _ = writeln!(wgsl, "    mara_images: array<vec4<f32>, {MAX_IMAGES}>,");
+        }
         for param in &params {
             let kind = match (param.kind, param.count) {
                 (_, Some(count)) => format!("array<vec4<f32>, {count}>"),
@@ -119,10 +132,14 @@ impl EffectCode {
         }
         wgsl.push_str("}\n");
         wgsl.push_str(HELPERS);
+        if images > 0 {
+            wgsl.push_str(IMAGE_HELPERS);
+        }
         Self {
             id: hasher.finish(),
             wgsl: wgsl.into(),
             params,
+            images,
             cpu,
             origin: origin.into(),
             told: AtomicBool::new(false),
@@ -158,6 +175,73 @@ impl EffectCode {
     }
 }
 
+/// A picture an effect reads, and how.
+#[derive(Clone, Debug)]
+pub struct EffectImage {
+    pub image: Image,
+    /// Smooth between its pixels, or each pixel as a hard square.
+    pub sampling: Sampling,
+    /// Whether it goes on beside itself. Otherwise its edge does.
+    pub repeat: bool,
+}
+
+impl EffectImage {
+    /// Smooth, and with its edge going on.
+    pub fn new(image: Image) -> Self {
+        Self {
+            image,
+            sampling: Sampling::Linear,
+            repeat: false,
+        }
+    }
+
+    /// Shows each pixel as a hard square.
+    pub fn sharp(mut self) -> Self {
+        self.sampling = Sampling::Nearest;
+        self
+    }
+
+    /// Lets it go on beside itself.
+    pub fn repeat(mut self) -> Self {
+        self.repeat = true;
+        self
+    }
+
+    fn is_smooth(&self) -> bool {
+        self.sampling != Sampling::Nearest
+    }
+
+    /// Whether all of its pixels are there.
+    pub fn is_whole(&self) -> bool {
+        let (w, h) = self.image.size;
+        let count = (w as usize).checked_mul(h as usize);
+        w > 0 && h > 0 && count == Some(self.image.pixels.len())
+    }
+
+    /// The premultiplied pixel at a position, which may be outside.
+    fn texel(&self, x: i32, y: i32) -> u32 {
+        let (w, h) = (self.image.size.0 as i32, self.image.size.1 as i32);
+        let (x, y) = match self.repeat {
+            true => (x.rem_euclid(w), y.rem_euclid(h)),
+            false => (x.clamp(0, w - 1), y.clamp(0, h - 1)),
+        };
+        self.image.pixels[y as usize * w as usize + x as usize]
+    }
+}
+
+impl From<Image> for EffectImage {
+    fn from(image: Image) -> Self {
+        Self::new(image)
+    }
+}
+
+impl PartialEq for EffectImage {
+    fn eq(&self, other: &Self) -> bool {
+        let key = |e: &Self| (e.image.id, e.image.revision, e.image.size);
+        key(self) == key(other) && self.sampling == other.sampling && self.repeat == other.repeat
+    }
+}
+
 /// What an effect reads and replaces.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum EffectInput {
@@ -177,6 +261,7 @@ pub struct ElementEffect {
     pub code: Arc<EffectCode>,
     /// The numbers of all parameters, one after the other.
     pub values: Arc<[f32]>,
+    pub images: Arc<[EffectImage]>,
     /// Device pixels per logical pixel, before the transform of the operation.
     pub scale: f32,
     /// Seconds.
@@ -232,8 +317,9 @@ impl ElementEffect {
         })
     }
 
-    /// The bytes of `Params` for the shape within `rect` under `transform`.
-    pub fn uniforms(&self, rect: Rect, transform: Affine) -> Option<Vec<u8>> {
+    /// The bytes of `Params` for the shape within `rect` under `transform`. The pictures are
+    /// side by side in one texture, each as far from its left edge as `offsets` says.
+    pub fn uniforms(&self, rect: Rect, transform: Affine, offsets: &[u32]) -> Option<Vec<u8>> {
         let frame = self.frame(rect, transform, &|_, _| 0)?;
         let mut floats: Vec<f32> = Vec::with_capacity(HEADER_FLOATS + self.values.len() * 2);
         floats.extend(frame.forward);
@@ -247,6 +333,18 @@ impl ElementEffect {
         floats.extend([frame.size.width, frame.size.height, self.scale, self.time]);
         let (pointer, hover) = frame.pointer();
         floats.extend([pointer.x, pointer.y, hover, 0.0]);
+        if self.code.images > 0 {
+            for i in 0..MAX_IMAGES {
+                floats.extend(match (self.images.get(i), offsets.get(i)) {
+                    (Some(e), Some(&x)) => {
+                        let (w, h) = e.image.size;
+                        let mode = u8::from(e.is_smooth()) + 2 * u8::from(e.repeat);
+                        [x as f32, w as f32, h as f32, f32::from(mode)]
+                    }
+                    _ => [0.0; 4],
+                });
+            }
+        }
         let mut values = self.values.iter().copied();
         for param in &self.code.params {
             let (align, room) = param.room();
@@ -409,6 +507,28 @@ impl EffectPixel<'_> {
         }
     }
 
+    /// A picture at a position from 0 to 1, as `image` in WGSL. The first has the index 0.
+    /// Transparent if there is none.
+    pub fn image(&self, index: usize, uv: Point) -> Color {
+        let images = &self.frame.effect.images;
+        let Some(e) = images.get(index).filter(|e| e.is_whole()) else {
+            return Color::TRANSPARENT;
+        };
+        let (x, y) = (uv.x * e.image.size.0 as f32, uv.y * e.image.size.1 as f32);
+        match e.is_smooth() {
+            true => bilinear(x - 0.5, y - 0.5, &|x, y| e.texel(x, y)),
+            false => bilinear(x.floor(), y.floor(), &|x, y| e.texel(x, y)),
+        }
+    }
+
+    /// Width and height of a picture in its own pixels.
+    pub fn image_size(&self, index: usize) -> Size {
+        let image = self.frame.effect.images.get(index);
+        image.map_or(Size::ZERO, |e| {
+            Size::new(e.image.size.0 as f32, e.image.size.1 as f32)
+        })
+    }
+
     /// What the effect changes, as `picture` in WGSL: the element with its children, or what
     /// is behind it, at a position measured like [`pos`](Self::pos).
     pub fn picture(&self, pos: Point) -> Color {
@@ -523,8 +643,9 @@ mod tests {
 
     fn element(params: Vec<EffectParam>, values: &[f32]) -> ElementEffect {
         ElementEffect {
-            code: Arc::new(EffectCode::new("", params, None, "test")),
+            code: Arc::new(EffectCode::new("", params, 0, None, "test")),
             values: values.into(),
+            images: Arc::default(),
             scale: 2.0,
             time: 0.0,
             pointer: None,
@@ -548,7 +669,7 @@ mod tests {
             &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
         );
         let bytes = effect
-            .uniforms(Rect::new(10.0, 20.0, 30.0, 40.0), Affine::IDENTITY)
+            .uniforms(Rect::new(10.0, 20.0, 30.0, 40.0), Affine::IDENTITY, &[])
             .unwrap();
         let floats: Vec<f32> = bytes
             .as_chunks()

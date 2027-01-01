@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 272, missing 30, not tested 7, together 309.**
+**Works 274, missing 30, not tested 7, together 311.**
 
 ## Text
 
@@ -423,6 +423,8 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | Playing video files, sound | missing | the app brings the decoder |
 | Camera and screen capture picture | works | `media-camera`; as video frames; no real camera or screen used |
 | Own effects on the graphics card (WebGL, WebGPU): a program for every pixel, as a background, over an element, or on what is behind it | works | `effects-background`, `effects-background-125`, `effects-over`, `effects-over-125`, `effects-behind`, `effects-behind-125`, `effects-waves`, `effects-waves-125`; the pictures here are from the version for the processor, and `crates/mara-visuals/tests/gpu.rs::software_gpu_matches_cpu` compares the WGSL on a software graphics driver with them |
+| Own effects that read pictures | works | `effects-images`, `effects-images-125`; up to four, smooth or sharp, repeated or not; no smaller versions are kept, so a picture shown much smaller flickers when it moves |
+| Own effects that run with time and follow the pointer | works | `crates/mara-visuals/tests/effects.rs::time_runs_only_while_somebody_sees_it`, `crates/mara-visuals/tests/effects.rs::the_pointer_is_measured_in_the_turned_box_and_wakes_only_over_it` |
 | Drawing with the raw graphics device inside an element | missing | needs a contract for textures of the app |
 | Real 3D scene | missing | step 4 |
 | A web page inside | not tested | optional, Windows only |

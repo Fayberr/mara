@@ -231,7 +231,8 @@ pub(crate) struct Block {
 pub(crate) struct Draw {
     pub(crate) pipeline: Pipeline,
     pub(crate) blend: Blend,
-    /// Bindings 1 to 5. Custom shaders only use binding 4.
+    /// Bindings 1 to 5. Custom shaders use 4 for what they read of the scene and 5 for the
+    /// pictures of an effect.
     pub(crate) textures: [Option<TexId>; 5],
     /// Binding 6: the shader's parameters.
     pub(crate) params: Option<Block>,

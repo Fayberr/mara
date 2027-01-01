@@ -241,6 +241,7 @@ impl WgpuDevice {
                 uniform_entry(0),
                 uniform_entry(1),
                 texture_entry(4),
+                texture_entry(5),
                 uniform_entry(6),
             ],
         });
@@ -416,6 +417,7 @@ impl WgpuDevice {
                 uniform(0, 16),
                 uniform(1, key.app),
                 texture(4, key.textures[3]),
+                texture(5, key.textures[4]),
                 uniform(6, UNIFORM_SIZE),
             ];
             (&self.custom_layout, entries)

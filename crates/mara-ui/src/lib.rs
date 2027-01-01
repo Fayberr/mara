@@ -86,7 +86,7 @@ pub use inspect::{NodeInspect, NodeKindInfo, TextLayoutInfo, TextLineInfo};
 pub use leaf::{Leaf, LeafCx, leaf};
 pub use list::{ListExt, ListSignal};
 #[cfg(feature = "effects")]
-pub use mara_scene::effect::EffectPixel;
+pub use mara_scene::effect::{EffectImage, EffectPixel};
 pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
