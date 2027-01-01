@@ -381,16 +381,21 @@ fn mix_oklch(a: vec4<f32>, b: vec4<f32>, u: f32) -> vec4<f32> {
     return vec4<f32>(clamp(mixed, vec3<f32>(0.0), vec3<f32>(1.0)) * sum, sum);
 }
 
+fn is_finite(v: f32) -> bool {
+    // Testing v - v relies on non-finite arithmetic surviving optimization.
+    return (bitcast<u32>(v) & 0x7fffffffu) < 0x7f800000u;
+}
+
 fn euclid(v: f32, m: f32) -> f32 {
-    if (!(m > 0.0) || !(v - v == 0.0)) {
+    if (!(m > 0.0) || !is_finite(m) || !is_finite(v)) {
         return 0.0;
     }
     let q = floor(v / m);
-    if (!(q - q == 0.0)) {
+    if (!is_finite(q)) {
         return 0.0;
     }
     let r = v - m * q;
-    return select(r, 0.0, r >= m || r < 0.0);
+    return select(r, 0.0, !is_finite(r) || r >= m || r < 0.0);
 }
 
 struct GradSample {
@@ -421,7 +426,7 @@ fn eval_gradient_stops(at: u32, t: f32, space: u32, count: u32) -> GradSample {
     let oa = data(a_at + 2u).x;
     let ob = data(b_at + 2u).x;
     let delta = ob - oa;
-    if (!(delta > 0.0)) {
+    if (!(delta > 0.0) || !is_finite(delta)) {
         let p = data(a_at + 1u);
         return GradSample(p, bytes(p), true);
     }
@@ -455,7 +460,7 @@ fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, dt: v
         return vec4<u32>(0u);
     }
     let last_px = data(at + (count - 1u) * 3u + 1u);
-    if (!(t_in - t_in == 0.0)) {
+    if (!is_finite(t_in)) {
         return bytes(last_px);
     }
     if (extend == 0u) {
@@ -468,20 +473,20 @@ fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, dt: v
     let first = data(at + 2u).x;
     let last = data(at + (count - 1u) * 3u + 2u).x;
     let period = last - first;
-    if (!(period > 0.0) || !(period - period == 0.0)) {
+    if (!(period > 0.0) || !is_finite(period)) {
         return bytes(last_px);
     }
     let dx = abs(dt.x);
     let dy = abs(dt.y);
     let span = 0.5 * (dx + dy);
-    if (!(span - span == 0.0)) {
+    if (!is_finite(span)) {
         return bytes(last_px);
     }
     if (period <= dx + dy) {
         var sum = vec4<f32>(0.0);
         for (var i = 0u; i + 1u < count; i = i + 1u) {
             let step = max(data(at + (i + 1u) * 3u + 2u).x - data(at + i * 3u + 2u).x, 0.0);
-            if (step > 0.0 && step - step == 0.0) {
+            if (step > 0.0 && is_finite(step)) {
                 let pa = premul_stop(data(at + i * 3u));
                 let pb = premul_stop(data(at + (i + 1u) * 3u));
                 sum = sum + 0.5 * (pa + pb) * step;
@@ -489,12 +494,15 @@ fn gradient_color(at: u32, t_in: f32, extend: u32, space: u32, count: u32, dt: v
         }
         return pack_premul(sum / period);
     }
-    var phase: f32;
+    var phase = 0.0;
     if (extend == 1u) {
         phase = euclid(t_in - first, period);
-    } else {
-        let raw = euclid(t_in - first, 2.0 * period);
-        phase = min(raw, 2.0 * period - raw);
+    } else if (period <= 1.7014117e38) {
+        // A reflected cycle is twice as long. If it cannot be represented,
+        // keep the same zero phase that euclid uses for an invalid modulus.
+        let cycle = 2.0 * period;
+        let raw = euclid(t_in - first, cycle);
+        phase = min(raw, cycle - raw);
     }
     let tw = first + phase;
     let base = eval_gradient_stops(at, tw, space, count);
@@ -582,8 +590,8 @@ fn two_circles(g: vec4<f32>, q: vec2<f32>) -> vec4<f32> {
     let b = dot(q, g.xy) + g.z * g.w;
     let c = dot(q, q) - g.z * g.z;
     let disc = b * b - a * c;
-    let sound = size > 0.0 && size - size == 0.0 && g.z >= 0.0 && g.z + g.w >= 0.0;
-    if (!sound || disc < 0.0) {
+    let sound = size > 0.0 && is_finite(size) && g.z >= 0.0 && g.z + g.w >= 0.0;
+    if (!sound || !is_finite(disc) || disc < 0.0) {
         return vec4<f32>(0.0);
     }
     let root = sqrt(disc);
@@ -635,7 +643,7 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
             if (kind == 1u) {
                 let d = geometry.zw - geometry.xy;
                 let len2 = dot(d, d);
-                if (len2 > 0.0) {
+                if (len2 > 0.0 && is_finite(len2)) {
                     t = dot(q - geometry.xy, d) / len2;
                     if (u32(head.y) != 0u) {
                         dt = vec2<f32>(dot(d, m.xy), dot(d, m.zw)) / len2;
@@ -644,7 +652,7 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
             } else if (kind == 2u) {
                 let rx = geometry.z;
                 let ry = geometry.w;
-                let valid = rx > 0.0 && ry > 0.0 && rx - rx == 0.0 && ry - ry == 0.0;
+                let valid = rx > 0.0 && ry > 0.0 && is_finite(rx) && is_finite(ry);
                 if (valid) {
                     let d = q - geometry.xy;
                     if (rx == ry) {
@@ -652,7 +660,7 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
                     } else {
                         t = length(d / vec2<f32>(rx, ry));
                     }
-                    if (u32(head.y) != 0u && t > 0.0 && t - t == 0.0) {
+                    if (u32(head.y) != 0u && t > 0.0 && is_finite(t)) {
                         let u = d / vec2<f32>(rx, ry);
                         let g = (u / t) / vec2<f32>(rx, ry);
                         dt = vec2<f32>(dot(g, m.xy), dot(g, m.zw));
@@ -667,14 +675,14 @@ fn paint_color(at: u32, p: vec2<f32>, inline_color: vec4<f32>, use_direct: bool,
                 dt = vec2<f32>(dot(found.yz, m.xy), dot(found.yz, m.zw));
             } else {
                 let d = q - geometry.xy;
-                var angle = atan2(d.y, d.x);
-                if (d.x == 0.0 && d.y == 0.0) {
-                    angle = 0.0;
+                var angle = 0.0;
+                if (d.x != 0.0 || d.y != 0.0) {
+                    angle = atan2(d.y, d.x);
                 }
                 t = euclid(angle - geometry.z, TAU) / TAU;
                 if (u32(head.y) != 0u) {
                     let len2 = dot(d, d);
-                    if (len2 > 0.0 && len2 - len2 == 0.0) {
+                    if (len2 > 0.0 && is_finite(len2)) {
                         let scale = 1.0 / (TAU * len2);
                         let g = vec2<f32>(-d.y * scale, d.x * scale);
                         dt = vec2<f32>(dot(g, m.xy), dot(g, m.zw));

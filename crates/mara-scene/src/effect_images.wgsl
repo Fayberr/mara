@@ -18,7 +18,7 @@ fn image_size(index: i32) -> vec2<f32> {
 // A picture at a position from 0 to 1. Outside of it repeats, or its edge goes on.
 fn image(index: i32, uv: vec2<f32>) -> vec4<f32> {
     let place = params.mara_images[clamp(index, 0, 3)];
-    if (place.y == 0.0) {
+    if (any(place.yz <= vec2<f32>(0.0))) {
         return vec4<f32>(0.0);
     }
     let soft = place.w == 1.0 || place.w == 3.0;

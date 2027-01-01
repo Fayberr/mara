@@ -36,7 +36,7 @@ fn effect(in: MaraInput) -> vec4<f32> {
     mara_device = in.position;
     mara_pos = pos;
     return paint(Place(
-        pos, pos / size, size, params.mara_box.z, params.mara_box.w,
+        pos, mara_uv(pos, size), size, params.mara_box.z, params.mara_box.w,
         params.mara_pointer.xy, params.mara_pointer.z,
     ));
 }

@@ -73,10 +73,17 @@ fn corner_edge(s: Shape, c: Corner) -> Edge {
     let u = x / rx;
     let v = y / ry;
     let k = corner_control(s.smoothness);
-    var t = v / (u + v);
+    let sum = u + v;
+    var t = 0.5;
+    if (sum > 0.0) {
+        t = v / sum;
+    }
     for (var i = 0; i < 5; i = i + 1) {
         let f = cubic_axis(1.0 - t, k) * u - cubic_axis(t, k) * v;
         let derivative = -cubic_tangent(1.0 - t, k) * u - cubic_tangent(t, k) * v;
+        if (derivative == 0.0) {
+            break;
+        }
         t = clamp(t - f / derivative, 0.0, 1.0);
     }
     let dx = -cubic_tangent(t, k) * rx;
@@ -88,7 +95,9 @@ fn corner_edge(s: Shape, c: Corner) -> Edge {
     let second = (6.0 * k - 6.0) + 2.0 * (6.0 - 9.0 * k) * t;
     let other = (6.0 * k - 6.0) + 2.0 * (6.0 - 9.0 * k) * (1.0 - t);
     let cross = dx * other * ry + cubic_tangent(1.0 - t, k) * ry * second * rx;
-    return Edge(d, vec2<f32>(sign.x * nx, sign.y * ny), abs(cross) / (len * len * len));
+    // The cube can underflow even when the tangent length is nonzero.
+    let volume = max(len * len * len, 1.1754944e-38);
+    return Edge(d, vec2<f32>(sign.x * nx, sign.y * ny), abs(cross) / volume);
 }
 
 fn shape_edge(s: Shape, p: vec2<f32>) -> Edge {
@@ -116,12 +125,27 @@ fn shape_edge(s: Shape, p: vec2<f32>) -> Edge {
 fn half_plane(distance: f32, x: f32, y: f32) -> f32 {
     let a = max(x, y);
     let b = min(x, y);
-    let t = (a + b) * 0.5 - abs(distance);
+    var half_extent: f32;
+    if (a <= 1.7014117e38) {
+        half_extent = (a + b) * 0.5;
+    } else {
+        half_extent = a * 0.5 + b * 0.5;
+    }
+    let t = half_extent - abs(distance);
     var tail = 0.0;
     if (a == 0.0 || t <= 0.0) {
         tail = 0.0;
     } else if (t < b) {
-        tail = t * t / (2.0 * a * b);
+        var twice_product = 0.0;
+        if (a <= 1.0e18) {
+            twice_product = 2.0 * a * b;
+        }
+        if (twice_product >= 1.1754944e-38) {
+            tail = t * t / twice_product;
+        } else {
+            // Both ratios stay bounded when the product would underflow or overflow.
+            tail = 0.5 * (t / a) * (t / b);
+        }
     } else {
         tail = (t - b * 0.5) / a;
     }
@@ -340,6 +364,9 @@ fn shape_coverage(s: Shape, p: vec2<f32>, m: vec4<f32>) -> f32 {
     if (m.y != 0.0 || m.z != 0.0) {
         return turned_coverage(s, p, m);
     }
+    if (m.x == 0.0 || m.w == 0.0) {
+        return 0.0;
+    }
     // Pixel overlap bounds the coverage.
     let cx = overlap(p.x, abs(m.x), s.rect.x, s.rect.x + s.rect.z);
     let cy = overlap(p.y, abs(m.w), s.rect.y, s.rect.y + s.rect.w);
@@ -371,7 +398,8 @@ fn shape_coverage(s: Shape, p: vec2<f32>, m: vec4<f32>) -> f32 {
                 cut = cut + corner_cut((at - half) * stretch, (at + half) * stretch, s.rx[i]) / stretch.y;
             }
         }
-        return clamp(limit - cut / (4.0 * half.x * half.y), 0.0, 1.0);
+        let pixel_area = max(4.0 * half.x * half.y, 1.1754944e-38);
+        return clamp(limit - cut / pixel_area, 0.0, 1.0);
     }
     if (corner_of(s, p).i < 0) {
         return limit;

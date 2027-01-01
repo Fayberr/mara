@@ -267,12 +267,15 @@ fn border_sides(v: Varyings, local: vec2<f32>) -> Sides {
     let width = max(v.p, vec4<f32>(0.0));
     let r = v.rect;
     let side_distance = vec4<f32>(local.y - r.y, r.x + r.z - local.x, r.y + r.w - local.y, local.x - r.x);
-    // Only read for sides with a width.
-    let score = side_distance / width;
+    // The vector division runs even for absent sides. Give their lanes a
+    // finite denominator before FXC lowers the score and the joint normal.
+    let has_side = width > vec4<f32>(0.0);
+    let divisor = select(vec4<f32>(1.0), width, has_side);
+    let score = side_distance / divisor;
     var first = -1;
     var second = -1;
     for (var i = 0; i < 4; i = i + 1) {
-        if (width[i] == 0.0) {
+        if (!has_side[i]) {
             continue;
         }
         if (first < 0 || score[i] < score[first]) {
@@ -290,7 +293,7 @@ fn border_sides(v: Varyings, local: vec2<f32>) -> Sides {
             vec2<f32>(0.0, -1.0),
             vec2<f32>(1.0, 0.0),
         );
-        let n = normals[first] / width[first] - normals[second] / width[second];
+        let n = normals[first] / divisor[first] - normals[second] / divisor[second];
         weight = half_plane(score[first] - score[second], abs(n.x * v.m.x + n.y * v.m.y), abs(n.x * v.m.z + n.y * v.m.w));
     }
     return Sides(first, second, weight);

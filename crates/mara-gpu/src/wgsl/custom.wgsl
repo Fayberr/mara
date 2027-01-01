@@ -70,11 +70,18 @@ fn vs_main(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(ndc.x, -ndc.y, 0.0, 1.0);
 }
 
+// An effect can reach outside its box even when a logical axis has no extent.
+fn mara_uv(pos: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
+    let has_extent = size != vec2<f32>(0.0);
+    let divisor = select(vec2<f32>(1.0), size, has_extent);
+    return select(vec2<f32>(0.0), pos / divisor, has_extent);
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let device = position.xy + mara_globals.origin;
     let b = mara_params.bounds;
-    let c = effect(MaraInput(device, (device - b.xy) / b.zw, b.zw, b, mara_params.time.x));
+    let c = effect(MaraInput(device, mara_uv(device - b.xy, b.zw), b.zw, b, mara_params.time.x));
     let a = clamp(c.w, 0.0, 1.0);
     let premultiplied = vec4<f32>(clamp(c.xyz, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
     return floor(premultiplied * 255.0 + vec4<f32>(0.5)) / 255.0;
