@@ -463,7 +463,10 @@ impl Inner {
             let (focused, backward) = place
                 .as_ref()
                 .map_or((false, false), |p| (p.focused, p.focus_backward));
-            let reason = match self.with_focus(|focus| focus.place(focused, backward, shown)) {
+            let window_focused = viewport.parent_focused();
+            let reason = match self
+                .with_focus(|focus| focus.place(focused, backward, shown, window_focused))
+            {
                 Some(Step::First) => Some(COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT),
                 Some(Step::Last) => Some(COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS),
                 // Leaves the page's own focus where it is.
@@ -471,6 +474,16 @@ impl Inner {
                 Some(Step::Leave) => {
                     viewport.relinquish_focus();
                     None
+                }
+                // After restore, WM_SETFOCUS can leave Win32 focus on the parent HWND even
+                // after MoveFocus ran during WM_SIZE. Re-enter the previous DOM element.
+                None if focused
+                    && shown
+                    && window_focused
+                    && !self.focused.get().is_held()
+                    && viewport.parent_has_focus() =>
+                {
+                    Some(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
                 }
                 None => None,
             };

@@ -38,14 +38,25 @@ impl Focus {
         self.held = false;
     }
 
+    pub(crate) fn is_held(&self) -> bool {
+        self.held
+    }
+
     /// Mara took note of what the page asked for, see `NativeView::take_focus`.
     pub(crate) fn told(&mut self, event: NativeFocus) {
         self.passing = (event != NativeFocus::Entered).then_some(event);
     }
 
     /// `focused`: Mara's focus is on the element. `shown`: the page can be seen.
-    pub(crate) fn place(&mut self, focused: bool, backward: bool, shown: bool) -> Option<Step> {
-        let wanted = focused && shown;
+    /// `window_focused`: the host window is the active window.
+    pub(crate) fn place(
+        &mut self,
+        focused: bool,
+        backward: bool,
+        shown: bool,
+        window_focused: bool,
+    ) -> Option<Step> {
+        let wanted = focused && shown && window_focused;
         let was = std::mem::replace(&mut self.wanted, wanted);
         let passing = self.passing.take();
         if wanted {
@@ -61,13 +72,13 @@ impl Focus {
                 (false, _) => Some(Step::First),
             };
         }
-        if shown {
+        if shown && window_focused {
             self.interrupted = false;
         }
         if !was {
             return None;
         }
-        self.interrupted = !shown;
+        self.interrupted = !shown || !window_focused;
         // The browser says so too, but perhaps only after the keyboard came back.
         self.held = false;
         Some(Step::Leave)
@@ -80,77 +91,104 @@ mod tests {
 
     fn tab_in() -> Focus {
         let mut focus = Focus::default();
-        assert_eq!(focus.place(false, false, true), None);
-        assert_eq!(focus.place(true, false, true), Some(Step::First));
+        assert_eq!(focus.place(false, false, true, true), None);
+        assert_eq!(focus.place(true, false, true, true), Some(Step::First));
         focus.got();
-        assert_eq!(focus.place(true, false, true), None);
+        assert_eq!(focus.place(true, false, true, true), None);
         focus
     }
 
     #[test]
     fn a_click_in_the_page_keeps_the_element_it_hit() {
         let mut focus = Focus::default();
-        focus.place(false, false, true);
+        focus.place(false, false, true, true);
         focus.got();
         focus.told(NativeFocus::Entered);
-        assert_eq!(focus.place(true, false, true), None);
-        assert_eq!(focus.place(true, false, true), None);
+        assert_eq!(focus.place(true, false, true, true), None);
+        assert_eq!(focus.place(true, false, true, true), None);
     }
 
     #[test]
     fn tab_out_and_in_again_starts_at_the_end_it_comes_from() {
         let mut focus = tab_in();
         focus.told(NativeFocus::Next);
-        assert_eq!(focus.place(false, false, true), Some(Step::Leave));
+        assert_eq!(focus.place(false, false, true, true), Some(Step::Leave));
         // The browser has not even said that the page lost the keyboard.
-        assert_eq!(focus.place(true, true, true), Some(Step::Last));
+        assert_eq!(focus.place(true, true, true, true), Some(Step::Last));
         focus.lost();
         focus.got();
         focus.told(NativeFocus::Previous);
-        assert_eq!(focus.place(false, false, true), Some(Step::Leave));
-        assert_eq!(focus.place(true, false, true), Some(Step::First));
+        assert_eq!(focus.place(false, false, true, true), Some(Step::Leave));
+        assert_eq!(focus.place(true, false, true, true), Some(Step::First));
     }
 
     #[test]
     fn tab_goes_round_in_a_window_with_nothing_else() {
         let mut focus = tab_in();
         focus.told(NativeFocus::Next);
-        assert_eq!(focus.place(true, false, true), Some(Step::First));
+        assert_eq!(focus.place(true, false, true, true), Some(Step::First));
         focus.told(NativeFocus::Previous);
-        assert_eq!(focus.place(true, false, true), Some(Step::Last));
-        assert_eq!(focus.place(true, false, true), None);
+        assert_eq!(focus.place(true, false, true, true), Some(Step::Last));
+        assert_eq!(focus.place(true, false, true, true), None);
     }
 
     #[test]
     fn a_click_into_a_second_page_takes_the_first_one_out() {
         let (mut first, mut second) = (tab_in(), Focus::default());
-        second.place(false, false, true);
+        second.place(false, false, true, true);
         second.got();
         first.lost();
         second.told(NativeFocus::Entered);
-        assert_eq!(first.place(false, false, true), Some(Step::Leave));
-        assert_eq!(second.place(true, false, true), None);
+        assert_eq!(first.place(false, false, true, true), Some(Step::Leave));
+        assert_eq!(second.place(true, false, true, true), None);
     }
 
     #[test]
     fn a_page_shown_again_goes_on_where_it_was() {
         let mut focus = tab_in();
-        assert_eq!(focus.place(true, false, false), Some(Step::Leave));
-        assert_eq!(focus.place(true, false, false), None);
-        assert_eq!(focus.place(true, false, true), Some(Step::Back));
+        assert_eq!(focus.place(true, false, false, true), Some(Step::Leave));
+        assert_eq!(focus.place(true, false, false, true), None);
+        assert_eq!(focus.place(true, false, true, true), Some(Step::Back));
         // A dialog took Mara's focus too, and gave it back before it was gone.
-        assert_eq!(focus.place(false, false, false), Some(Step::Leave));
-        assert_eq!(focus.place(true, false, false), None);
-        assert_eq!(focus.place(true, false, true), Some(Step::Back));
+        assert_eq!(focus.place(false, false, false, true), Some(Step::Leave));
+        assert_eq!(focus.place(true, false, false, true), None);
+        assert_eq!(focus.place(true, false, true, true), Some(Step::Back));
+    }
+
+    #[test]
+    fn window_blur_and_minimize_restore_previous_element_once_active() {
+        // Click into an input inside the page (first-click fix preserved).
+        let mut focus = Focus::default();
+        assert_eq!(focus.place(false, false, true, true), None);
+        focus.got();
+        focus.told(NativeFocus::Entered);
+        assert_eq!(focus.place(true, false, true, true), None);
+
+        // Minimize hides the page and blurs the window.
+        assert_eq!(focus.place(false, false, false, false), Some(Step::Leave));
+        assert!(!focus.is_held());
+
+        // Restore before window activation must wait and keep `interrupted`.
+        assert_eq!(focus.place(true, false, true, false), None);
+
+        // Once the window becomes active again, restore programmatically into the same input.
+        assert_eq!(focus.place(true, false, true, true), Some(Step::Back));
+        focus.got();
+        assert!(focus.is_held());
+        assert_eq!(focus.place(true, false, true, true), None);
+
+        // Alt+Tab out and back without hiding also restores the previous element.
+        assert_eq!(focus.place(true, false, true, false), Some(Step::Leave));
+        assert_eq!(focus.place(true, false, true, true), Some(Step::Back));
     }
 
     #[test]
     fn focus_taken_away_while_hidden_stays_away() {
         let mut focus = tab_in();
-        assert_eq!(focus.place(true, false, false), Some(Step::Leave));
-        assert_eq!(focus.place(false, false, false), None);
-        assert_eq!(focus.place(false, false, true), None);
+        assert_eq!(focus.place(true, false, false, false), Some(Step::Leave));
+        assert_eq!(focus.place(false, false, false, false), None);
+        assert_eq!(focus.place(false, false, true, true), None);
         // Tab much later is an ordinary way in.
-        assert_eq!(focus.place(true, false, true), Some(Step::First));
+        assert_eq!(focus.place(true, false, true, true), Some(Step::First));
     }
 }

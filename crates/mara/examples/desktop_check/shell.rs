@@ -109,6 +109,7 @@ fn title_bar(_: Scope) -> Element {
                 true => s.bg(Color::hex(0xa82418)).color(Color::WHITE),
                 false => s.bg(wash.with_untracked(|t| t.colors.active)),
             })
+            .on_pointer_down(|e| e.prevent_default())
             .on_click(move || {
                 if let Some(window) = &window {
                     run(window);

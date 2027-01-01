@@ -9,7 +9,7 @@ use windows::{
             WINDING,
         },
         UI::{
-            Input::KeyboardAndMouse::{GetFocus, SetFocus, VIRTUAL_KEY},
+            Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus, VIRTUAL_KEY},
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, HWND_TOP, IsChild, PostMessageW, SW_HIDE,
                 SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
@@ -144,6 +144,16 @@ impl Viewport {
                 LPARAM(lparam as isize),
             );
         }
+    }
+
+    pub fn parent_focused(&self) -> bool {
+        // SAFETY: `GetActiveWindow` returns the thread's active window handle without dereferencing.
+        unsafe { GetActiveWindow() == self.parent }
+    }
+
+    pub fn parent_has_focus(&self) -> bool {
+        // SAFETY: `GetFocus` returns the thread's focused window handle without dereferencing.
+        unsafe { GetFocus() == self.parent }
     }
 
     pub fn relinquish_focus(&self) {
