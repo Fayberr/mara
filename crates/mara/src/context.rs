@@ -572,7 +572,9 @@ impl WindowHost {
     ) -> Self {
         let initial_size = config.size;
         let initial_scale = config.scale;
-        let slot: RefCell<Option<WindowHandle>> = RefCell::new(None);
+        // Holds the guard until the whole tree stands: what `dynamic`, `show` and `themed` build is
+        // only built after `view` has returned.
+        let slot: RefCell<Option<(WindowHandle, WindowScopeGuard)>> = RefCell::new(None);
         #[cfg(feature = "dev")]
         let dev = crate::dev::WindowDev::new(id);
         #[cfg(feature = "dev")]
@@ -588,15 +590,15 @@ impl WindowHost {
                     scheme_override,
                 ));
                 let handle = WindowHandle { state };
-                slot.replace(Some(handle.clone()));
-                let _guard = push_window(handle);
+                slot.replace(Some((handle.clone(), push_window(handle))));
                 #[cfg(feature = "dev")]
                 crate::dev::attach_overlay(cx);
                 view(cx)
             },
             config,
         );
-        let handle = slot.into_inner().expect("Ui::new mounted root view");
+        let (handle, guard) = slot.into_inner().expect("Ui::new mounted root view");
+        drop(guard);
         #[cfg(feature = "dev")]
         crate::dev::mounting(false);
         #[cfg(all(feature = "headless", feature = "dev"))]
@@ -885,6 +887,32 @@ mod tests {
         assert!(requests.contains(&HostRequest::Close));
         assert!(requests.contains(&HostRequest::BringToFront));
         assert!(requests.contains(&HostRequest::RequestAttention(Attention::Urgent)));
+    }
+
+    #[test]
+    fn parts_built_after_the_view_know_their_window() {
+        let config = UiConfig {
+            size: Size::new(800.0, 500.0),
+            system_fonts: false,
+            ..UiConfig::default()
+        };
+        let known = Rc::new(RefCell::new(Vec::new()));
+        let seen = known.clone();
+        let _host = WindowHost::new(WindowId(3), config, Opening::default(), move |_cx| {
+            mara_ui::dynamic(move |_| {
+                let seen = seen.clone();
+                seen.borrow_mut().push(try_use_window().is_some());
+                mara_ui::show(
+                    || true,
+                    move |_| {
+                        seen.borrow_mut().push(try_use_window().is_some());
+                        column()
+                    },
+                )
+            })
+        });
+        assert_eq!(*known.borrow(), [true, true]);
+        assert!(try_use_window().is_none());
     }
 
     #[test]
