@@ -24,21 +24,27 @@ mara-text      Parley layout, fonts, glyph rasterizers                -> types, 
 mara-cpu       CPU renderer (RenderMode::LowRam)                      -> types, scene
 mara-gpu       GPU renderer (RenderMode::LowCpu)                      -> types, scene, cpu (coverage masks)
 mara-media     image decoding, animated images, bounded cache          -> types, scene
-mara-ui        node tree, style, layout, input, animation             -> types, reactive, scene, text
+mara-ui        node tree, style, layout, input, animation             -> types, reactive, scene, text, [cpu]
 mara-widgets   buttons, inputs, menus, dialogs, lists, theme          -> ui and below, public API only
-mara-platform  winit windows, event loop, presentation, OS hooks      -> types, scene, cpu, gpu (optional)
-mara-webview   optional embedded system browser and fallback          -> ui, widgets, scene
-mara-testing   headless app driver and PNG snapshots                  -> ui, cpu, text
-mara-headless  optional CLI, daemon, scripts, strips, video           -> ui, cpu, testing, png, [gpu]
-mara-picture   picture elements and simple SVG icons                  -> ui, media
-mara-3d        3D scenes as elements, optional                      -> types, reactive, scene, ui
+mara-platform  winit windows, event loop, presentation, OS hooks      -> types, scene, cpu, [gpu]
+mara-webview   optional embedded system browser and fallback          -> types, reactive, scene, ui, widgets
+mara-testing   headless app driver and PNG snapshots                  -> types, reactive, scene, text, cpu, ui
+mara-headless  optional CLI, daemon, scripts, strips, video           -> types, reactive, scene, cpu, ui, testing, [gpu]
+mara-picture   picture elements and simple SVG icons                  -> types, reactive, scene, ui, media
+mara-3d        3D scenes as elements, optional                        -> types, reactive, scene, ui, [media]
 mara-lottie    a player for part of the Lottie format                 -> types, scene
 mara-desktop   tray, notifications, shortcuts, install, updates       -> types, reactive
-mara-dev       live reload while developing                           -> used by mara with `dev`
+mara-dev       live reload while developing                           (no Mara dependencies)
 mara-ship      packaging, installers, release signing (a tool)        -> desktop
-mara-visuals   picture comparison with a browser (tests only)         -> testing
-mara           facade: App, Window, prelude                           -> ui, widgets, media, platform
+mara-visuals   picture comparison with a browser (tests only)         -> types, scene, ui, widgets, picture, testing, [gpu]
+mara-dylib     Mara as one shared library, for debug builds           -> types, reactive, scene, text, cpu, ui, widgets,
+                                                                         platform, [picture]
+mara           facade: App, Window, prelude                           -> types, reactive, scene, ui, widgets, platform,
+                                                                         [picture, 3d, webview, desktop, lottie, headless, dev, dylib]
 ```
+
+In brackets: only with a feature. What only tests use is left out. `mara-dylib` is not a member of the workspace; the feature
+`dynamic` of `mara` builds it.
 
 Renderers never depend on `mara-ui` or `mara-text`. `mara-ui` never depends on a renderer or on winit,
 so the whole UI runs headless in tests. `mara-gpu` is an optional feature of `mara` (`gpu`): an app
