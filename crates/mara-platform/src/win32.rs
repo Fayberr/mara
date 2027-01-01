@@ -728,15 +728,19 @@ unsafe extern "system" fn subclass_proc(
         // Forward hover and press events on HTMAXBUTTON so the UI updates its maximize button
         // while Windows still opens the Snap Layouts flyout on hover.
         WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize => {
-            let mut s = shared.borrow_mut();
-            if !s.tracking_nc_leave {
-                s.tracking_nc_leave = true;
-                drop(s);
-                track_nonclient_leave(hwnd);
-            }
+            shared.borrow_mut().tracking_nc_leave = true;
+            track_nonclient_leave(hwnd);
             forward_nc_mouse(hwnd, WM_MOUSEMOVE, 0, lparam);
-            LRESULT(0)
+            // Windows has to see it as well: it notices by itself that the pointer rests on the
+            // button, and nothing says that it does so without the default handling.
+            // SAFETY: forwards the message unchanged.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
+        // For the first forwarded move winit asks to be told when the pointer leaves the client
+        // area. It is not in there, so Windows answers at once, and the highlight would go out
+        // while the pointer rests on the button. The real end is WM_NCMOUSELEAVE or a move
+        // elsewhere, which clear the mark before they send this message.
+        WM_MOUSELEAVE if shared.borrow().tracking_nc_leave => LRESULT(0),
         // Moving from HTMAXBUTTON onto another non-client hit region should clear hover immediately.
         WM_NCMOUSEMOVE => {
             let was_tracking = {
