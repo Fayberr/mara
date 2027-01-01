@@ -185,6 +185,8 @@ struct WindowState {
     bounds: Signal<WindowBounds>,
     color_scheme: Signal<ColorScheme>,
     capabilities: Signal<WindowCapabilities>,
+    #[cfg(feature = "effects")]
+    graphics_card: Signal<bool>,
     monitors: Signal<Vec<MonitorInfo>>,
     monitors_requested: Cell<bool>,
     unsupported: Signal<Option<(WindowSetting, SharedStr)>>,
@@ -221,6 +223,8 @@ impl WindowState {
             }),
             color_scheme: cx.signal(initial_scheme),
             capabilities: cx.signal(WindowCapabilities::default()),
+            #[cfg(feature = "effects")]
+            graphics_card: cx.signal(false),
             monitors: cx.signal(Vec::new()),
             monitors_requested: Cell::new(false),
             unsupported: cx.signal(None),
@@ -300,6 +304,14 @@ impl WindowHandle {
     /// Current system light or dark color scheme preference.
     pub fn color_scheme(&self) -> Signal<ColorScheme> {
         self.state.color_scheme
+    }
+
+    /// Whether the graphics card paints this window, so that effects run as WGSL. Otherwise the
+    /// processor does and uses their function or stand-in. It is `false` until the first frame,
+    /// and changes when a window moves to the card or loses it.
+    #[cfg(feature = "effects")]
+    pub fn graphics_card(&self) -> Signal<bool> {
+        self.state.graphics_card
     }
 
     /// Capabilities of the active windowing backend for non-normal windows.
@@ -662,6 +674,10 @@ impl WindowHost {
             WindowEvent::ColorSchemeChanged(scheme) => {
                 state.color_scheme.set(*scheme);
             }
+            #[cfg(feature = "effects")]
+            WindowEvent::GraphicsCard(card) => {
+                state.graphics_card.set(*card);
+            }
             WindowEvent::Capabilities(caps) => {
                 state.capabilities.set(**caps);
             }
@@ -846,6 +862,11 @@ mod tests {
         assert!(win.occluded().get_untracked());
         assert_eq!(win.bounds().get_untracked(), placed);
         assert_eq!(win.color_scheme().get_untracked(), ColorScheme::Dark);
+        #[cfg(feature = "effects")]
+        for card in [true, false] {
+            host.handle(WindowEvent::GraphicsCard(card));
+            assert_eq!(win.graphics_card().get_untracked(), card);
+        }
 
         win.minimize();
         win.toggle_maximize();

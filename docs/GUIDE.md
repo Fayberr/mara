@@ -3768,7 +3768,7 @@ fn main() -> mara::Result<()> {
 
 **Helpers.** `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
 
-**Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once.
+**Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once. `use_window().graphics_card()` is a signal that says whether the card paints the window. A window with `RenderMode::Auto` starts on the processor and moves to the card when it shows an effect without a function.
 
 **From a file.** `mara::effect_file!("tint.wgsl")` takes the WGSL from a file, with a path from the source file as in `include_str!`. The text is compiled in. With the `dev` feature the file is also watched, and saving it changes the running effect within a moment:
 

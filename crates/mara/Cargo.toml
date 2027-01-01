@@ -87,6 +87,11 @@ name = "after_present_x11"
 harness = false
 
 [[test]]
+name = "effects_x11"
+harness = false
+required-features = ["effects", "gpu"]
+
+[[test]]
 name = "popups_x11"
 harness = false
 

@@ -313,7 +313,7 @@ pub(crate) fn mode_override() -> Option<RenderMode> {
 /// True when the scene holds something that the CPU tier would skip: a shader
 /// without a CPU twin, or a video frame that only the GPU can read.
 pub(crate) fn needs_gpu(scene: &Scene) -> bool {
-    let only_gpu = |effect: &ShaderEffect| effect.cpu.is_none() && !effect.wgsl.is_empty();
+    let only_gpu = |effect: &ShaderEffect| !effect.runs_on_cpu() && !effect.wgsl.is_empty();
     scene.ops().iter().any(|op| match op {
         Op::Shader(shader) => only_gpu(&shader.effect),
         Op::Video(video) => matches!(video.frame.pixels(), VideoPixels::Shared(_)),
@@ -379,6 +379,33 @@ mod tests {
         layer.backdrop = Some(Arc::new(backdrop));
         scene.push_layer(layer).pop_layer();
         assert!(needs_gpu(&scene));
+    }
+
+    #[cfg(feature = "effects")]
+    #[test]
+    fn effects_with_a_function_keep_a_window_on_the_processor() {
+        use mara_scene::effect::{EffectCode, EffectCpu, ElementEffect};
+
+        let scene = |cpu: Option<EffectCpu>| {
+            let element = ElementEffect {
+                code: Arc::new(EffectCode::new("", [], 0, cpu, "test")),
+                values: Arc::default(),
+                images: Arc::default(),
+                scale: 1.0,
+                time: 0.0,
+                pointer: None,
+                reach: 0.0,
+                input: Default::default(),
+                outset: mara_types::Insets::ZERO,
+                stand_in: Some(mara_types::Color::BLACK.into()),
+            };
+            let area = Rect::new(0.0, 0.0, 10.0, 10.0);
+            let mut scene = Scene::new((10, 10), mara_types::Color::BLACK);
+            scene.push(Op::Shader(ShaderOp::new(area, Arc::new(element).into())));
+            scene
+        };
+        assert!(!needs_gpu(&scene(Some(|_| mara_types::Color::BLACK))));
+        assert!(needs_gpu(&scene(None)));
     }
 
     #[test]

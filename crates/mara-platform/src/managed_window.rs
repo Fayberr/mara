@@ -73,6 +73,9 @@ pub(crate) struct ManagedWindow {
     pub(crate) _drop_target: Option<crate::drag::win32_target::DropTargetGuard>,
     pub(crate) backend: BackendKind,
     pub(crate) capabilities: WindowCapabilities,
+    /// The last frame came from the graphics card.
+    #[cfg(feature = "gpu")]
+    pub(crate) on_card: bool,
     pub(crate) desk_focus_policy: FocusPolicy,
     pub(crate) desk_show_in_taskbar: bool,
     pub(crate) desk_layer: WindowLayer,
@@ -721,6 +724,14 @@ impl ManagedWindow {
             // A configure may have arrived at the server while building the
             // scene. Let queued input and size events drain before resyncing.
             self.report_size |= size != self.scheduler.physical_size;
+        }
+
+        #[cfg(feature = "gpu")]
+        if let Drawn::Presented(backend) = drawn {
+            let card = backend == crate::PresentBackend::Gpu;
+            if std::mem::replace(&mut self.on_card, card) != card {
+                let _ = self.content.handle(WindowEvent::GraphicsCard(card));
+            }
         }
 
         // Update wakeup and drain any requests generated during frame().

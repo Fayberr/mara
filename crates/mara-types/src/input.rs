@@ -408,6 +408,9 @@ pub enum WindowEvent {
     DragEnded(crate::DragResult),
     /// The active windowing backend's capabilities for non-normal windows.
     Capabilities(Box<crate::WindowCapabilities>),
+    /// The window is now painted by the graphics card, or by the processor again (`false`, as
+    /// every window starts).
+    GraphicsCard(bool),
     /// Connected monitors, their bounds, work areas, or scales changed.
     MonitorsChanged(Vec<crate::MonitorInfo>),
     /// A requested non-normal window setting could not be honoured.

@@ -413,6 +413,8 @@ impl App {
             _drop_target: drop_target,
             backend,
             capabilities,
+            #[cfg(feature = "gpu")]
+            on_card: false,
             desk_focus_policy: mara_types::FocusPolicy::Normal,
             desk_show_in_taskbar: true,
             desk_layer: mara_types::WindowLayer::Normal,
