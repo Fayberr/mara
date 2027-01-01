@@ -5,7 +5,7 @@ use crate::math::{Turn, Vec3};
 use crate::mesh::Mesh;
 use crate::pick::{Handlers, Hit, Kind};
 use mara_reactive::{Reactive, Scope};
-use mara_types::CursorIcon;
+use mara_types::{Color, CursorIcon};
 use std::rc::Rc;
 
 /// A value that stays, or one that is read again when what it depends on changes.
@@ -60,7 +60,8 @@ pub(crate) enum Children {
 #[must_use = "a node shows nothing until a scene has it"]
 pub struct Node {
     pub(crate) mesh: Option<Mesh>,
-    pub(crate) material: Value<Material>,
+    pub(crate) material: Option<Value<Material>>,
+    pub(crate) color: Option<Value<Color>>,
     pub(crate) at: Value<Vec3>,
     pub(crate) turn: Value<Turn>,
     pub(crate) size: Value<Vec3>,
@@ -68,6 +69,8 @@ pub struct Node {
     pub(crate) shadow: bool,
     pub(crate) handlers: Handlers,
     pub(crate) children: Vec<Children>,
+    #[cfg(feature = "gltf")]
+    pub(crate) model: Option<Box<crate::gltf::Model>>,
 }
 
 impl std::fmt::Debug for Node {
@@ -91,7 +94,8 @@ pub fn node(mesh: Mesh) -> Node {
 pub fn group() -> Node {
     Node {
         mesh: None,
-        material: Value::Fixed(Material::default()),
+        material: None,
+        color: None,
         at: Value::Fixed(Vec3::ZERO),
         turn: Value::Fixed(Turn::NONE),
         size: Value::Fixed(Vec3::ONE),
@@ -99,17 +103,30 @@ pub fn group() -> Node {
         shadow: true,
         handlers: Handlers::default(),
         children: Vec::new(),
+        #[cfg(feature = "gltf")]
+        model: None,
     }
 }
 
 impl Node {
     pub fn material(mut self, material: impl Into<Material>) -> Self {
-        self.material = Value::Fixed(material.into());
+        self.material = Some(Value::Fixed(material.into()));
         self
     }
 
     pub fn material_rx<M: Into<Material> + 'static>(mut self, material: impl Reactive<M>) -> Self {
-        self.material = Value::live(move || material.get().into());
+        self.material = Some(Value::live(move || material.get().into()));
+        self
+    }
+
+    /// Another color on the same material, whose pictures stay and are multiplied with it.
+    pub fn color(mut self, color: impl Into<Color>) -> Self {
+        self.color = Some(Value::Fixed(color.into()));
+        self
+    }
+
+    pub fn color_rx<C: Into<Color> + 'static>(mut self, color: impl Reactive<C>) -> Self {
+        self.color = Some(Value::live(move || color.get().into()));
         self
     }
 

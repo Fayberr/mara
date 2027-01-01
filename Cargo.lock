@@ -1700,6 +1700,7 @@ name = "mara-3d"
 version = "0.1.0"
 dependencies = [
  "mara-gpu",
+ "mara-media",
  "mara-reactive",
  "mara-scene",
  "mara-testing",

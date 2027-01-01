@@ -1,28 +1,5 @@
-// Physically based shading of the nodes of a scene: a dull part and a mirroring part (GGX) for
+// Physically based shading, shared by the shaders of a scene: a dull part and a mirroring part (GGX) for
 // each light. Everything is computed as amounts of light and encoded as sRGB at the end.
-
-struct Point {
-    // xyz and how far it shines.
-    at: vec4<f32>,
-    light: vec4<f32>,
-}
-
-struct Shared {
-    view: mat4x4<f32>,
-    // What the sun sees, from 0 to 1 in x and y with y down, and depth.
-    sun_view: mat4x4<f32>,
-    // Where the viewer is, or with w = 0 the direction toward them.
-    eye: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    // Toward the sun, and 1 if it throws shadows.
-    sun: vec4<f32>,
-    // Its light, and how many point lights follow.
-    sun_light: vec4<f32>,
-    // Of the shadow map: a pixel in x and y, a pixel in the scene, how far apart it is read.
-    map: vec4<f32>,
-    points: array<Point, 8>,
-}
 
 @group(0) @binding(0) var<uniform> all: Shared;
 @group(0) @binding(1) var picture: texture_2d<f32>;
@@ -30,65 +7,9 @@ struct Shared {
 @group(0) @binding(5) var repeating: sampler;
 @group(0) @binding(6) var nearer: sampler_comparison;
 
-struct Corner {
-    @location(0) at: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) uv: vec2<f32>,
-    // The rows of the node's place.
-    @location(3) x: vec4<f32>,
-    @location(4) y: vec4<f32>,
-    @location(5) z: vec4<f32>,
-    @location(6) color: vec4<f32>,
-    // Metal, rough, flags.
-    @location(7) surface: vec4<f32>,
-    @location(8) glow: vec4<f32>,
-}
-
-struct Seen {
-    @builtin(position) position: vec4<f32>,
-    @location(0) at: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) uv: vec2<f32>,
-    @location(3) @interpolate(flat) color: vec4<f32>,
-    @location(4) @interpolate(flat) surface: vec4<f32>,
-    @location(5) @interpolate(flat) glow: vec4<f32>,
-}
-
 const UNLIT: u32 = 1u;
 const TWO_SIDED: u32 = 2u;
 const PI: f32 = 3.14159265;
-
-fn placed(corner: Corner) -> vec3<f32> {
-    let at = vec4<f32>(corner.at, 1.0);
-    return vec3<f32>(dot(corner.x, at), dot(corner.y, at), dot(corner.z, at));
-}
-
-@vertex
-fn vs_main(corner: Corner) -> Seen {
-    let at = placed(corner);
-    let a = vec3<f32>(corner.x.x, corner.y.x, corner.z.x);
-    let b = vec3<f32>(corner.x.y, corner.y.y, corner.z.y);
-    let c = vec3<f32>(corner.x.z, corner.y.z, corner.z.z);
-    // Normals stay upright on a surface that is stretched, and point outward on a mirrored one.
-    let n = corner.normal;
-    let normal = cross(b, c) * n.x + cross(c, a) * n.y + cross(a, b) * n.z;
-    let side = select(1.0, -1.0, dot(a, cross(b, c)) < 0.0);
-    var out: Seen;
-    out.position = all.view * vec4<f32>(at, 1.0);
-    out.at = at;
-    out.normal = normal * side;
-    out.uv = corner.uv;
-    out.color = corner.color;
-    out.surface = corner.surface;
-    out.glow = corner.glow;
-    return out;
-}
-
-@vertex
-fn vs_depth(corner: Corner) -> @builtin(position) vec4<f32> {
-    let p = all.view * vec4<f32>(placed(corner), 1.0);
-    return p;
-}
 
 // How much of the sun reaches a place, 0 to 1.
 fn sunlit(at: vec3<f32>, normal: vec3<f32>, facing: f32) -> f32 {
@@ -151,25 +72,12 @@ fn encode(light: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3<f32>(0.0031308));
 }
 
-@fragment
-fn fs_main(in: Seen) -> @location(0) vec4<f32> {
-    let texel = textureSample(picture, repeating, in.uv);
-    let cover = texel.a * in.color.a;
-    let color = in.color.rgb * texel.rgb / max(texel.a, 0.0001);
-    let flags = u32(in.surface.z + 0.5);
-    if (flags & UNLIT) != 0u {
-        return vec4<f32>(encode(color + in.glow.rgb) * cover, cover);
-    }
-    var view = all.eye.xyz;
-    if all.eye.w != 0.0 {
-        view = normalize(all.eye.xyz - in.at);
-    }
-    var normal = normalize(in.normal);
-    if (flags & TWO_SIDED) != 0u && dot(normal, view) < 0.0 {
-        normal = -normal;
-    }
-    let metal = in.surface.x;
-    let rough = in.surface.y;
+// What a surface looks like to somebody in direction `view`. `occlusion` is how much of the soft
+// light gets to it.
+fn surface(
+    at: vec3<f32>, normal: vec3<f32>, view: vec3<f32>, color: vec3<f32>, cover: f32,
+    metal: f32, rough: f32, occlusion: f32, glow: vec3<f32>,
+) -> vec4<f32> {
     // Perfectly smooth would mirror a light without size as nothing at all.
     let alpha = max(rough * rough, 0.002);
     let base = color * (1.0 - metal);
@@ -178,11 +86,11 @@ fn fs_main(in: Seen) -> @location(0) vec4<f32> {
     let facing = clamp(dot(normal, all.sun.xyz), 0.0, 1.0);
     var lit = Lit(vec3<f32>(0.0), vec3<f32>(0.0));
     if facing > 0.0 {
-        let sun = all.sun_light.rgb * sunlit(in.at, normal, facing);
+        let sun = all.sun_light.rgb * sunlit(at, normal, facing);
         lit = shine(sun, all.sun.xyz, normal, view, base, f0, alpha);
     }
     for (var i = 0u; i < u32(all.sun_light.w); i += 1u) {
-        let to = all.points[i].at.xyz - in.at;
+        let to = all.points[i].at.xyz - at;
         let far = length(to);
         let share = far / max(all.points[i].at.w, 0.0001);
         let fade = clamp(1.0 - share * share * share * share, 0.0, 1.0);
@@ -198,12 +106,12 @@ fn fs_main(in: Seen) -> @location(0) vec4<f32> {
     let up = reflect(-view, normal).y;
     let edge = mix(0.15, 1.0, rough);
     let mirror = mix(all.ground.rgb, all.sky.rgb, smoothstep(-edge, edge, up));
-    lit.dull += soft * base * (1.0 - share);
-    lit.mirrored += mirror * share;
+    lit.dull += soft * base * (1.0 - share) * occlusion;
+    lit.mirrored += mirror * share * occlusion;
 
     // What is mirrored shows on glass as strongly as on anything else.
     let bright = clamp(max(lit.mirrored.r, max(lit.mirrored.g, lit.mirrored.b)), 0.0, 1.0);
     let whole = select(cover + (1.0 - cover) * bright, 1.0, cover >= 1.0);
-    let light = (lit.dull + in.glow.rgb) * cover + lit.mirrored;
+    let light = (lit.dull + glow) * cover + lit.mirrored;
     return vec4<f32>(encode(light / max(whole, 0.0001)) * whole, whole);
 }

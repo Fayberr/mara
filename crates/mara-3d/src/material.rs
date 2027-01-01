@@ -24,6 +24,23 @@ pub struct Material {
     pub(crate) glow_strength: f32,
     pub(crate) two_sided: bool,
     pub(crate) unlit: bool,
+    #[cfg(feature = "gltf")]
+    pub(crate) look: Look,
+}
+
+/// What only surfaces of model files have. Meshes made for it have the numbers it needs.
+#[cfg(feature = "gltf")]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Look {
+    /// The pictures at bindings 2 and 3, see `shaders/rich.wgsl`.
+    pub relief: Option<Image>,
+    pub lamps: Option<Image>,
+    /// Shows nothing where it covers less than this, and is solid elsewhere.
+    pub cut: Option<f32>,
+    /// Takes the colors of the vertices.
+    pub painted: bool,
+    /// Lets through what is behind because of these colors.
+    pub glass: bool,
 }
 
 impl Default for Material {
@@ -51,6 +68,8 @@ impl Material {
             glow_strength: 0.0,
             two_sided: false,
             unlit: false,
+            #[cfg(feature = "gltf")]
+            look: Look::default(),
         }
     }
 
@@ -91,6 +110,10 @@ impl Material {
     }
 
     pub(crate) fn see_through(&self) -> bool {
+        #[cfg(feature = "gltf")]
+        if self.look.cut.is_some() || self.look.glass {
+            return self.look.cut.is_none();
+        }
         self.color.a < 1.0 || self.picture.as_ref().is_some_and(|p| !p.opaque)
     }
 
@@ -99,7 +122,18 @@ impl Material {
         let [r, g, b] = light_of(self.color);
         let glow = light_of(self.glow).map(|v| v * self.glow_strength.max(0.0));
         let unit = |v: f32| v.clamp(0.0, 1.0);
-        let flags = f32::from(u8::from(self.unlit) + 2 * u8::from(self.two_sided));
+        let flags = u8::from(self.unlit) + 2 * u8::from(self.two_sided);
+        #[cfg(feature = "gltf")]
+        let (flags, cut) = (
+            flags
+                + 4 * u8::from(self.look.relief.is_some())
+                + 8 * u8::from(self.look.lamps.is_some())
+                + 16 * u8::from(self.look.painted)
+                + 32 * u8::from(!self.see_through()),
+            self.look.cut.unwrap_or(0.0),
+        );
+        #[cfg(not(feature = "gltf"))]
+        let cut = 0.0;
         [
             r,
             g,
@@ -107,8 +141,8 @@ impl Material {
             unit(self.color.a),
             unit(self.metal),
             unit(self.rough),
-            flags,
-            0.0,
+            f32::from(flags),
+            cut,
             glow[0],
             glow[1],
             glow[2],

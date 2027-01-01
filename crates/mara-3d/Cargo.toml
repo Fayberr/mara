@@ -7,17 +7,28 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Models from glTF 2.0 files.
+gltf = ["dep:mara-media", "dep:png"]
+
 [dependencies]
 mara-types.workspace = true
 mara-reactive.workspace = true
 mara-scene = { workspace = true, features = ["3d"] }
 mara-ui = { workspace = true, features = ["3d"] }
+# The pictures on models: JPEG, and PNG with the colors that alpha hides.
+mara-media = { path = "../mara-media", optional = true }
+png = { workspace = true, optional = true }
 
 [dev-dependencies]
 mara-testing = { workspace = true, features = ["3d"] }
 # The pictures come from the software graphics driver.
 mara-gpu = { workspace = true, features = ["3d"] }
 png.workspace = true
+
+[[test]]
+name = "model"
+required-features = ["gltf"]
 
 [lints]
 workspace = true

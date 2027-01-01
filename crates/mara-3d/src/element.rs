@@ -64,7 +64,7 @@ impl Shared {
     }
 
     /// Adds `node` and keeps it up to date as long as `cx` lives.
-    fn mount(self: &Rc<Self>, node: Node, parent: Option<Id>, cx: Scope) -> Id {
+    pub(crate) fn mount(self: &Rc<Self>, node: Node, parent: Option<Id>, cx: Scope) -> Id {
         let mut tree = self.tree.borrow_mut();
         let id = tree.insert(parent, node.mesh, node.shadow);
         tree.listen(id, node.handlers);
@@ -73,7 +73,26 @@ impl Shared {
         node.turn.bind(cx, self.setter(id, Tree::set_turn));
         node.size.bind(cx, self.setter(id, Tree::set_size));
         node.shown.bind(cx, self.setter(id, Tree::set_shown));
-        node.material.bind(cx, self.setter(id, Tree::set_material));
+        let (material, color) = (node.material, node.color);
+        #[cfg(feature = "gltf")]
+        let (material, color) = match node.model {
+            Some(model) => {
+                let whole = crate::gltf::Whole {
+                    shadow: node.shadow,
+                    material,
+                    color,
+                };
+                self.mount_model(*model, whole, id, cx);
+                (None, None)
+            }
+            None => (material, color),
+        };
+        if let Some(material) = material {
+            material.bind(cx, self.setter(id, Tree::set_material));
+        }
+        if let Some(color) = color {
+            color.bind(cx, self.setter(id, |t, id, c| t.set_paint(id, Some(c))));
+        }
         for children in node.children {
             self.mount_children(children, Some(id), cx);
         }

@@ -7,6 +7,12 @@ use std::sync::Arc;
 
 /// Numbers of one vertex: place, normal, place in the picture.
 pub(crate) const STRIDE: usize = 8;
+/// With the direction pictures run in and a color.
+#[cfg(feature = "gltf")]
+pub(crate) const RICH: usize = 16;
+/// With four bones and how much each of them counts.
+#[cfg(feature = "gltf")]
+pub(crate) const SKINNED: usize = 24;
 
 /// One corner of a triangle.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,6 +68,23 @@ impl Mesh {
         }
         Ok(Self {
             data: Arc::new(SpaceMesh::new(STRIDE, numbers, indices)?),
+            around,
+        })
+    }
+
+    /// `stride` numbers for each vertex, which start with its place.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn from_numbers(
+        stride: usize,
+        numbers: Vec<f32>,
+        indices: impl Into<Box<[u32]>>,
+    ) -> Result<Self, SpaceMeshError> {
+        let mut around = Around::NOTHING;
+        for v in numbers.chunks_exact(stride) {
+            around.add(Vec3::new(v[0], v[1], v[2]));
+        }
+        Ok(Self {
+            data: Arc::new(SpaceMesh::new(stride, numbers, indices)?),
             around,
         })
     }

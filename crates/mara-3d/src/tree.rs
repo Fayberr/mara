@@ -16,11 +16,19 @@ pub(crate) const INSTANCE: usize = 24;
 /// Point lights the shader has room for.
 const POINTS: usize = 8;
 
+pub(crate) const ROWS: &[u8] = &[4, 4, 4, 4, 4, 4];
+
 static SHADER: LazyLock<Arc<SpaceShader>> = LazyLock::new(|| {
     Arc::new(SpaceShader {
-        wgsl: include_str!("scene.wgsl").into(),
+        wgsl: concat!(
+            include_str!("shaders/shared.wgsl"),
+            "}\n",
+            include_str!("shaders/light.wgsl"),
+            include_str!("shaders/scene.wgsl")
+        )
+        .into(),
         vertex: &[3, 3, 2],
-        instance: &[4, 4, 4, 4, 4, 4],
+        instance: ROWS,
     })
 });
 
@@ -32,10 +40,16 @@ pub(crate) struct Item {
     at: Vec3,
     turn: Turn,
     size: Vec3,
+    /// A matrix instead of place, turn and size.
+    fixed: Option<Placed>,
     shown: bool,
     pub mesh: Option<Mesh>,
-    material: Material,
-    shadow: bool,
+    pub material: Material,
+    #[cfg(feature = "gltf")]
+    pub bent: Option<crate::skin::Bent>,
+    /// Goes before the color of the material.
+    paint: Option<Color>,
+    pub shadow: bool,
     pub handlers: Option<Rc<Handlers>>,
     /// Where it is in the scene, and whether it and all around it are shown.
     pub world: Placed,
@@ -68,12 +82,26 @@ pub(crate) struct Tree {
     solid: Vec<Batch>,
     glass: Vec<Id>,
     last: Option<Arc<Space>>,
+    #[cfg(feature = "gltf")]
+    pub skins: crate::skin::Skins,
 }
 
 /// What nodes must share to be drawn together.
 fn kind(item: &Item) -> impl Ord + use<> {
     let image = |i: &Image| (i.id.0, i.revision, i.size);
+    #[cfg(feature = "gltf")]
+    let look = {
+        let look = &item.material.look;
+        (
+            look.relief.as_ref().map(image),
+            look.lamps.as_ref().map(image),
+            look.cut.is_some(),
+        )
+    };
+    #[cfg(not(feature = "gltf"))]
+    let look = ();
     (
+        look,
         !item.shadow,
         item.mesh.as_ref().map(|m| m.data.id()),
         item.material.picture.as_ref().map(image),
@@ -103,6 +131,8 @@ impl Tree {
             solid: Vec::new(),
             glass: Vec::new(),
             last: None,
+            #[cfg(feature = "gltf")]
+            skins: crate::skin::Skins::default(),
         }
     }
 
@@ -113,9 +143,13 @@ impl Tree {
             at: Vec3::ZERO,
             turn: Turn::NONE,
             size: Vec3::ONE,
+            fixed: None,
             shown: true,
             mesh,
             material: Material::default(),
+            paint: None,
+            #[cfg(feature = "gltf")]
+            bent: None,
             shadow,
             handlers: None,
             world: Placed::HERE,
@@ -156,6 +190,11 @@ impl Tree {
 
     pub fn item(&self, id: Id) -> Option<&Item> {
         self.items.get(id)?.as_ref()
+    }
+
+    #[cfg(feature = "gltf")]
+    pub fn items_mut(&mut self) -> impl Iterator<Item = &mut Item> {
+        self.items.iter_mut().flatten()
     }
 
     /// Every node that is there.
@@ -208,19 +247,48 @@ impl Tree {
         item.map(|i| i.moved = true).is_some()
     }
 
+    #[cfg(feature = "gltf")]
+    pub fn set_fixed(&mut self, id: Id, fixed: Option<Placed>) -> bool {
+        let item = self.set(id, fixed, |i| &mut i.fixed);
+        item.map(|i| i.moved = true).is_some()
+    }
+
+    #[cfg(feature = "gltf")]
+    pub fn set_bent(&mut self, id: Id, bent: crate::skin::Bent) {
+        if let Some(item) = self.items.get_mut(id).and_then(Option::as_mut) {
+            item.bent = Some(bent);
+            (self.changed, self.regroup) = (true, true);
+        }
+    }
+
     pub fn set_shown(&mut self, id: Id, shown: bool) -> bool {
         let item = self.set(id, shown, |i| &mut i.shown);
         item.map(|i| i.moved = true).is_some()
     }
 
-    pub fn set_material(&mut self, id: Id, material: Material) -> bool {
+    /// A color instead of that of the material.
+    pub fn set_paint(&mut self, id: Id, color: Option<Color>) -> bool {
+        let Some(item) = self.items.get_mut(id).and_then(Option::as_mut) else {
+            return false;
+        };
+        item.paint = color;
+        let material = item.material.clone();
+        self.set_material(id, material)
+    }
+
+    pub fn set_material(&mut self, id: Id, mut material: Material) -> bool {
         let Some(item) = self.item(id) else {
             return false;
         };
+        if let Some(paint) = item.paint {
+            material.color = paint;
+        }
         let old = &item.material;
         let other = old.picture != material.picture
             || old.see_through() != material.see_through()
             || old.two_sided != material.two_sided;
+        #[cfg(feature = "gltf")]
+        let other = other || old.look != material.look;
         let changed = self.set(id, material, |i| &mut i.material);
         let changed = changed.map(|i| i.touched = true).is_some();
         self.regroup |= changed && other;
@@ -266,7 +334,8 @@ impl Tree {
             item.moved = false;
             if moved {
                 let both = both_sides(item);
-                item.world = outer.then(&Placed::new(item.at, item.turn, item.size));
+                let local = Placed::new(item.at, item.turn, item.size);
+                item.world = outer.then(&item.fixed.unwrap_or(local));
                 item.touched = true;
                 let visible = visible && item.shown;
                 self.regroup |= visible != item.visible || both != both_sides(item);
@@ -283,7 +352,11 @@ impl Tree {
             item.slot = None;
             item.touched = true;
         }
+        #[cfg(feature = "gltf")]
+        self.gather_bones();
         let shown = self.items().filter(|(_, i)| i.visible && i.mesh.is_some());
+        #[cfg(feature = "gltf")]
+        let shown = shown.filter(|(_, i)| i.has_bones());
         let (glass, mut solid): (Vec<_>, Vec<_>) = shown
             .map(|(id, _)| id)
             .partition(|&id| self.item(id).is_some_and(|i| i.material.see_through()));
@@ -326,15 +399,19 @@ impl Tree {
             let out = &mut self.numbers[slot * INSTANCE..][..INSTANCE];
             out[..12].copy_from_slice(&rows);
             out[12..].copy_from_slice(&item.material.numbers());
+            #[cfg(feature = "gltf")]
+            if let Some(bent) = &item.bent {
+                out[INSTANCE - 1] = bent.first as f32;
+            }
         }
     }
 
     fn draw(&self, id: Id, count: u32) -> Option<SpaceDraw> {
         let item = self.item(id)?;
         Some(SpaceDraw {
-            shader: Arc::clone(&SHADER),
+            shader: shader(item),
             mesh: Arc::clone(&item.mesh.as_ref()?.data),
-            images: [item.material.picture.clone(), None, None],
+            images: images(item),
             first: (item.slot? * INSTANCE) as u32,
             count,
             see_through: item.material.see_through(),
@@ -367,9 +444,12 @@ impl Tree {
         let ahead = (camera.target - camera.at).unit_or(Vec3::new(0.0, 0.0, -1.0));
         let distance = |id: &Id| {
             let middle = self.item(*id).map_or(Vec3::ZERO, |item| {
-                let around = item.mesh.as_ref().map(|m| m.around);
-                let middle = around.filter(|a| !a.is_empty()).map(|a| a.middle());
-                item.world.point(middle.unwrap_or(Vec3::ZERO))
+                let around = self.around(item);
+                if around.is_empty() {
+                    item.world.at
+                } else {
+                    around.middle()
+                }
             });
             match camera.view {
                 View::Deep(_) => (middle - camera.at).length(),
@@ -471,7 +551,19 @@ impl Tree {
             out.extend(block);
         }
         out.extend(points);
+        #[cfg(feature = "gltf")]
+        self.add_bones(&mut out);
         (out.into(), depth.map(|map| map.depth))
+    }
+
+    /// The box around what an item shows, in the scene.
+    fn around(&self, item: &Item) -> Around {
+        #[cfg(feature = "gltf")]
+        if let Some(around) = self.around_bent(item) {
+            return around;
+        }
+        let around = item.mesh.as_ref().map_or(Around::NOTHING, |m| m.around);
+        around.placed(&item.world)
     }
 
     /// What the sun sees of everything that throws a shadow.
@@ -483,12 +575,8 @@ impl Tree {
             .collect();
         let mut around = Around::NOTHING;
         for (_, item) in self.items() {
-            if item.slot.is_some()
-                && item.shadow
-                && !item.material.see_through()
-                && let Some(mesh) = &item.mesh
-            {
-                around.join(&mesh.around.placed(&item.world));
+            if item.slot.is_some() && item.shadow && !item.material.see_through() {
+                around.join(&self.around(item));
             }
         }
         if solid.is_empty() || around.is_empty() {
@@ -517,11 +605,33 @@ impl Tree {
             pixel: half * 2.0 / side as f32,
             depth: SpaceDepth {
                 size: side,
+                #[cfg(not(feature = "gltf"))]
                 globals: view.numbers().collect(),
+                #[cfg(feature = "gltf")]
+                globals: self.map_numbers(&view),
                 draws,
             },
         })
     }
+}
+
+#[cfg(not(feature = "gltf"))]
+fn shader(_: &Item) -> Arc<SpaceShader> {
+    Arc::clone(&SHADER)
+}
+
+#[cfg(feature = "gltf")]
+fn shader(item: &Item) -> Arc<SpaceShader> {
+    crate::skin::shader(item).unwrap_or_else(|| Arc::clone(&SHADER))
+}
+
+fn images(item: &Item) -> [Option<Image>; 3] {
+    let material = &item.material;
+    #[cfg(feature = "gltf")]
+    let (relief, lamps) = (material.look.relief.clone(), material.look.lamps.clone());
+    #[cfg(not(feature = "gltf"))]
+    let (relief, lamps) = (None, None);
+    [material.picture.clone(), relief, lamps]
 }
 
 /// Pixels a side of the shadow's map, and how many of them lie between the seven places it is

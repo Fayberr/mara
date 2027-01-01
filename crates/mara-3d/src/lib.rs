@@ -11,6 +11,8 @@
 
 mod camera;
 mod element;
+#[cfg(feature = "gltf")]
+mod gltf;
 mod light;
 mod material;
 mod math;
@@ -18,10 +20,16 @@ mod mesh;
 mod node;
 mod orbit;
 mod pick;
+#[cfg(feature = "gltf")]
+mod skin;
 mod tree;
 
 pub use camera::{Camera, View};
 pub use element::{Scene3d, scene3d};
+#[cfg(feature = "gltf")]
+pub use gltf::{
+    ModelError, ModelExt, ModelFile, ModelInput, ModelLoad, ModelSource, ModelState, model,
+};
 pub use light::Light;
 pub use mara_scene::SpaceMeshError as MeshError;
 pub use material::Material;

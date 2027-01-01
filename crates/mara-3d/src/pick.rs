@@ -3,7 +3,7 @@
 use crate::camera::Camera;
 use crate::element::Shared;
 use crate::math::{Around, Placed, Vec3};
-use crate::mesh::{Mesh, STRIDE};
+use crate::mesh::Mesh;
 use crate::tree::{Id, Tree, both_sides};
 use mara_types::{CursorIcon, Modifiers, Point, PointerButton, Size};
 use mara_ui::Event;
@@ -147,9 +147,9 @@ fn meet(mesh: &Mesh, world: &Placed, ray: Ray, both: bool, most: f32) -> Option<
     if !ray.meets(&mesh.around, most) {
         return None;
     }
-    let numbers = mesh.data.vertices();
+    let (numbers, stride) = (mesh.data.vertices(), mesh.data.stride());
     let corner = |index: u32| {
-        let at = &numbers[index as usize * STRIDE..][..3];
+        let at = &numbers[index as usize * stride..][..3];
         Vec3::new(at[0], at[1], at[2])
     };
     let mut best: Option<(f32, [Vec3; 3])> = None;
@@ -191,7 +191,20 @@ impl Tree {
                 continue;
             };
             let most = best.as_ref().map_or(far - near, |b| b.t);
-            if let Some((t, normal)) = meet(mesh, &item.world, ray, both_sides(item), most) {
+            #[cfg(feature = "gltf")]
+            let bent = match self.around_bent(item) {
+                // Bending it takes a while, so only where it can be.
+                Some(around) if !ray.meets(&around, most) => continue,
+                around => around.and_then(|_| self.bent(item)),
+            };
+            #[cfg(feature = "gltf")]
+            let (mesh, world) = match &bent {
+                Some(bent) => (bent, &Placed::HERE),
+                None => (mesh, &item.world),
+            };
+            #[cfg(not(feature = "gltf"))]
+            let world = &item.world;
+            if let Some((t, normal)) = meet(mesh, world, ray, both_sides(item), most) {
                 best = Some(Met { id, t, normal });
             }
         }

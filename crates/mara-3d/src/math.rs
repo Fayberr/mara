@@ -154,6 +154,22 @@ impl Turn {
         w: 1.0,
     };
 
+    /// From the four numbers of a quaternion, which may have any length.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn from_numbers([x, y, z, w]: [f32; 4]) -> Self {
+        let length = (x * x + y * y + z * z + w * w).sqrt();
+        if !(length > 1e-10 && length.is_finite()) {
+            return Self::NONE;
+        }
+        let by = 1.0 / length;
+        Self {
+            x: x * by,
+            y: y * by,
+            z: z * by,
+            w: w * by,
+        }
+    }
+
     /// Around `axis` by `degrees`, counterclockwise seen from where the axis points to.
     pub fn around(axis: impl Into<Vec3>, degrees: f32) -> Self {
         let (sin, cos) = (degrees.to_radians() * 0.5).sin_cos();

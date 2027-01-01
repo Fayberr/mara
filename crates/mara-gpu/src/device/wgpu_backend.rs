@@ -207,13 +207,23 @@ impl WgpuDevice {
         } else {
             wgpu::Features::empty()
         };
-        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("mara"),
-            required_features: features,
-            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            ..Default::default()
-        }))
+        let (device, queue) = block_on(
+            adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("mara"),
+                required_features: features,
+                required_limits: wgpu::Limits {
+                    // The bones of models in a 3D scene take up to 62 KB, as Direct3D 11 allows.
+                    #[cfg(feature = "3d")]
+                    max_uniform_buffer_binding_size: adapter
+                        .limits()
+                        .max_uniform_buffer_binding_size
+                        .min(64 << 10),
+                    ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+                },
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                ..Default::default()
+            }),
+        )
         .map_err(|e| GpuError::new(format!("no Vulkan device: {e}")))?;
 
         // wgpu panics on uncaptured errors by default; record them instead.

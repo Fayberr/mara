@@ -148,11 +148,67 @@ mod tests {
         }
     }
 
+    /// The shaders of `mara-3d`, put together as it does.
+    #[cfg(feature = "3d")]
+    fn plain_scene() -> &'static str {
+        concat!(
+            include_str!("../../../mara-3d/src/shaders/shared.wgsl"),
+            "}\n",
+            include_str!("../../../mara-3d/src/shaders/light.wgsl"),
+            include_str!("../../../mara-3d/src/shaders/scene.wgsl")
+        )
+    }
+
+    /// Those for model files: meshes that are still or bend, surfaces that are whole or cut.
+    #[cfg(feature = "3d")]
+    #[test]
+    fn the_shaders_of_models_translate_to_hlsl() {
+        let bones = "    bones: array<vec4<f32>, 3840>,\n}\n";
+        for (close, corner) in [
+            (
+                "}\n",
+                include_str!("../../../mara-3d/src/shaders/still.wgsl"),
+            ),
+            (
+                bones,
+                include_str!("../../../mara-3d/src/shaders/skinned.wgsl"),
+            ),
+        ] {
+            for end in [
+                include_str!("../../../mara-3d/src/shaders/solid.wgsl"),
+                include_str!("../../../mara-3d/src/shaders/cut.wgsl"),
+            ] {
+                let source = [
+                    include_str!("../../../mara-3d/src/shaders/shared.wgsl"),
+                    close,
+                    include_str!("../../../mara-3d/src/shaders/light.wgsl"),
+                    corner,
+                    include_str!("../../../mara-3d/src/shaders/rich.wgsl"),
+                    end,
+                ]
+                .concat();
+                let hlsl = hlsl::translate_space(&source).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));
+                // Gradients only outside of loops and branches, as in the test below.
+                let body = hlsl.code.find(&format!(" {}(", hlsl.fragment));
+                let body = &hlsl.code[body.expect("a body")..];
+                assert_eq!(hlsl.code.matches(".Sample(").count(), 3);
+                assert_eq!(body.matches(".Sample(").count(), 3);
+                let last = body.rfind(".Sample(").expect("reads");
+                assert!(!body[..last].contains("if ("));
+                if let Some(edge) = body.find("fwidth(") {
+                    assert!(!body[..edge].contains("if ("));
+                    assert!(hlsl.code.contains("SV_Coverage"));
+                }
+            }
+        }
+    }
+
     /// Windows translates it while the program runs.
     #[cfg(feature = "3d")]
     #[test]
     fn the_shader_of_3d_scenes_translates_to_hlsl() {
-        let source = include_str!("../../../mara-3d/src/scene.wgsl");
+        let source = plain_scene();
         let hlsl = hlsl::translate_space(source).expect("translates");
         assert!(!hlsl.code.contains("SamplerHeap"), "{}", hlsl.code);
         assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));

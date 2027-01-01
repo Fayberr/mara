@@ -74,6 +74,41 @@ impl Camera {
         self
     }
 
+    /// Moves the camera so that a box fits the element, from the direction and with the angle it
+    /// has. The box is two corners, as [`Mesh::bounds`](crate::Mesh::bounds) gives them. It fits
+    /// elements that are at least as wide as high, with a little room around it.
+    pub fn frame(mut self, (min, max): (Vec3, Vec3)) -> Self {
+        const ROOM: f32 = 1.08;
+        let middle = (min + max) * 0.5;
+        let back = (self.at - self.target).unit_or(Vec3::new(0.0, 0.0, 1.0));
+        let seen = Mat4::view(Vec3::ZERO, back, self.up);
+        let (mut half, mut away, mut deep) = (0.0_f32, 0.0_f32, 0.0_f32);
+        for i in 0..8 {
+            let pick = |bit: u32, a: f32, b: f32| if i >> bit & 1 == 0 { a } else { b };
+            let corner = Vec3::new(
+                pick(0, min.x, max.x),
+                pick(1, min.y, max.y),
+                pick(2, min.z, max.z),
+            ) - middle;
+            let [x, y, z, _] = seen.apply([corner.x, corner.y, corner.z, 1.0]);
+            let side = x.abs().max(y.abs()) * ROOM;
+            half = half.max(side);
+            deep = deep.max(z.abs());
+            away = away.max(side / self.slope().max(1e-3) + z);
+        }
+        let size = half.max(deep).max(1e-4);
+        if let View::Flat(height) = &mut self.view {
+            *height = (half * 2.0).max(1e-4);
+            away = size * 2.0;
+        }
+        let away = away.max(size * 1e-3);
+        self.target = middle;
+        self.at = middle + back * away;
+        // Room to come closer and to go away, without spending depth on what is empty.
+        self.range = (size * 0.01, (away + size) * 20.0);
+        self
+    }
+
     /// From the world to clip space, for a picture `aspect` times as wide as high.
     pub(crate) fn matrix(&self, aspect: f32) -> Mat4 {
         let view = Mat4::view(self.at, self.at - self.target, self.up);
@@ -170,6 +205,28 @@ mod tests {
                 assert!((cx / w - x).abs() < 1e-4 && (cy / w - y).abs() < 1e-4);
                 assert!((0.0..1.0).contains(&(cz / w)));
             }
+        }
+    }
+
+    #[test]
+    fn a_framed_box_touches_the_edge_of_the_picture_and_not_more() {
+        let corners = (Vec3::new(1.0, -2.0, 5.0), Vec3::new(4.0, 3.0, 5.5));
+        for camera in [
+            Camera::default(),
+            Camera::default().angle(80.0),
+            Camera::default().flat(1.0),
+        ] {
+            let matrix = camera.frame(corners).matrix(1.0);
+            let mut most = 0.0_f32;
+            for i in 0..8 {
+                let pick = |bit: u32, a: f32, b: f32| if i >> bit & 1 == 0 { a } else { b };
+                let (a, b) = corners;
+                let at = [pick(0, a.x, b.x), pick(1, a.y, b.y), pick(2, a.z, b.z), 1.0];
+                let [x, y, z, w] = matrix.apply(at);
+                assert!((0.0..1.0).contains(&(z / w)));
+                most = most.max((x / w).abs()).max((y / w).abs());
+            }
+            assert!((most - 1.0 / 1.08).abs() < 1e-3, "{most}");
         }
     }
 
