@@ -6,6 +6,10 @@ use mara_ui::prelude::*;
 use mara_widgets::{Caret, CaretShape, text_input};
 
 pub const CASES: &[Case] = &[
+    case("text-fit-width", fit_width, FIT_WIDTH).text(),
+    case("text-fit-width-125", fit_width, FIT_WIDTH)
+        .scale(1.25)
+        .text(),
     case("text-inline-baseline", inline_baseline, INLINE_BASELINE).text(),
     case("text-inline-baseline-125", inline_baseline, INLINE_BASELINE)
         .scale(1.25)
@@ -564,5 +568,28 @@ fn hanging_punctuation(_: Scope) -> Element {
                 text("(both)").hanging_punctuation(HangingPunctuation::Both),
             ]
             .map(|line| line.width(144.0).bg(Color::hex(0xe5e9f0))),
+        )
+}
+
+const FIT_WIDTH: &str = r#"
+<style>
+.fit { margin: 20px; font-family: 'JetBrains Mono'; font-size: 20px; line-height: 28px; }
+.fit div { width: 120px; background: #e5e9f0; margin-bottom: 12px; }
+</style>
+<div class="fit"><div>Quiet tide</div><div>North wind Soft rains</div></div>
+"#;
+
+fn fit_width(_: Scope) -> Element {
+    column()
+        .padding(20.0)
+        .gap(12.0)
+        .font_family("JetBrains Mono")
+        .line_height(LineHeight::Px(28.0))
+        .children(
+            [
+                text("Quiet tide").text_fit(TextFit::new(8.0, 40.0)),
+                text("North wind Soft rains").text_fit(TextFit::new(8.0, 40.0).lines(2)),
+            ]
+            .map(|line| line.width(120.0).bg(Color::hex(0xe5e9f0))),
         )
 }

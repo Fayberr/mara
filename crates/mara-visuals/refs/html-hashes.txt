@@ -258,6 +258,8 @@ text-fill-picture 8fae24f2c063387a
 text-fill-word 45970f80df50059b
 text-first-letter b839689e9713b615
 text-first-letter-125 93b17af43a92a8ea
+text-fit-width 0b26071f8d2d3eb5
+text-fit-width-125 396f977bbaa55ebc
 text-glow cb946425c34bea6f
 text-hanging-punctuation 1abb16d4b3fdd8fd
 text-hanging-punctuation-125 fb4d77708493c5d4

@@ -100,7 +100,7 @@ Text (inherited): color font_size font_weight(u16) font_family italic line_heigh
   font_width(ratio) font_variations([([u8;4], f32)]) font_features([([u8;4], u16)]) optical_sizing(bool) small_caps(bool)
   word_spacing(px) tab_width(px) text_indent(TextIndent::{FirstLine(f32),Hanging(f32)})
   text_ending(" more" | span("\u{2026} more").bold().link(1) | fade_out(px)): instead of the ellipsis; cut_to_height(bool): as many lines as fit the element, with or instead of max_lines; text_trim(TextTrim::{None,Top,Bottom,Both}): no space above capitals or below the last baseline; text_columns(TextColumns::count(n) | min_width(px) .at_most(n) .gap(px) .fill_height(px)): balanced without fill_height; not in text fields
-  hanging_punctuation(HangingPunctuation::{None,Start,End,Both}); text_autospace(bool) between adjacent Latin and East Asian graphemes
+  hanging_punctuation(HangingPunctuation::{None,Start,End,Both}); text_autospace(bool); text_fit(TextFit::new(min_px,max_px).lines(n))
   line_breaks(LineBreaks::{Words,Anywhere,KeepWords,Never}); span(..).no_break() | .line_breaks(..); a soft hyphen (\u{AD}) shows only where a line breaks at it, copying and find_in_text(text, needle) -> Vec<Range> skip it
   text_case(TextCase::{Original,Uppercase,Lowercase,Capitalize}); selection and copy use source bytes
 Letters (inherited): text_fill(Background) text_stroke(TextStroke) text_shadow(Shadows; spread/inset ignored)

@@ -212,6 +212,13 @@ impl TextSystem {
         if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
             return layout;
         }
+        if let Some(fit) = style.options.as_ref().and_then(|options| options.fit) {
+            let constraints = Constraints { max_width, scale };
+            let layout = self.fit_text(text, style, constraints, part, fit);
+            self.cache
+                .insert_layout(text, style, max_width, scale, part, layout.clone());
+            return layout;
+        }
         if style.ellipsis
             && decorated(text, style)
             && let Some(TextLayout(Repr::One(old))) = self

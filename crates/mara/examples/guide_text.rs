@@ -14,6 +14,7 @@ pub fn view(cx: Scope) -> Element {
         .child(emphasis())
         .child(curved_label())
         .child(story())
+        .child(text("Quiet tide").width(120.0).text_fit(TextFit::new(12.0, 32.0)))
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)

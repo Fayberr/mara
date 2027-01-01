@@ -112,9 +112,9 @@ pub use style::{
 pub use text::{
     BoxAlign, DecorationStyle, Direction, EmphasisMark, FeatureSettings, HangingPunctuation,
     InlineBox, LineBreaks, LineHeight, RichText, Ruby, RubyPosition, Span, SpanStyle, TextAlign,
-    TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis, TextEnding, TextIndent,
-    TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle, find_in_text,
-    without_soft_hyphens,
+    TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis, TextEnding, TextFit,
+    TextIndent, TextOptions, TextStyle, TextTrim, TextWrap, VariationSettings, WrapStyle,
+    find_in_text, without_soft_hyphens,
 };
 pub use tree::NodeId;
 pub use ui::{Ui, UiConfig, UiStats};
@@ -175,8 +175,8 @@ pub mod prelude {
     pub use crate::{Filters, RgbaMatrix};
     pub use crate::{GridAreas, cell_row, cell_table, header_row, track_between, track_up_to};
     pub use crate::{
-        InlineAlign, LineBreaks, TextColumns, TextEmphasis, TextEnding, TextTrim, fade_out,
-        find_in_text,
+        InlineAlign, LineBreaks, TextColumns, TextEmphasis, TextEnding, TextFit, TextTrim,
+        fade_out, find_in_text,
     };
     pub use crate::{Leaf, LeafCx, leaf};
     pub use crate::{LineCap, LineJoin, Painter, Path, Stroke};

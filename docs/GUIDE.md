@@ -2336,6 +2336,7 @@ pub fn view(cx: Scope) -> Element {
         .child(emphasis())
         .child(curved_label())
         .child(story())
+        .child(text("Quiet tide").width(120.0).text_fit(TextFit::new(12.0, 32.0)))
         .child(
             text("Long paragraph truncated cleanly after two lines so the layout stays compact even on narrow windows.")
                 .max_lines(2)
@@ -2529,6 +2530,13 @@ line spacing. Emphasis leaves the copied and spoken text as it was.
 Use `.hanging_punctuation(HangingPunctuation::Start)`, `End` or `Both` to allow eligible
 quotes and brackets into the paragraph margins. `.text_autospace(true)` adds spacing
 between adjoining Latin and East Asian graphemes. The source text retains its original bytes.
+
+### Fit a paragraph to its width
+
+Use `.text_fit(TextFit::new(12.0, 32.0))` on a text element with a known width.
+This selects the largest size that fits on one line. Add `.lines(2)` to allow a
+second line. If the minimum size still overflows, the element keeps that size
+and its usual clipping or ellipsis settings apply.
 
 ### Text along a path
 

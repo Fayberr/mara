@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 283, missing 27, not tested 7, together 317.**
+**Works 284, missing 26, not tested 7, together 317.**
 
 ## Text
 
@@ -71,7 +71,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
-| Letters grown to fill the line | missing | no call |
+| Letters grown to fill the line | works | `text-fit-width`, `text-fit-width-125`. Fits one line or a chosen number of wrapped lines between a minimum and a maximum size. |
 | Punctuation hanging past the edge, spacing between scripts | missing | `text-hanging-punctuation`, `text-hanging-punctuation-125` check punctuation at both paragraph edges. Inter-script spacing has a layout test. Browser comparisons with drawn CJK glyphs and spacing at wrapped line ends are still missing. |
 | Own ending for cut text, fade, cut by height | works | `text-endings`, `text-endings-125`, `text-cut-to-height`, `text-cut-to-height-125`, `crates/mara-ui/tests/text_endings.rs::a_link_as_the_ending_is_clicked`, `crates/mara-ui/tests/text_endings.rs::text_is_cut_to_the_height_there_is`; the ending is one styled piece of text, which can be a link |
 | Error marks under words | works | `text-error-marks`, `crates/mara-visuals/tests/text.rs::misspelled_words_get_red_marks_and_others_do_not`; in text fields only, plain text has no call |

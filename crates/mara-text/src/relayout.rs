@@ -43,6 +43,13 @@ impl TextSystem {
         style: &TextStyle,
         c: Constraints,
     ) -> TextLayout {
+        if style
+            .options
+            .as_ref()
+            .is_some_and(|options| options.fit.is_some())
+        {
+            return self.layout(text, style, c);
+        }
         let (max_width, scale) = usable(c);
         let data = match previous.0 {
             Repr::One(data)
