@@ -159,6 +159,14 @@ impl TestAppBuilder {
             high_contrast: false,
         };
         let ui = Ui::new(view, config);
+        // What is tested here is painted by the processor.
+        #[cfg(feature = "3d")]
+        let ui = {
+            use mara_scene::host::WindowContent;
+            let mut ui = ui;
+            let _ = ui.handle(mara_types::WindowEvent::GraphicsCard(false));
+            ui
+        };
         let mut app = from_parts(
             ui,
             clock,

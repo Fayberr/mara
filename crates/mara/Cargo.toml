@@ -95,6 +95,11 @@ harness = false
 required-features = ["effects", "gpu"]
 
 [[test]]
+name = "space_x11"
+harness = false
+required-features = ["3d", "gpu"]
+
+[[test]]
 name = "popups_x11"
 harness = false
 
@@ -189,3 +194,14 @@ required-features = ["export"]
 name = "guide_own_effects"
 path = "examples/guide_own_effects.rs"
 required-features = ["effects"]
+
+[[example]]
+name = "guide_3d"
+path = "examples/guide_3d.rs"
+required-features = ["3d"]
+
+[[example]]
+name = "model"
+path = "examples/model.rs"
+required-features = ["3d", "gpu"]
+test = true

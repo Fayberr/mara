@@ -415,6 +415,8 @@ impl App {
             capabilities,
             #[cfg(feature = "gpu")]
             on_card: false,
+            #[cfg(feature = "3d")]
+            card_settled: false,
             desk_focus_policy: mara_types::FocusPolicy::Normal,
             desk_show_in_taskbar: true,
             desk_layer: mara_types::WindowLayer::Normal,

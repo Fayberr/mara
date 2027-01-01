@@ -676,7 +676,9 @@ impl WindowHost {
             }
             #[cfg(feature = "effects")]
             WindowEvent::GraphicsCard(card) => {
-                state.graphics_card.set(*card);
+                if state.graphics_card.get_untracked() != *card {
+                    state.graphics_card.set(*card);
+                }
             }
             WindowEvent::Capabilities(caps) => {
                 state.capabilities.set(**caps);

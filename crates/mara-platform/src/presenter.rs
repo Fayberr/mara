@@ -205,6 +205,12 @@ impl Presenter {
         release_freed_heap_pages();
     }
 
+    /// Whether the window will not move to the graphics card any more.
+    #[cfg(all(feature = "gpu", feature = "3d"))]
+    pub(crate) fn stays(&self) -> bool {
+        self.promotion.is_none()
+    }
+
     /// Moves an `Auto` window to the GPU once it shows a shader that only the
     /// GPU can run. Returns `false` if neither tier could be created.
     #[cfg(feature = "gpu")]

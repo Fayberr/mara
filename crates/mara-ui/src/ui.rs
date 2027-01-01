@@ -779,8 +779,8 @@ impl WindowContent for Ui {
             }
             #[cfg(feature = "3d")]
             WindowEvent::GraphicsCard(card) => {
-                if self.port.card.get_untracked() != card {
-                    self.port.card.set(card);
+                if self.port.card.get_untracked() != Some(card) {
+                    self.port.card.set(Some(card));
                 }
             }
             WindowEvent::Focused(false) => {

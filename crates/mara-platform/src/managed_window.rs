@@ -76,6 +76,9 @@ pub(crate) struct ManagedWindow {
     /// The last frame came from the graphics card.
     #[cfg(feature = "gpu")]
     pub(crate) on_card: bool,
+    /// The window heard whether the card will ever paint it.
+    #[cfg(feature = "3d")]
+    pub(crate) card_settled: bool,
     pub(crate) desk_focus_policy: FocusPolicy,
     pub(crate) desk_show_in_taskbar: bool,
     pub(crate) desk_layer: WindowLayer,
@@ -729,9 +732,23 @@ impl ManagedWindow {
         #[cfg(feature = "gpu")]
         if let Drawn::Presented(backend) = drawn {
             let card = backend == crate::PresentBackend::Gpu;
-            if std::mem::replace(&mut self.on_card, card) != card {
+            let changed = std::mem::replace(&mut self.on_card, card) != card;
+            // "No" is an answer too, once the window cannot move to the card any more.
+            #[cfg(feature = "3d")]
+            let changed = changed || (!card && !self.card_settled && self.presenter.stays());
+            #[cfg(feature = "3d")]
+            {
+                self.card_settled |= changed;
+            }
+            if changed {
                 let _ = self.content.handle(WindowEvent::GraphicsCard(card));
             }
+        }
+
+        #[cfg(all(feature = "3d", not(feature = "gpu")))]
+        if matches!(drawn, Drawn::Presented(_)) && !std::mem::replace(&mut self.card_settled, true)
+        {
+            let _ = self.content.handle(WindowEvent::GraphicsCard(false));
         }
 
         // Update wakeup and drain any requests generated during frame().

@@ -21,12 +21,9 @@ use std::rc::Rc;
 pub(crate) struct Shared {
     pub tree: RefCell<Tree>,
     changes: Signal<u64>,
-    /// Whether the graphics card paints the window.
-    card: Cell<bool>,
-    painted: Cell<bool>,
     /// Whether the app gave something to show without it.
     stand_in: bool,
-    /// Set once it is known that the card never will.
+    /// The processor paints the window, and that is settled.
     missing: Signal<bool>,
     /// The listening nodes under the pointer, and those that were pressed.
     pub hovered: RefCell<Vec<Listener>>,
@@ -126,20 +123,11 @@ impl Leaf for Picture {
         Size::ZERO
     }
 
-    fn paint(&mut self, cx: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
+    fn paint(&mut self, _: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
         let shared = &self.shared;
         let size = (rect.width.round() as u32, rect.height.round() as u32);
         if size.0 == 0 || size.1 == 0 {
             return;
-        }
-        if !shared.card.get() {
-            // A window moves to the card with the first frame that needs it, so the frame after
-            // that one knows.
-            if !shared.painted.replace(true) {
-                cx.animate();
-            } else {
-                shared.no_card();
-            }
         }
         let space = shared.tree.borrow_mut().picture(size);
         out.push(Op::Space(SpaceOp::new(space, rect)));
@@ -287,22 +275,20 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
     let shared = Rc::new(Shared {
         tree: RefCell::new(Tree::new()),
         changes: cx.signal(0),
-        card: Cell::new(false),
-        painted: Cell::new(false),
         stand_in: stand_in.is_some(),
         missing: cx.signal(false),
         hovered: RefCell::default(),
         pressed: RefCell::default(),
         cursor: cx.signal(None),
     });
-    let (this, missing) = (Rc::clone(&shared), shared.missing);
-    cx.effect(move || {
-        this.card.set(graphics_card());
-        if this.card.get() {
-            missing.set(false);
-        } else if this.painted.get() {
-            this.no_card();
+    let missing = shared.missing;
+    let this = Rc::clone(&shared);
+    cx.effect(move || match graphics_card() {
+        Some(false) => this.no_card(),
+        Some(true) => {
+            this.missing.set(false);
         }
+        None => {}
     });
     let this = Rc::clone(&shared);
     content

@@ -28,7 +28,7 @@ pub(crate) struct Port {
     pub reduced_motion: Signal<bool>,
     pub high_contrast: Signal<bool>,
     #[cfg(feature = "3d")]
-    pub card: Signal<bool>,
+    pub card: Signal<Option<bool>>,
     waker: Rc<RefCell<Option<Wake>>>,
 }
 
@@ -47,7 +47,7 @@ impl Port {
             reduced_motion: root.signal(reduced_motion),
             high_contrast: root.signal(high_contrast),
             #[cfg(feature = "3d")]
-            card: root.signal(false),
+            card: root.signal(None),
             waker: Rc::default(),
         }
     }
@@ -185,17 +185,17 @@ pub fn reduced_motion() -> bool {
     Port::current().is_some_and(|port| port.reduced_motion.try_get().unwrap_or(false))
 }
 
-/// Whether the graphics card paints this window, so that 3D shows. Reactive. Every window starts
-/// with `false`; one that may use the card moves to it with the first frame that needs it.
+/// Whether the graphics card paints this window, so that 3D shows. Reactive. `None` as long as
+/// that is open: a window that may use the card moves to it with the first frame that needs it.
 ///
 /// ```
 /// use mara_ui::prelude::*;
 /// use mara_ui::graphics_card;
-/// let note = show(|| !graphics_card(), |_| text("Drawn without a graphics card"));
+/// let note = show(|| graphics_card() == Some(false), |_| text("Drawn without a graphics card"));
 /// ```
 #[cfg(feature = "3d")]
-pub fn graphics_card() -> bool {
-    Port::current().is_some_and(|port| port.card.try_get().unwrap_or(false))
+pub fn graphics_card() -> Option<bool> {
+    Port::current()?.card.try_get().flatten()
 }
 
 /// Whether the system's high contrast mode is on. Reactive. An app then uses

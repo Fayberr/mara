@@ -5,6 +5,10 @@ use mara_testing::{Damage, Role, TestApp, role_name, test_id, text_contains};
 use std::fs;
 use std::path::Path;
 
+#[cfg(feature = "3d")]
+#[allow(dead_code)]
+#[path = "../examples/guide_3d.rs"]
+mod guide_3d;
 #[allow(dead_code)]
 #[path = "../examples/guide_animation.rs"]
 mod guide_animation;
@@ -686,4 +690,14 @@ fn guide_own_effects_wave_and_come_to_rest() {
     app.click(test_id("card"));
     app.settle();
     assert_eq!(app.pixels().raw(), before.raw());
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn guide_3d_shows_its_stand_in_on_the_processor() {
+    let mut app = TestApp::builder().size(460.0, 520.0).build(guide_3d::view);
+    assert!(app.diagnostics().is_empty());
+    app.settle();
+    assert!(app.find("This picture needs a graphics card.").is_some());
+    app.assert_idle();
 }
