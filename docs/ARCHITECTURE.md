@@ -31,6 +31,7 @@ mara-webview   optional embedded system browser and fallback          -> ui, wid
 mara-testing   headless app driver and PNG snapshots                  -> ui, cpu, text
 mara-headless  optional CLI, daemon, scripts, strips, video           -> ui, cpu, testing, png, [gpu]
 mara-picture   picture elements and simple SVG icons                  -> ui, media
+mara-3d        3D scenes as elements, optional                      -> types, reactive, scene, ui
 mara-lottie    a player for part of the Lottie format                 -> types, scene
 mara-desktop   tray, notifications, shortcuts, install, updates       -> types, reactive
 mara-dev       live reload while developing                           -> used by mara with `dev`
@@ -227,6 +228,38 @@ Otherwise grayscale. The choice is made per run by the renderer, never per glyph
   the rim separately and composite once at the outer edge. Opaque borders at least one device
   pixel wide can also cover a fill inset to their midpoint. Applying a clip that repeats an
   existing silhouette must preserve its coverage.
+
+## 3D pictures (feature `3d`)
+
+Mara draws 3D on the same device as everything else. There is no second engine: a 3D picture is data in
+a scene, and `mara-gpu` is the only code that talks to the graphics card.
+
+- **The operation.** `Op::Space(SpaceOp)` places an `Arc<Space>` in a shape, like a video picture. A `Space` is one finished
+  picture to draw, in device pixels: size, clear color, the numbers all draws share, one block of numbers per instance, an
+  optional depth map seen from a light, and a list of `SpaceDraw`. A draw names a `SpaceShader` (WGSL plus how many numbers
+  each vertex and instance has), a `SpaceMesh` (immutable, with an identity), up to three pictures, and how it covers.
+  This is the whole contract. `mara-3d` only writes such data, and an app with its own shaders can write it too.
+- **What a shader sees.** Binding 0 holds the shared numbers, 1 to 3 the pictures (sRGB, read as linear, with smaller versions),
+  4 the depth map, 5 a repeating and 6 a comparing sampler. `vs_main` and `fs_main` draw the picture, `vs_depth` the depth map.
+  Depth runs from 0 (near) to 1. Output is premultiplied sRGB: lighting is linear inside the shader, blending is Mara's.
+  WGSL is translated and compiled at run time, as app shaders are. Built-in shaders are not touched.
+- **Who owns what.** The renderer owns all textures and buffers. Per canvas and `Space::id` it keeps the finished picture (one
+  sample per pixel), the instance buffer and the shared numbers. Meshes, pictures and shaders are kept once per identity
+  and shared. Four-sample color, depth and the depth map exist once per device, as large as the largest picture drawn.
+- **When it is drawn.** Only when `(id, revision, size)` differs from what is kept. Then the instances that changed are uploaded,
+  the picture is drawn with depth and 4 samples, resolved, and composited like an image. Elements on top, clips, opacity,
+  layers and a turned element reuse the finished picture. Turning or scaling the *element* resamples the picture; its size in
+  pixels is that of the untransformed box.
+- **Damage and scrolling.** Damage compares the same three numbers and covers the operation's shape. A picture moved by whole
+  pixels is copied like a video. A scene nobody changes costs nothing: no frame is asked for.
+- **Release.** After a frame, whatever the canvas no longer shows is freed at once: picture, buffers, and meshes and textures
+  no other picture uses. Shaders stay. Large shared targets go after 30 unused submissions or when the window trims
+  on idling. After a lost device the next frame rebuilds everything from the data, which the scene still holds.
+- **Without a graphics card.** An `Auto` window with an `Op::Space` moves to the card. Where there is none, and for a picture the
+  card refuses (too large, a shader that does not compile), renderers fill the shape with `SpaceOp::plain`, a gray box.
+  `mara-3d` learns from `mara_ui::graphics_card` that the processor paints, mounts the app's stand-in instead, and says so
+  once if there is none. Pictures exported with the processor show the gray box.
+- **Cost for others.** Without the feature neither the variant nor any of this code is compiled.
 
 ## mara-text
 - Parley for shaping, bidi, line breaking, styled spans, inline boxes and editing. Fontique for system
