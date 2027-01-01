@@ -23,12 +23,15 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
+    GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    ScreenToClient,
 };
-use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+#[cfg(feature = "dev")]
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::Controls::{HOVER_DEFAULT, MARGINS};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
+    TME_HOVER, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABN_FULLSCREENAPP,
@@ -63,7 +66,48 @@ struct SharedState {
     dark_mode: bool,
     titlebar: TitlebarRegions,
     tracking_nc_leave: bool,
+    maximize_hover: bool,
+    caption_pointer: Option<CaptionPointer>,
     desk: Option<Box<Win32DeskState>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CaptionPointer {
+    Move(Point),
+    Leave,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SnapMode {
+    Track,
+    SystemTrack,
+    SystemButton,
+}
+
+#[cfg(feature = "dev")]
+thread_local! {
+    static SNAP_PROBE: std::cell::Cell<(SnapMode, Option<fn(&'static str)>)> =
+        const { std::cell::Cell::new((SnapMode::Track, None)) };
+}
+
+/// Selects a caption-button probe for the desktop check on this thread.
+#[cfg(feature = "dev")]
+#[doc(hidden)]
+pub fn configure_snap_probe(variant: &str, log: fn(&'static str)) -> &'static str {
+    let (mode, name) = match variant {
+        "B" => (SnapMode::SystemTrack, "B"),
+        "C" => (SnapMode::SystemButton, "C"),
+        _ => (SnapMode::Track, "A"),
+    };
+    SNAP_PROBE.set((mode, Some(log)));
+    name
+}
+
+fn snap_mode() -> SnapMode {
+    #[cfg(feature = "dev")]
+    return SNAP_PROBE.get().0;
+    #[cfg(not(feature = "dev"))]
+    SnapMode::Track
 }
 
 /// Handle held by `ManagedWindow` to push state updates into the window subclass.
@@ -74,6 +118,14 @@ pub struct Win32WindowState {
 }
 
 impl Win32WindowState {
+    pub(crate) fn take_caption_pointer(&self) -> Option<CaptionPointer> {
+        self.shared.borrow_mut().caption_pointer.take()
+    }
+
+    pub(crate) fn caption_hovered(&self) -> bool {
+        self.shared.borrow().maximize_hover
+    }
+
     fn ensure_desk(shared: &mut SharedState) -> &mut Win32DeskState {
         shared.desk.get_or_insert_with(|| {
             // Ensure `"TaskbarCreated"` is registered once a desk window exists.
@@ -265,6 +317,8 @@ pub fn attach(
         dark_mode,
         titlebar: TitlebarRegions::default(),
         tracking_nc_leave: false,
+        maximize_hover: false,
+        caption_pointer: None,
         desk: None,
     }));
 
@@ -443,16 +497,30 @@ fn pack_client_lparam(pt: POINT) -> LPARAM {
     LPARAM((((cy as u32) << 16) | cx as u32) as isize)
 }
 
-fn track_nonclient_leave(hwnd: HWND) {
+fn track_nonclient_hover(hwnd: HWND) -> bool {
     let mut tme = TRACKMOUSEEVENT {
         cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-        dwFlags: TME_NONCLIENT | TME_LEAVE,
+        dwFlags: TME_NONCLIENT | TME_HOVER | TME_LEAVE,
         hwndTrack: hwnd,
-        dwHoverTime: 0,
+        dwHoverTime: HOVER_DEFAULT,
     };
     // SAFETY: `tme` is properly sized and initialized for `hwnd`.
+    unsafe { TrackMouseEvent(&mut tme).is_ok() }
+}
+
+fn caption_pointer(hwnd: HWND, shared: &RefCell<SharedState>, position: Option<Point>) {
+    {
+        let mut state = shared.borrow_mut();
+        let was_hovered = std::mem::replace(&mut state.maximize_hover, position.is_some());
+        state.caption_pointer = match position {
+            Some(point) => Some(CaptionPointer::Move(point)),
+            None if was_hovered => Some(CaptionPointer::Leave),
+            None => return,
+        };
+    }
+    // SAFETY: invalidate the live window to wake the runner without generating client input.
     unsafe {
-        let _ = TrackMouseEvent(&mut tme);
+        let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
 
@@ -532,6 +600,16 @@ unsafe extern "system" fn subclass_proc(
         }
         // SAFETY: Forward broadcast message unchanged.
         return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    }
+
+    #[cfg(feature = "dev")]
+    if let Some(log) = SNAP_PROBE.get().1 {
+        match msg {
+            windows::Win32::UI::WindowsAndMessaging::WM_NCMOUSEHOVER => log("WM_NCMOUSEHOVER"),
+            WM_NCMOUSELEAVE => log("WM_NCMOUSELEAVE"),
+            WM_MOUSELEAVE => log("WM_MOUSELEAVE"),
+            _ => {}
+        }
     }
 
     match msg {
@@ -669,6 +747,13 @@ unsafe extern "system" fn subclass_proc(
             LRESULT(0)
         }
 
+        WM_MOUSEMOVE => {
+            shared.borrow_mut().tracking_nc_leave = false;
+            caption_pointer(hwnd, &shared, None);
+            // SAFETY: let winit handle the real client move and arm its own leave tracking.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+
         WM_NCHITTEST => {
             let (custom_frame, resizable, fullscreen, titlebar) = {
                 let s = shared.borrow();
@@ -715,66 +800,76 @@ unsafe extern "system" fn subclass_proc(
                     _ => None,
                 };
                 if let Some(hit) = edge {
+                    if snap_mode() == SnapMode::SystemButton {
+                        caption_pointer(hwnd, &shared, None);
+                    }
                     return LRESULT(hit as isize);
                 }
             }
 
             let scale = get_dpi(hwnd) as f32 / 96.0;
             let logical = Point::new(pt.x as f32 / scale, pt.y as f32 / scale);
-            match hit_test_titlebar(logical, &titlebar) {
+            let hit = hit_test_titlebar(logical, &titlebar);
+            if snap_mode() == SnapMode::SystemButton {
+                caption_pointer(
+                    hwnd,
+                    &shared,
+                    (hit == TitlebarHit::MaximizeButton).then_some(logical),
+                );
+            }
+            match hit {
                 TitlebarHit::MaximizeButton => LRESULT(HTMAXBUTTON as isize),
                 TitlebarHit::Drag => LRESULT(HTCAPTION as isize),
                 TitlebarHit::Client => LRESULT(HTCLIENT as isize),
             }
         }
 
-        // Forward hover and press events on HTMAXBUTTON so the UI updates its maximize button
-        // while Windows still opens the Snap Layouts flyout on hover.
-        WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize => {
-            shared.borrow_mut().tracking_nc_leave = true;
-            track_nonclient_leave(hwnd);
-            forward_nc_mouse(hwnd, WM_MOUSEMOVE, 0, lparam);
-            // Windows has to see it as well: it notices by itself that the pointer rests on the
-            // button, and nothing says that it does so without the default handling.
-            // SAFETY: forwards the message unchanged.
-            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
-        }
-        // For the first forwarded move winit asks to be told when the pointer leaves the client
-        // area. It is not in there, so Windows answers at once, and the highlight would go out
-        // while the pointer rests on the button. The real end is WM_NCMOUSELEAVE or a move
-        // elsewhere, which clear the mark before they send this message.
-        WM_MOUSELEAVE if shared.borrow().tracking_nc_leave => LRESULT(0),
-        // Moving from HTMAXBUTTON onto another non-client hit region should clear hover immediately.
-        WM_NCMOUSEMOVE => {
-            let was_tracking = {
-                let mut s = shared.borrow_mut();
-                std::mem::replace(&mut s.tracking_nc_leave, false)
-            };
-            if was_tracking {
-                // SAFETY: Notify client area that the pointer left the maximize button.
-                unsafe {
-                    let _ = PostMessageW(Some(hwnd), WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+        WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize && shared.borrow().custom_frame => {
+            let mode = snap_mode();
+            if mode != SnapMode::SystemButton {
+                if let Some(pt) = screen_to_client_point(hwnd, lparam) {
+                    let scale = get_dpi(hwnd) as f32 / 96.0;
+                    caption_pointer(
+                        hwnd,
+                        &shared,
+                        Some(Point::new(pt.x as f32 / scale, pt.y as f32 / scale)),
+                    );
+                }
+                if mode == SnapMode::Track && !shared.borrow().tracking_nc_leave {
+                    let tracked = track_nonclient_hover(hwnd);
+                    shared.borrow_mut().tracking_nc_leave = tracked;
                 }
             }
-            // SAFETY: Let default handling process non-client move outside HTMAXBUTTON.
+            // SAFETY: the default window procedure receives the original native message.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
-        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam.0 == HTMAXBUTTON as usize => {
-            forward_nc_mouse(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lparam);
-            LRESULT(0)
-        }
-        WM_NCLBUTTONUP if wparam.0 == HTMAXBUTTON as usize => {
-            forward_nc_mouse(hwnd, WM_LBUTTONUP, 0, lparam);
-            LRESULT(0)
-        }
-        WM_NCMOUSELEAVE => {
-            shared.borrow_mut().tracking_nc_leave = false;
-            // SAFETY: Notify client area that the pointer left the maximize button.
-            unsafe {
-                let _ = PostMessageW(Some(hwnd), WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
+        WM_NCMOUSELEAVE | WM_NCMOUSEMOVE => {
+            if msg == WM_NCMOUSELEAVE {
+                shared.borrow_mut().tracking_nc_leave = false;
             }
-            // SAFETY: Pass through default non-client leave handling.
+            caption_pointer(hwnd, &shared, None);
+            // SAFETY: pass the native transition through unchanged.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK | WM_NCLBUTTONUP
+            if wparam.0 == HTMAXBUTTON as usize
+                && shared.borrow().custom_frame
+                && snap_mode() != SnapMode::SystemButton =>
+        {
+            if let Some(pt) = screen_to_client_point(hwnd, lparam) {
+                let scale = get_dpi(hwnd) as f32 / 96.0;
+                caption_pointer(
+                    hwnd,
+                    &shared,
+                    Some(Point::new(pt.x as f32 / scale, pt.y as f32 / scale)),
+                );
+            }
+            if msg == WM_NCLBUTTONUP {
+                forward_nc_mouse(hwnd, WM_LBUTTONUP, 0, lparam);
+            } else {
+                forward_nc_mouse(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lparam);
+            }
+            LRESULT(0)
         }
 
         // SAFETY: All other messages use the standard subclass chain.

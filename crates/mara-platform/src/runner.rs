@@ -718,6 +718,30 @@ impl ApplicationHandler<LoopMessage> for App {
         #[cfg(any(windows, feature = "access"))]
         w.access.process_event(&w.window, &event);
 
+        #[cfg(windows)]
+        if let Some(pointer) = w
+            .win32_state
+            .as_ref()
+            .and_then(|state| state.take_caption_pointer())
+        {
+            match pointer {
+                crate::win32::CaptionPointer::Move(point) => {
+                    w.translator.cursor_position = point;
+                    w.scheduler.queue_move(point);
+                }
+                crate::win32::CaptionPointer::Leave => {
+                    w.scheduler.take_pending_move();
+                    w.cursor_inside = false;
+                    let event = w
+                        .translator
+                        .pointer_event(PointerEventKind::Leave, w.translator.cursor_position);
+                    w.scheduler.needs_redraw |=
+                        w.content.handle(WindowEvent::Pointer(event)).redraw;
+                    w.apply_requests(&mut self.clipboard);
+                }
+            }
+        }
+
         // A queued move belongs to the geometry and input state preceding the
         // next event. Touch handles the X11 mouse echo before flushing.
         if !matches!(
@@ -896,6 +920,14 @@ impl ApplicationHandler<LoopMessage> for App {
                 w.apply_requests(&mut self.clipboard);
             }
             WinitEvent::CursorLeft { .. } => {
+                // winit still needs the real client leave to reset its own tracking.
+                #[cfg(windows)]
+                if w.win32_state
+                    .as_ref()
+                    .is_some_and(|state| state.caption_hovered())
+                {
+                    return;
+                }
                 w.cursor_inside = false;
                 #[cfg(not(windows))]
                 if w.csd_override_cursor.take().is_some() {

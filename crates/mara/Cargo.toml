@@ -71,6 +71,7 @@ x11rb = { workspace = true, features = ["xtest", "shape", "xfixes"] }
 
 # The same on Windows, asking the windows what they are.
 [target.'cfg(windows)'.dev-dependencies]
+mara-platform = { workspace = true, features = ["dev"] }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
