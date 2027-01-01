@@ -15,6 +15,8 @@ mod path_stroke;
 mod rgba_matrix;
 mod scene;
 mod shape;
+#[cfg(feature = "3d")]
+mod space;
 mod svg;
 mod video;
 mod video_source;
@@ -28,6 +30,8 @@ pub use path::*;
 pub use rgba_matrix::RgbaMatrix;
 pub use scene::*;
 pub use shape::*;
+#[cfg(feature = "3d")]
+pub use space::*;
 pub use svg::SvgPathError;
 pub use video::*;
 pub use video_source::*;

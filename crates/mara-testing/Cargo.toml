@@ -9,6 +9,7 @@ publish.workspace = true
 
 [features]
 effects = ["mara-cpu/effects", "mara-ui/effects"]
+3d = ["mara-cpu/3d", "mara-ui/3d"]
 
 [dependencies]
 mara-types.workspace = true

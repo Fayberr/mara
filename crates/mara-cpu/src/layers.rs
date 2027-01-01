@@ -430,6 +430,9 @@ impl CpuRenderer {
                 }
                 Op::Shader(op) => Self::shader(op, dst, pass.clip),
                 Op::Video(op) => self.video(op, dst, pass.clip),
+                // 3D needs a graphics card.
+                #[cfg(feature = "3d")]
+                Op::Space(op) => self.rect(&op.plain(), dst, pass.clip),
             }
             i += 1;
         }
@@ -614,6 +617,9 @@ impl CpuRenderer {
                 (None, [Op::Rect(op)]) => crate::shape::Geometry::new(op.shape, op.transform)
                     .and_then(crate::shape::Geometry::device_round),
                 (None, [Op::Image(op)]) => crate::shape::Geometry::new(op.dest, op.transform)
+                    .and_then(crate::shape::Geometry::device_round),
+                #[cfg(feature = "3d")]
+                (None, [Op::Space(op)]) => crate::shape::Geometry::new(op.dest, op.transform)
                     .and_then(crate::shape::Geometry::device_round),
                 (None, [Op::Video(op)]) => crate::shape::Geometry::new(op.dest, op.transform)
                     .and_then(crate::shape::Geometry::device_round),

@@ -48,6 +48,8 @@ fn translate(op: &mut Op, by: Point) {
         Op::Image(o) if plain(o.transform) => o.dest.rect = o.dest.rect.translate(by),
         Op::Video(o) if plain(o.transform) => o.dest.rect = o.dest.rect.translate(by),
         Op::Shader(o) if plain(o.transform) => o.shape.rect = o.shape.rect.translate(by),
+        #[cfg(feature = "3d")]
+        Op::Space(o) if plain(o.transform) => o.dest.rect = o.dest.rect.translate(by),
         Op::Glyphs(o) if plain(o.transform) => {
             for Glyph { x, y, .. } in Arc::make_mut(&mut o.glyphs) {
                 *x += by.x;
@@ -129,6 +131,8 @@ pub(crate) fn transform(op: &mut Op, outer: Affine) {
         Op::Image(o) => &mut o.transform,
         Op::Video(o) => &mut o.transform,
         Op::Shader(o) => &mut o.transform,
+        #[cfg(feature = "3d")]
+        Op::Space(o) => &mut o.transform,
     };
     *own = outer * *own;
 }

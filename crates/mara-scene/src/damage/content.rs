@@ -89,6 +89,8 @@ fn anchor(op: &Op) -> ([f32; 2], bool) {
         Op::Image(o) => o.transform,
         Op::Video(o) => o.transform,
         Op::Shader(o) => o.transform,
+        #[cfg(feature = "3d")]
+        Op::Space(o) => o.transform,
         Op::PushLayer(layer) => return (point(layer.bounds.x, layer.bounds.y), true),
         Op::PopLayer => return ([0.0; 2], false),
     };
@@ -102,6 +104,8 @@ fn anchor(op: &Op) -> ([f32; 2], bool) {
         Op::Image(o) => o.dest.rect.origin(),
         Op::Video(o) => o.dest.rect.origin(),
         Op::Shader(o) => o.shape.rect.origin(),
+        #[cfg(feature = "3d")]
+        Op::Space(o) => o.dest.rect.origin(),
         Op::Glyphs(o) => o
             .glyphs
             .first()
@@ -126,6 +130,8 @@ fn movable(op: &Op) -> bool {
         Op::Shadow(o) => upright(o.transform),
         Op::Image(o) => upright(o.transform),
         Op::Video(o) => upright(o.transform),
+        #[cfg(feature = "3d")]
+        Op::Space(o) => upright(o.transform),
         Op::PopLayer => true,
         Op::Shader(_) => false,
         Op::PushLayer(layer) => {
@@ -666,6 +672,18 @@ impl Content<'_> {
                 self.placement(*transform);
             }
             Op::PushLayer(layer) => self.layer(layer),
+            #[cfg(feature = "3d")]
+            Op::Space(crate::SpaceOp {
+                space,
+                dest,
+                opacity,
+                transform,
+            }) => {
+                (space.id, space.revision, space.size).hash(self);
+                self.shape(*dest);
+                self.floats([*opacity]);
+                self.placement(*transform);
+            }
             Op::PopLayer => {}
         }
     }

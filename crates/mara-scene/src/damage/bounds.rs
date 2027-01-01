@@ -561,6 +561,8 @@ pub(super) fn draw_bounds(op: &Op) -> Bounds {
         Op::Glyphs(run) => (glyph_bounds(run), run.transform),
         Op::Image(op) => (Bounds::from_rect(op.dest.rect), op.transform),
         Op::Video(op) => (Bounds::from_rect(op.dest.rect), op.transform),
+        #[cfg(feature = "3d")]
+        Op::Space(op) => (Bounds::from_rect(op.dest.rect), op.transform),
         #[cfg(feature = "effects")]
         Op::Shader(op) if layer_halo(op).is_some() => return Bounds::ALL,
         Op::Shader(op) => (Bounds::from_rect(op.shape.rect), op.transform),

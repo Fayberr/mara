@@ -8,6 +8,8 @@ publish.workspace = true
 
 [features]
 effects = ["mara-scene/effects"]
+# 3D pictures: a plain box here, they need a graphics card.
+3d = ["mara-scene/3d"]
 
 [dependencies]
 mara-types.workspace = true

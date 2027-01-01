@@ -1,6 +1,8 @@
 //! wgpu (Vulkan) behind the [`Device`] trait, used on Linux.
 
 mod dmabuf;
+#[cfg(feature = "3d")]
+mod space;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -47,6 +49,8 @@ pub(crate) struct WgpuDevice {
     instances: wgpu::Buffer,
     uniforms: wgpu::Buffer,
     uploaded: u64,
+    #[cfg(feature = "3d")]
+    spaces: space::Spaces,
     /// Stands in for unused texture bindings.
     dummy: wgpu::TextureView,
     lost: Arc<Mutex<Option<String>>>,
@@ -289,6 +293,8 @@ impl WgpuDevice {
             instances,
             uniforms,
             uploaded: 0,
+            #[cfg(feature = "3d")]
+            spaces: Default::default(),
             dummy,
             lost,
             errors,
@@ -749,6 +755,8 @@ impl Device for WgpuDevice {
                         render.draw(0..4, draw.instances.clone());
                     }
                 }
+                #[cfg(feature = "3d")]
+                Pass::Space(pass) => self.space_pass(&mut encoder, pass)?,
                 Pass::Copy {
                     src,
                     dst,

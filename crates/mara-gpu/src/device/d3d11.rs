@@ -2,6 +2,8 @@
 
 mod pipeline;
 mod shared;
+#[cfg(feature = "3d")]
+mod space;
 mod surface;
 
 use std::sync::Arc;
@@ -56,6 +58,8 @@ pub(crate) struct D3d11Device {
     params: Dynamic,
     shared: shared::Shared,
     uploaded: u64,
+    #[cfg(feature = "3d")]
+    spaces: space::Spaces,
 }
 
 fn error(context: &str, e: windows::core::Error) -> GpuError {
@@ -190,6 +194,8 @@ impl D3d11Device {
             params,
             shared: Default::default(),
             uploaded: 0,
+            #[cfg(feature = "3d")]
+            spaces: Default::default(),
         })
     }
 
@@ -465,6 +471,8 @@ impl Device for D3d11Device {
         {
             self.free.push(id.0);
             self.shared.forget(id);
+            #[cfg(feature = "3d")]
+            self.forget_depth(id);
         }
     }
 
@@ -711,6 +719,8 @@ impl D3d11Device {
         for pass in &frame.passes {
             match pass {
                 Pass::Render { .. } => self.render(frame, pass, blocked)?,
+                #[cfg(feature = "3d")]
+                Pass::Space(pass) => self.space_pass(pass)?,
                 Pass::Copy {
                     src,
                     dst,

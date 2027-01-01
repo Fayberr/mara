@@ -92,6 +92,8 @@ fn source_shape(layer: &Layer, ops: &[Op]) -> Option<DeviceShape> {
         }
         (None, [Op::Rect(op)]) => surface(op.shape, op.transform),
         (None, [Op::Image(op)]) => surface(op.dest, op.transform),
+        #[cfg(feature = "3d")]
+        (None, [Op::Space(op)]) => surface(op.dest, op.transform),
         (None, [Op::Video(op)]) => surface(op.dest, op.transform),
         _ => None,
     }

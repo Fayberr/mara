@@ -360,6 +360,8 @@ fn draw_bounds(op: &Op, next: Option<&Op>, rect: IntRect) -> (IntRect, usize) {
             (bounds(p.transform.transform_rect(local)), 1)
         }
         Op::Video(v) => (bounds(v.transform.transform_rect(v.dest.rect)), 1),
+        #[cfg(feature = "3d")]
+        Op::Space(s) => (bounds(s.transform.transform_rect(s.dest.rect)), 1),
         Op::Glyphs(g) => (glyph_bounds(g, rect), 1),
         Op::Shader(_) => (rect, 1),
         Op::PushLayer(_) | Op::PopLayer => (rect, 1),

@@ -147,4 +147,47 @@ mod tests {
             );
         }
     }
+
+    /// Everything a 3D picture may bind, in one shader.
+    #[cfg(feature = "3d")]
+    #[test]
+    fn samplers_of_3d_pictures_get_registers_of_their_own() {
+        let hlsl = hlsl::translate_space(
+            "@group(0) @binding(0) var<uniform> seen: mat4x4<f32>;
+             @group(0) @binding(1) var color: texture_2d<f32>;
+             @group(0) @binding(4) var map: texture_depth_2d;
+             @group(0) @binding(5) var soft: sampler;
+             @group(0) @binding(6) var nearer: sampler_comparison;
+             struct Out { @builtin(position) at: vec4<f32>, @location(0) uv: vec2<f32> }
+             @vertex fn vs_main(@location(0) at: vec3<f32>, @location(1) step: vec4<f32>) -> Out {
+                 return Out(seen * vec4<f32>(at + step.xyz, 1.0), at.xy);
+             }
+             @vertex fn vs_depth(@location(0) at: vec3<f32>) -> @builtin(position) vec4<f32> {
+                 return seen * vec4<f32>(at, 1.0);
+             }
+             @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {
+                 let lit = textureSampleCompareLevel(map, nearer, in.uv, 0.5);
+                 return textureSample(color, soft, in.uv) * lit;
+             }",
+        )
+        .expect("translates");
+        for line in [
+            "SamplerState soft : register(s5);",
+            "SamplerComparisonState nearer : register(s6);",
+            "register(t4)",
+            "register(t1)",
+            "register(b0)",
+            "LOC1",
+        ] {
+            assert!(hlsl.code.contains(line), "{line} in\n{}", hlsl.code);
+        }
+        assert!(hlsl.code.contains(".Sample(soft"), "{}", hlsl.code);
+        assert!(
+            hlsl.code.contains(".SampleCmpLevelZero(nearer"),
+            "{}",
+            hlsl.code
+        );
+        assert!(!hlsl.code.contains("naga"), "{}", hlsl.code);
+        assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));
+    }
 }

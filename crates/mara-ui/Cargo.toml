@@ -11,6 +11,8 @@ publish.workspace = true
 native-view = ["mara-scene/native-view"]
 # Effects that the app writes, see `Effect`.
 effects = ["mara-scene/effects", "mara-cpu?/effects"]
+# 3D pictures; the elements are in `mara-3d`.
+3d = ["mara-scene/3d", "mara-cpu?/3d"]
 # Effects from files are read again when they are saved.
 dev = []
 export = ["dep:mara-cpu", "dep:png"]

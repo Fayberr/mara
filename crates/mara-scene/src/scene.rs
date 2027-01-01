@@ -129,6 +129,9 @@ pub enum Op {
     /// One picture of a video. Its own box is all a new picture damages.
     Video(VideoOp),
     Shader(ShaderOp),
+    /// A 3D picture.
+    #[cfg(feature = "3d")]
+    Space(crate::SpaceOp),
     PushLayer(Layer),
     PopLayer,
 }

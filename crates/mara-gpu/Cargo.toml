@@ -9,6 +9,8 @@ publish.workspace = true
 
 [features]
 effects = ["mara-scene/effects", "mara-cpu/effects", "mara-ui/effects"]
+# 3D pictures: depth, buffers, smooth edges.
+3d = ["mara-scene/3d", "mara-cpu/3d", "mara-ui/3d"]
 
 [dependencies]
 mara-types.workspace = true

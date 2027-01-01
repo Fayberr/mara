@@ -10,6 +10,8 @@ publish.workspace = true
 native-view = []
 # Effects of elements: app code that paints, changes or lies behind an element.
 effects = []
+# 3D pictures, see `Op::Space`.
+3d = []
 
 [dependencies]
 mara-types.workspace = true

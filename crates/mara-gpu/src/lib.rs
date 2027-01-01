@@ -223,6 +223,12 @@ impl Gpu {
         self.renderer.video_error.as_deref()
     }
 
+    /// Why the last render showed a gray box in place of a 3D picture, if it did.
+    #[cfg(feature = "3d")]
+    pub fn space_error(&self) -> Option<&str> {
+        self.renderer.spaces.error.as_deref()
+    }
+
     /// Counters of the last render.
     pub fn stats(&self) -> FrameStats {
         self.renderer.stats()

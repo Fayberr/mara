@@ -10,6 +10,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::shader::Builtin;
 
+#[cfg(feature = "3d")]
+pub(crate) mod space;
+
 #[cfg(windows)]
 mod d3d11;
 #[cfg(not(windows))]
@@ -264,6 +267,8 @@ pub(crate) enum Pass {
         src_rect: [u32; 4],
         dst_origin: [u32; 2],
     },
+    #[cfg(feature = "3d")]
+    Space(space::SpacePass),
 }
 
 /// Everything one submission draws. Instances and uniforms are uploaded once.
@@ -316,8 +321,16 @@ pub enum Presented {
     Stale,
 }
 
+/// What [`Device`] also asks for, depending on features.
+#[cfg(feature = "3d")]
+pub(crate) use space::SpaceDevice as Extras;
+#[cfg(not(feature = "3d"))]
+pub(crate) trait Extras {}
+#[cfg(not(feature = "3d"))]
+impl Extras for Backend {}
+
 /// A graphics API, as far as the renderer needs one.
-pub(crate) trait Device: Sized {
+pub(crate) trait Device: Sized + Extras {
     type Surface;
 
     fn headless(adapter: Adapter) -> Result<Self, GpuError>;

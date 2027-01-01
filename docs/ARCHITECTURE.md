@@ -245,7 +245,7 @@ a scene, and `mara-gpu` is the only code that talks to the graphics card.
   WGSL is translated and compiled at run time, as app shaders are. Built-in shaders are not touched.
 - **Who owns what.** The renderer owns all textures and buffers. Per canvas and `Space::id` it keeps the finished picture (one
   sample per pixel), the instance buffer and the shared numbers. Meshes, pictures and shaders are kept once per identity
-  and shared. Four-sample color, depth and the depth map exist once per device, as large as the largest picture drawn.
+  and shared. Four-sample color, depth and the depth map exist once per device and size, sizes being rounded up to 64.
 - **When it is drawn.** Only when `(id, revision, size)` differs from what is kept. Then the instances that changed are uploaded,
   the picture is drawn with depth and 4 samples, resolved, and composited like an image. Elements on top, clips, opacity,
   layers and a turned element reuse the finished picture. Turning or scaling the *element* resamples the picture; its size in

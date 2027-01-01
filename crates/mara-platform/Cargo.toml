@@ -15,6 +15,8 @@ native-view = ["mara-scene/native-view"]
 gpu = ["dep:mara-gpu"]
 # Effects that the app writes, in both tiers.
 effects = ["mara-scene/effects", "mara-cpu/effects", "mara-gpu?/effects"]
+# 3D pictures: an `Auto` window that shows one moves to the graphics card.
+3d = ["mara-scene/3d", "mara-cpu/3d", "mara-gpu?/3d"]
 # Hooks for live reload during development.
 dev = []
 # OS screen reader integration via AccessKit (AT-SPI on Linux, UIA on Windows).

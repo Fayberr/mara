@@ -144,7 +144,7 @@ impl Shaders {
     }
 }
 
-type Compile = unsafe extern "system" fn(
+pub(super) type Compile = unsafe extern "system" fn(
     *const c_void,
     usize,
     PCSTR,
@@ -159,7 +159,7 @@ type Compile = unsafe extern "system" fn(
 ) -> HRESULT;
 
 /// `D3DCompile` from the compiler that ships with Windows 8 and later.
-fn compiler() -> Result<Compile, String> {
+pub(super) fn compiler() -> Result<Compile, String> {
     // SAFETY: loads a system library by its well known name.
     let module = unsafe { LoadLibraryW(w!("d3dcompiler_47.dll")) }
         .map_err(|e| format!("no shader compiler: {e}"))?;
@@ -177,7 +177,12 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
     }
 }
 
-fn run(compile: Compile, source: &str, entry: &str, target: PCSTR) -> Result<Vec<u8>, String> {
+pub(super) fn run(
+    compile: Compile,
+    source: &str,
+    entry: &str,
+    target: PCSTR,
+) -> Result<Vec<u8>, String> {
     let entry = std::ffi::CString::new(entry).map_err(|e| e.to_string())?;
     let mut code = std::ptr::null_mut();
     let mut errors = std::ptr::null_mut();

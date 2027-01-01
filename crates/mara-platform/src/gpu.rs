@@ -110,6 +110,8 @@ pub(crate) struct GpuOutput {
     refused: u32,
     /// The last reason a video was left out, so that it is said once.
     video_error: Option<String>,
+    #[cfg(feature = "3d")]
+    space_error: Option<String>,
 }
 
 impl GpuOutput {
@@ -126,6 +128,8 @@ impl GpuOutput {
             failures: 0,
             refused: 0,
             video_error: None,
+            #[cfg(feature = "3d")]
+            space_error: None,
         };
         match output.connect() {
             Ok(()) => Some(output),
@@ -236,6 +240,13 @@ impl GpuOutput {
                 eprintln!("mara: a video is not shown: {error}");
                 self.video_error = Some(error.to_owned());
             }
+            #[cfg(feature = "3d")]
+            if let Some(error) = gpu.space_error()
+                && self.space_error.as_deref() != Some(error)
+            {
+                eprintln!("mara: a 3D picture is shown as a gray box: {error}");
+                self.space_error = Some(error.to_owned());
+            }
             match presented {
                 Presented::Shown => {
                     self.missed = false;
@@ -317,6 +328,8 @@ pub(crate) fn needs_gpu(scene: &Scene) -> bool {
     scene.ops().iter().any(|op| match op {
         Op::Shader(shader) => only_gpu(&shader.effect),
         Op::Video(video) => matches!(video.frame.pixels(), VideoPixels::Shared(_)),
+        #[cfg(feature = "3d")]
+        Op::Space(_) => true,
         Op::PushLayer(layer) => layer
             .backdrop
             .as_ref()
@@ -378,6 +391,25 @@ mod tests {
         let mut layer = Layer::new(area);
         layer.backdrop = Some(Arc::new(backdrop));
         scene.push_layer(layer).pop_layer();
+        assert!(needs_gpu(&scene));
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_picture_promotes_a_window() {
+        let space = mara_scene::Space {
+            id: mara_scene::SpaceId::unique(),
+            revision: 1,
+            size: (10, 10),
+            clear: mara_types::Color::TRANSPARENT,
+            globals: Arc::from([]),
+            instances: Arc::from([]),
+            depth: None,
+            draws: Vec::new(),
+        };
+        let mut scene = Scene::new((10, 10), mara_types::Color::BLACK);
+        let op = mara_scene::SpaceOp::new(Arc::new(space), Rect::new(0.0, 0.0, 10.0, 10.0));
+        scene.push(Op::Space(op));
         assert!(needs_gpu(&scene));
     }
 

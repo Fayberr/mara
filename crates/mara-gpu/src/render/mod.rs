@@ -20,6 +20,8 @@ mod regions;
 mod rim;
 mod rim_atlas;
 mod scroll;
+#[cfg(feature = "3d")]
+mod space;
 mod video;
 
 use std::collections::HashMap;
@@ -137,12 +139,19 @@ pub struct MemoryStats {
     pub pooled_bytes: u64,
     pub record_bytes: u64,
     pub lens_bytes: u64,
+    /// Finished 3D pictures, their meshes and textures, and the large targets they share.
+    #[cfg(feature = "3d")]
+    pub space_bytes: u64,
 }
 
 impl MemoryStats {
     /// Sum of all purposes.
     pub fn total(&self) -> u64 {
-        self.canvas_bytes
+        #[cfg(feature = "3d")]
+        let more = self.space_bytes;
+        #[cfg(not(feature = "3d"))]
+        let more = 0;
+        more + self.canvas_bytes
             + self.atlas_bytes
             + self.image_bytes
             + self.video_bytes
@@ -165,6 +174,8 @@ pub(crate) struct Renderer<D: Device> {
     pool: Pool,
     masks: HashMap<MaskKey, LargeMask>,
     lenses: glass::Lenses,
+    #[cfg(feature = "3d")]
+    pub(crate) spaces: space::Spaces,
     pub(crate) effects: Effects,
     plans: Vec<LayerPlan>,
     backdrop_reads: Vec<(IntRect, ReadRegion)>,
@@ -203,6 +214,8 @@ impl<D: Device> Renderer<D> {
             pool: Pool::default(),
             masks: HashMap::new(),
             lenses: glass::Lenses::default(),
+            #[cfg(feature = "3d")]
+            spaces: Default::default(),
             effects: Effects::default(),
             plans: Vec::new(),
             backdrop_reads: Vec::new(),
@@ -239,6 +252,8 @@ impl<D: Device> Renderer<D> {
             pooled_bytes: self.pool.bytes(),
             record_bytes: self.records.bytes(),
             lens_bytes: self.lenses.bytes(),
+            #[cfg(feature = "3d")]
+            space_bytes: self.spaces.bytes(),
         }
     }
 
@@ -251,6 +266,8 @@ impl<D: Device> Renderer<D> {
         self.pool.clear(&mut self.device);
         self.records.destroy(&mut self.device);
         self.lenses.clear(&mut self.device);
+        #[cfg(feature = "3d")]
+        self.spaces.clear(&mut self.device);
         for (_, mask) in self.masks.drain() {
             self.device.destroy_texture(mask.texture);
         }
@@ -267,7 +284,10 @@ impl<D: Device> Renderer<D> {
         if canvas.size() == Some((width, height)) {
             return Ok(false);
         }
-        self.release_canvas(canvas);
+        #[cfg(feature = "3d")]
+        let old = canvas.texture();
+        self.canvas_bytes = self.canvas_bytes.saturating_sub(canvas.bytes());
+        canvas.destroy(&mut self.device);
         let texture = self.device.create_texture(crate::device::TexDesc {
             width,
             height,
@@ -275,6 +295,8 @@ impl<D: Device> Renderer<D> {
             target: true,
         })?;
         canvas.texture = Some((texture, width, height));
+        #[cfg(feature = "3d")]
+        self.spaces.renamed(old, texture);
         self.canvas_bytes += canvas.bytes();
         Ok(true)
     }
@@ -286,6 +308,10 @@ impl<D: Device> Renderer<D> {
     }
 
     pub(crate) fn release_canvas(&mut self, canvas: &mut Canvas) {
+        #[cfg(feature = "3d")]
+        if let Some(texture) = canvas.texture() {
+            self.spaces.release(&mut self.device, texture, &[]);
+        }
         self.canvas_bytes = self.canvas_bytes.saturating_sub(canvas.bytes());
         canvas.destroy(&mut self.device);
     }
@@ -303,6 +329,8 @@ impl<D: Device> Renderer<D> {
     ) -> Result<(), GpuError> {
         self.stats = FrameStats::default();
         self.video_error = None;
+        #[cfg(feature = "3d")]
+        self.spaces.begin(canvas.texture());
         let (Some(texture), Some((width, height))) = (canvas.texture(), canvas.size()) else {
             return Err(GpuError::new("no canvas"));
         };
@@ -334,14 +362,22 @@ impl<D: Device> Renderer<D> {
             self.release_rim_atlas();
             self.enc.reset();
             self.pool.clear(&mut self.device);
+            #[cfg(feature = "3d")]
+            self.spaces.undrawn();
             return Err(e);
         }
+        #[cfg(feature = "3d")]
+        self.submit().inspect_err(|_| self.spaces.undrawn())?;
+        #[cfg(not(feature = "3d"))]
         self.submit()?;
         self.images.end_frame(&mut self.device);
         self.videos.end_frame(&mut self.device, self.epoch);
         self.pool.end_frame(&mut self.device);
         self.evict_masks();
         self.lenses.end_frame(&mut self.device);
+        #[cfg(feature = "3d")]
+        self.spaces
+            .end_frame(&mut self.device, scene.ops(), texture, self.epoch);
         self.stats.draw_calls = self.enc.draw_calls;
         self.stats.uploaded_bytes = self.device.take_uploaded();
         Ok(())
@@ -722,6 +758,8 @@ impl<D: Device> Renderer<D> {
                 }
                 Op::Shader(op) => self.shader(op, context)?,
                 Op::Video(op) => self.video(op, context)?,
+                #[cfg(feature = "3d")]
+                Op::Space(op) => self.space(op, context)?,
             }
             i += 1;
         }
