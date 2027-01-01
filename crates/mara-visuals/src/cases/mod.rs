@@ -12,6 +12,7 @@ mod compositing;
 mod controls;
 mod direction;
 mod edges;
+pub mod effects;
 mod fonts;
 mod gradients;
 mod images;
@@ -71,6 +72,7 @@ pub fn all() -> Result<Vec<&'static Case>, String> {
         controls::CASES,
         direction::CASES,
         edges::CASES,
+        effects::CASES,
         fonts::CASES,
         gradients::CASES,
         images::CASES,

@@ -36,6 +36,8 @@ mod anim;
 mod bounds;
 mod cells;
 mod container;
+#[cfg(feature = "effects")]
+mod effect;
 mod element;
 mod events;
 #[cfg(feature = "export")]
@@ -75,12 +77,16 @@ pub use anim::{
 pub use bounds::BoundsRef;
 pub use cells::{cell_row, cell_table, header_row};
 pub use container::{by_size, by_width};
+#[cfg(feature = "effects")]
+pub use effect::{Effect, EffectValue};
 pub use element::{Element, Interactive, IntoElement};
 pub use events::{Event, FocusExt, FocusHandle};
 pub use fonts::font_families;
 pub use inspect::{NodeInspect, NodeKindInfo, TextLayoutInfo, TextLineInfo};
 pub use leaf::{Leaf, LeafCx, leaf};
 pub use list::{ListExt, ListSignal};
+#[cfg(feature = "effects")]
+pub use mara_scene::effect::EffectPixel;
 pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};

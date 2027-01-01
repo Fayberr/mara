@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use mara_scene::{ShaderEffect, ShaderOp};
-use mara_types::{IntRect, Rect, SharedStr};
+use mara_types::{Affine, IntRect, Rect, SharedStr};
 
 use super::draw::Geometry;
 use super::encode::Surface;
@@ -117,23 +117,118 @@ impl Effects {
     }
 }
 
+/// The bytes of the application's uniform block.
+fn uniforms(effect: &ShaderEffect, place: (Rect, Affine)) -> Vec<u8> {
+    #[cfg(feature = "effects")]
+    if let Some(element) = &effect.element {
+        return element.uniforms(place.0, place.1).unwrap_or_default();
+    }
+    let _ = place;
+    effect.uniforms.to_vec()
+}
+
+#[cfg(feature = "effects")]
+fn changes_layer(op: &ShaderOp) -> bool {
+    let input = op.effect.element.as_ref().map(|element| element.input);
+    input == Some(mara_scene::effect::EffectInput::Layer)
+}
+
+/// How far an effect reads that changes the layer it is in, 0 for any other shader.
+#[cfg(feature = "effects")]
+pub(super) fn layer_halo(op: &ShaderOp) -> i32 {
+    match &op.effect.element {
+        Some(element) if changes_layer(op) => element.halo(),
+        _ => 0,
+    }
+}
+
+#[cfg(feature = "effects")]
+impl<D: Device> Renderer<D> {
+    /// Replaces what has been drawn in a layer by what the effect makes of it.
+    fn change_layer(&mut self, op: &ShaderOp, context: Context) -> Result<(), GpuError> {
+        let layer = context.surface;
+        let area = intersect(context.clip, layer.rect());
+        if area.is_empty() {
+            return Ok(());
+        }
+        let Some(compiled) = self.compiled(&op.effect) else {
+            return self.stand_in(&op.effect, op.shape, op.transform, context);
+        };
+        let place = (op.shape.rect, op.transform);
+        let view = IntRect::new(
+            layer.x,
+            layer.y,
+            area.right() - layer.x,
+            area.bottom() - layer.y,
+        );
+        let changed = self.run_shader(compiled, &op.effect, area, place, Some(layer), view)?;
+        let [x, y, _, _] = layer.scissor(area);
+        self.enc.copy(
+            changed.texture,
+            layer.texture,
+            changed.scissor(area),
+            [x, y],
+        );
+        self.pool.give(changed.texture);
+        Ok(())
+    }
+
+    /// Paints what the app gave for an effect that cannot run.
+    fn stand_in(
+        &mut self,
+        effect: &ShaderEffect,
+        shape: mara_scene::Shape,
+        transform: Affine,
+        context: Context,
+    ) -> Result<(), GpuError> {
+        let element = effect.element.as_ref();
+        let Some(brush) = element.and_then(|e| e.stand_in.clone()) else {
+            return Ok(());
+        };
+        let mut rect = mara_scene::RectOp::new(shape, brush);
+        rect.transform = transform;
+        self.rect(&rect, context)
+    }
+
+    /// The same for an effect on what is behind an element.
+    pub(super) fn backdrop_stand_in(
+        &mut self,
+        backdrop: &mara_scene::Backdrop,
+        surface: Surface,
+        clip: IntRect,
+    ) -> Result<(), GpuError> {
+        let Some(effect) = &backdrop.shader else {
+            return Ok(());
+        };
+        let (shape, transform) = backdrop.placed();
+        let context = Context {
+            surface,
+            clip,
+            node: super::records::NONE,
+            opaque: false,
+        };
+        self.stand_in(effect, shape, transform, context)
+    }
+}
+
 impl<D: Device> Renderer<D> {
     /// The compiled form of `effect`; `None` after a reported error.
     pub(super) fn compiled(&mut self, effect: &ShaderEffect) -> Option<Compiled> {
         self.effects.compile(&mut self.device, &effect.wgsl)
     }
 
-    /// Runs `effect` over `area` into a pooled target. `bounds` are the shape's
-    /// in device pixels, `backdrop` a texture and the rect it holds.
+    /// Runs `effect` over `area` into a pooled target. `place` is the shape's box and its
+    /// transform to device pixels, `backdrop` a texture and the rect it holds.
     pub(super) fn run_shader(
         &mut self,
         compiled: Compiled,
         effect: &ShaderEffect,
         area: IntRect,
-        bounds: Rect,
+        place: (Rect, Affine),
         backdrop: Option<Surface>,
         backdrop_rect: IntRect,
     ) -> Result<Surface, GpuError> {
+        let bounds = place.1.transform_rect(place.0);
         let target = self.offscreen(area)?;
         let mut params = Vec::with_capacity(64);
         let time = [self.time, f32::from(u8::from(backdrop.is_some())), 0.0, 0.0];
@@ -145,7 +240,7 @@ impl<D: Device> Renderer<D> {
         ] {
             params.extend(vector.iter().flat_map(|v| v.to_le_bytes()));
         }
-        let mut uniforms = effect.uniforms.to_vec();
+        let mut uniforms = uniforms(effect, place);
         let length = uniforms
             .len()
             .max(compiled.uniform_size)
@@ -190,6 +285,10 @@ impl<D: Device> Renderer<D> {
     }
 
     pub(super) fn shader(&mut self, op: &ShaderOp, context: Context) -> Result<(), GpuError> {
+        #[cfg(feature = "effects")]
+        if changes_layer(op) {
+            return self.change_layer(op, context);
+        }
         let Some(geometry) = Geometry::new(op.shape, op.transform) else {
             return Ok(());
         };
@@ -198,9 +297,11 @@ impl<D: Device> Renderer<D> {
             return Ok(());
         }
         let Some(compiled) = self.compiled(&op.effect) else {
+            #[cfg(feature = "effects")]
+            self.stand_in(&op.effect, op.shape, op.transform, context)?;
             return Ok(());
         };
-        let bounds = op.transform.transform_rect(op.shape.rect);
+        let bounds = (op.shape.rect, op.transform);
         let empty = super::geom::EMPTY;
         let scratch = self.run_shader(compiled, &op.effect, visible, bounds, None, empty)?;
         self.stamp(context.surface, &geometry, context.node, scratch, visible)?;

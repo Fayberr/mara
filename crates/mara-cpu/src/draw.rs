@@ -505,18 +505,18 @@ fn solid_spans(dst: &mut Surface<'_>, rect: IntRect, geom: Geometry, color: Pixe
 pub(crate) const RUN: usize = 128;
 
 /// How a shape is filled with colors that differ from pixel to pixel.
-struct Shading<'a> {
-    geom: Geometry,
-    edges: Option<&'a Edges>,
+pub(crate) struct Shading<'a> {
+    pub(crate) geom: Geometry,
+    pub(crate) edges: Option<&'a Edges>,
     /// Pixels known to be inside the shape, besides those its edges tell.
-    covered: IntRect,
+    pub(crate) covered: IntRect,
     /// Whether every color is opaque.
-    opaque: bool,
+    pub(crate) opaque: bool,
 }
 
 impl Shading<'_> {
     /// `colors` fills a slice with the colors from a pixel `x`, `y` to the right.
-    fn draw(
+    pub(crate) fn draw(
         &self,
         dst: &mut Surface<'_>,
         rect: IntRect,

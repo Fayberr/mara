@@ -92,6 +92,12 @@ controls-list-box 5c683c87f6f890dd
 controls-split 9a81c13570c8b532
 controls-table a944b0fc5a07a941
 controls-tree 78d71c1a2b920115
+effects-background b43cddd919fefd24
+effects-background-125 04f7f934bca17b1b
+effects-behind c0e232e2188f1e09
+effects-behind-125 0ccebf46e4b10988
+effects-over e90bd3c9ec2212a4
+effects-over-125 e6777f8fddd1f3eb
 flex-row 0c534fa7c231e36b
 fonts-fallback 0a80755723b7fddd
 fonts-scale-125 5ec9c6fac23f5407

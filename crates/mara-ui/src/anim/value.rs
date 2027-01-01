@@ -75,8 +75,23 @@ pub(crate) enum Shape {
     Shadows(Vec<bool>),
     Filters(Vec<FilterKind>),
     Clip(ClipAnim),
+    /// The parameters of these effects.
+    #[cfg(feature = "effects")]
+    Effects(SameEffects),
     /// Something that cannot be blended, such as an image.
     Fixed,
+}
+
+/// Effects that are the same if only their parameters differ.
+#[cfg(feature = "effects")]
+#[derive(Clone, Debug)]
+pub(crate) struct SameEffects(crate::effect::Effects);
+
+#[cfg(feature = "effects")]
+impl PartialEq for SameEffects {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same_kind(&other.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -280,6 +295,24 @@ impl Value {
             }
         };
         Some(ClipShape(Some(std::rc::Rc::new(data))))
+    }
+
+    #[cfg(feature = "effects")]
+    pub fn effects(effects: Option<&crate::effect::Effects>) -> Self {
+        let effects = effects.cloned().unwrap_or_default();
+        Self {
+            n: effects.values(),
+            shape: Shape::Effects(SameEffects(effects)),
+        }
+    }
+
+    #[cfg(feature = "effects")]
+    pub fn to_effects(&self) -> Option<crate::effect::Effects> {
+        let Shape::Effects(SameEffects(effects)) = &self.shape else {
+            return None;
+        };
+        let effects = effects.with_values(&self.n);
+        (effects != crate::effect::Effects::default()).then_some(effects)
     }
 
     pub fn background(bg: &Background) -> Self {

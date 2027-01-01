@@ -7,6 +7,8 @@ use super::frame::FrameParts;
 use super::shared::Shared;
 use super::types::{Background, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::Transition;
+#[cfg(feature = "effects")]
+use crate::effect::{Effect, EffectSlot};
 use crate::layout::Ranges;
 use crate::paint::Contour;
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
@@ -350,7 +352,29 @@ impl PaintStyle {
         }
     }
 
+    #[cfg(feature = "effects")]
+    pub fn effect(&self, slot: EffectSlot) -> Option<&Effect> {
+        self.decor()?.effects.as_ref()?.get(slot)
+    }
+
+    #[cfg(feature = "effects")]
+    pub fn set_effect(&mut self, slot: EffectSlot, effect: Option<Effect>) {
+        if effect.is_some() || self.effect(slot).is_some() {
+            self.set_decor(|decor| {
+                let effects = decor.effects.get_or_insert_default();
+                effects.set(slot, effect);
+                if **effects == crate::effect::Effects::default() {
+                    decor.effects = None;
+                }
+            });
+        }
+    }
+
     pub fn has_backdrop(&self) -> bool {
+        #[cfg(feature = "effects")]
+        if self.effect(EffectSlot::Behind).is_some() {
+            return true;
+        }
         self.backdrop_blur > 0.0 || !self.backdrop_filters.0.is_empty() || self.glass.is_some()
     }
 

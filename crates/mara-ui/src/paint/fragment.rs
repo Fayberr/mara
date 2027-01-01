@@ -339,6 +339,28 @@ pub(crate) fn build(
                 None => {}
             }
         }
+        #[cfg(feature = "effects")]
+        if let Some(effect) = style.effect(crate::effect::EffectSlot::Background)
+            && !rect.is_empty()
+        {
+            let from = ops.len();
+            match &under {
+                Some(under) => {
+                    let all = Shape::rect(rect);
+                    ops.push(super::effects::background(effect, all, Insets::ZERO, s));
+                    super::oval::cut(under, from, &mut ops);
+                }
+                None => {
+                    let inset = if rimmed { half(border) } else { Insets::ZERO };
+                    ops.push(super::effects::background(
+                        effect,
+                        background_shape,
+                        inset,
+                        s,
+                    ));
+                }
+            }
+        }
 
         let padding_box = Shape::new(
             rect.inset(geometry.border),

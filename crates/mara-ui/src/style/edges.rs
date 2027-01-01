@@ -170,6 +170,8 @@ pub(crate) struct Decor {
     pub bends: Option<[f32; 4]>,
     /// Several backgrounds, or one that does not simply fill the box.
     pub layers: Option<Arc<[BgLayer]>>,
+    #[cfg(feature = "effects")]
+    pub effects: Option<Box<crate::effect::Effects>>,
 }
 
 /// Corners that reach a different distance across than down, for

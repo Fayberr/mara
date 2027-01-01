@@ -8,6 +8,8 @@ mod border_pattern;
 mod brush;
 pub mod coverage;
 mod draw;
+#[cfg(feature = "effects")]
+mod effects;
 mod filter;
 mod glyph;
 mod hard;
@@ -505,7 +507,7 @@ impl CpuRenderer {
                     if let Some(backdrop) = &layer.backdrop {
                         read.add(ReadRegion {
                             halo: backdrop::reach(backdrop),
-                            unlimited: backdrop.shader.as_ref().is_some_and(|s| s.cpu.is_some()),
+                            unlimited: backdrop::reads_anywhere(backdrop),
                             blends: false,
                         });
                     }
@@ -526,6 +528,13 @@ impl CpuRenderer {
                             })
                             .unwrap_or_else(|| bounds(layer.bounds));
                         self.backdrop_reads.push((output, read));
+                    }
+                }
+                #[cfg(feature = "effects")]
+                Op::Shader(op) => {
+                    if let Some(&layer) = self.stack.last() {
+                        self.plans[layer].effect =
+                            self.plans[layer].effect.max(effects::layer_halo(op));
                     }
                 }
                 _ => {}

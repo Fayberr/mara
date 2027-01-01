@@ -12,6 +12,8 @@ use super::frame::Frame;
 use super::parts::StyleParts;
 use super::types::{Background, BorderColors, Filters, Role, Shadows, TextStroke, TouchAction};
 use crate::anim::{Route, Transition};
+#[cfg(feature = "effects")]
+use crate::effect::{Effect, EffectSlot};
 use crate::scroll::{ScrollbarStyle, Snap, SnapAlign};
 use crate::sizing::Sizing;
 use crate::text::{Direction, LineHeight, TextAlign, WrapStyle};
@@ -82,6 +84,8 @@ macro_rules! style_table {
         #[derive(Clone, Debug, PartialEq)]
         pub(crate) enum Setting {
             $($variant($ty),)*
+            #[cfg(feature = "effects")]
+            Effect(EffectSlot, Option<Effect>),
             /// A reactive property that has not produced its first value.
             Unset,
         }
@@ -94,6 +98,10 @@ macro_rules! style_table {
                         let $c = style;
                         $apply;
                     })*
+                    #[cfg(feature = "effects")]
+                    Setting::Effect(slot, effect) => {
+                        style.paint.set_effect(*slot, effect.clone());
+                    }
                     Setting::Unset => {}
                 }
             }
@@ -135,6 +143,85 @@ macro_rules! style_table {
                 });
                 parts.bind(height, |h: Option<f32>| {
                     h.map_or(Setting::Unset, |h| Setting::Height(h.into()))
+                });
+                self
+            }
+
+            /// Paints the background with an [`Effect`](crate::Effect), over the color or picture
+            /// of [`bg`](Self::bg) and within the rounded corners.
+            ///
+            /// ```
+            /// use mara_ui::prelude::*;
+            /// use mara_ui::Effect;
+            /// let stripes = Effect::new(
+            ///     "fn paint(at: Place) -> vec4<f32> {
+            ///         let on = step(0.5, fract(at.pos.x / params.width));
+            ///         return mix(vec4<f32>(1.0), params.color, on);
+            ///     }",
+            /// )
+            /// .param("width", 12.0)
+            /// .param("color", Color::hex(0x2563eb));
+            /// let bar = row().width(200.0).height(24.0).radius(12.0).bg_effect(stripes);
+            /// ```
+            #[cfg(feature = "effects")]
+            fn bg_effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
+                self.style_parts()
+                    .push(Setting::Effect(EffectSlot::Background, effect.into()));
+                self
+            }
+
+            /// Reactive [`bg_effect`](Self::bg_effect): follows a signal, memo or closure.
+            #[cfg(feature = "effects")]
+            fn bg_effect_rx<V: Into<Option<Effect>> + 'static>(
+                mut self,
+                source: impl Reactive<V>,
+            ) -> Self {
+                self.style_parts().bind(source, |value: V| {
+                    Setting::Effect(EffectSlot::Background, value.into())
+                });
+                self
+            }
+
+            /// Changes how the element and everything in it looks with an
+            /// [`Effect`](crate::Effect). It reads their picture and may move it, as far as its
+            /// [`reach`](crate::Effect::reach) also outside of the box. Clicks still go where
+            /// the element is. Filters, opacity, masks and clips of the element come after it.
+            #[cfg(feature = "effects")]
+            fn effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
+                self.style_parts()
+                    .push(Setting::Effect(EffectSlot::Over, effect.into()));
+                self
+            }
+
+            /// Reactive [`effect`](Self::effect): follows a signal, memo or closure.
+            #[cfg(feature = "effects")]
+            fn effect_rx<V: Into<Option<Effect>> + 'static>(
+                mut self,
+                source: impl Reactive<V>,
+            ) -> Self {
+                self.style_parts().bind(source, |value: V| {
+                    Setting::Effect(EffectSlot::Over, value.into())
+                });
+                self
+            }
+
+            /// Changes what is behind the element with an [`Effect`](crate::Effect), within its
+            /// rounded corners and after the backdrop filters and the glass.
+            #[cfg(feature = "effects")]
+            fn backdrop_effect(mut self, effect: impl Into<Option<Effect>>) -> Self {
+                self.style_parts()
+                    .push(Setting::Effect(EffectSlot::Behind, effect.into()));
+                self
+            }
+
+            /// Reactive [`backdrop_effect`](Self::backdrop_effect): follows a signal, memo or closure.
+            #[cfg(feature = "effects")]
+            fn backdrop_effect_rx<V: Into<Option<Effect>> + 'static>(
+                mut self,
+                source: impl Reactive<V>,
+            ) -> Self {
+                self.style_parts().bind(source, |value: V| {
+                    Setting::Effect(EffectSlot::Behind, value.into())
                 });
                 self
             }

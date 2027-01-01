@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+effects = ["mara-cpu/effects", "mara-ui/effects"]
+
 [dependencies]
 mara-types.workspace = true
 mara-reactive.workspace = true

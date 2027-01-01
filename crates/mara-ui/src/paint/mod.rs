@@ -6,6 +6,8 @@
 mod brush;
 mod canvas;
 mod contour;
+#[cfg(feature = "effects")]
+mod effects;
 mod fragment;
 mod frame;
 mod gap_lines;
@@ -34,6 +36,8 @@ pub(crate) use layers::transform_path;
 #[cfg(feature = "export")]
 pub(crate) use ops::scale_for_export;
 
+#[cfg(feature = "effects")]
+use crate::effect::EffectSlot;
 use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::overlay::popup::PopupLayer;
@@ -597,8 +601,34 @@ impl Walker<'_> {
         let visible = node.inherited.visible;
         let hittable = visible && node.inherited.pointer_events;
         let reach = filter_reach(style);
+        #[cfg(feature = "effects")]
+        let over = visible
+            .then(|| style.effect(EffectSlot::Over).cloned())
+            .flatten();
+        #[cfg(feature = "effects")]
+        let box_shape = {
+            let by = Point::new(-place.shift.x, -place.shift.y);
+            Shape::new(
+                geometry.rect.translate(by),
+                scale_corners(radius, s),
+                smoothing,
+            )
+        };
+        // An effect reaches further where it is scaled up, as all it paints does.
+        #[cfg(feature = "effects")]
+        let spread = over.as_ref().map_or(reach, |effect| {
+            reach + effect.distance() * effects::growth(place.affine)
+        });
+        #[cfg(feature = "effects")]
+        let reach = over
+            .as_ref()
+            .map_or(reach, |effect| spread.max(reach + effect.distance()));
+        #[cfg(not(feature = "effects"))]
+        let spread = reach;
         let has_backdrop = visible && style.has_backdrop();
         let fills = visible && filters_fill(style);
+        #[cfg(feature = "effects")]
+        let fills = fills || over.is_some();
         let outlined = !suppress_chrome && visible && style.outline().is_some();
         let own_clip_def = style.clip().cloned();
         let own_clip = own_clip_def.as_ref().and_then(|c| {
@@ -716,6 +746,17 @@ impl Walker<'_> {
                 Layer::new(own_clip_dev_bounds)
             };
             layer.projection = projection.map(|p| physical_homography(p, s));
+            #[cfg(feature = "effects")]
+            if let Some(backdrop) = &mut layer.backdrop
+                && let Some(effect) = node.computed.paint.effect(EffectSlot::Behind)
+            {
+                effects::behind(backdrop, effect, box_shape, matrix, s);
+            }
+            #[cfg(feature = "effects")]
+            if over.is_some() {
+                // It changes only what is in the layer.
+                layer.isolated = true;
+            }
             if let Some(clip) = own_dev_clip {
                 layer.clip = Some(clip);
             }
@@ -1169,10 +1210,18 @@ impl Walker<'_> {
                 self.videos.truncate(videos_start);
                 return self.remember(id, covered.map(moved), rect);
             }
+            #[cfg(feature = "effects")]
+            let inner = match &over {
+                Some(effect) => {
+                    self.ops.push(effects::over(effect, box_shape, matrix, s));
+                    inner.union(place.affine.transform_rect(rect))
+                }
+                None => inner,
+            };
             let mut area = if inner.is_empty() {
                 inner
             } else {
-                inner.outset(reach)
+                inner.outset(spread)
             };
             if has_backdrop || fills {
                 area = area.union(place.affine.transform_rect(rect));

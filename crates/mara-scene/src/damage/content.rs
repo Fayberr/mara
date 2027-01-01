@@ -277,11 +277,45 @@ impl Content<'_> {
             wgsl,
             uniforms,
             cpu,
+            #[cfg(feature = "effects")]
+            element,
         }: &ShaderEffect,
     ) {
+        #[cfg(feature = "effects")]
+        if let Some(element) = element {
+            return self.element_effect(element);
+        }
         wgsl.hash(self);
         uniforms.hash(self);
         cpu.map(|shader| shader as usize).hash(self);
+    }
+
+    #[cfg(feature = "effects")]
+    fn element_effect(
+        &mut self,
+        crate::effect::ElementEffect {
+            code,
+            values,
+            scale,
+            time,
+            pointer,
+            reach,
+            input,
+            outset,
+            stand_in,
+        }: &crate::effect::ElementEffect,
+    ) {
+        (code.id(), input, values.len()).hash(self);
+        for &value in values.iter() {
+            self.floats([value]);
+        }
+        self.floats([*scale, *time, *reach]);
+        self.floats([outset.top, outset.right, outset.bottom, outset.left]);
+        self.optional(*pointer, |this, (at, over)| {
+            this.point(at);
+            over.hash(this);
+        });
+        self.optional(stand_in.as_ref(), Self::brush);
     }
 
     fn stops(&mut self, stops: &[GradientStop]) {
@@ -434,6 +468,8 @@ impl Content<'_> {
             filters,
             glass,
             shader,
+            #[cfg(feature = "effects")]
+            place,
         }: &Backdrop,
     ) {
         self.shape(*shape);
@@ -461,6 +497,11 @@ impl Content<'_> {
             },
         );
         self.optional(shader.as_ref(), Self::shader);
+        #[cfg(feature = "effects")]
+        self.optional(*place, |this, (shape, transform)| {
+            this.shape(shape);
+            this.transform(transform);
+        });
     }
 
     fn layer(&mut self, layer: &Layer) {

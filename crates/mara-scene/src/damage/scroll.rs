@@ -399,6 +399,8 @@ impl Scratch {
                 // A group only blends; effects also paint by themselves.
                 Kind::Push(layer) if !frame.layer(layer).plain => record.bounds.get(),
                 Kind::Push(_) | Kind::Pop(_) => Bounds::EMPTY,
+                #[cfg(feature = "effects")]
+                Kind::Change(_) => record.bounds.get(),
             };
             let drawn = drawn.translate(shift[0], shift[1]).intersect(region);
             // A border leaves its inside alone: only the ring shows.

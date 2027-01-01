@@ -9,6 +9,8 @@ publish.workspace = true
 
 [features]
 native-view = ["mara-scene/native-view"]
+# Effects that the app writes, see `Effect`.
+effects = ["mara-scene/effects", "mara-cpu?/effects"]
 export = ["dep:mara-cpu", "dep:png"]
 
 [dependencies]

@@ -142,6 +142,13 @@ Frames are dropped outside its lock, because dropping one may run the app's buff
 compares `(id, revision)`: equal numbers mean equal pixels.
 - `ShaderEffect { wgsl, uniforms, cpu: Option<CpuShader> }`. On the CPU tier the `cpu` function runs per
   pixel; without one the effect is skipped and its layer content still draws.
+- **Effects of elements** (feature `effects`, `mara_scene::effect`). `ShaderEffect::element` holds an `ElementEffect`: the shared
+  `EffectCode` (WGSL with the parameters and Mara's helpers behind it, a function per pixel), the values, the scale and the reach.
+  Renderers work out the place of a pixel in its box from the operation's shape and transform, so a moved or turned operation
+  needs no new values. `EffectInput` says what it reads: nothing (`Op::Shader` paints a shape), the layer around it (the operation
+  replaces everything drawn in that layer so far, which must have a surface of its own), or what is behind a `Backdrop`. Sampling
+  is held to the declared reach by the helpers, so damage grows by the reach and a partial repaint equals a full one.
+  Both tiers compute places, samples and noise with the same formulas.
 - `Scene::validate()` reports unbalanced layers. Builders assert it in debug builds.
 
 - `ShadowOp.blur` is the CSS blur radius in physical pixels: sigma = blur / 2. `Filter::Blur` is sigma.

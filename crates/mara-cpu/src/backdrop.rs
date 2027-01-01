@@ -39,7 +39,25 @@ impl Background<'_> {
 pub(crate) fn reach(backdrop: &Backdrop) -> i32 {
     filter_halo(&backdrop.filters)
         .saturating_add(glass_reach(backdrop.glass))
+        .saturating_add(effect_reach(backdrop))
         .saturating_add(1)
+}
+
+/// How far the effect of an element reads that the processor can run.
+#[cfg(feature = "effects")]
+fn effect_reach(backdrop: &Backdrop) -> i32 {
+    let runs = backdrop.shader.as_ref().is_some_and(|s| s.runs_on_cpu());
+    backdrop.effect_halo().filter(|_| runs).unwrap_or(0)
+}
+
+#[cfg(not(feature = "effects"))]
+fn effect_reach(_: &Backdrop) -> i32 {
+    0
+}
+
+/// Whether it has a shader that does not say how far it reads.
+pub(crate) fn reads_anywhere(backdrop: &Backdrop) -> bool {
+    backdrop.shader.as_ref().is_some_and(|s| s.cpu.is_some())
 }
 
 fn glass_reach(glass: Option<Glass>) -> i32 {
@@ -65,7 +83,11 @@ impl crate::CpuRenderer {
             Some(s) => match s.cpu {
                 Some(cpu) => Some((s, cpu)),
                 None => {
-                    if !s.wgsl.is_empty() {
+                    #[cfg(feature = "effects")]
+                    let element = s.element.is_some();
+                    #[cfg(not(feature = "effects"))]
+                    let element = false;
+                    if !s.wgsl.is_empty() && !element {
                         crate::warn_skipped_shader();
                     }
                     None
@@ -89,6 +111,23 @@ impl crate::CpuRenderer {
             pixels: &pixels,
             stride: read.width as usize,
         };
+        #[cfg(feature = "effects")]
+        if let Some(run) = crate::effects::behind(effect) {
+            let lens = effect
+                .glass
+                .map(|glass| (Lens::get(&mut self.lenses, round, glass), glass));
+            let texel = |x, y| match lens {
+                Some((lens, glass)) => lens.sample(round, glass, filtered, point(x, y)),
+                None => filtered.clamped(x, y),
+            };
+            let place = match effect.place {
+                Some((shape, transform)) => (Round::new(shape), transform),
+                None => (round, Affine::IDENTITY),
+            };
+            crate::effects::draw_behind(run, place, dst, visible, &texel);
+            self.pool.give(pixels);
+            return;
+        }
         if shader.is_none()
             && effect.glass.is_none()
             && read.intersect(visible) == Some(visible)

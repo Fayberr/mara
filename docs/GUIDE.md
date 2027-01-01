@@ -21,6 +21,7 @@ Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is
 - [Overlays](#overlays)
 - [Async work and threads](#async-work-and-threads)
 - [Custom drawing with canvas](#custom-drawing-with-canvas)
+- [Own effects](#own-effects)
 - [Images](#images)
 - [Video](#video)
 - [Testing](#testing)
@@ -3656,6 +3657,118 @@ fn main() -> mara::Result<()> {
 ```
 
 **Common mistake:** leaving a `canvas` without an explicit width/height or `grow(1.0)`. Its intrinsic size is zero, so the closure never runs.
+
+## Own effects
+
+An effect is a small program of your own that runs for every pixel of an element. It can paint the background, change how the element and everything in it looks, or change what is behind it. Turn on the feature `effects`, and `gpu` as well to run it on the graphics card:
+
+```toml
+mara = { version = "0.1", features = ["effects", "gpu"] }
+```
+
+The program is written in WGSL, and it is one function: `paint` gets the place of a pixel and returns its color, with straight alpha. Make the effect once and use it wherever you like.
+
+```rust
+//! Own effects: a background, a wave over a card, and a pane that changes what is behind it.
+
+use mara::prelude::*;
+use mara::ui::{Effect, EffectPixel};
+
+/// One function in WGSL paints every pixel. This one only needs to know where it is.
+fn fade() -> Effect {
+    Effect::new(
+        "fn paint(at: Place) -> vec4<f32> {
+            return vec4<f32>(at.uv.x, 0.4, at.uv.y, 1.0);
+        }",
+    )
+}
+
+/// The same with a parameter, moving the picture of the element, and with a version for
+/// windows that the processor paints.
+fn wave() -> Effect {
+    fn paint(at: &EffectPixel<'_>) -> Color {
+        let shift = (at.pos.y * 0.3).sin() * at.number("strength");
+        at.picture(Point::new(at.pos.x + shift, at.pos.y))
+    }
+    Effect::new(
+        "fn paint(at: Place) -> vec4<f32> {
+            let shift = sin(at.pos.y * 0.3) * params.strength;
+            return picture(at.pos + vec2<f32>(shift, 0.0));
+        }",
+    )
+    .param("strength", 0.0)
+    .reach(8.0)
+    .cpu(paint)
+}
+
+/// Turns everything behind a pane to one tint. Where it cannot run, a plain color shows.
+fn tint() -> Effect {
+    Effect::new(
+        "fn paint(at: Place) -> vec4<f32> {
+            let light = dot(picture(at.pos).xyz, vec3<f32>(0.3, 0.6, 0.1));
+            return blend(vec4<f32>(0.0, 0.0, 0.0, 1.0), params.color, light);
+        }",
+    )
+    .param("color", Color::hex(0xfbbf24))
+    .stand_in(Color::rgba8(0xfb, 0xbf, 0x24, 0x80))
+}
+
+pub fn view(cx: Scope) -> Element {
+    let strong = cx.signal(false);
+    let wave = wave();
+
+    let card = column()
+        .padding(16.0)
+        .radius(12.0)
+        .bg(Color::hex(0x2563eb))
+        .color(Color::WHITE)
+        .test_id("card")
+        .effect_rx(move || wave.with("strength", if strong.get() { 8.0 } else { 0.0 }))
+        .transition(Transition::new([Prop::Effect], ms(300), Ease::OUT))
+        .on_click(move || strong.update(|on| *on = !*on))
+        .child("Click to make waves");
+
+    let pane = row()
+        .absolute()
+        .left(70.0)
+        .top(20.0)
+        .size(60.0)
+        .radius(30.0)
+        .backdrop_effect(tint());
+
+    column().padding(24.0).gap(16.0).child(card).child(
+        stack()
+            .width(200.0)
+            .height(100.0)
+            .radius(12.0)
+            .bg_effect(fade().stand_in(linear_gradient(
+                90.0,
+                [Color::hex(0x006680), Color::hex(0xff6680)],
+            )))
+            .child(pane),
+    )
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("Own effects").size(260.0, 240.0), view)
+        .run()
+}
+```
+
+`at` tells where the pixel is: `at.pos` in logical pixels from the corner of the element, `at.uv` the same from 0 to 1, `at.size` the size of the element and `at.scale` the device pixels per logical pixel. They belong to the element, so an effect is scrolled, turned and scaled with it.
+
+- **`.bg_effect(..)`** paints the background within the rounded corners, over the color of `.bg(..)`.
+- **`.effect(..)`** changes the element with its children. `picture(pos)` is what it looks like at a position, so an effect that reads somewhere else moves the picture. To fill a text or an icon, keep the alpha of `picture(at.pos)` and change only the color. Clicks still go where the element is.
+- **`.backdrop_effect(..)`** changes what is behind the element. There `picture(pos)` is what lies behind it.
+
+**Parameters.** `.param(name, value)` declares a number, a `Point`, a `Color` or an array of one of them, and WGSL reads it as `params.name`. `.with(name, value)` gives the same effect with another value. Put it in the `_rx` setter to follow a signal or a script, and use `Prop::Effect` in a transition. In WGSL all arrays hold `vec4<f32>`: `params.weights[2].x`, `params.corners[0].xy`.
+
+**Reach.** `.reach(px)` says how far from a pixel the effect reads. An effect over an element may also paint this far outside of it. `picture` never reads further, and this much around a change is painted again, so keep it small.
+
+**Helpers.** `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
+
+**Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once.
 
 ## Images
 

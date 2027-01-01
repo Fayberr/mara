@@ -67,6 +67,10 @@ fn translate(op: &mut Op, by: Point) {
             if let Some(backdrop) = &mut layer.backdrop {
                 let backdrop = Arc::make_mut(backdrop);
                 backdrop.shape.rect = backdrop.shape.rect.translate(by);
+                #[cfg(feature = "effects")]
+                {
+                    backdrop.place = backdrop.place.map(|(shape, own)| (shape, shift * own));
+                }
             }
             if let Some(mask) = &mut layer.mask {
                 translate_brush(&mut mask.brush, by);
@@ -134,7 +138,13 @@ pub(crate) fn transform(op: &mut Op, outer: Affine) {
 pub(crate) fn scale_for_export(op: &mut Op, scale: f32, to: Affine) {
     match op {
         Op::PushLayer(layer) => super::layers::scale_for_export(layer, scale, to),
-        op => transform(op, to),
+        op => {
+            #[cfg(feature = "effects")]
+            if let Op::Shader(shader) = op {
+                super::layers::scale_effect(&mut shader.effect, scale);
+            }
+            transform(op, to);
+        }
     }
 }
 

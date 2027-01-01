@@ -52,6 +52,9 @@ pub enum Prop {
     BackdropBlur,
     Glass,
     Mask,
+    /// The parameters of the effects, as long as the effects stay the same.
+    #[cfg(feature = "effects")]
+    Effect,
     /// Clip shape (same kind, units, and point count interpolate; otherwise switches).
     Clip,
     /// The width, also to and from `auto`: it glides to the size layout gives.

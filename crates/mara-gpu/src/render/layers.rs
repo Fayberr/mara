@@ -5,7 +5,7 @@ use mara_cpu::coverage::shares_box;
 use mara_scene::{BlendMode, Clip, GlyphSource, Layer, MaskMode, Op, PathPaint};
 use mara_types::{Affine, IntRect, Rect};
 
-use super::backdrop::reach;
+use super::backdrop::{reach, reads_anywhere};
 use super::draw::{Geometry, byte};
 use super::encode::Surface;
 use super::filter::filter_halo;
@@ -46,6 +46,9 @@ impl ReadRegion {
 pub(super) struct LayerPlan {
     pub(super) end: usize,
     pub(super) descendants: ReadRegion,
+    /// How far an effect reads that changes what is in the layer.
+    #[cfg(feature = "effects")]
+    pub(super) effect: i32,
 }
 
 /// A shape in device space: rect, radii and smoothing.
@@ -159,7 +162,7 @@ impl<D: Device> Renderer<D> {
                         read.add(ReadRegion {
                             halo: reach(backdrop),
                             // Application shaders may sample anywhere.
-                            unlimited: backdrop.shader.is_some(),
+                            unlimited: reads_anywhere(backdrop),
                             blends: false,
                         });
                     }
@@ -175,6 +178,13 @@ impl<D: Device> Renderer<D> {
                             .and_then(|t| Projection::new(t, layer.bounds, viewport))
                             .map_or_else(|| bounds(layer.bounds), |p| p.output);
                         self.backdrop_reads.push((output, read));
+                    }
+                }
+                #[cfg(feature = "effects")]
+                Op::Shader(op) => {
+                    if let Some(&layer) = self.stack.last() {
+                        self.plans[layer].effect =
+                            self.plans[layer].effect.max(super::custom::layer_halo(op));
                     }
                 }
                 _ => {}
@@ -345,7 +355,10 @@ impl<D: Device> Renderer<D> {
             return None;
         }
         let needed = projection.as_ref().map_or(visible, |p| p.needed(visible));
-        let halo = filter_halo(&layer.filters).min(layer_bounds.width.max(layer_bounds.height));
+        let halo = filter_halo(&layer.filters);
+        #[cfg(feature = "effects")]
+        let halo = halo.saturating_add(self.plans[start - 1].effect);
+        let halo = halo.min(layer_bounds.width.max(layer_bounds.height));
         let filtered = intersect(layer_bounds, outset(needed, halo));
         let work = self.plans[start - 1]
             .descendants

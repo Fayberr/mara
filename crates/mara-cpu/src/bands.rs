@@ -22,7 +22,7 @@ pub(crate) fn worth_splitting(ops: &[mara_scene::Op]) -> bool {
             {
                 return false;
             }
-            Op::Shader(shader) if shader.effect.cpu.is_some() => return false,
+            Op::Shader(shader) if shader.effect.runs_on_cpu() => return false,
             Op::Shadow(_) | Op::Path(_) | Op::Border(_) | Op::Glyphs(_) => draws += 1,
             _ => {}
         }

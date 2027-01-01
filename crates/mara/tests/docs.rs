@@ -69,6 +69,10 @@ mod guide_number;
 #[allow(dead_code)]
 #[path = "../examples/guide_overlays.rs"]
 mod guide_overlays;
+#[cfg(feature = "effects")]
+#[allow(dead_code)]
+#[path = "../examples/guide_own_effects.rs"]
+mod guide_own_effects;
 #[allow(dead_code)]
 #[path = "../examples/guide_own_look.rs"]
 mod guide_own_look;
@@ -665,4 +669,21 @@ fn guide_thumbnail_exports_a_transparent_image() {
     assert_eq!(image.pixels[35 * 70 + 35], 0xff155e75);
     let png = mara::export::png(&image).expect("guide PNG");
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+}
+
+#[cfg(feature = "effects")]
+#[test]
+fn guide_own_effects_wave_and_come_to_rest() {
+    let mut app = TestApp::builder()
+        .size(260.0, 240.0)
+        .verify_damage(true)
+        .build(guide_own_effects::view);
+    let before = app.render().clone();
+    app.click(test_id("card"));
+    app.settle();
+    assert_ne!(app.pixels().raw(), before.raw());
+    app.assert_idle();
+    app.click(test_id("card"));
+    app.settle();
+    assert_eq!(app.pixels().raw(), before.raw());
 }

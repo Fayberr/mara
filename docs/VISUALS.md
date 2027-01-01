@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 271, missing 30, not tested 7, together 308.**
+**Works 272, missing 30, not tested 7, together 309.**
 
 ## Text
 
@@ -422,7 +422,8 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | Video frames, cut and round | works | `media-video-frames`, `media-video-placeholder-corners` |
 | Playing video files, sound | missing | the app brings the decoder |
 | Camera and screen capture picture | works | `media-camera`; as video frames; no real camera or screen used |
-| Own effects on the graphics card (WebGL, WebGPU) | missing | step 3 |
+| Own effects on the graphics card (WebGL, WebGPU): a program for every pixel, as a background, over an element, or on what is behind it | works | `effects-background`, `effects-background-125`, `effects-over`, `effects-over-125`, `effects-behind`, `effects-behind-125`, `effects-waves`, `effects-waves-125`; the pictures here are from the version for the processor, and `crates/mara-visuals/tests/gpu.rs::software_gpu_matches_cpu` compares the WGSL on a software graphics driver with them |
+| Drawing with the raw graphics device inside an element | missing | needs a contract for textures of the app |
 | Real 3D scene | missing | step 4 |
 | A web page inside | not tested | optional, Windows only |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |

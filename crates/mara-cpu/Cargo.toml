@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+effects = ["mara-scene/effects"]
+
 [dependencies]
 mara-types.workspace = true
 mara-scene.workspace = true

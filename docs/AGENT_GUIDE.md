@@ -184,6 +184,7 @@ Painter (canvas; fill = Color, gradient, Image or Pattern): .fill_rect .fill_rou
   .group(opacity | BlendMode | Filter | DrawGroup::new().opacity().blend().isolate().filter().mask(rect, fill), |p| R)
   .image_with(image, rect, DrawImage::new().part(rect).sharp().opacity().radius()) | Pattern::new(image).transform(Affine).sharp()
   .text(text, Point) .text_with(text, Point, DrawText::new().size().weight().fill().width() .center|.end .middle|.baseline|.bottom) .measure(text, &DrawText) -> TextSize{width,height,baseline}
+Own effects (feature `effects`, on the graphics card with `gpu`; mara::ui::Effect): Effect::new(wgsl with `fn paint(at: Place) -> vec4<f32>`) .param(name, f32|Point|Color|[..]) .reach(px) .cpu(fn(&EffectPixel) -> Color) .stand_in(Background) | .with(name, value) -> Effect | .bg_effect(e) | .effect(e) over the element and its children | .backdrop_effect(e) on what is behind | all _rx; Prop::Effect moves parameters | WGSL: at.{pos,uv,size,scale} params.name (arrays: vec4) picture(pos) blend over premultiplied straight random noise turbulence; EffectPixel: same fields, .number(name) .point .color .number_at(name, i) .picture(Point), helpers in mara::scene::effect
 Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .close | Path::{rect,circle,from_svg} .bounds() .contains(point, FillRule) .stroke_contains(point, &Stroke, tolerance)
 ```
 
@@ -229,12 +230,10 @@ Set `MARA_UPDATE_SNAPSHOTS=1` to write or update `tests/snapshots/<name>.png`. C
 
 ## Visual Inspection with `tools/shot`
 ```text
-tools/shot path/to/binary --out out.png
 tools/shot path/to/binary --click 200,72 --type "hello" --out after.png
 tools/shot path/to/binary --scroll 540,410,12 --out scrolled.png
 ```
-Flags: `--wait ms` (350), `--settle ms` (200), `--timeout s` (10), `--screen WxHxD` (1280x960x24), `--move x,y`, `--click x,y`, `--scroll x,y,steps` (positive steps scroll DOWN, negative UP), `--type text`, `--no-xvfb`.
-Runs under `xvfb-run` using Python stdlib + `libX11`/`libXtst`; inspect the saved PNG directly.
+Flags: `--wait ms` (350), `--settle ms` (200), `--timeout s` (10), `--screen WxHxD` (1280x960x24), `--move x,y`, `--click x,y`, `--scroll x,y,steps` (positive steps scroll DOWN, negative UP), `--type text`, `--no-xvfb`. Runs under `xvfb-run` using Python stdlib + `libX11`/`libXtst`; inspect the saved PNG directly.
 
 ## Live Reload (`mara-dev` and `dev` feature)
 ```text

@@ -14,6 +14,13 @@ desktop = ["dep:mara-desktop"]
 update = ["desktop", "mara-desktop/update"]
 update-http = ["update", "mara-desktop/update-http"]
 gpu = ["mara-platform/gpu", "mara-headless?/gpu"]
+# Effects that the app writes: on the graphics card with `gpu`, else with a function per pixel.
+effects = [
+    "mara-ui/effects",
+    "mara-platform/effects",
+    "mara-headless?/effects",
+    "mara-dylib?/effects",
+]
 headless = ["dep:mara-headless"]
 export = ["mara-ui/export"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
@@ -169,3 +176,8 @@ test = true
 name = "guide_export"
 path = "examples/guide_export.rs"
 required-features = ["export"]
+
+[[example]]
+name = "guide_own_effects"
+path = "examples/guide_own_effects.rs"
+required-features = ["effects"]

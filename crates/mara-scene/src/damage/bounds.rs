@@ -148,7 +148,7 @@ impl Bounds {
         }
     }
 
-    fn outset(self, amount: f64) -> Self {
+    pub(super) fn outset(self, amount: f64) -> Self {
         Reach::uniform(amount).apply(self)
     }
 
@@ -374,7 +374,15 @@ impl LayerBounds {
                 f64::INFINITY
             };
             let output = shape.outset(glass).intersect(bounds);
-            let input = if backdrop.shader.is_some() {
+            #[cfg(feature = "effects")]
+            let halo = backdrop.effect_halo().filter(|&halo| halo != i32::MAX);
+            #[cfg(not(feature = "effects"))]
+            let halo: Option<i32> = None;
+            let input = if let Some(halo) = halo {
+                Reach::filters(&backdrop.filters)
+                    .reversed()
+                    .apply(shape.outset(glass + f64::from(halo)))
+            } else if backdrop.shader.is_some() {
                 // A custom sampler has no declared reach.
                 Bounds::ALL
             } else {
@@ -553,6 +561,8 @@ pub(super) fn draw_bounds(op: &Op) -> Bounds {
         Op::Glyphs(run) => (glyph_bounds(run), run.transform),
         Op::Image(op) => (Bounds::from_rect(op.dest.rect), op.transform),
         Op::Video(op) => (Bounds::from_rect(op.dest.rect), op.transform),
+        #[cfg(feature = "effects")]
+        Op::Shader(op) if layer_halo(op).is_some() => return Bounds::ALL,
         Op::Shader(op) => (Bounds::from_rect(op.shape.rect), op.transform),
         Op::PushLayer(_) | Op::PopLayer => return Bounds::EMPTY,
     };
@@ -586,4 +596,11 @@ fn glyph_bounds(run: &GlyphRun) -> Bounds {
         ));
     }
     bounds
+}
+
+/// How far an effect reads that changes the layer around it, in whole pixels.
+#[cfg(feature = "effects")]
+pub(super) fn layer_halo(op: &crate::ShaderOp) -> Option<i32> {
+    let element = op.effect.element.as_ref()?;
+    (element.input == crate::effect::EffectInput::Layer).then(|| element.halo())
 }

@@ -61,7 +61,12 @@ fn software_gpu_matches_cpu() -> Result<()> {
     println!("adapter: {}", gpu.description());
     let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("visuals-gpu-failures");
     let mut failed = Vec::new();
+    // While working on one group: only cases whose id contains this.
+    let only = std::env::var("MARA_VISUALS_ONLY").unwrap_or_default();
     for case in cases::all()? {
+        if !case.id.contains(&only) {
+            continue;
+        }
         let (cpu, mut gpu) = match capture_gpu(case, &mut gpu) {
             Ok(pictures) => pictures,
             Err(error) => {
@@ -192,6 +197,124 @@ fn software_gpu_partial_repaints_match_full_for_transform_and_effect_changes() -
                 "partial frame differs at {scale}x after change {change}"
             );
         }
+        gpu.release(partial);
+        gpu.release(full);
+    }
+    Ok(())
+}
+
+/// A changed parameter repaints only what the effect can change, and the same as a full frame.
+#[test]
+fn software_gpu_partial_repaints_match_full_for_effects() -> Result<()> {
+    use mara_gpu::Canvas;
+    use mara_scene::{Damage, DamageTracker, host::WindowContent};
+    use mara_testing::TestApp;
+    use mara_ui::prelude::*;
+    use mara_visuals::cases::effects::{sweep, wave};
+
+    let mut gpu = Gpu::headless(Adapter::Software)?;
+    for scale in [1.0, 1.25] {
+        let mut app =
+            TestApp::builder()
+                .size(240.0, 160.0)
+                .scale(scale)
+                .verify_damage(true)
+                .build(|cx| {
+                    let step = cx.signal(0);
+                    let of = move |at: i32| step.get() >= at;
+                    let (over, back, small, fill) = (wave(0.0), wave(0.0), wave(0.0), sweep());
+                    let strength = move |at| if of(at) { 5.0 } else { 1.0 };
+                    let bar = |left: f32| {
+                        let bar = row().width(5.0).height(160.0).bg(Color::hex(0x2f6091));
+                        bar.absolute().left(left).top(0.0)
+                    };
+                    stack()
+                        .full()
+                        .bg(Color::hex(0xedf0e9))
+                        .children((0..12).map(|i| bar(i as f32 * 20.0)))
+                        .child(
+                            stack()
+                                .absolute()
+                                .left(20.0)
+                                .top(20.0)
+                                .size(50.0)
+                                .bg(Color::hex(0xb74546))
+                                .rotate(20.0)
+                                .effect_rx(move || over.with("strength", strength(1)))
+                                .child(row().width(70.0).height(10.0).bg_rx(move || {
+                                    if of(4) { Color::WHITE } else { Color::BLACK }
+                                })),
+                        )
+                        .child(
+                            row()
+                                .absolute()
+                                .left(100.0)
+                                .top(20.0)
+                                .size(50.0)
+                                .backdrop_effect_rx(move || back.with("strength", strength(2))),
+                        )
+                        .child(
+                            row()
+                                .absolute()
+                                .left(170.0)
+                                .top(20.0)
+                                .size(50.0)
+                                .radius(12.0)
+                                .bg_effect_rx(move || {
+                                    let color = if of(3) { Color::WHITE } else { Color::BLACK };
+                                    fill.with("to_color", color)
+                                }),
+                        )
+                        // Changes under a pane, where the pane reads beyond itself.
+                        .child(
+                            row()
+                                .absolute()
+                                .left(60.0)
+                                .top(110.0)
+                                .size(4.0)
+                                .bg_rx(move || if of(5) { Color::WHITE } else { Color::BLACK }),
+                        )
+                        .child(
+                            row()
+                                .absolute()
+                                .left(66.0)
+                                .top(90.0)
+                                .size(50.0)
+                                .backdrop_effect(small.with("strength", 6.0)),
+                        )
+                        .on_click(move || step.update(|v| *v += 1))
+                });
+        let mut tracker = DamageTracker::new();
+        let (mut partial, mut full) = (Canvas::default(), Canvas::default());
+        let mut before = Vec::new();
+        for change in 0..6 {
+            if change != 0 {
+                app.click_at(220.0, 150.0);
+            }
+            app.render();
+            let now = app.now();
+            let frame = app.ui_mut().frame(now);
+            let size = frame.scene.size;
+            let damage = tracker.update(frame.scene);
+            if change != 0 {
+                let area: i64 = damage
+                    .rects(size)
+                    .map(|r| i64::from(r.width) * i64::from(r.height))
+                    .sum();
+                let all = i64::from(size.0) * i64::from(size.1);
+                assert!(area > 0 && area < all / 3, "change {change}: {damage:?}");
+            }
+            gpu.render(&mut partial, frame.scene, damage, frame.glyphs)?;
+            gpu.render(&mut full, frame.scene, Damage::Full, frame.glyphs)?;
+            let incremental = gpu.read(&partial)?;
+            assert!(
+                incremental == gpu.read(&full)?,
+                "partial frame differs at {scale}x after change {change}"
+            );
+            assert!(incremental != before, "change {change} shows nothing");
+            before = incremental;
+        }
+        assert!(gpu.take_shader_errors().is_empty());
         gpu.release(partial);
         gpu.release(full);
     }

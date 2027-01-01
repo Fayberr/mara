@@ -16,6 +16,7 @@ bench = false
 
 [features]
 media = ["dep:mara-picture"]
+effects = ["mara-ui/effects", "mara-platform/effects"]
 
 [dependencies]
 mara-types = { path = "../mara-types" }

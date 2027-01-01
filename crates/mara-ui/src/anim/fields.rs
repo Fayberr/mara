@@ -16,11 +16,13 @@ macro_rules! fields {
     ($($name:ident),*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) enum Field {
-            $($name),*
+            $($name,)*
+            #[cfg(feature = "effects")]
+            Effects,
         }
 
         impl Field {
-            pub const ALL: &[Field] = &[$(Field::$name),*];
+            pub const ALL: &[Field] = &[$(Field::$name,)* #[cfg(feature = "effects")] Field::Effects];
         }
     };
 }
@@ -112,6 +114,8 @@ pub(crate) fn mask(prop: Prop) -> u64 {
         Prop::BackdropBlur => &[F::BackdropBlur],
         Prop::Glass => &[F::Glass],
         Prop::Mask => &[F::Mask],
+        #[cfg(feature = "effects")]
+        Prop::Effect => &[F::Effects],
         Prop::Clip => &[F::Clip],
         Prop::Width => &[F::Width],
         Prop::Height => &[F::Height],
@@ -200,6 +204,11 @@ fn rect<T>(f: impl Fn(usize) -> T) -> taffy::geometry::Rect<T> {
         bottom: f(2),
         left: f(3),
     }
+}
+
+#[cfg(feature = "effects")]
+fn effects(p: &PaintStyle) -> Option<&crate::effect::Effects> {
+    p.decor()?.effects.as_deref()
 }
 
 fn stroke_width(c: &Computed) -> Option<f32> {
@@ -357,6 +366,8 @@ impl Field {
                 a.look.stroke.as_ref().map(|s| &s.paint) != b.look.stroke.as_ref().map(|s| &s.paint)
             }
             Self::TextShadow => a.look.shadows != b.look.shadows,
+            #[cfg(feature = "effects")]
+            Self::Effects => effects(p) != effects(q),
             Self::BorderFill => p.border_fill() != q.border_fill(),
             Self::BorderDash => p.dash_offset() != q.dash_offset(),
             Self::OutlineLine => outline_line(p) != outline_line(q),
@@ -490,6 +501,8 @@ impl Field {
                     Value::colors([p.border_colors[0].unwrap_or(text)])
                 }
             },
+            #[cfg(feature = "effects")]
+            Self::Effects => Value::effects(effects(p)),
             Self::BorderDash => Value::numbers([p.dash_offset().unwrap_or(0.0)]),
             Self::OutlineLine => Value::numbers(outline_line(p)),
             Self::OutlinePaint => p.outline().map_or_else(
@@ -615,6 +628,11 @@ impl Field {
                 if let Some(fill) = v.to_background() {
                     c.paint.set_decor(|d| d.border_fill = Some(fill));
                 }
+            }
+            #[cfg(feature = "effects")]
+            Self::Effects => {
+                let effects = v.to_effects();
+                c.paint.set_decor(|d| d.effects = effects.map(Box::new));
             }
             Self::BorderDash => c.paint.set_decor(|d| d.dash_offset = Some(at(0))),
             Self::OutlineLine => c.paint.set_decor(|d| {

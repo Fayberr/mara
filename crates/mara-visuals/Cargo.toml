@@ -8,16 +8,16 @@ publish = false
 
 [features]
 default = []
-gpu = ["dep:mara-gpu", "dep:mara-scene"]
+gpu = ["dep:mara-gpu"]
 
 [dependencies]
-mara-testing.workspace = true
+mara-testing = { workspace = true, features = ["effects"] }
 mara-types.workspace = true
-mara-ui = { workspace = true, features = ["export"] }
+mara-ui = { workspace = true, features = ["export", "effects"] }
 mara-picture = { path = "../mara-picture" }
 mara-widgets.workspace = true
-mara-gpu = { workspace = true, optional = true }
-mara-scene = { workspace = true, optional = true }
+mara-gpu = { workspace = true, features = ["effects"], optional = true }
+mara-scene = { workspace = true, features = ["effects"] }
 png.workspace = true
 
 [[bin]]

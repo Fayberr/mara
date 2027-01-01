@@ -8,6 +8,8 @@ publish.workspace = true
 
 [features]
 native-view = []
+# Effects of elements: app code that paints, changes or lies behind an element.
+effects = []
 
 [dependencies]
 mara-types.workspace = true

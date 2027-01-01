@@ -10,6 +10,8 @@ use crate::round_cache::Edges;
 use crate::shape::{Geometry, Round};
 use crate::storage::{Surface, area, bounds, intersect, outset, point};
 use mara_scene::{Clip, Layer, MaskMode, Op, PathPaint};
+#[cfg(feature = "effects")]
+use mara_scene::{ShaderEffect, ShaderOp};
 use mara_types::{Affine, IntRect, Rect};
 use std::sync::Arc;
 
@@ -44,6 +46,9 @@ impl ReadRegion {
 pub(crate) struct LayerPlan {
     pub end: usize,
     pub descendants: ReadRegion,
+    /// How far an effect reads that changes what is in the layer.
+    #[cfg(feature = "effects")]
+    pub effect: i32,
 }
 
 pub(crate) struct Frame<'a> {
@@ -410,6 +415,19 @@ impl CpuRenderer {
                         || (!image.is_empty() && self.glyphs_inside(op, image, &mut frame.glyphs));
                     self.glyphs(op, dst, pass.clip, &mut frame.glyphs, opaque);
                 }
+                #[cfg(feature = "effects")]
+                Op::Shader(ShaderOp {
+                    effect:
+                        ShaderEffect {
+                            element: Some(effect),
+                            ..
+                        },
+                    ..
+                }) => {
+                    if let Op::Shader(op) = op {
+                        self.element_effect(effect, op, dst, pass.clip);
+                    }
+                }
                 Op::Shader(op) => Self::shader(op, dst, pass.clip),
                 Op::Video(op) => self.video(op, dst, pass.clip),
             }
@@ -533,7 +551,10 @@ impl CpuRenderer {
             return;
         }
         let needed = projection.as_ref().map_or(visible, |p| p.needed(visible));
-        let halo = filter_halo(&layer.filters).min(layer_bounds.width.max(layer_bounds.height));
+        let halo = filter_halo(&layer.filters);
+        #[cfg(feature = "effects")]
+        let halo = halo.saturating_add(self.plans[start - 1].effect);
+        let halo = halo.min(layer_bounds.width.max(layer_bounds.height));
         let filtered_area = intersect(layer_bounds, outset(needed, halo));
         let desc = self.plans[start - 1].descendants;
         let work = desc.apply(filtered_area, layer_bounds);
@@ -549,6 +570,8 @@ impl CpuRenderer {
         let mut offscreen = Surface::packed(work, &mut pixels);
         if let Some(backdrop) = &layer.backdrop {
             self.backdrop(backdrop, &mut offscreen, &inherited, frame.viewport);
+            #[cfg(feature = "effects")]
+            self.backdrop_stand_in(backdrop, &mut offscreen);
         }
         self.draw_ops(
             ops,

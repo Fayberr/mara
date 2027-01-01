@@ -61,6 +61,18 @@ pub(crate) fn needs_layer(style: &PaintStyle, backdrop: bool) -> bool {
         || !style.filters.0.is_empty()
         || backdrop
         || style.mask().is_some()
+        || changes(style)
+}
+
+/// Whether an effect changes what the element looks like.
+fn changes(style: &PaintStyle) -> bool {
+    #[cfg(feature = "effects")]
+    return style.effect(crate::effect::EffectSlot::Over).is_some();
+    #[cfg(not(feature = "effects"))]
+    {
+        let _ = style;
+        false
+    }
 }
 
 /// The layer for a node's effects. `area` is its border box in device pixels.
@@ -335,6 +347,22 @@ pub(super) fn scale_for_export(layer: &mut Layer, scale: f32, to: Affine) {
         backdrop.shape.rect = to.transform_rect(backdrop.shape.rect);
         backdrop.shape.radii = scale_corners(backdrop.shape.radii, scale);
         backdrop.radii_down = backdrop.radii_down.map(|r| scale_corners(r, scale));
+        #[cfg(feature = "effects")]
+        {
+            backdrop.place = backdrop.place.map(|(shape, own)| (shape, to * own));
+            if let Some(shader) = &mut backdrop.shader {
+                scale_effect(shader, scale);
+                // Its box is given before the scaling, so that logical pixels stay the same.
+                if backdrop.place.is_none() && shader.element.is_some() {
+                    let mut shape = backdrop.shape;
+                    if let Some(back) = to.inverse() {
+                        shape.rect = back.transform_rect(shape.rect);
+                        shape.radii = scale_corners(shape.radii, 1.0 / scale);
+                    }
+                    backdrop.place = Some((shape, to));
+                }
+            }
+        }
         backdrop.filters = backdrop.filters.iter().map(|&f| scaled(f, scale)).collect();
         if let Some(glass) = &mut backdrop.glass {
             glass.refraction *= scale;
@@ -402,5 +430,13 @@ pub(crate) fn device_clip(
                 .unwrap_or_else(|| Arc::new(dev_path));
             (Clip::Path(arc, *rule), dev_bounds)
         }
+    }
+}
+
+/// An effect reads further in a picture that is exported larger.
+#[cfg(all(feature = "export", feature = "effects"))]
+pub(super) fn scale_effect(shader: &mut mara_scene::ShaderEffect, scale: f32) {
+    if let Some(element) = &mut shader.element {
+        Arc::make_mut(element).reach *= scale;
     }
 }

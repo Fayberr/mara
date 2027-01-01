@@ -1,4 +1,8 @@
+#[cfg(feature = "effects")]
+use crate::effect::ElementEffect;
 use crate::{Brush, FillRule, Path, RgbaMatrix, Shape};
+#[cfg(feature = "effects")]
+use mara_types::Affine;
 use mara_types::{Color, Corners, Homography, Point, Rect, SharedStr};
 use std::fmt;
 use std::sync::Arc;
@@ -274,6 +278,10 @@ pub struct Backdrop {
     pub filters: Arc<[Filter]>,
     pub glass: Option<Glass>,
     pub shader: Option<ShaderEffect>,
+    /// The box that the effect of an element belongs to, if that is not `shape` as it is:
+    /// before a transform that turns it. Only used with [`ShaderEffect::element`].
+    #[cfg(feature = "effects")]
+    pub place: Option<(Shape, Affine)>,
 }
 
 impl Backdrop {
@@ -284,6 +292,8 @@ impl Backdrop {
             filters: Arc::default(),
             glass: None,
             shader: None,
+            #[cfg(feature = "effects")]
+            place: None,
         }
     }
 
@@ -360,6 +370,10 @@ pub struct ShaderEffect {
     pub uniforms: Arc<[u8]>,
     /// Without a CPU implementation, the CPU renderer skips the effect.
     pub cpu: Option<CpuShader>,
+    /// An effect of an element. It knows its box and its parameters, so `uniforms` and `cpu`
+    /// are not used.
+    #[cfg(feature = "effects")]
+    pub element: Option<Arc<ElementEffect>>,
 }
 
 impl ShaderEffect {
@@ -368,6 +382,43 @@ impl ShaderEffect {
             wgsl: wgsl.into(),
             uniforms: uniforms.into(),
             cpu: None,
+            #[cfg(feature = "effects")]
+            element: None,
         }
+    }
+
+    /// Whether the processor can run it.
+    pub fn runs_on_cpu(&self) -> bool {
+        #[cfg(feature = "effects")]
+        if let Some(element) = &self.element {
+            return element.code.cpu().is_some();
+        }
+        self.cpu.is_some()
+    }
+}
+
+#[cfg(feature = "effects")]
+impl From<Arc<ElementEffect>> for ShaderEffect {
+    fn from(element: Arc<ElementEffect>) -> Self {
+        Self {
+            wgsl: element.code.wgsl().clone(),
+            uniforms: Arc::default(),
+            cpu: None,
+            element: Some(element),
+        }
+    }
+}
+
+#[cfg(feature = "effects")]
+impl Backdrop {
+    /// The box of an element's effect and what moves it to where it is.
+    pub fn placed(&self) -> (Shape, Affine) {
+        self.place.unwrap_or((self.shape, Affine::IDENTITY))
+    }
+
+    /// How far the effect of an element reads, in whole pixels. `None` without one, or if
+    /// it is a shader that may read anywhere.
+    pub fn effect_halo(&self) -> Option<i32> {
+        Some(self.shader.as_ref()?.element.as_ref()?.halo())
     }
 }

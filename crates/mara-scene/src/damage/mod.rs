@@ -139,6 +139,9 @@ enum Kind {
     Draw,
     Push(u32),
     Pop(u32),
+    /// Changes what is in the layer so far, and reads this far around each pixel.
+    #[cfg(feature = "effects")]
+    Change(i32),
 }
 
 impl Frame {
@@ -183,6 +186,11 @@ impl Frame {
                         unreachable!("only layer pushes are stored in the open stack");
                     };
                     (Kind::Pop(layer_index), push, Bounds::EMPTY)
+                }
+                #[cfg(feature = "effects")]
+                Op::Shader(shader) if bounds::layer_halo(shader).is_some() => {
+                    let halo = bounds::layer_halo(shader).unwrap_or_default();
+                    (Kind::Change(halo), index, clip)
                 }
                 op => (Kind::Draw, index, draw_bounds(op).intersect(clip)),
             };
@@ -283,6 +291,16 @@ impl Frame {
             }
             match entry.kind {
                 Kind::Draw => {}
+                #[cfg(feature = "effects")]
+                Kind::Change(halo) => {
+                    let inputs = seen;
+                    for rect in inputs.bounds() {
+                        let affected = rect.outset(f64::from(halo)).intersect(entry.bounds.get());
+                        if affected.has_area() {
+                            seen.add(affected);
+                        }
+                    }
+                }
                 Kind::Push(id) => {
                     if let Some((sample, output)) = self.layers[id as usize].backdrop
                         && seen

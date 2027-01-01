@@ -10,6 +10,7 @@ publish.workspace = true
 [features]
 default = []
 gpu = ["dep:mara-gpu"]
+effects = ["mara-testing/effects", "mara-gpu?/effects"]
 
 [dependencies]
 mara-types.workspace = true

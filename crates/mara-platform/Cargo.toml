@@ -13,6 +13,8 @@ workspace = true
 native-view = ["mara-scene/native-view"]
 # RenderMode::LowCpu and Auto: Direct3D 11 on Windows, Vulkan elsewhere.
 gpu = ["dep:mara-gpu"]
+# Effects that the app writes, in both tiers.
+effects = ["mara-scene/effects", "mara-cpu/effects", "mara-gpu?/effects"]
 # Hooks for live reload during development.
 dev = []
 # OS screen reader integration via AccessKit (AT-SPI on Linux, UIA on Windows).

@@ -3,6 +3,8 @@
 mod access;
 mod brush;
 mod damage;
+#[cfg(feature = "effects")]
+pub mod effect;
 mod glyph;
 pub mod host;
 mod image;
