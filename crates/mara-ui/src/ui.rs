@@ -361,6 +361,8 @@ impl Ui {
         // Transitions are set up again, and animated leaves paint anew.
         self.force_restyle = true;
         self.dirty_leaves();
+        #[cfg(feature = "effects")]
+        self.repaint_timed_effects();
     }
 
     /// Logical pixels of the window per logical pixel of the view.
@@ -379,6 +381,8 @@ impl Ui {
 
     /// Runs the effects of an event, then moves focus where a handler asked.
     pub(crate) fn finish_event(&mut self, from_keyboard: bool) {
+        #[cfg(feature = "effects")]
+        self.point_effects();
         self.settle();
         // The target may have been shown or enabled by this very event, so its
         // style has to be current before judging it.

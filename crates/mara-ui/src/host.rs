@@ -126,6 +126,8 @@ impl Ui {
         }
         self.tree.leaf.window_occluded = occluded;
         self.dirty_leaves();
+        #[cfg(feature = "effects")]
+        self.repaint_timed_effects();
         // Painting does not run while nothing is seen, so sources are told
         // now; the repaint afterwards shows their newest pictures.
         let videos: Vec<NodeId> = self.tree.videos.iter().copied().collect();

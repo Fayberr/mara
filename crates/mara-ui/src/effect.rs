@@ -1,10 +1,13 @@
 //! Effects that the app writes: a small program for every pixel of an element.
 
 use crate::style::Background;
+use crate::tree::NodeId;
 use mara_scene::effect::{EffectCode, EffectCpu, EffectParam, ParamKind};
 use mara_types::{Color, Point, SharedStr};
+use rustc_hash::FxHashMap;
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 /// A program of your own that paints an element, changes how it looks, or changes what is
 /// behind it. It is written in WGSL and runs on the graphics card for every pixel.
@@ -51,6 +54,8 @@ struct Body {
     params: Vec<EffectParam>,
     cpu: Option<EffectCpu>,
     reach: f32,
+    timed: bool,
+    follows_pointer: bool,
     stand_in: Option<Background>,
     origin: SharedStr,
     /// Put together when the effect is first painted.
@@ -74,6 +79,8 @@ impl Effect {
                 params: Vec::new(),
                 cpu: None,
                 reach: 0.0,
+                timed: false,
+                follows_pointer: false,
                 stand_in: None,
                 origin: format!("made at {}:{}", at.file(), at.line()).into(),
                 code: OnceLock::new(),
@@ -137,6 +144,21 @@ impl Effect {
         self.change(|body| body.reach = distance.max(0.0))
     }
 
+    /// Gives it a running time, `at.time` in seconds. It counts while the element is on screen
+    /// and stands still while nothing shows it: scrolled out of view, in a hidden or covered
+    /// window, or where motion is reduced. Nothing is painted then. A timed effect that is
+    /// seen paints its element at every refresh of the screen.
+    pub fn timed(self) -> Self {
+        self.change(|body| body.timed = true)
+    }
+
+    /// Gives it the pointer: `at.pointer`, measured like `at.pos`, and `at.hover`, which is 1
+    /// while the pointer is over the element and 0 otherwise. After it has left, `at.pointer`
+    /// stays where it was last. The element is painted again when the pointer moves over it.
+    pub fn follows_pointer(self) -> Self {
+        self.change(|body| body.follows_pointer = true)
+    }
+
     /// The same program as a function, for windows that are painted by the processor. See
     /// [`EffectPixel`](crate::EffectPixel).
     pub fn cpu(self, paint: EffectCpu) -> Self {
@@ -182,6 +204,14 @@ impl Effect {
         }
     }
 
+    pub(crate) fn is_timed(&self) -> bool {
+        self.body.timed
+    }
+
+    pub(crate) fn has_pointer(&self) -> bool {
+        self.body.follows_pointer
+    }
+
     pub(crate) fn distance(&self) -> f32 {
         self.body.reach
     }
@@ -194,6 +224,8 @@ impl Effect {
     pub(crate) fn same_kind(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.body, &other.body)
             || (self.body.reach == other.body.reach
+                && self.body.timed == other.body.timed
+                && self.body.follows_pointer == other.body.follows_pointer
                 && self.body.stand_in == other.body.stand_in
                 && self.code().id() == other.code().id())
     }
@@ -293,6 +325,12 @@ impl Effects {
         self.0[slot as usize] = effect;
     }
 
+    /// Whether one of them has a running time, and whether one follows the pointer.
+    pub fn lives(&self) -> (bool, bool) {
+        let any = |has: fn(&Effect) -> bool| self.0.iter().flatten().any(has);
+        (any(Effect::is_timed), any(Effect::has_pointer))
+    }
+
     /// The numbers of all of them.
     pub fn values(&self) -> Vec<f32> {
         let used = self.0.iter().flatten();
@@ -317,5 +355,111 @@ impl Effects {
             (None, None) => true,
             _ => false,
         })
+    }
+}
+
+/// What changes an effect without the app: how long it has been seen, and the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Live {
+    pub time: f32,
+    pub pointer: Option<(Point, bool)>,
+}
+
+/// The time and the pointer of elements with effects that need them.
+#[derive(Debug, Default)]
+pub(crate) struct LiveEffects {
+    clocks: FxHashMap<NodeId, Clock>,
+    /// Where the pointer is or was last over each element that follows it.
+    pointers: FxHashMap<NodeId, (Point, bool)>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Clock {
+    shown: Duration,
+    /// When it was last painted, if it has been on screen since.
+    since: Option<Instant>,
+}
+
+impl Clock {
+    fn at(self, now: Instant) -> Duration {
+        let since = self.since.unwrap_or(now);
+        self.shown + now.saturating_duration_since(since)
+    }
+}
+
+impl LiveEffects {
+    /// What the effects of an element see when they are painted at `now`.
+    pub fn of(&mut self, id: NodeId, (timed, pointer): (bool, bool), now: Instant) -> Live {
+        let time = match timed {
+            true => self.clocks.entry(id).or_default().at(now).as_secs_f32(),
+            false => 0.0,
+        };
+        let pointer = pointer.then(|| *self.pointers.entry(id).or_default());
+        Live { time, pointer }
+    }
+
+    /// After a paint: the clocks of what is `shown` go on, all others stop. Without `runs`
+    /// all of them stop, as they do in a window that nobody sees.
+    pub fn keep_time(&mut self, shown: &[NodeId], now: Instant, runs: bool) {
+        for (id, clock) in &mut self.clocks {
+            clock.shown = clock.at(now);
+            clock.since = (runs && shown.contains(id)).then_some(now);
+        }
+    }
+
+    pub fn forget(&mut self, id: NodeId) {
+        self.clocks.remove(&id);
+        self.pointers.remove(&id);
+    }
+
+    /// Elements that have a clock.
+    pub fn timed(&self) -> Vec<NodeId> {
+        self.clocks.keys().copied().collect()
+    }
+
+    pub fn followers(&self) -> Vec<NodeId> {
+        self.pointers.keys().copied().collect()
+    }
+
+    /// Notes where the pointer is over an element, `None` if it is not over it. Returns
+    /// whether that is new.
+    pub fn point(&mut self, id: NodeId, at: Option<Point>) -> bool {
+        let Some(known) = self.pointers.get_mut(&id) else {
+            return false;
+        };
+        let now = match at {
+            Some(at) => (at, true),
+            None => (known.0, false),
+        };
+        std::mem::replace(known, now) != now
+    }
+}
+
+impl crate::Ui {
+    /// Tells the effects under the pointer where it is.
+    pub(crate) fn point_effects(&mut self) {
+        for id in self.tree.effects.followers() {
+            let over = self.input.hover.contains(&id);
+            let at = over.then(|| self.pointer_in(id)).flatten();
+            if self.tree.effects.point(id, at) {
+                self.tree.mark_paint(id);
+            }
+        }
+    }
+
+    /// The pointer measured from the corner of an element, before its transforms.
+    fn pointer_in(&self, id: NodeId) -> Option<Point> {
+        let pointer = self.pointer_position()?;
+        let item = self.display.items.iter().find(|item| item.node == id)?;
+        let at = item.inverse.transform_point(pointer)?;
+        let corner = item.shape.rect.origin();
+        Some(Point::new(at.x - corner.x, at.y - corner.y))
+    }
+
+    /// Paints elements with a running time again, for when that starts or stops.
+    pub(crate) fn repaint_timed_effects(&mut self) {
+        for id in self.tree.effects.timed() {
+            self.tree.mark_paint(id);
+        }
     }
 }

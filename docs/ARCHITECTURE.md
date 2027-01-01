@@ -367,6 +367,11 @@ pub struct Frame<'a> { pub scene: &'a Scene, pub glyphs: &'a mut dyn GlyphSource
 
 `Wakeup::Idle` is the normal state. Only a running animation returns `NextFrame`. A blinking caret uses `At`.
 
+**Effects.** An `Effect` is code, declared parameters and their values. `Effect::with` shares everything but the values, so a
+changed parameter costs one small allocation and repaints what the effect can change. A timed effect has a clock per element that
+runs from one paint to the next while the element is on screen, and only then asks for the next frame (`effect.rs`,
+`paint/effects.rs`).
+
 **Accessibility.** Widgets set a role, name, value and actions on their node from the start. AccessKit
 connects them to the OS behind the `access` feature.
 

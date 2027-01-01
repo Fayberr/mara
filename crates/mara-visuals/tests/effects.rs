@@ -179,3 +179,136 @@ fn a_clicked_element_is_where_it_was_before_the_effect() {
     app.click_at(23.0, 10.0);
     assert_eq!(hits.get(), 1);
 }
+
+/// Lighter with every second, and with the pointer over it its place.
+fn clock() -> Effect {
+    Effect::new("fn paint(at: Place) -> vec4<f32> { return vec4<f32>(vec3<f32>(at.time), 1.0); }")
+        .timed()
+        .cpu(|at| Color::new(at.time, at.time, at.time, 1.0))
+}
+
+fn light(app: &TestApp, x: u32, y: u32) -> i32 {
+    i32::from(app.pixels().rgba_at(x, y)[0])
+}
+
+#[test]
+fn time_runs_only_while_somebody_sees_it() {
+    use mara_scene::host::Wakeup;
+    use mara_types::WindowEvent;
+
+    let mut app = TestApp::builder()
+        .size(60.0, 60.0)
+        .verify_damage(true)
+        .build(|cx| {
+            let shown = cx.signal(true);
+            stack()
+                .full()
+                .child(
+                    column()
+                        .absolute()
+                        .size(40.0)
+                        .overflow(Overflow::Scroll)
+                        .scrollbar(false)
+                        .test_id("list")
+                        .child(
+                            row()
+                                .size(20.0)
+                                .shrink(0.0)
+                                .opacity_rx(move || if shown.get() { 1.0 } else { 0.0 })
+                                .child(row().full().bg_effect(clock())),
+                        )
+                        .child(row().width(20.0).height(200.0).shrink(0.0)),
+                )
+                .child(
+                    row()
+                        .absolute()
+                        .left(40.0)
+                        .top(40.0)
+                        .size(20.0)
+                        .test_id("switch")
+                        .on_click(move || shown.update(|on| *on = !*on)),
+                )
+        });
+    app.render();
+    assert_eq!(app.wakeup(), Wakeup::NextFrame);
+    let start = light(&app, 10, 10);
+    app.advance(200);
+    let after = light(&app, 10, 10);
+    assert!((after - start - 51).abs() <= 6, "{start} to {after}");
+
+    // Hidden in each of these ways it asks for nothing, and it goes on where it stopped.
+    type Step = fn(&mut TestApp);
+    let ways: [(&str, Step, Step); 4] = [
+        (
+            "covered window",
+            |app| app.window_event(WindowEvent::Occluded(true)),
+            |app| app.window_event(WindowEvent::Occluded(false)),
+        ),
+        (
+            "reduced motion",
+            |app| app.window_event(WindowEvent::ReducedMotionChanged(true)),
+            |app| app.window_event(WindowEvent::ReducedMotionChanged(false)),
+        ),
+        (
+            "scrolled away",
+            |app| app.scroll(test_id("list"), -100.0),
+            |app| app.scroll(test_id("list"), 100.0),
+        ),
+        (
+            "transparent",
+            |app| app.click(test_id("switch")),
+            |app| app.click(test_id("switch")),
+        ),
+    ];
+    for (name, hide, show) in ways {
+        let before = light(&app, 10, 10);
+        hide(&mut app);
+        app.render();
+        app.advance(16);
+        app.settle();
+        assert_eq!(app.wakeup(), Wakeup::Idle, "{name}");
+        app.advance(300);
+        show(&mut app);
+        app.render();
+        let back = light(&app, 10, 10);
+        assert!(
+            (0..=30).contains(&(back - before)),
+            "{name}: {before} to {back}"
+        );
+        assert_eq!(app.wakeup(), Wakeup::NextFrame, "{name}");
+    }
+}
+
+#[test]
+fn the_pointer_is_measured_in_the_turned_box_and_wakes_only_over_it() {
+    let spot = Effect::new(
+        "fn paint(at: Place) -> vec4<f32> {
+            return vec4<f32>(at.pointer / 40.0, at.hover, 1.0);
+        }",
+    )
+    .follows_pointer()
+    .cpu(|at| Color::new(at.pointer.x / 40.0, at.pointer.y / 40.0, at.hover, 1.0));
+    let mut app = app(move |_| {
+        stack().full().child(
+            row()
+                .absolute()
+                .left(10.0)
+                .top(10.0)
+                .size(40.0)
+                .rotate(90.0)
+                .bg_effect(spot),
+        )
+    });
+    app.render();
+    let seen = |app: &TestApp| app.pixels().rgba_at(30, 30);
+    assert_eq!(seen(&app), [0, 0, 0, 255]);
+    app.move_to(2.0, 2.0);
+    assert_eq!(seen(&app), [0, 0, 0, 255]);
+    // A quarter turn puts the corner at the upper right, and x runs down.
+    app.move_to(40.0, 26.0);
+    assert_eq!(seen(&app), [102, 64, 255, 255]);
+    app.assert_idle();
+    app.move_to(2.0, 2.0);
+    assert_eq!(seen(&app), [102, 64, 0, 255]);
+    app.assert_idle();
+}

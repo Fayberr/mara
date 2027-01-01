@@ -3766,6 +3766,8 @@ fn main() -> mara::Result<()> {
 
 **Reach.** `.reach(px)` says how far from a pixel the effect reads. An effect over an element may also paint this far outside of it. `picture` never reads further, and this much around a change is painted again, so keep it small.
 
+**Time and pointer.** After `.timed()`, `at.time` counts the seconds the element has been on screen. While nothing shows it the clock stands still and nothing wakes: scrolled out of view, transparent, in a hidden or covered window, or where motion is reduced. After `.follows_pointer()`, `at.pointer` is where the pointer is, measured like `at.pos`, and `at.hover` is 1 while it is over the element. The element is only painted again when the pointer moves over it. In popups the pointer is not told to effects.
+
 **Helpers.** `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
 
 **Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once.

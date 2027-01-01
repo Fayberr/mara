@@ -152,6 +152,9 @@ struct Walker<'a> {
     built: u64,
     /// Videos whose pictures are on screen.
     videos: Vec<NodeId>,
+    /// Elements on screen with effects that have a running time.
+    #[cfg(feature = "effects")]
+    timed: Vec<NodeId>,
     /// The depths in `drawn` at which layers wait to change all of the group around them.
     clearing: Vec<usize>,
     /// While painting a popup: everything it covers, shadows included.
@@ -194,6 +197,8 @@ pub(crate) fn paint(
         display: DisplayList::default(),
         built: 0,
         videos: Vec::new(),
+        #[cfg(feature = "effects")]
+        timed: Vec::new(),
         clearing: Vec::new(),
         ink: None,
         view: None,
@@ -229,6 +234,8 @@ pub(crate) fn paint(
     walker.context(&[root], place);
     let popups = walker.overlays(place, viewport, previous, clear);
     walker.hide_unseen_videos();
+    #[cfg(feature = "effects")]
+    walker.keep_effects_running();
     let size = (
         (viewport.width * scale).round().max(0.0) as u32,
         (viewport.height * scale).round().max(0.0) as u32,
@@ -734,6 +741,13 @@ impl Walker<'_> {
             _ => bounds.outset(reach),
         });
 
+        #[cfg(feature = "effects")]
+        let (timed_start, live) = (
+            self.timed.len(),
+            self.live_effects(id, visible && on_screen),
+        );
+        #[cfg(feature = "effects")]
+        let node = self.tree.nodes.get_mut(id)?;
         let mut layer = (layered || has_own_clip).then(|| {
             let area = if place.affine == Affine::IDENTITY {
                 geom::snap_rect(unscrolled, s).translate(Point::new(-place.shift.x, -place.shift.y))
@@ -750,7 +764,7 @@ impl Walker<'_> {
             if let Some(backdrop) = &mut layer.backdrop
                 && let Some(effect) = node.computed.paint.effect(EffectSlot::Behind)
             {
-                effects::behind(backdrop, effect, box_shape, matrix, s);
+                effects::behind(backdrop, effect, box_shape, matrix, s, live);
             }
             #[cfg(feature = "effects")]
             if over.is_some() {
@@ -868,6 +882,10 @@ impl Walker<'_> {
                     .is_none_or(|f| f.geometry != geometry);
             if stale {
                 let leaves = &mut self.tree.leaf;
+                #[cfg(feature = "effects")]
+                {
+                    leaves.live = live;
+                }
                 let fills = self.tree.span_fills.get(&id).map_or(&[][..], |f| f);
                 node.fragment = Some(build(node, id, geometry, &mut *self.text, leaves, fills));
                 node.paint_dirty = false;
@@ -1177,6 +1195,8 @@ impl Walker<'_> {
                 if self.ops.len() == at + 1 || own_clip_dev_bounds.is_empty() {
                     self.ops.truncate(at);
                     self.videos.truncate(videos_start);
+                    #[cfg(feature = "effects")]
+                    self.timed.truncate(timed_start);
                     return self.remember(id, covered.map(moved), rect);
                 }
                 let shown = own_clip_logical
@@ -1208,12 +1228,15 @@ impl Walker<'_> {
                 }
                 // Nothing of it shows, so its videos need no pictures.
                 self.videos.truncate(videos_start);
+                #[cfg(feature = "effects")]
+                self.timed.truncate(timed_start);
                 return self.remember(id, covered.map(moved), rect);
             }
             #[cfg(feature = "effects")]
             let inner = match &over {
                 Some(effect) => {
-                    self.ops.push(effects::over(effect, box_shape, matrix, s));
+                    self.ops
+                        .push(effects::over(effect, box_shape, matrix, s, live));
                     inner.union(place.affine.transform_rect(rect))
                 }
                 None => inner,

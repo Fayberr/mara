@@ -53,6 +53,8 @@ impl Tree {
             virtual_lists: Default::default(),
             bounded: Default::default(),
             videos: Default::default(),
+            #[cfg(feature = "effects")]
+            effects: Default::default(),
             span_fills: Default::default(),
             clip_cache: Default::default(),
             overlay_layer: NodeId::default(),
@@ -542,6 +544,8 @@ impl Tree {
             self.snapping.remove(&id);
             self.virtual_lists.remove(&id);
             self.videos.remove(&id);
+            #[cfg(feature = "effects")]
+            self.effects.forget(id);
             self.span_fills.remove(&id);
             self.clip_cache.remove(&id);
             self.sized.remove(&crate::layout::sized_key(id));

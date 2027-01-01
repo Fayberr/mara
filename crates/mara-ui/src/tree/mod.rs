@@ -495,6 +495,8 @@ pub(crate) struct Tree {
     /// Nodes that report where they are painted.
     pub bounded: FxHashSet<NodeId>,
     pub videos: FxHashSet<NodeId>,
+    #[cfg(feature = "effects")]
+    pub effects: crate::effect::LiveEffects,
     /// Only rich texts with filled spans.
     pub span_fills: FxHashMap<NodeId, Box<[Background]>>,
     /// Cached device-space paths for nodes with path clips so CPU and GPU

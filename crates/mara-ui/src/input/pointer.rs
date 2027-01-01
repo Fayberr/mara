@@ -418,6 +418,11 @@ impl Ui {
         true
     }
 
+    #[cfg(feature = "effects")]
+    pub(crate) fn pointer_position(&self) -> Option<Point> {
+        self.input.pointer
+    }
+
     /// Content can move under a resting pointer (scrolling, new rows).
     pub(crate) fn refresh_hover(&mut self) -> bool {
         let Some(position) = self.input.pointer else {
@@ -434,6 +439,8 @@ impl Ui {
             self.modifiers,
         );
         let changed = self.hover(self.display.hit(position), &pointer);
+        #[cfg(feature = "effects")]
+        self.point_effects();
         // Also when nothing moved: the element's cursor itself may have changed.
         self.update_cursor();
         changed

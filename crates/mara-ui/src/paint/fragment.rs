@@ -343,11 +343,18 @@ pub(crate) fn build(
         if let Some(effect) = style.effect(crate::effect::EffectSlot::Background)
             && !rect.is_empty()
         {
+            let live = leaves.live;
             let from = ops.len();
             match &under {
                 Some(under) => {
                     let all = Shape::rect(rect);
-                    ops.push(super::effects::background(effect, all, Insets::ZERO, s));
+                    ops.push(super::effects::background(
+                        effect,
+                        all,
+                        Insets::ZERO,
+                        s,
+                        live,
+                    ));
                     super::oval::cut(under, from, &mut ops);
                 }
                 None => {
@@ -357,6 +364,7 @@ pub(crate) fn build(
                         background_shape,
                         inset,
                         s,
+                        live,
                     ));
                 }
             }

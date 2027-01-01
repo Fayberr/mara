@@ -171,6 +171,9 @@ pub(crate) struct LeafState {
     pub window_blurred: bool,
     pub window_occluded: bool,
     pub reduced_motion: bool,
+    /// What the effects of the node being painted see.
+    #[cfg(feature = "effects")]
+    pub live: crate::effect::Live,
 }
 
 impl LeafState {
