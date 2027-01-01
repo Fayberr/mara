@@ -108,12 +108,12 @@ Other things sit behind features too, so you only compile what you use:
 
 ## What is missing
 
-The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 280 of 317 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
+The goal is that anything a web page can show, Mara can show too. [docs/VISUALS.md](docs/VISUALS.md) goes through this item by item: 288 of 319 work today, most of them compared with a browser pixel by pixel. The gaps you are most likely to run into:
 
 - 3D scenes are new: no model files yet, and not tried on Windows
 - no playing of video files and no sound: an app decodes the video and hands over the frames
 - no printing
-- no vertical text and no automatic hyphenation
+- no vertical text; automatic hyphenation needs rules or a function from the app
 - colors are limited to sRGB, without wide color or HDR
 
 Some things exist but have never been tried on real hardware: touch and pen input, Wayland, moving windows between monitors. [docs/STATE.md](docs/STATE.md) keeps the honest list. macOS is not supported.

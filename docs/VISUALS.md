@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 286, missing 24, not tested 7, together 317.**
+**Works 288, missing 24, not tested 7, together 319.**
 
 ## Text
 
@@ -60,7 +60,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Text along a curve | works | `crates/mara-ui/tests/canvas_text.rs::text_on_path_respects_anchor_direction_and_accessibility`. `vector-text-path` and `vector-text-path-125` compare both at the same curve. Mara uses grayscale smoothing on turned glyphs and Chromium uses colored subpixel edges. The limits are 2.40% off and 0.90 mean at 1×, and 2.10% off and 0.85 mean at 1.25×. |
 | Right to left text and mixed directions | works | `text-bidi` |
 | Arabic joining, combining marks | works | `text-arabic` |
-| Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. `text-ruby`, `text-ruby-125`, `text-ruby-lines`, `text-ruby-lines-125`. Readings use the content em box and borrow available leading. The pair occupies the wider of the two texts. |
+| Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. `text-ruby`, `text-ruby-125`, `text-ruby-lines`, `text-ruby-lines-125`. Readings use the content em box and borrow available leading. The pair occupies the wider of the two texts. Unlike in a browser, a reading never reaches over the letters beside it or into the space around the paragraph; the browser pages switch that off. |
 | Emoji in color, inside text | works | `text-emoji` |
 | Pictures and elements inside a line | works | `text-inline-elements`, `text-inline-baseline`, `text-inline-baseline-125`, `text-inline-align`, `text-inline-align-125`, `crates/mara-ui/tests/rich_text.rs::an_inline_element_keeps_its_place_when_its_size_changes`; on the baseline, raised, or at the top, middle or bottom of the line. Without a choice, elements without text are centered on the capitals |
 | Links inside text | works | `text-links`, `crates/mara-visuals/tests/text.rs::links_inside_text_report_which_one_was_clicked` |
@@ -72,7 +72,8 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |
 | Letters grown to fill the line | works | `text-fit-width`, `text-fit-width-125`. Fits one line or a chosen number of wrapped lines between a minimum and a maximum size. |
-| Punctuation hanging past the edge, spacing between scripts | missing | `text-hanging-punctuation`, `text-hanging-punctuation-125` check punctuation at both paragraph edges. Inter-script spacing has a layout test. Browser comparisons with drawn CJK glyphs and spacing at wrapped line ends are still missing. |
+| Punctuation hanging past the edge | works | `text-hanging-punctuation`, `text-hanging-punctuation-125`; compared with a browser page that moves the signs by hand, because Chromium has no such setting |
+| Space between Latin and East Asian letters | missing | the call `text_autospace` exists and has a layout test; the bundled fonts have no such letters, so it was not compared with a browser, and lines that wrap there are open |
 | Own ending for cut text, fade, cut by height | works | `text-endings`, `text-endings-125`, `text-cut-to-height`, `text-cut-to-height-125`, `crates/mara-ui/tests/text_endings.rs::a_link_as_the_ending_is_clicked`, `crates/mara-ui/tests/text_endings.rs::text_is_cut_to_the_height_there_is`; the ending is one styled piece of text, which can be a link |
 | Error marks under words | works | `text-error-marks`, `crates/mara-visuals/tests/text.rs::misspelled_words_get_red_marks_and_others_do_not`; in text fields only, plain text has no call |
 | Own text cursor: shape, color, blinking | works | `text-caret-line`, `text-caret-block`, `text-caret-block-125`, `text-caret-underline`, `crates/mara-widgets/tests/caret_look.rs::it_blinks_at_its_own_pace_and_a_steady_one_never_wakes`; in `text_input` and `text_area` |
@@ -93,7 +94,8 @@ Cases: `crates/mara-visuals/src/cases/fonts.rs`
 | Color fonts | works | `text-emoji`, `crates/mara-visuals/tests/fonts.rs::a_color_bitmap_font_keeps_its_own_colors`; two of the color font formats tried |
 | Icon fonts | works | `crates/mara-visuals/tests/fonts.rs::an_own_icon_font_draws_its_shapes` |
 | Smooth text on any scale (1.25, 1.5, 2) | works | `fonts-scale-125`, `fonts-scale-150`, `fonts-scale-200`; at 1.25 some lines sit 1 px lower |
-| Color palettes of color fonts, emoji as plain text | missing | `fonts-custom-palette`, `fonts-custom-palette-125` check COLR palette overrides and color emoji. Monochrome emoji has a raster test. Browser comparisons for the text presentation and bitmap fallback are still missing. |
+| Color palettes of color fonts | works | `fonts-custom-palette`, `fonts-custom-palette-125`; fonts with layered colors, not those with pictures |
+| Emoji as plain text | missing | the call `emoji_presentation` exists and a test shows one color; not compared with a browser, and fonts with pictures are open |
 | Kerning and optical size on or off | works | `fonts-typography-controls`. `kern` as a feature, optical sizing as a switch or explicit `opsz` |
 | Match a fallback font in size | works | `fonts-fallback-size`, `fonts-fallback-size-125` check a per-family size factor. X-height matching uses the primary and fallback face metrics when supplied. |
 | Bigger text by system setting | missing | not read |
