@@ -18,7 +18,11 @@ skrifa = "0.50"
 tiny-skia.workspace = true
 # Decodes the PNG strikes of CBDT and sbix emoji.
 png.workspace = true
-# Unicode scripts and punctuation (already compiled for parley).
+# Unicode scripts and emoji (already compiled for parley).
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+
+[build-dependencies]
+# Extract only the categories used by hanging punctuation from the same ICU data.
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

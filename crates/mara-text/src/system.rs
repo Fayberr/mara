@@ -324,38 +324,8 @@ impl TextSystem {
                 spans,
                 &source.text,
             );
-            if let Some(sign) =
-                crate::emphasis::get(None, style.options.as_deref()).and_then(|e| e.mark.text())
-            {
-                on_demand.prepare(
-                    &mut self.fcx.collection,
-                    &mut self.fcx.source_cache,
-                    style,
-                    std::iter::empty(),
-                    sign,
-                );
-            }
-            for span in &text.spans {
-                if let Some(sign) = crate::emphasis::get(span.style.options.as_deref(), None)
-                    .and_then(|e| e.mark.text())
-                {
-                    on_demand.prepare(
-                        &mut self.fcx.collection,
-                        &mut self.fcx.source_cache,
-                        style,
-                        span.style.family.as_deref().into_iter(),
-                        sign,
-                    );
-                }
-                if let Some(ruby) = span.style.options.as_ref().and_then(|o| o.ruby.as_ref()) {
-                    on_demand.prepare(
-                        &mut self.fcx.collection,
-                        &mut self.fcx.source_cache,
-                        style,
-                        span.style.family.as_deref().into_iter(),
-                        &ruby.text,
-                    );
-                }
+            if extended {
+                Self::prepare_annotation_fonts(on_demand, &mut self.fcx, text, style);
             }
             if let Some(TextEnding::Text(text, over)) = ending(style) {
                 on_demand.prepare(
@@ -398,56 +368,51 @@ impl TextSystem {
             Direction::ByText if part.rtl => BaseDirection::Rtl,
             Direction::ByText => BaseDirection::Auto,
         };
-        let ruby = if text.spans.is_empty() {
-            Vec::new()
+        let (layout, ruby, hang) = if extended {
+            shaper.shape_styled(text, &mut source, &mut boxes, direction, empty)
         } else {
-            crate::ruby::prepare_slots(&mut shaper, text, &mut source, &mut boxes, direction)
+            (
+                shaper.shape(&source, direction),
+                Vec::new(),
+                Default::default(),
+            )
         };
-        if (style
-            .options
-            .as_ref()
-            .is_some_and(|o| o.tab_width.is_some())
-            || source.segments.iter().any(|s| {
-                s.style
-                    .options
-                    .as_ref()
-                    .is_some_and(|o| o.tab_width.is_some())
-            }))
-            && source.text.contains('\t')
-        {
-            source.prepare_tabs(style, &mut boxes);
-        }
-        let options = style.options.as_deref();
-        if let Some(presentation) = options.and_then(|o| o.emoji_presentation) {
-            crate::font_style::emoji(&mut source, &mut boxes, presentation);
-        }
-        if let Some(hyphenator) = options.and_then(|o| o.hyphenator.as_ref()) {
-            hyphenator.apply(&mut source, &mut boxes);
-        }
-        if options.is_some_and(|o| o.autospace == Some(true)) {
-            crate::spacing::autospace(&mut source, style);
-        }
-        let mut layout = shaper.shape(&source, direction);
-        if extended && !empty {
-            boxes.push_display(shaper.small_caps(&mut source, direction, &mut layout));
-        }
-        if let Some(adjust) = options.and_then(|o| o.font_size_adjust.as_ref())
-            && crate::font_style::adjust(&layout, &mut source, style, adjust)
-        {
-            layout = shaper.shape(&source, direction);
-        }
-        let hang = options
-            .and_then(|o| o.hanging_punctuation)
-            .filter(|&p| p != crate::HangingPunctuation::None)
-            .map_or_else(Default::default, |policy| {
-                crate::spacing::Hang::new(&layout, &source, policy)
-            });
         let min_content = if empty {
             0.0
         } else {
             layout.calculate_content_widths().min
         };
-        let (soft, hyphens) = self.soft_hyphens(&source, style, scale);
+        let min_content = if !source.boxes.is_empty()
+            || !ruby.is_empty()
+            || hang.active()
+            || source.text.contains(SOFT_HYPHEN)
+        {
+            self.add_extras(&source, &mut boxes, style, scale, min_content, ruby, hang)
+        } else {
+            min_content
+        };
+        ShapedText {
+            source,
+            boxes,
+            layout,
+            min_content,
+            empty,
+        }
+    }
+
+    #[cold]
+    #[allow(clippy::too_many_arguments)]
+    fn add_extras(
+        &mut self,
+        source: &Source,
+        boxes: &mut BoxMap,
+        style: &TextStyle,
+        scale: f32,
+        min_content: f32,
+        ruby: Vec<crate::ruby::Slot>,
+        hang: crate::spacing::Hang,
+    ) -> f32 {
+        let (soft, hyphens) = self.soft_hyphens(source, style, scale);
         // Any part of a word may end with one.
         let widest = hyphens
             .iter()
@@ -475,12 +440,49 @@ impl TextSystem {
         if !extras.is_empty() {
             boxes.extras = Some(Arc::new(extras));
         }
-        ShapedText {
-            source,
-            boxes,
-            layout,
-            min_content,
-            empty,
+        min_content
+    }
+
+    #[cfg(target_os = "linux")]
+    #[cold]
+    fn prepare_annotation_fonts(
+        on_demand: &mut crate::fontconfig::OnDemand,
+        fcx: &mut FontContext,
+        text: &RichText,
+        style: &TextStyle,
+    ) {
+        if let Some(sign) =
+            crate::emphasis::get(None, style.options.as_deref()).and_then(|e| e.mark.text())
+        {
+            on_demand.prepare(
+                &mut fcx.collection,
+                &mut fcx.source_cache,
+                style,
+                std::iter::empty(),
+                sign,
+            );
+        }
+        for span in &text.spans {
+            if let Some(sign) = crate::emphasis::get(span.style.options.as_deref(), None)
+                .and_then(|e| e.mark.text())
+            {
+                on_demand.prepare(
+                    &mut fcx.collection,
+                    &mut fcx.source_cache,
+                    style,
+                    span.style.family.as_deref().into_iter(),
+                    sign,
+                );
+            }
+            if let Some(ruby) = span.style.options.as_ref().and_then(|o| o.ruby.as_ref()) {
+                on_demand.prepare(
+                    &mut fcx.collection,
+                    &mut fcx.source_cache,
+                    style,
+                    span.style.family.as_deref().into_iter(),
+                    &ruby.text,
+                );
+            }
         }
     }
 
@@ -649,171 +651,22 @@ impl TextSystem {
 
     fn assemble(&mut self, a: Assembly<'_>) -> TextLayout {
         let scale = a.scale;
+        let styled = a.style.options.is_some() || !a.input.spans.is_empty();
+        let ExtendedPaint {
+            mut paint,
+            frame,
+            hyphens,
+        } = if styled || a.boxes.extras.is_some() || !a.placed.sides.is_empty() {
+            self.paint_extended(&a, styled)
+        } else {
+            ExtendedPaint {
+                paint: self.paint_plain(&a),
+                frame: None,
+                hyphens: Vec::new(),
+            }
+        };
         let ruby = a.boxes.extras.as_ref().map_or(&[][..], |e| &e.ruby);
-        let base = a.style.options.as_deref();
-        let styled = !a.hidden && !a.empty && (base.is_some() || !a.input.spans.is_empty());
-        let emphasized = styled
-            && (crate::emphasis::get(None, base).is_some()
-                || a.input
-                    .spans
-                    .iter()
-                    .any(|s| crate::emphasis::get(s.style.options.as_deref(), None).is_some()));
-        let decorated = styled && decorated(a.input, a.style);
-        let source = (decorated || emphasized).then(|| {
-            if ruby.is_empty() {
-                source::prepare(a.input).0
-            } else {
-                let mut augmented = a.input.clone();
-                augmented
-                    .boxes
-                    .extend(ruby.iter().flat_map(|slot| slot.boxes));
-                source::prepare(&augmented).0
-            }
-        });
-        let mut annotations = if (ruby.is_empty() && !emphasized) || a.hidden {
-            Vec::new()
-        } else {
-            crate::ruby::extents(ruby, &a.layout, a.visible)
-        };
-        let marks = source.as_ref().filter(|_| emphasized).map(|source| {
-            crate::emphasis::place(
-                crate::emphasis::Placement {
-                    layout: &a.layout,
-                    source,
-                    map: &a.boxes,
-                    cuts: &a.cuts,
-                    visible: a.visible,
-                },
-                &mut Shaper {
-                    fcx: &mut self.fcx,
-                    lcx: &mut self.lcx,
-                    style: a.style,
-                    scale,
-                    lines: &mut self.lines,
-                    extras: None,
-                    placed: Placed::default(),
-                },
-                &mut self.registry,
-                &mut annotations,
-            )
-        });
-        let frame = if base.is_none() && a.placed.sides.is_empty() && annotations.is_empty() {
-            None
-        } else {
-            self.frame(&a, crate::annotation::shifts(&a.layout, &annotations))
-        };
-        // How much each line added, for moving it to where it shows.
-        let mut added = frame.is_some().then(Vec::new);
-        let mut paint = if a.hidden || a.empty {
-            PaintList::default()
-        } else if !styled {
-            PaintList::collect::<false>(
-                &a.layout,
-                a.visible,
-                &a.input.text,
-                &mut self.registry,
-                None,
-                &mut self.outlines,
-                Note::default(),
-            )
-        } else {
-            let decoration = source.as_ref().filter(|_| decorated).map(|source| {
-                crate::decoration::DecorationSource {
-                    source,
-                    base,
-                    cuts: &a.cuts,
-                    mark: Mark::of(base),
-                    map: &a.boxes,
-                    scale,
-                    size: a.style.size * scale,
-                    ascent: a.layout.root_span_metrics().map_or(0.0, |m| m.ascent),
-                }
-            });
-            let raised = base.is_some_and(|o| o.baseline.is_some())
-                || a.input.spans.iter().any(|s| {
-                    s.style
-                        .options
-                        .as_ref()
-                        .is_some_and(|o| o.baseline.is_some())
-                });
-            PaintList::collect::<true>(
-                &a.layout,
-                a.visible,
-                &a.input.text,
-                &mut self.registry,
-                decoration,
-                &mut self.outlines,
-                Note {
-                    raised,
-                    added: added.as_mut(),
-                },
-            )
-        };
         let rtl = a.layout.is_rtl();
-        let mut hyphens = Vec::new();
-        let mut hyphen_runs = Vec::new();
-        if let Some(extras) = a.boxes.extras.as_deref().filter(|e| e.guides_lines()) {
-            for (index, line) in a.layout.lines().take(a.visible).enumerate() {
-                let m = line.metrics();
-                let Some(hyphen) = extras
-                    .hyphen_after(&line.text_range(), line.break_reason())
-                    .filter(|_| !a.hidden)
-                else {
-                    continue;
-                };
-                // Where the letters end, with the gaps of a justified line, which its advance lacks.
-                let ends = line.items().filter_map(|item| match item {
-                    parley::PositionedLayoutItem::GlyphRun(run) => {
-                        Some((run.offset(), run.offset() + run.advance()))
-                    }
-                    _ => None,
-                });
-                let left = m.offset + m.inline_min_coord;
-                let edge = if rtl {
-                    ends.map(|e| e.0).reduce(f32::min).unwrap_or(left)
-                } else {
-                    ends.map(|e| e.1)
-                        .reduce(f32::max)
-                        .unwrap_or(left + m.advance)
-                };
-                let x = if rtl { edge - hyphen.advance } else { edge };
-                let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
-                let sign = hyphen.at(x + by.x, m.baseline + by.y);
-                hyphen_runs.extend(sign);
-                let on_line = m.block_min_coord..m.block_max_coord;
-                for d in &mut paint.decorations {
-                    if d.is_on(&on_line) {
-                        d.cover(edge, hyphen.advance, rtl);
-                    }
-                }
-                hyphens.push((index, hyphen.advance));
-            }
-        }
-        if let (Some(frame), Some(added)) = (&frame, &added) {
-            paint.reframe(frame, added);
-        }
-        paint.runs.append(&mut hyphen_runs);
-        if let Some(marks) = marks {
-            marks.paint(scale, frame.as_deref(), &mut paint);
-        }
-        if !ruby.is_empty() && !a.hidden {
-            crate::ruby::paint(
-                ruby,
-                &a.layout,
-                a.visible,
-                frame.as_deref(),
-                &mut self.registry,
-                &mut paint,
-            );
-        }
-        let palette = base.and_then(|o| o.font_palette.as_ref());
-        let monochrome =
-            base.and_then(|o| o.emoji_presentation) == Some(crate::EmojiPresentation::Text);
-        if monochrome || palette.is_some() {
-            for run in &mut paint.runs {
-                run.font = self.registry.appearance(run.font, monochrome, palette);
-            }
-        }
         let mut hyphens = hyphens.into_iter().peekable();
         let to_logical =
             |r: Rect| Rect::new(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
@@ -839,7 +692,8 @@ impl TextSystem {
             .boxes
             .extras
             .as_deref()
-            .map_or(Default::default(), |e| e.hang);
+            .map(|e| e.hang)
+            .filter(|h| h.active());
         let mut width: f32 = 0.0;
         let mut height: f32 = 0.0;
         let mut lines = Vec::with_capacity(a.visible);
@@ -852,7 +706,7 @@ impl TextSystem {
             };
             let hyphen = hyphens.next_if(|h| h.0 == index).map_or(0.0, |h| h.1);
             let mut content = content + hyphen;
-            if hang.active() {
+            if let Some(hang) = hang {
                 let (left, right) = hang.sides(
                     index == 0,
                     !a.cut && line.text_range().contains(&hang.last_byte),
@@ -869,11 +723,7 @@ impl TextSystem {
             }
             width = width.max(content);
             height = height.max(m.block_max_coord);
-            let hanging = if a.layout.is_rtl() {
-                m.hanging_advance
-            } else {
-                0.0
-            };
+            let hanging = if rtl { m.hanging_advance } else { 0.0 };
             let shown = line.text_range();
             let user = |i: usize, affinity| {
                 let full = a.cuts.to_full(crate::TextPosition::new(i, affinity));
@@ -887,7 +737,7 @@ impl TextSystem {
             };
             let x = m.offset + m.inline_min_coord + hanging;
             // An empty line has no content to align, the space standing in for it does.
-            let x = if a.empty && a.layout.is_rtl() {
+            let x = if a.empty && rtl {
                 x + m.advance - m.hanging_advance
             } else if rtl {
                 x - hyphen
@@ -952,6 +802,212 @@ impl TextSystem {
         })))
     }
 
+    fn paint_plain(&mut self, a: &Assembly<'_>) -> PaintList {
+        if a.hidden || a.empty {
+            PaintList::default()
+        } else {
+            PaintList::collect::<false>(
+                &a.layout,
+                a.visible,
+                &a.input.text,
+                &mut self.registry,
+                None,
+                &mut self.outlines,
+                Note::default(),
+            )
+        }
+    }
+
+    #[cold]
+    fn paint_extended(&mut self, a: &Assembly<'_>, styled: bool) -> ExtendedPaint {
+        let base = a.style.options.as_deref();
+        let ruby = a.boxes.extras.as_ref().map_or(&[][..], |e| &e.ruby);
+        let StyledPaint {
+            mut paint,
+            frame,
+            added,
+            marks,
+        } = if styled && !a.hidden && !a.empty {
+            self.collect_styled(a, ruby)
+        } else {
+            let frame = if base.is_some() || !a.placed.sides.is_empty() {
+                self.frame(a, Vec::new())
+            } else {
+                None
+            };
+            StyledPaint {
+                paint: self.paint_plain(a),
+                frame,
+                added: None,
+                marks: None,
+            }
+        };
+        let rtl = a.layout.is_rtl();
+        let mut hyphens = Vec::new();
+        let mut hyphen_runs = Vec::new();
+        if let Some(extras) = a.boxes.extras.as_deref().filter(|e| !e.soft.is_empty()) {
+            for (index, line) in a.layout.lines().take(a.visible).enumerate() {
+                let m = line.metrics();
+                let Some(hyphen) = extras
+                    .hyphen_after(&line.text_range(), line.break_reason())
+                    .filter(|_| !a.hidden)
+                else {
+                    continue;
+                };
+                // Where the letters end, with the gaps of a justified line, which its advance lacks.
+                let ends = line.items().filter_map(|item| match item {
+                    parley::PositionedLayoutItem::GlyphRun(run) => {
+                        Some((run.offset(), run.offset() + run.advance()))
+                    }
+                    _ => None,
+                });
+                let left = m.offset + m.inline_min_coord;
+                let edge = if rtl {
+                    ends.map(|e| e.0).reduce(f32::min).unwrap_or(left)
+                } else {
+                    ends.map(|e| e.1)
+                        .reduce(f32::max)
+                        .unwrap_or(left + m.advance)
+                };
+                let x = if rtl { edge - hyphen.advance } else { edge };
+                let by = frame.as_ref().map_or(Point::ZERO, |f| f.shift(index));
+                let sign = hyphen.at(x + by.x, m.baseline + by.y);
+                hyphen_runs.extend(sign);
+                let on_line = m.block_min_coord..m.block_max_coord;
+                for d in &mut paint.decorations {
+                    if d.is_on(&on_line) {
+                        d.cover(edge, hyphen.advance, rtl);
+                    }
+                }
+                hyphens.push((index, hyphen.advance));
+            }
+        }
+        if let (Some(frame), Some(added)) = (&frame, &added) {
+            paint.reframe(frame, added);
+        }
+        paint.runs.append(&mut hyphen_runs);
+        if let Some(marks) = marks {
+            marks.paint(a.scale, frame.as_deref(), &mut paint);
+        }
+        if !ruby.is_empty() && !a.hidden {
+            crate::ruby::paint(
+                ruby,
+                &a.layout,
+                a.visible,
+                frame.as_deref(),
+                &mut self.registry,
+                &mut paint,
+            );
+        }
+        let palette = base.and_then(|o| o.font_palette.as_ref());
+        let monochrome =
+            base.and_then(|o| o.emoji_presentation) == Some(crate::EmojiPresentation::Text);
+        if monochrome || palette.is_some() {
+            for run in &mut paint.runs {
+                run.font = self.registry.appearance(run.font, monochrome, palette);
+            }
+        }
+        ExtendedPaint {
+            paint,
+            frame,
+            hyphens,
+        }
+    }
+
+    #[cold]
+    fn collect_styled(&mut self, a: &Assembly<'_>, ruby: &[crate::ruby::Slot]) -> StyledPaint {
+        let scale = a.scale;
+        let base = a.style.options.as_deref();
+        let emphasized = crate::emphasis::get(None, base).is_some()
+            || a.input
+                .spans
+                .iter()
+                .any(|s| crate::emphasis::get(s.style.options.as_deref(), None).is_some());
+        let decorated = decorated(a.input, a.style);
+        let source = (decorated || emphasized).then(|| {
+            if ruby.is_empty() {
+                source::prepare(a.input).0
+            } else {
+                let mut augmented = a.input.clone();
+                augmented
+                    .boxes
+                    .extend(ruby.iter().flat_map(|slot| slot.boxes));
+                source::prepare(&augmented).0
+            }
+        });
+        let mut annotations = if ruby.is_empty() && !emphasized {
+            Vec::new()
+        } else {
+            crate::ruby::extents(ruby, &a.layout, a.visible)
+        };
+        let marks = source.as_ref().filter(|_| emphasized).map(|source| {
+            crate::emphasis::place(
+                crate::emphasis::Placement {
+                    layout: &a.layout,
+                    source,
+                    map: &a.boxes,
+                    cuts: &a.cuts,
+                    visible: a.visible,
+                },
+                &mut Shaper {
+                    fcx: &mut self.fcx,
+                    lcx: &mut self.lcx,
+                    style: a.style,
+                    scale,
+                    lines: &mut self.lines,
+                    extras: None,
+                    placed: Placed::default(),
+                },
+                &mut self.registry,
+                &mut annotations,
+            )
+        });
+        let frame = if base.is_none() && a.placed.sides.is_empty() && annotations.is_empty() {
+            None
+        } else {
+            self.frame(a, crate::annotation::shifts(&a.layout, &annotations))
+        };
+        // How much each line added, for moving it to where it shows.
+        let mut added = frame.is_some().then(Vec::new);
+        let decoration = source.as_ref().filter(|_| decorated).map(|source| {
+            crate::decoration::DecorationSource {
+                source,
+                base,
+                cuts: &a.cuts,
+                mark: Mark::of(base),
+                map: &a.boxes,
+                scale,
+                size: a.style.size * scale,
+                ascent: a.layout.root_span_metrics().map_or(0.0, |m| m.ascent),
+            }
+        });
+        let raised = base.is_some_and(|o| o.baseline.is_some())
+            || a.input.spans.iter().any(|s| {
+                s.style
+                    .options
+                    .as_ref()
+                    .is_some_and(|o| o.baseline.is_some())
+            });
+        let paint = PaintList::collect::<true>(
+            &a.layout,
+            a.visible,
+            &a.input.text,
+            &mut self.registry,
+            decoration,
+            &mut self.outlines,
+            Note {
+                raised,
+                added: added.as_mut(),
+            },
+        );
+        StyledPaint {
+            paint,
+            frame,
+            added,
+            marks,
+        }
+    }
+
     fn frame(
         &mut self,
         a: &Assembly<'_>,
@@ -1014,6 +1070,19 @@ fn decorated(text: &RichText, style: &TextStyle) -> bool {
         || matches!(ending(style), Some(TextEnding::Text(_, over)) if span(over))
 }
 
+struct ExtendedPaint {
+    paint: PaintList,
+    frame: Option<Box<Frame>>,
+    hyphens: Vec<(usize, f32)>,
+}
+
+struct StyledPaint {
+    paint: PaintList,
+    frame: Option<Box<Frame>>,
+    added: Option<Vec<crate::paint::Added>>,
+    marks: Option<crate::emphasis::Marks>,
+}
+
 struct Assembly<'a> {
     layout: ParleyLayout,
     input: &'a RichText,
@@ -1032,6 +1101,65 @@ struct Assembly<'a> {
     /// The width of the whole box, which columns share.
     outer: Option<f32>,
     placed: Placed,
+}
+
+impl Shaper<'_> {
+    #[cold]
+    fn shape_styled(
+        &mut self,
+        text: &RichText,
+        source: &mut Source,
+        boxes: &mut BoxMap,
+        direction: BaseDirection,
+        empty: bool,
+    ) -> (ParleyLayout, Vec<crate::ruby::Slot>, crate::spacing::Hang) {
+        let style = self.style;
+        let ruby = if text.spans.is_empty() {
+            Vec::new()
+        } else {
+            crate::ruby::prepare_slots(self, text, source, boxes, direction)
+        };
+        if (style
+            .options
+            .as_ref()
+            .is_some_and(|o| o.tab_width.is_some())
+            || source.segments.iter().any(|s| {
+                s.style
+                    .options
+                    .as_ref()
+                    .is_some_and(|o| o.tab_width.is_some())
+            }))
+            && source.text.contains('\t')
+        {
+            source.prepare_tabs(style, boxes);
+        }
+        let options = style.options.as_deref();
+        if let Some(presentation) = options.and_then(|o| o.emoji_presentation) {
+            crate::font_style::emoji(source, boxes, presentation);
+        }
+        if let Some(hyphenator) = options.and_then(|o| o.hyphenator.as_ref()) {
+            hyphenator.apply(source, boxes);
+        }
+        if options.is_some_and(|o| o.autospace == Some(true)) {
+            crate::spacing::autospace(source, style);
+        }
+        let mut layout = self.shape(source, direction);
+        if !empty {
+            boxes.push_display(self.small_caps(source, direction, &mut layout));
+        }
+        if let Some(adjust) = options.and_then(|o| o.font_size_adjust.as_ref())
+            && crate::font_style::adjust(&layout, source, style, adjust)
+        {
+            layout = self.shape(source, direction);
+        }
+        let hang = options
+            .and_then(|o| o.hanging_punctuation)
+            .filter(|&p| p != crate::HangingPunctuation::None)
+            .map_or_else(Default::default, |policy| {
+                crate::spacing::Hang::new(&layout, source, policy)
+            });
+        (layout, ruby, hang)
+    }
 }
 
 impl GlyphSource for TextSystem {

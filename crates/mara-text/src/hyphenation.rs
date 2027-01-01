@@ -7,7 +7,7 @@ type FindBreaks = dyn Fn(&str) -> Vec<usize> + Send + Sync;
 
 /// App-supplied hyphenation, typically backed by patterns for one language.
 #[derive(Clone)]
-pub struct Hyphenator(Arc<FindBreaks>);
+pub struct Hyphenator(Arc<dyn Rules>);
 
 impl Hyphenator {
     /// The callback receives a word as it is displayed. Return byte offsets
@@ -22,43 +22,59 @@ impl Hyphenator {
     }
 
     pub(crate) fn apply(&self, source: &mut Source, map: &mut BoxMap) {
-        let words = WordSegmenter::new_for_non_complex_scripts(Default::default());
-        let graphemes = GraphemeClusterSegmenter::new();
-        let mut start = 0;
-        let mut points = Vec::new();
-        for (end, kind) in words.segment_str(&source.text).iter_with_word_type() {
-            let at = std::mem::replace(&mut start, end);
-            let word = &source.text[at..end];
-            if !kind.is_word_like()
-                || !word.chars().any(char::is_alphabetic)
-                || word.contains(crate::lines::SOFT_HYPHEN)
+        self.0.apply(source, map);
+    }
+}
+
+// Only constructing a hyphenator links the word segmenter and rewriting code.
+trait Rules: Send + Sync {
+    fn apply(&self, source: &mut Source, map: &mut BoxMap);
+}
+
+impl<F: Fn(&str) -> Vec<usize> + Send + Sync + 'static> Rules for F {
+    fn apply(&self, source: &mut Source, map: &mut BoxMap) {
+        apply(self, source, map);
+    }
+}
+
+#[inline(never)]
+fn apply(find: &FindBreaks, source: &mut Source, map: &mut BoxMap) {
+    let words = WordSegmenter::new_for_non_complex_scripts(Default::default());
+    let graphemes = GraphemeClusterSegmenter::new();
+    let mut start = 0;
+    let mut points = Vec::new();
+    for (end, kind) in words.segment_str(&source.text).iter_with_word_type() {
+        let at = std::mem::replace(&mut start, end);
+        let word = &source.text[at..end];
+        if !kind.is_word_like()
+            || !word.chars().any(char::is_alphabetic)
+            || word.contains(crate::lines::SOFT_HYPHEN)
+        {
+            continue;
+        }
+        let mut candidates = find(word);
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut boundaries = graphemes.segment_str(word).peekable();
+        for offset in candidates.into_iter().filter(|&i| i > 0 && i < word.len()) {
+            while boundaries.peek().is_some_and(|&i| i < offset) {
+                boundaries.next();
+            }
+            if boundaries.peek() == Some(&offset)
+                && let Some((before, _)) = word[..offset].char_indices().next_back()
             {
-                continue;
-            }
-            let mut candidates = (self.0)(word);
-            candidates.sort_unstable();
-            candidates.dedup();
-            let mut boundaries = graphemes.segment_str(word).peekable();
-            for offset in candidates.into_iter().filter(|&i| i > 0 && i < word.len()) {
-                while boundaries.peek().is_some_and(|&i| i < offset) {
-                    boundaries.next();
-                }
-                if boundaries.peek() == Some(&offset)
-                    && let Some((before, _)) = word[..offset].char_indices().next_back()
-                {
-                    points.push(at + before);
-                }
+                points.push(at + before);
             }
         }
-        if !points.is_empty() {
-            let changes = source.rewrite(|at, ch, _| {
-                points
-                    .binary_search(&at)
-                    .is_ok()
-                    .then(|| (String::from_iter([ch, crate::lines::SOFT_HYPHEN]), None))
-            });
-            map.push_display(changes);
-        }
+    }
+    if !points.is_empty() {
+        let changes = source.rewrite(|at, ch, _| {
+            points
+                .binary_search(&at)
+                .is_ok()
+                .then(|| (String::from_iter([ch, crate::lines::SOFT_HYPHEN]), None))
+        });
+        map.push_display(changes);
     }
 }
 

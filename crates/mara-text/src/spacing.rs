@@ -1,10 +1,7 @@
 use crate::shape::ParleyLayout;
 use crate::source::Source;
 use crate::{TextStyle, ellipsis::line_width};
-use icu_properties::{
-    CodePointMapData,
-    props::{GeneralCategory, Script},
-};
+use icu_properties::{CodePointMapData, props::Script};
 use icu_segmenter::GraphemeClusterSegmenter;
 use parley::Cluster;
 
@@ -34,23 +31,13 @@ impl Hang {
     pub fn new(layout: &ParleyLayout, source: &Source, policy: HangingPunctuation) -> Self {
         let start = source.text.char_indices().next();
         let end = source.text.trim_end().char_indices().next_back();
-        let category = CodePointMapData::<GeneralCategory>::new();
-        let quote = |c: char| {
-            matches!(c, '\'' | '"')
-                || matches!(
-                    category.get(c),
-                    GeneralCategory::InitialPunctuation | GeneralCategory::FinalPunctuation
-                )
-        };
         let start = start.filter(|&(_, c)| {
             matches!(policy, HangingPunctuation::Start | HangingPunctuation::Both)
-                && (quote(c)
-                    || c == '\u{3000}'
-                    || category.get(c) == GeneralCategory::OpenPunctuation)
+                && (quote(c) || c == '\u{3000}' || contains(OPEN, c))
         });
         let end = end.filter(|&(_, c)| {
             matches!(policy, HangingPunctuation::End | HangingPunctuation::Both)
-                && (quote(c) || category.get(c) == GeneralCategory::ClosePunctuation)
+                && (quote(c) || contains(CLOSE, c))
         });
         if start.is_none() && end.is_none() {
             return Self::default();
@@ -126,6 +113,19 @@ pub(crate) fn autospace(source: &mut Source, root: &TextStyle) {
         previous = Some((at, current));
     }
     source.space_after(gaps);
+}
+
+include!(concat!(env!("OUT_DIR"), "/hanging_punctuation.rs"));
+
+fn quote(c: char) -> bool {
+    matches!(c, '\'' | '"') || contains(QUOTES, c)
+}
+
+fn contains(ranges: &[(u32, u32)], c: char) -> bool {
+    let c = u32::from(c);
+    ranges
+        .get(ranges.partition_point(|&(_, end)| end < c))
+        .is_some_and(|&(start, _)| start <= c)
 }
 
 #[cfg(test)]
