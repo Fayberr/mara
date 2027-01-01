@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 282, missing 28, not tested 7, together 317.**
+**Works 283, missing 27, not tested 7, together 317.**
 
 ## Text
 
@@ -57,7 +57,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Text in columns | works | `text-columns`, `text-columns-125`, `crates/mara-ui/tests/text_frames.rs::a_drag_through_columns_copies_in_reading_order`; the text of one element, not several elements |
 | Vertical text (Japanese) | missing | no call |
 | Turned text | works | `text-turned`; gray smoothing |
-| Text along a curve | works | `crates/mara-ui/tests/canvas_text.rs::text_on_path_respects_anchor_direction_and_accessibility`. `vector-text-path` and `vector-text-path-125` compare both at the same curve. Mara uses grayscale smoothing on turned glyphs and Chromium uses colored subpixel edges. |
+| Text along a curve | works | `crates/mara-ui/tests/canvas_text.rs::text_on_path_respects_anchor_direction_and_accessibility`. `vector-text-path` and `vector-text-path-125` compare both at the same curve. Mara uses grayscale smoothing on turned glyphs and Chromium uses colored subpixel edges. The limits are 2.40% off and 0.90 mean at 1×, and 2.10% off and 0.85 mean at 1.25×. |
 | Right to left text and mixed directions | works | `text-bidi` |
 | Arabic joining, combining marks | works | `text-arabic` |
 | Small readings above or below letters (ruby) | works | `ruby_reserves_inline_space_and_uses_source_carets`, `crates/mara-ui/tests/text_frames.rs::ruby_is_read_once_and_selection_copies_the_base`. `text-ruby`, `text-ruby-125`, `text-ruby-lines`, `text-ruby-lines-125`. Readings use the content em box and borrow available leading. The pair occupies the wider of the two texts. |
@@ -67,7 +67,7 @@ Cases: `crates/mara-visuals/src/cases/text.rs`, `text_lines.rs` and `text_paint.
 | Selected text with own colors | works | `text-selection`, `crates/mara-visuals/tests/text.rs::selection_uses_the_colors_of_each_text_and_copies_it_all` |
 | Marked search hits inside text | works | `text-search-hits` |
 | List markers and numbers | works | `text-lists`; the program builds them |
-| Emphasis marks above or below letters | missing | `crates/mara-text/src/emphasis.rs::emphasis_marks_each_grapheme_and_preserves_line_breaks`; filled dot, hollow circle, sesame or a custom sign. Comparisons `text-emphasis`, `text-emphasis-125` show Mara reserving more line height and drawing different dot and ring outlines. |
+| Emphasis marks above or below letters | works | `crates/mara-text/src/emphasis.rs::emphasis_marks_each_grapheme_and_preserves_line_breaks`; filled dot, hollow circle, sesame or a custom sign. `text-emphasis`, `text-emphasis-125` check both sides, a font glyph and a synthesized ring. |
 | Underline that skips the tails of letters | works | `text-decoration-patterns`. Skips ink by default, with a switch to draw through it |
 | No blank space above and below text (`text-box-trim`) | works | `text-trim`, `text-trim-125`, `crates/mara-ui/tests/text_frames.rs::capitals_line_up_with_the_box_beside_them` |
 | Raise or lower text in a line | works | `text-baseline-positions`. Logical pixels relative to the baseline |

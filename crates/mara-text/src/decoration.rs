@@ -127,13 +127,16 @@ impl Decoration {
         let end = round(origin.x + self.x1);
         if let Kind::Emphasis(shape) = self.kind {
             let r = t / 2.0;
-            let center = Point::new(origin.x + (self.x0 + self.x1) * 0.5, y + r);
+            let center = Point::new(
+                origin.x + (self.x0 + self.x1) * 0.5,
+                origin.y + self.baseline,
+            );
             let fill = PathPaint::Fill(Default::default());
             let (path, paint) = match shape {
                 SignShape::Dot => (Path::circle(center, r), fill),
                 SignShape::Circle => (
-                    Path::circle(center, r * 0.8),
-                    PathPaint::Stroke(Stroke::new(r * 0.4)),
+                    Path::circle(center, r * 0.88),
+                    PathPaint::Stroke(Stroke::new(r * 0.24)),
                 ),
                 SignShape::Sesame => {
                     let p = |x: f32, y: f32| Point::new(center.x + r * x, center.y + r * y);

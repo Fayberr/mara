@@ -67,6 +67,10 @@ pub const CASES: &[Case] = &[
     case("text-ruby-lines-125", ruby_lines, RUBY_LINES)
         .scale(1.25)
         .text(),
+    case("text-emphasis", emphasis, EMPHASIS).text(),
+    case("text-emphasis-125", emphasis, EMPHASIS)
+        .scale(1.25)
+        .text(),
 ];
 
 const INLINE_BASELINE: &str = r#"
@@ -434,13 +438,6 @@ fn first_letter(_: Scope) -> Element {
     )
 }
 
-pub const FLAWS: &[Case] = &[
-    case("text-emphasis", emphasis, EMPHASIS).text(),
-    case("text-emphasis-125", emphasis, EMPHASIS)
-        .scale(1.25)
-        .text(),
-];
-
 const RUBY: &str = r#"
     <style>
       .examples { margin: 20px; font-size: 24px; color: #152034 }
@@ -480,10 +477,11 @@ const EMPHASIS: &str = r#"
     <style>
       .emphasis { margin: 20px; font-size: 24px; color: #152034; }
       .emphasis-dark { background: #152034; color: white; padding: 8px; }
+      .emphasis-line { display: flow-root; }
     </style>
     <div class="emphasis">
-      <div style="text-emphasis: filled dot">Quiet tide</div>
-      <div class="emphasis-dark"><span style="text-emphasis: open circle; text-emphasis-position: under">Dark</span> <span style="text-emphasis: '*'">sea</span></div>
+      <div class="emphasis-line" style="text-emphasis: filled dot">Quiet tide</div>
+      <div class="emphasis-dark"><div class="emphasis-line"><span style="text-emphasis: open circle; text-emphasis-position: under">Dark</span> <span style="text-emphasis: '*'">sea</span></div></div>
     </div>
 "#;
 

@@ -2,7 +2,17 @@ use crate::{Case, Limits, case};
 use mara_testing::{TestApp, test_id};
 use mara_ui::prelude::*;
 
+const CURVE_SMOOTHING: &str =
+    "Turned glyphs use grayscale coverage in Mara and colored subpixel coverage in Chromium.";
+
 pub const CASES: &[Case] = &[
+    case("vector-text-path", curved_label, CURVED_LABEL)
+        .text()
+        .loosen(Limits { off_pixels: 0.024, mean: 0.90 }, CURVE_SMOOTHING),
+    case("vector-text-path-125", curved_label, CURVED_LABEL)
+        .scale(1.25)
+        .text()
+        .loosen(Limits { off_pixels: 0.021, mean: 0.85 }, CURVE_SMOOTHING),
     case("vector-curves-gradient", curves, r##"
 <div style="position:relative;width:200px;height:132px;margin:8px;background:#edf0e9">
   <svg width="200" height="132" viewBox="0 0 200 132" style="display:block">
@@ -576,15 +586,6 @@ fn turned_pattern(_: Scope) -> Element {
         p.circle(Point::new(152.0, 68.0), 48.0, pattern);
     })
 }
-
-// The positions agree visually. Mara uses grayscale coverage on rotated glyphs
-// and Chromium uses colored subpixel coverage, with different edge placement.
-pub const FLAWS: &[Case] = &[
-    case("vector-text-path", curved_label, CURVED_LABEL).text(),
-    case("vector-text-path-125", curved_label, CURVED_LABEL)
-        .scale(1.25)
-        .text(),
-];
 
 const CURVED_LABEL: &str = r##"
 <svg width="240" height="160" style="display:block">

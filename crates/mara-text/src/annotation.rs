@@ -22,7 +22,7 @@ impl Extents {
     }
 }
 
-pub(crate) fn run_em(run: &parley::layout::Run<'_, Ink>) -> (f32, f32) {
+pub(crate) fn normalized_em(run: &parley::layout::Run<'_, Ink>) -> (f32, f32) {
     let font = run.font();
     let metrics = run.font_metrics();
     let fallback = (metrics.ascent, metrics.descent);
@@ -38,15 +38,21 @@ pub(crate) fn run_em(run: &parley::layout::Run<'_, Ink>) -> (f32, f32) {
         return fallback;
     }
     let factor = run.font_size() / (ascent + descent);
+    (ascent * factor, descent * factor)
+}
+
+pub(crate) fn em_box_for_run(run: &parley::layout::Run<'_, Ink>) -> (f32, f32) {
+    let (a, d) = normalized_em(run);
+    let metrics = run.font_metrics();
     (
-        (ascent * factor).ceil().min(metrics.ascent.round()),
-        (descent * factor).ceil().min(metrics.descent.round()),
+        a.ceil().min(metrics.ascent.round()),
+        d.ceil().min(metrics.descent.round()),
     )
 }
 
 pub(crate) fn em_box(line: parley::layout::Line<'_, Ink>) -> (f32, f32) {
     line.runs().fold((0.0_f32, 0.0_f32), |(over, under), run| {
-        let (a, d) = run_em(&run);
+        let (a, d) = em_box_for_run(&run);
         (over.max(a), under.max(d))
     })
 }

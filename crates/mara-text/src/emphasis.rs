@@ -34,6 +34,15 @@ impl EmphasisMark {
         Some(&value[..end])
     }
 
+    pub(crate) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Dot => Some("\u{2022}"),
+            Self::Circle => Some("\u{25cb}"),
+            Self::Sesame => Some("\u{fe45}"),
+            Self::Custom(_) => self.custom(),
+        }
+    }
+
     fn shape(&self) -> Option<SignShape> {
         match self {
             Self::Dot => Some(SignShape::Dot),
@@ -78,26 +87,15 @@ pub(crate) fn get<'a>(
         .or_else(|| base?.emphasis.as_ref())
 }
 
-/// Reserve extra leading in both directions. The original baseline stays shared
-/// with other spans on the line. An explicit line height is a lower bound.
-pub(crate) fn height(height: LineHeight, size: f32) -> parley::LineHeight {
-    let extra = size * 2.25;
-    let original = match height {
-        LineHeight::Normal => 0.0,
-        LineHeight::Factor(f) => f * size,
-        LineHeight::Px(px) => px,
-    };
-    parley::LineHeight::Absolute(extra.max(original))
-}
-
 struct Sign {
     style: SpanStyle,
     mark: EmphasisMark,
     size: f32,
     paint: PaintList,
-    width: f32,
+    center: f32,
     rise: f32,
     fall: f32,
+    shape: Option<SignShape>,
 }
 
 impl Sign {
@@ -136,25 +134,72 @@ impl Sign {
             extras: None,
             placed: Default::default(),
         };
-        let text = mark.custom().unwrap_or_default();
+        let text = mark.text().unwrap_or_default();
         let layout = probe.probe(text, &sign_style);
-        let rise = layout.first_baseline().unwrap_or(0.0);
-        let width = layout.width();
-        let fall = (layout.height() - rise).max(0.0);
-        let paint =
-            PaintList::collect::<false>(&layout, 1, text, fonts, None, &mut None, Note::default());
-        // Retain the source style as the cache key.
+        let mut glyphs = layout
+            .get(0)
+            .into_iter()
+            .flat_map(|line| line.items())
+            .filter_map(|item| match item {
+                parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+                _ => None,
+            });
+        let (rise, fall, center, shape) =
+            match glyphs.next().filter(|run| run.glyphs().any(|g| g.id != 0)) {
+                Some(run) => {
+                    let base_run = run.run();
+                    let (rise, fall) = crate::annotation::normalized_em(&base_run);
+                    let center = glyph_center(&run).unwrap_or(layout.width() * 0.5);
+                    (rise, fall, center, None)
+                }
+                None => {
+                    let radius = size * shaper.scale;
+                    (radius * 0.8, radius * 0.2, 0.0, mark.shape())
+                }
+            };
+        let mut paint = PaintList::default();
+        if shape.is_none() {
+            paint = PaintList::collect::<false>(
+                &layout,
+                1,
+                text,
+                fonts,
+                None,
+                &mut None,
+                Note::default(),
+            );
+        }
         style.background = None;
         Self {
             style,
             mark,
             size,
             paint,
-            width,
+            center,
             rise,
             fall,
+            shape,
         }
     }
+}
+
+fn glyph_center(run: &parley::layout::GlyphRun<'_, crate::shape::Ink>) -> Option<f32> {
+    use skrifa::{
+        FontRef, GlyphId, MetadataProvider,
+        instance::{LocationRef, Size},
+    };
+    let shaped = run.run();
+    let font = shaped.font();
+    let font = FontRef::from_index(font.data.as_ref(), font.index).ok()?;
+    let coords: Vec<_> = shaped
+        .normalized_coords()
+        .iter()
+        .map(|c| skrifa::instance::NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let glyphs = font.glyph_metrics(Size::new(shaped.font_size()), LocationRef::new(&coords));
+    let glyph = run.positioned_glyphs().next()?;
+    let bounds = glyphs.bounds(GlyphId::new(glyph.id.into()))?;
+    Some(glyph.x + (bounds.x_min.floor() + bounds.x_max.ceil()) * 0.5)
 }
 
 /// Inputs for mapping displayed graphemes back to their styles.
@@ -163,28 +208,60 @@ pub(crate) struct Placement<'a> {
     pub source: &'a Source,
     pub map: &'a BoxMap,
     pub cuts: &'a Cuts,
-    pub frame: Option<&'a crate::frame::Frame>,
     pub visible: usize,
 }
 
-pub(crate) fn paint(
+pub(crate) struct Marks {
+    signs: Vec<Sign>,
+    marks: Vec<PlacedMark>,
+}
+
+struct PlacedMark {
+    line: usize,
+    sign: usize,
+    center: f32,
+    baseline: f32,
+    ink: crate::shape::Ink,
+}
+
+pub(crate) fn place(
     placement: Placement<'_>,
     shaper: &mut Shaper<'_>,
     fonts: &mut crate::fonts::FontRegistry,
-    out: &mut PaintList,
-) {
+    extents: &mut [crate::annotation::Extents],
+) -> Marks {
     let base = shaper.style.options.as_deref();
     let mut signs: Vec<Sign> = Vec::new();
+    let mut marks = Vec::new();
     for (n, line) in placement.layout.lines().take(placement.visible).enumerate() {
-        let m = line.metrics();
-        let by = placement.frame.map_or(Point::ZERO, |f| f.shift(n));
-        let mut x = by.x + m.offset + m.inline_min_coord;
+        let mut items = line
+            .items()
+            .filter_map(|item| match item {
+                parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+                _ => None,
+            })
+            .peekable();
         for run in line.runs() {
-            let metrics = run.font_metrics();
+            while items
+                .peek()
+                .is_some_and(|item| item.run().index() < run.index())
+            {
+                items.next();
+            }
+            let Some(first) = items
+                .peek()
+                .filter(|item| item.run().index() == run.index())
+            else {
+                continue;
+            };
+            let baseline = first.baseline();
+            let shift = baseline - line.metrics().baseline;
+            let (ascent, descent) = crate::annotation::em_box_for_run(&run);
             let size = run.font_size() * 0.5 / shaper.scale;
+            let mut x = first.offset();
             for cluster in run.visual_clusters() {
                 let advance = cluster.advance();
-                let center = x + advance * 0.5;
+                let mid = x + advance * 0.5;
                 x += advance;
                 let at = cluster.text_range().start;
                 if advance <= 0.0 || placement.cuts.in_mark(at) {
@@ -209,46 +286,74 @@ pub(crate) fn paint(
                 let Some(emphasis) = get(span.options.as_deref(), base).cloned() else {
                     continue;
                 };
-                if let Some(shape) = emphasis.mark.shape() {
-                    let radius = size * shaper.scale * 0.19;
-                    let mark_baseline = by.y
-                        + m.baseline
-                        + match emphasis.position {
-                            RubyPosition::Over => -metrics.ascent - radius,
-                            RubyPosition::Under => metrics.descent + radius,
-                        };
-                    let ink = cluster.style().brush;
-                    out.decorations.push(Decoration::emphasis(
-                        shape,
-                        ink.group,
-                        ink.color,
-                        Point::new(center, mark_baseline),
-                        radius,
-                    ));
-                    continue;
-                }
                 span.background = None;
-                let sign = match signs
+                let spacing = span.letter_spacing.unwrap_or(shaper.style.letter_spacing);
+                let center = mid - spacing * shaper.scale * 0.5;
+                let index = signs
                     .iter()
                     .position(|s| s.style == span && s.mark == emphasis.mark && s.size == size)
-                {
-                    Some(i) => &signs[i],
-                    None => {
+                    .unwrap_or_else(|| {
+                        let index = signs.len();
                         signs.push(Sign::new(span, emphasis.mark, size, shaper, fonts));
-                        &signs[signs.len() - 1]
+                        index
+                    });
+                let sign = &signs[index];
+                let (y, extent) = match emphasis.position {
+                    RubyPosition::Over => {
+                        (-(ascent + sign.fall).ceil(), ascent + sign.rise + sign.fall)
                     }
+                    RubyPosition::Under => (
+                        (descent + sign.rise).ceil(),
+                        descent + sign.rise + sign.fall + shift,
+                    ),
                 };
-                let x = center - sign.width * 0.5;
-                let y = by.y
-                    + m.baseline
-                    + match emphasis.position {
-                        RubyPosition::Over => -metrics.ascent - sign.fall - sign.rise,
-                        RubyPosition::Under => metrics.descent,
-                    };
-                out.append_shifted(&sign.paint, Point::new(x, y));
-                let bounds = Rect::new(x, y, sign.width, sign.rise + sign.fall).outset(2.0);
-                out.shifted_bounds = out.shifted_bounds.union(bounds);
+                extents[n].include(emphasis.position, extent.round());
+                marks.push(PlacedMark {
+                    line: n,
+                    sign: index,
+                    center,
+                    baseline: baseline + y,
+                    ink: cluster.style().brush,
+                });
             }
+        }
+    }
+    Marks { signs, marks }
+}
+
+impl Marks {
+    pub fn paint(self, scale: f32, frame: Option<&crate::frame::Frame>, out: &mut PaintList) {
+        for mark in self.marks {
+            let sign = &self.signs[mark.sign];
+            let by = frame.map_or(Point::ZERO, |f| f.shift(mark.line));
+            let x = by.x + mark.center;
+            let y = by.y + mark.baseline;
+            let px = sign.size * scale;
+            if let Some(shape) = sign.shape {
+                let (offset, radius) = match shape {
+                    SignShape::Dot => (0.36, 0.15),
+                    SignShape::Circle => (0.29, 0.23),
+                    SignShape::Sesame => (0.39, 0.19),
+                };
+                out.decorations.push(Decoration::emphasis(
+                    shape,
+                    mark.ink.group,
+                    mark.ink.color,
+                    Point::new(x, y - px * offset),
+                    px * radius,
+                ));
+                continue;
+            }
+            let start = out.runs.len();
+            let baseline = sign.paint.runs.first().map_or(0.0, |run| run.baseline);
+            out.append_shifted(&sign.paint, Point::new(x - sign.center, y - baseline));
+            for run in &mut out.runs[start..] {
+                run.group = mark.ink.group;
+                run.color = mark.ink.color;
+            }
+            let bounds =
+                Rect::new(x - px, y - sign.rise, px * 2.0, sign.rise + sign.fall).outset(2.0);
+            out.shifted_bounds = out.shifted_bounds.union(bounds);
         }
     }
 }
@@ -307,8 +412,11 @@ mod tests {
                 let line = layout
                     .lines()
                     .iter()
-                    .find(|line| sign < (line.top + line.height) * 1.25)
-                    .expect("inside line");
+                    .min_by(|a, b| {
+                        let distance = |line: &crate::LineInfo| (line.baseline * 1.25 - sign).abs();
+                        distance(a).total_cmp(&distance(b))
+                    })
+                    .expect("mark has a base line");
                 assert_eq!(sign > line.baseline * 1.25, below);
             }
         }
