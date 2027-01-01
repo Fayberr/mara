@@ -157,20 +157,6 @@ fn tell(line: &str) {
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
-#[cfg(windows)]
-thread_local! {
-    static SNAP_MESSAGES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[cfg(windows)]
-fn record_snap_message(name: &'static str) {
-    SNAP_MESSAGES.with_borrow_mut(|messages| {
-        if messages.len() < 128 {
-            messages.push(format!("{} {name}", record::now()));
-        }
-    });
-}
-
 fn show_window(record: Record, card: bool, guarded: bool) -> mara::Result<()> {
     if guarded {
         std::panic::set_hook(Box::new(|panic| {
@@ -186,11 +172,6 @@ fn show_window(record: Record, card: bool, guarded: bool) -> mara::Result<()> {
             tell(&format!("{PANIC}{what}{at}"));
         }));
     }
-    #[cfg(windows)]
-    let snap_variant = mara_platform::configure_snap_probe(
-        &std::env::var("MARA_CHECK_SNAP").unwrap_or_default(),
-        record_snap_message,
-    );
     let (width, height) = win::room().map_or((1120.0, 780.0), |(w, h)| {
         ((w - 48.0).min(1120.0), (h - 48.0).min(780.0))
     });
@@ -219,20 +200,6 @@ fn show_window(record: Record, card: bool, guarded: bool) -> mara::Result<()> {
             session.fact("System", win::version());
             session.fact("Graphics cards", win::graphics_cards().join("; "));
             session.fact("Started at", record::now());
-            #[cfg(windows)]
-            {
-                session.fact("Snap variant", snap_variant.into());
-                session.fact("Snap mouse messages", "none received".into());
-                let mut last = 0;
-                cx.interval(std::time::Duration::from_millis(100), move || {
-                    SNAP_MESSAGES.with_borrow(|messages| {
-                        if messages.len() != last {
-                            last = messages.len();
-                            session.fact("Snap mouse messages", messages.join(" | "));
-                        }
-                    });
-                });
-            }
             if guarded {
                 cx.effect(move || {
                     let state = session.record.with(Record::pack);

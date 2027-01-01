@@ -10,7 +10,9 @@ use crate::desk_win32::{
     apply_layer, ensure_taskbar_created_msg, position_appbar, register_appbar, remove_appbar,
     show_no_activate, taskbar_created_msg,
 };
-use crate::titlebar::{TitlebarHit, hit_test_titlebar};
+use crate::titlebar::{
+    FrameResizeEdge, TitlebarHit, hit_test_plain_frame_edge, hit_test_titlebar, map_titlebar_info,
+};
 use mara_scene::host::TitlebarRegions;
 use mara_types::{ClickThrough, EdgeReserve, FocusPolicy, Point, WindowLayer};
 use std::cell::RefCell;
@@ -19,38 +21,35 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWM_WINDOW_CORNER_PREFERENCE, DWMNCRENDERINGPOLICY, DWMNCRP_ENABLED, DWMWA_NCRENDERING_POLICY,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-    ScreenToClient,
+    ClientToScreen, GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, ScreenToClient,
 };
-#[cfg(feature = "dev")]
-use windows::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows::Win32::UI::Controls::{HOVER_DEFAULT, MARGINS};
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 #[cfg(feature = "native-view")]
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, SetFocus};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    TME_HOVER, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
-};
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABN_FULLSCREENAPP,
     ABN_POSCHANGED, APPBARDATA, DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage,
     SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT,
-    HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
-    HWND_BOTTOM, IsWindow, IsZoomed, MA_NOACTIVATE, NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME,
-    SM_CXPADDEDBORDER, SM_CYFRAME, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE,
-    WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-    WS_THICKFRAME,
+    CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, GCL_STYLE, GWL_EXSTYLE, GWL_STYLE, GetClassLongPtrW,
+    GetClientRect, GetWindowLongPtrW, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT,
+    HTLEFT, HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, IsWindow, IsZoomed,
+    MA_NOACTIVATE, NCCALCSIZE_PARAMS, PostMessageW, SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME,
+    STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetClassLongPtrW, SetWindowLongPtrW, SetWindowPos, TITLEBARINFOEX, WINDOWPOS, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_ERASEBKGND, WM_GETTITLEBARINFOEX,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_CAPTION,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 #[cfg(feature = "native-view")]
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -71,7 +70,6 @@ struct SharedState {
     fullscreen: bool,
     dark_mode: bool,
     titlebar: TitlebarRegions,
-    tracking_nc_leave: bool,
     maximize_hover: bool,
     caption_pointer: Option<CaptionPointer>,
     desk: Option<Box<Win32DeskState>>,
@@ -81,39 +79,6 @@ struct SharedState {
 pub(crate) enum CaptionPointer {
     Move(Point),
     Leave,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SnapMode {
-    Track,
-    SystemTrack,
-    SystemButton,
-}
-
-#[cfg(feature = "dev")]
-thread_local! {
-    static SNAP_PROBE: std::cell::Cell<(SnapMode, Option<fn(&'static str)>)> =
-        const { std::cell::Cell::new((SnapMode::Track, None)) };
-}
-
-/// Selects a caption-button probe for the desktop check on this thread.
-#[cfg(feature = "dev")]
-#[doc(hidden)]
-pub fn configure_snap_probe(variant: &str, log: fn(&'static str)) -> &'static str {
-    let (mode, name) = match variant {
-        "B" => (SnapMode::SystemTrack, "B"),
-        "C" => (SnapMode::SystemButton, "C"),
-        _ => (SnapMode::Track, "A"),
-    };
-    SNAP_PROBE.set((mode, Some(log)));
-    name
-}
-
-fn snap_mode() -> SnapMode {
-    #[cfg(feature = "dev")]
-    return SNAP_PROBE.get().0;
-    #[cfg(not(feature = "dev"))]
-    SnapMode::Track
 }
 
 /// Handle held by `ManagedWindow` to push state updates into the window subclass.
@@ -322,7 +287,6 @@ pub fn attach(
         fullscreen: false,
         dark_mode,
         titlebar: TitlebarRegions::default(),
-        tracking_nc_leave: false,
         maximize_hover: false,
         caption_pointer: None,
         desk: None,
@@ -342,7 +306,7 @@ pub fn attach(
                 };
             SetWindowLongPtrW(hwnd, GWL_STYLE, style | required);
         }
-        apply_frame_shadow(hwnd);
+        apply_plain_frame(hwnd);
         apply_corner_preference(hwnd, !maximized);
     }
 
@@ -418,17 +382,72 @@ fn apply_corner_preference(hwnd: HWND, rounded: bool) {
     }
 }
 
-fn apply_frame_shadow(hwnd: HWND) {
-    // Extending a 1 px margin on all sides activates the native DWM shadow without washing out alpha.
-    let margins = MARGINS {
-        cxLeftWidth: 1,
-        cxRightWidth: 1,
-        cyTopHeight: 1,
-        cyBottomHeight: 1,
-    };
-    // SAFETY: `hwnd` is valid and `margins` is initialized on the stack.
+fn apply_plain_frame(hwnd: HWND) {
+    // Do not extend DWM frame margins into the top client area. DWM only queries
+    // WM_NCHITTEST for Snap Layouts when its own titlebar margin is empty, while
+    // the shadow comes from the standard frame kept on the other three sides.
+    let margins = MARGINS::default();
+    let policy = DWMNCRP_ENABLED;
+    // SAFETY: `hwnd` is a live window owned by this thread, and both values outlive their calls.
     unsafe {
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            (&raw const policy).cast(),
+            size_of::<DWMNCRENDERINGPOLICY>() as u32,
+        );
+        let style = GetClassLongPtrW(hwnd, GCL_STYLE) as u32;
+        let plain = style & !(CS_HREDRAW.0 | CS_VREDRAW.0) | CS_DBLCLKS.0;
+        SetClassLongPtrW(hwnd, GCL_STYLE, plain as isize);
+    }
+}
+
+/// Writes Mara's real caption-button screen rects over the default `WM_GETTITLEBARINFOEX` reply.
+///
+/// # Safety
+/// `lparam` must be the `lParam` of a `WM_GETTITLEBARINFOEX` message handled on this thread.
+unsafe fn answer_titlebar_info(hwnd: HWND, lparam: LPARAM, titlebar: &TitlebarRegions) {
+    const UNAVAILABLE: u32 = 0x1;
+    const INVISIBLE: u32 = 0x8000;
+    let info = lparam.0 as *mut TITLEBARINFOEX;
+    // SAFETY: the sender passes a valid `TITLEBARINFOEX` pointer (or null) with `cbSize` set.
+    if info.is_null() || unsafe { (*info).cbSize } < size_of::<TITLEBARINFOEX>() as u32 {
+        return;
+    }
+    let mut corner = POINT::default();
+    // SAFETY: `corner` is writable and `hwnd` is the window handling this message.
+    if !unsafe { ClientToScreen(hwnd, &mut corner) }.as_bool() {
+        return;
+    }
+    let scale = get_dpi(hwnd) as f32 / 96.0;
+    let mapped = map_titlebar_info(titlebar, corner.x, corner.y, scale);
+    // SAFETY: checked above; nothing else aliases `info` during synchronous message handling.
+    let info = unsafe { &mut *info };
+    if let Some(bar) = mapped.titlebar {
+        info.rcTitleBar = RECT {
+            left: bar.left,
+            top: bar.top,
+            right: bar.right,
+            bottom: bar.bottom,
+        };
+    }
+    // Slots: 0 title bar, 1 reserved, 2 minimize, 3 maximize, 4 help, 5 close.
+    let [minimize, maximize, close] = mapped.buttons;
+    for (slot, rect) in [(2, minimize), (3, maximize), (4, None), (5, close)] {
+        info.rgrect[slot] = match rect {
+            Some(r) => RECT {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            },
+            None => RECT::default(),
+        };
+        info.rgstate[slot] = match rect {
+            Some(_) => 0,
+            None => INVISIBLE | UNAVAILABLE,
+        };
     }
 }
 
@@ -501,17 +520,6 @@ fn pack_client_lparam(pt: POINT) -> LPARAM {
     let cx = pt.x.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16;
     let cy = pt.y.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16;
     LPARAM((((cy as u32) << 16) | cx as u32) as isize)
-}
-
-fn track_nonclient_hover(hwnd: HWND) -> bool {
-    let mut tme = TRACKMOUSEEVENT {
-        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-        dwFlags: TME_NONCLIENT | TME_HOVER | TME_LEAVE,
-        hwndTrack: hwnd,
-        dwHoverTime: HOVER_DEFAULT,
-    };
-    // SAFETY: `tme` is properly sized and initialized for `hwnd`.
-    unsafe { TrackMouseEvent(&mut tme).is_ok() }
 }
 
 fn caption_pointer(hwnd: HWND, shared: &RefCell<SharedState>, position: Option<Point>) {
@@ -606,16 +614,6 @@ unsafe extern "system" fn subclass_proc(
         }
         // SAFETY: Forward broadcast message unchanged.
         return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-    }
-
-    #[cfg(feature = "dev")]
-    if let Some(log) = SNAP_PROBE.get().1 {
-        match msg {
-            windows::Win32::UI::WindowsAndMessaging::WM_NCMOUSEHOVER => log("WM_NCMOUSEHOVER"),
-            WM_NCMOUSELEAVE => log("WM_NCMOUSELEAVE"),
-            WM_MOUSELEAVE => log("WM_MOUSELEAVE"),
-            _ => {}
-        }
     }
 
     #[cfg(feature = "native-view")]
@@ -753,6 +751,15 @@ unsafe extern "system" fn subclass_proc(
         // Suppress GDI white background erase to avoid a white flash before the first frame.
         WM_ERASEBKGND => LRESULT(1),
 
+        WM_GETTITLEBARINFOEX if shared.borrow().custom_frame => {
+            // SAFETY: let Windows fill defaults first, then write Mara's real caption rects.
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            let titlebar = shared.borrow().titlebar.clone();
+            // SAFETY: `lparam` belongs to this `WM_GETTITLEBARINFOEX` message.
+            unsafe { answer_titlebar_info(hwnd, lparam, &titlebar) };
+            result
+        }
+
         WM_NCCALCSIZE if wparam.0 != 0 => {
             let (custom_frame, fullscreen) = {
                 let s = shared.borrow();
@@ -762,23 +769,27 @@ unsafe extern "system" fn subclass_proc(
                 // SAFETY: Default handling for native system frames.
                 return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             }
-            // SAFETY: When `wParam != 0`, `lParam` points to a valid `NCCALCSIZE_PARAMS`.
-            let params = unsafe { &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS) };
-            // SAFETY: `hwnd` is live.
-            let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
-            if zoomed && !fullscreen {
-                let (bx, by) = resize_border_px(hwnd);
-                params.rgrc[0].left += bx;
-                params.rgrc[0].right -= bx;
-                params.rgrc[0].top += by;
-                params.rgrc[0].bottom -= by;
-                adjust_for_autohide_taskbar(hwnd, &mut params.rgrc[0]);
+            if !fullscreen {
+                // Keep Windows's standard frame on left, right, and bottom, and remove only the top.
+                let params = lparam.0 as *mut NCCALCSIZE_PARAMS;
+                // SAFETY: When `wParam != 0`, `lParam` points to a valid `NCCALCSIZE_PARAMS`, and no
+                // reference to it is held while `DefSubclassProc` updates it.
+                return unsafe {
+                    let top = (*params).rgrc[0].top;
+                    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+                    let rect = &mut (*params).rgrc[0];
+                    rect.top = top;
+                    if IsZoomed(hwnd).as_bool() {
+                        rect.top += resize_border_px(hwnd).1;
+                        adjust_for_autohide_taskbar(hwnd, rect);
+                    }
+                    result
+                };
             }
             LRESULT(0)
         }
 
         WM_MOUSEMOVE => {
-            shared.borrow_mut().tracking_nc_leave = false;
             caption_pointer(hwnd, &shared, None);
             // SAFETY: let winit handle the real client move and arm its own leave tracking.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
@@ -799,6 +810,8 @@ unsafe extern "system" fn subclass_proc(
                 return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             }
 
+            // SAFETY: let Windows see the plain-frame hit test first; Mara supplies the result.
+            let _ = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             let Some(pt) = screen_to_client_point(hwnd, lparam) else {
                 // SAFETY: Fallback to default hit test.
                 return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
@@ -814,40 +827,33 @@ unsafe extern "system" fn subclass_proc(
             let zoomed = unsafe { IsZoomed(hwnd).as_bool() };
             if resizable && !zoomed {
                 let (bx, by) = resize_border_px(hwnd);
-                let left = pt.x < client.left + bx;
-                let right = pt.x >= client.right - bx;
-                let top = pt.y < client.top + by;
-                let bottom = pt.y >= client.bottom - by;
-                let edge = match (left, right, top, bottom) {
-                    (true, _, true, _) => Some(HTTOPLEFT),
-                    (_, true, true, _) => Some(HTTOPRIGHT),
-                    (true, _, _, true) => Some(HTBOTTOMLEFT),
-                    (_, true, _, true) => Some(HTBOTTOMRIGHT),
-                    (_, _, true, _) => Some(HTTOP),
-                    (_, _, _, true) => Some(HTBOTTOM),
-                    (true, _, _, _) => Some(HTLEFT),
-                    (_, true, _, _) => Some(HTRIGHT),
-                    _ => None,
-                };
-                if let Some(hit) = edge {
-                    if snap_mode() == SnapMode::SystemButton {
-                        caption_pointer(hwnd, &shared, None);
-                    }
+                if let Some(edge) = hit_test_plain_frame_edge(
+                    pt.x,
+                    pt.y,
+                    client.left,
+                    client.top,
+                    client.right,
+                    client.bottom,
+                    bx,
+                    by,
+                ) {
+                    let hit = match edge {
+                        FrameResizeEdge::Left => HTLEFT,
+                        FrameResizeEdge::Right => HTRIGHT,
+                        FrameResizeEdge::Top => HTTOP,
+                        FrameResizeEdge::TopLeft => HTTOPLEFT,
+                        FrameResizeEdge::TopRight => HTTOPRIGHT,
+                        FrameResizeEdge::Bottom => HTBOTTOM,
+                        FrameResizeEdge::BottomLeft => HTBOTTOMLEFT,
+                        FrameResizeEdge::BottomRight => HTBOTTOMRIGHT,
+                    };
                     return LRESULT(hit as isize);
                 }
             }
 
             let scale = get_dpi(hwnd) as f32 / 96.0;
             let logical = Point::new(pt.x as f32 / scale, pt.y as f32 / scale);
-            let hit = hit_test_titlebar(logical, &titlebar);
-            if snap_mode() == SnapMode::SystemButton {
-                caption_pointer(
-                    hwnd,
-                    &shared,
-                    (hit == TitlebarHit::MaximizeButton).then_some(logical),
-                );
-            }
-            match hit {
+            match hit_test_titlebar(logical, &titlebar) {
                 TitlebarHit::MaximizeButton => LRESULT(HTMAXBUTTON as isize),
                 TitlebarHit::Drag => LRESULT(HTCAPTION as isize),
                 TitlebarHit::Client => LRESULT(HTCLIENT as isize),
@@ -855,36 +861,24 @@ unsafe extern "system" fn subclass_proc(
         }
 
         WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize && shared.borrow().custom_frame => {
-            let mode = snap_mode();
-            if mode != SnapMode::SystemButton {
-                if let Some(pt) = screen_to_client_point(hwnd, lparam) {
-                    let scale = get_dpi(hwnd) as f32 / 96.0;
-                    caption_pointer(
-                        hwnd,
-                        &shared,
-                        Some(Point::new(pt.x as f32 / scale, pt.y as f32 / scale)),
-                    );
-                }
-                if mode == SnapMode::Track && !shared.borrow().tracking_nc_leave {
-                    let tracked = track_nonclient_hover(hwnd);
-                    shared.borrow_mut().tracking_nc_leave = tracked;
-                }
+            if let Some(pt) = screen_to_client_point(hwnd, lparam) {
+                let scale = get_dpi(hwnd) as f32 / 96.0;
+                caption_pointer(
+                    hwnd,
+                    &shared,
+                    Some(Point::new(pt.x as f32 / scale, pt.y as f32 / scale)),
+                );
             }
-            // SAFETY: the default window procedure receives the original native message.
+            // SAFETY: forward unchanged so Windows keeps its own non-client hover tracking.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
         WM_NCMOUSELEAVE | WM_NCMOUSEMOVE => {
-            if msg == WM_NCMOUSELEAVE {
-                shared.borrow_mut().tracking_nc_leave = false;
-            }
             caption_pointer(hwnd, &shared, None);
             // SAFETY: pass the native transition through unchanged.
             unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
         }
         WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK | WM_NCLBUTTONUP
-            if wparam.0 == HTMAXBUTTON as usize
-                && shared.borrow().custom_frame
-                && snap_mode() != SnapMode::SystemButton =>
+            if wparam.0 == HTMAXBUTTON as usize && shared.borrow().custom_frame =>
         {
             if let Some(pt) = screen_to_client_point(hwnd, lparam) {
                 let scale = get_dpi(hwnd) as f32 / 96.0;

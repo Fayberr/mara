@@ -64,6 +64,118 @@ pub fn hit_test_titlebar(point: Point, regions: &TitlebarRegions) -> TitlebarHit
     TitlebarHit::Client
 }
 
+/// Minimize, maximize, and close rects derived from the maximize button and its row neighbors.
+#[cfg(any(test, windows))]
+pub(crate) fn caption_buttons(regions: &TitlebarRegions) -> [Option<mara_types::Rect>; 3] {
+    let Some(middle) = regions.maximize_button else {
+        return [None; 3];
+    };
+    let beside = |distance: fn(&mara_types::Rect, &mara_types::Rect) -> f32| {
+        let row = regions.interactive.iter().copied();
+        row.filter(|r| r.y < middle.bottom() && r.bottom() > middle.y)
+            .find(|r| (-1.0..=middle.width).contains(&distance(r, &middle)))
+    };
+    [
+        beside(|r, middle| middle.x - r.right()),
+        Some(middle),
+        beside(|r, middle| r.x - middle.right()),
+    ]
+}
+
+/// Screen-pixel rectangle used for `WM_GETTITLEBARINFOEX` replies.
+#[cfg(any(test, windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ScreenRect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Mapped screen-space titlebar and `[minimize, maximize, close]` rectangles.
+#[cfg(any(test, windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TitlebarInfo {
+    pub titlebar: Option<ScreenRect>,
+    pub buttons: [Option<ScreenRect>; 3],
+}
+
+/// Maps logical titlebar regions to screen pixels given the client origin and scale factor.
+#[cfg(any(test, windows))]
+pub(crate) fn map_titlebar_info(
+    regions: &TitlebarRegions,
+    origin_x: i32,
+    origin_y: i32,
+    scale: f32,
+) -> TitlebarInfo {
+    let place = |r: mara_types::Rect| ScreenRect {
+        left: origin_x + (r.x * scale).round() as i32,
+        top: origin_y + (r.y * scale).round() as i32,
+        right: origin_x + (r.right() * scale).round() as i32,
+        bottom: origin_y + (r.bottom() * scale).round() as i32,
+    };
+    TitlebarInfo {
+        titlebar: regions.drag.first().copied().map(place),
+        buttons: caption_buttons(regions).map(|rect| rect.map(place)),
+    }
+}
+
+/// Resize edge returned by `hit_test_plain_frame_edge`.
+#[cfg(any(test, windows))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameResizeEdge {
+    Left,
+    Right,
+    Top,
+    TopLeft,
+    TopRight,
+    Bottom,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Hit-tests resize borders for a custom-frame window whose left, right, and bottom
+/// frames are kept in the non-client area by Windows while `rect.top` is restored to
+/// include the top resize edge inside the client rectangle.
+#[cfg(any(test, windows))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hit_test_plain_frame_edge(
+    x: i32,
+    y: i32,
+    client_left: i32,
+    client_top: i32,
+    client_right: i32,
+    client_bottom: i32,
+    border_x: i32,
+    border_y: i32,
+) -> Option<FrameResizeEdge> {
+    let left = x < client_left;
+    let right = x >= client_right;
+    let bottom = y >= client_bottom;
+    let top = y < client_top + border_y;
+    let near_left = x < client_left + border_x;
+    let near_right = x >= client_right - border_x;
+    let near_bottom = y >= client_bottom - border_y;
+
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(FrameResizeEdge::TopLeft),
+        (_, true, true, _) => Some(FrameResizeEdge::TopRight),
+        (true, _, _, true) => Some(FrameResizeEdge::BottomLeft),
+        (_, true, _, true) => Some(FrameResizeEdge::BottomRight),
+        (true, _, _, _) if near_bottom => Some(FrameResizeEdge::BottomLeft),
+        (_, true, _, _) if near_bottom => Some(FrameResizeEdge::BottomRight),
+        (_, _, true, _) if near_left => Some(FrameResizeEdge::TopLeft),
+        (_, _, true, _) if near_right => Some(FrameResizeEdge::TopRight),
+        (_, _, true, _) => Some(FrameResizeEdge::Top),
+        (_, _, _, true) if near_left => Some(FrameResizeEdge::BottomLeft),
+        (_, _, _, true) if near_right => Some(FrameResizeEdge::BottomRight),
+        (_, _, _, true) => Some(FrameResizeEdge::Bottom),
+        (true, _, _, _) => Some(FrameResizeEdge::Left),
+        (_, true, _, _) => Some(FrameResizeEdge::Right),
+        _ => None,
+    }
+}
+
 /// Returns the cursor icon matching a resize edge.
 #[cfg(any(test, not(windows)))]
 pub fn resize_edge_cursor(edge: ResizeEdge) -> CursorIcon {
@@ -174,6 +286,98 @@ mod tests {
             hit_test_titlebar(Point::new(300.0, 100.0), &regions),
             TitlebarHit::Client
         );
+    }
+
+    #[test]
+    fn the_buttons_beside_maximize_are_minimize_and_close() {
+        let button = |x: f32| Rect::new(x, 0.0, 46.0, 38.0);
+        let mut regions = TitlebarRegions {
+            drag: vec![Rect::new(0.0, 0.0, 800.0, 38.0)],
+            // A search field further left, and something lower down in the same column.
+            interactive: vec![
+                Rect::new(100.0, 4.0, 200.0, 28.0),
+                Rect::new(662.0, 60.0, 46.0, 38.0),
+                button(662.0),
+                button(754.0),
+            ],
+            maximize_button: Some(button(708.0)),
+        };
+        assert_eq!(
+            caption_buttons(&regions),
+            [662.0, 708.0, 754.0].map(|x| Some(button(x)))
+        );
+        regions.interactive.truncate(2);
+        assert_eq!(caption_buttons(&regions), [None, Some(button(708.0)), None]);
+        regions.maximize_button = None;
+        assert_eq!(caption_buttons(&regions), [None; 3]);
+    }
+
+    #[test]
+    fn titlebar_info_maps_logical_rects_to_screen_coords() {
+        let button = |x: f32| Rect::new(x, 0.0, 46.0, 38.0);
+        let regions = TitlebarRegions {
+            drag: vec![Rect::new(0.0, 0.0, 800.0, 38.0)],
+            interactive: vec![button(662.0), button(754.0)],
+            maximize_button: Some(button(708.0)),
+        };
+        let info = map_titlebar_info(&regions, -100, 50, 1.25);
+        assert_eq!(
+            info.titlebar,
+            Some(ScreenRect {
+                left: -100,
+                top: 50,
+                right: 900,
+                bottom: 98,
+            })
+        );
+        assert_eq!(
+            info.buttons,
+            [
+                Some(ScreenRect {
+                    left: 728,
+                    top: 50,
+                    right: 785,
+                    bottom: 98,
+                }),
+                Some(ScreenRect {
+                    left: 785,
+                    top: 50,
+                    right: 843,
+                    bottom: 98,
+                }),
+                Some(ScreenRect {
+                    left: 843,
+                    top: 50,
+                    right: 900,
+                    bottom: 98,
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn plain_frame_edge_keeps_left_right_bottom_outside_client() {
+        let edge = |x, y| hit_test_plain_frame_edge(x, y, 0, 0, 800, 600, 8, 8);
+        // Inside client area near left, right, and bottom must stay client.
+        assert_eq!(edge(2, 200), None);
+        assert_eq!(edge(798, 200), None);
+        assert_eq!(edge(400, 598), None);
+        assert_eq!(edge(400, 10), None);
+        // Non-client outer bands resize on left, right, and bottom.
+        assert_eq!(edge(-4, 200), Some(FrameResizeEdge::Left));
+        assert_eq!(edge(800, 200), Some(FrameResizeEdge::Right));
+        assert_eq!(edge(400, 600), Some(FrameResizeEdge::Bottom));
+        // Top resize band lives inside the client rect because rect.top is restored.
+        assert_eq!(edge(400, 2), Some(FrameResizeEdge::Top));
+        // All four corners work both on the outer border and within the corner bands.
+        assert_eq!(edge(2, 2), Some(FrameResizeEdge::TopLeft));
+        assert_eq!(edge(-4, 2), Some(FrameResizeEdge::TopLeft));
+        assert_eq!(edge(798, 2), Some(FrameResizeEdge::TopRight));
+        assert_eq!(edge(804, 2), Some(FrameResizeEdge::TopRight));
+        assert_eq!(edge(-4, 598), Some(FrameResizeEdge::BottomLeft));
+        assert_eq!(edge(2, 604), Some(FrameResizeEdge::BottomLeft));
+        assert_eq!(edge(804, 598), Some(FrameResizeEdge::BottomRight));
+        assert_eq!(edge(798, 604), Some(FrameResizeEdge::BottomRight));
     }
 
     #[test]
