@@ -255,10 +255,14 @@ mod tests {
 
     #[test]
     fn controls_and_hands_change_the_lamp() {
+        [1.0, 1.25].into_iter().for_each(change_the_lamp);
+    }
+
+    fn change_the_lamp(scale: f32) {
         let mut gpu = mara_gpu::Gpu::headless(mara_gpu::Adapter::Software).expect("a driver");
         let mut app = TestApp::builder()
             .size(860.0, 520.0)
-            .scale(1.25)
+            .scale(scale)
             .build(view);
         app.window_event(mara::types::WindowEvent::GraphicsCard(true));
         let start = draw(&mut app, &mut gpu);
@@ -272,9 +276,8 @@ mod tests {
         // The pointer now rests on the button, so only the picture below it is compared.
         let back = draw(&mut app, &mut gpu);
         let lamp = |p: &Pixels| {
-            p.crop(mara::types::IntRect::new(25, 100, 700, 500))
-                .raw()
-                .to_vec()
+            let [x, y, w, h] = [20.0, 80.0, 560.0, 400.0].map(|v| (v * scale) as i32);
+            p.crop(mara::types::IntRect::new(x, y, w, h)).raw().to_vec()
         };
         assert!(lamp(&back) == lamp(&blue));
     }
