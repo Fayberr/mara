@@ -4,7 +4,8 @@ use crate::app::{TestApp, from_parts};
 use crate::fonts::default_fonts;
 use crate::snapshot::default_snapshot_dir;
 use mara_reactive::Scope;
-use mara_types::{Color, Rect, Size};
+use mara_scene::host::WindowContent;
+use mara_types::{Color, Rect, Size, WindowEvent};
 use mara_ui::{IntoElement, Ui, UiConfig};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -27,6 +28,7 @@ pub struct TestAppBuilder {
     snapshot_dir: PathBuf,
     snapshot_tolerance: u8,
     reduced_motion: bool,
+    look: Vec<WindowEvent>,
     screens: Vec<Rect>,
 }
 
@@ -55,6 +57,7 @@ impl Default for TestAppBuilder {
             snapshot_dir: default_snapshot_dir(),
             snapshot_tolerance: DEFAULT_SNAPSHOT_TOLERANCE,
             reduced_motion: false,
+            look: Vec::new(),
             screens: Vec::new(),
         }
     }
@@ -64,6 +67,27 @@ impl TestAppBuilder {
     /// Mounts the UI as for a user who asked for less motion.
     pub fn reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = reduced;
+        self
+    }
+
+    /// Mounts the UI on a system with this accent color. To change it later, send
+    /// `WindowEvent::AccentColorChanged` with [`TestApp::window_event`].
+    pub fn accent_color(mut self, color: Color) -> Self {
+        self.look.push(WindowEvent::AccentColorChanged(Some(color)));
+        self
+    }
+
+    /// Mounts the UI on a system whose text is this much larger than normal. To change it
+    /// later, send `WindowEvent::TextScaleChanged`.
+    pub fn text_scale(mut self, scale: f32) -> Self {
+        self.look.push(WindowEvent::TextScaleChanged(scale));
+        self
+    }
+
+    /// Mounts the UI on a system with transparency effects turned off. To change it later,
+    /// send `WindowEvent::LessTransparencyChanged`.
+    pub fn less_transparency(mut self, less: bool) -> Self {
+        self.look.push(WindowEvent::LessTransparencyChanged(less));
         self
     }
 
@@ -158,15 +182,13 @@ impl TestAppBuilder {
             motion_override: None,
             high_contrast: false,
         };
-        let ui = Ui::new(view, config);
+        let mut ui = Ui::new(view, config);
+        for event in self.look {
+            let _ = ui.handle(event);
+        }
         // What is tested here is painted by the processor.
         #[cfg(feature = "3d")]
-        let ui = {
-            use mara_scene::host::WindowContent;
-            let mut ui = ui;
-            let _ = ui.handle(mara_types::WindowEvent::GraphicsCard(false));
-            ui
-        };
+        let _ = ui.handle(WindowEvent::GraphicsCard(false));
         let mut app = from_parts(
             ui,
             clock,

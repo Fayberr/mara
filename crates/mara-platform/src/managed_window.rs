@@ -308,6 +308,13 @@ impl ManagedWindow {
                         self.desk_watching_monitors = true;
                         self.emit_monitors_if_changed(true);
                     }
+                    HostRequest::FollowSystemLook => {
+                        for event in crate::prefs::follow_look() {
+                            if self.content.handle(event).redraw {
+                                self.scheduler.needs_redraw = true;
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }

@@ -3,7 +3,7 @@
 
 use crate::icons;
 use crate::style::{STATE_PROPS, focus_ring, glyph, motion, token};
-use crate::theme::Theme;
+use crate::theme::{Theme, contrast};
 use mara_reactive::Signal;
 use mara_types::Color;
 use mara_ui::{Ease, Element, Interactive, Prop, Shadow, Styled, Transition, column, stack};
@@ -135,7 +135,18 @@ pub(super) fn thumb(theme: Signal<Theme>, on: Signal<bool>) -> Element {
             theme.with_untracked(|t| t.motion.normal),
             Ease::OUT,
         ))
-        .bg_rx(token(theme, |t| t.colors.knob))
+        .bg_rx(move || {
+            let on = on.get();
+            theme.with(|t| {
+                let c = &t.colors;
+                // A knob in the color of a very pale track would be gone.
+                if on && contrast(c.knob, c.accent) < 2.0 {
+                    c.on_accent
+                } else {
+                    c.knob
+                }
+            })
+        })
         .shadow(Shadow::new(0.0, 1.0, 2.5, Color::rgba8(0, 0, 0, 70)))
 }
 

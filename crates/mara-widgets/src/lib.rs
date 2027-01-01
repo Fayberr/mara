@@ -4,6 +4,7 @@
 //! by keyboard and reads its colors from the [`Theme`] in context, so switching
 //! the theme restyles it in place.
 
+mod accent;
 mod button;
 mod color;
 mod cursor;

@@ -1,4 +1,4 @@
-use crate::{Point, SharedStr, Size};
+use crate::{Color, Point, SharedStr, Size};
 use std::ops::{BitOr, BitOrAssign, Range};
 use std::sync::Arc;
 
@@ -389,6 +389,13 @@ pub enum WindowEvent {
     ReducedMotionChanged(bool),
     /// The user turned the system's high contrast mode on or off.
     HighContrastChanged(bool),
+    /// The accent color the user picked for the system, or `None` where there is none. Sent,
+    /// like the next two, to windows that asked with `HostRequest::FollowSystemLook`.
+    AccentColorChanged(Option<Color>),
+    /// How much larger than normal the user wants text, 1.0 for normal.
+    TextScaleChanged(f32),
+    /// The user turned the system's transparency effects off (`true`) or on.
+    LessTransparencyChanged(bool),
     /// `true` while no part of the window is visible.
     Occluded(bool),
     /// The window became maximized or was restored.

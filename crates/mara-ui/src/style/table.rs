@@ -33,6 +33,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use taffy::style as ts;
 
+type MaybeColor = Option<Color>;
+
 macro_rules! setter_pair {
     (val, [$($doc:tt)*], $variant:ident, $name:ident, $rx:ident, $ty:tt) => {
         $($doc)*
@@ -1095,6 +1097,20 @@ style_table! {
     BackdropBlur: val backdrop_blur / backdrop_blur_rx f32 => |s, v| s.paint.backdrop_blur = v.max(0.0);
     /// Refracting glass over what is behind the element.
     Glass: val glass / glass_rx Glass => |s, v| s.paint.glass = Some(v);
+    /// With a color, makes the element a plain area of it: no glass, nothing blurred or changed
+    /// behind it, no other background. `None` leaves everything as said before this call, so put
+    /// it after the glass it replaces. Made for
+    /// [`less_transparency`](crate::less_transparency).
+    ///
+    /// ```
+    /// use mara_ui::prelude::*;
+    /// use mara_ui::less_transparency;
+    /// let panel = column()
+    ///     .backdrop_blur(16.0)
+    ///     .bg(Color::BLACK.with_alpha(0.4))
+    ///     .solid_rx(|| less_transparency().then_some(Color::hex(0x1e1f22)));
+    /// ```
+    Solid: into solid / solid_rx MaybeColor => |s, v| if let Some(color) = v { s.paint.make_solid(color) };
     /// Fade the element by the alpha of a gradient or image, or by a list of [`BgLayer`]s with
     /// their own sizes, places and repetitions. It shows where any of the list does, and
     /// nothing shows outside the box then.

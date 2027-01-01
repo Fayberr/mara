@@ -296,17 +296,17 @@ impl Theme {
     }
 }
 
-const WHITE: Color = Color::hex(0xffffff);
-const BLACK: Color = Color::hex(0x0a0b0e);
+pub(crate) const WHITE: Color = Color::hex(0xffffff);
+pub(crate) const BLACK: Color = Color::hex(0x0a0b0e);
 
 /// WCAG contrast of two opaque colors.
-fn contrast(a: Color, b: Color) -> f32 {
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
     let (a, b) = (a.luminance(), b.luminance());
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// White or black, whichever stands out more against `color`.
-fn companion(color: Color) -> Color {
+pub(crate) fn companion(color: Color) -> Color {
     if contrast(WHITE, color) >= contrast(BLACK, color) {
         WHITE
     } else {
@@ -409,7 +409,46 @@ mod tests {
 
     #[test]
     fn every_text_color_reads_on_every_surface_it_meets() {
-        for theme in [Theme::light(), Theme::dark()] {
+        everything_reads([Theme::light(), Theme::dark()]);
+    }
+
+    /// Any color can come from the system, the unusable ones included.
+    #[test]
+    fn every_accent_color_gives_a_theme_that_reads() {
+        let levels = [0, 51, 102, 128, 153, 204, 255];
+        for r in levels {
+            for g in levels {
+                for b in levels {
+                    let color = Color::rgb8(r, g, b);
+                    let themes = [Theme::light(), Theme::dark()].map(|t| t.with_accent(color));
+                    for theme in &themes {
+                        let c = theme.colors;
+                        for surface in [c.canvas, c.surface, c.raised] {
+                            let ratio = contrast(c.accent, surface);
+                            assert!(ratio >= 3.0, "{color:?} is lost on {surface:?}: {ratio:.2}");
+                        }
+                        let [inner, outer] = theme.focus_ring(c.focus_ring);
+                        assert!(contrast(inner.color, outer.color) >= 9.0, "{color:?}");
+                        assert!(c.accent != c.accent_hover && c.accent_hover != c.accent_active);
+                    }
+                    everything_reads(themes);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_accent_color_that_works_is_taken_as_it_is() {
+        let blue = Color::hex(0x0067c0);
+        assert_eq!(Theme::light().with_accent(blue).colors.accent, blue);
+        assert_eq!(Theme::light().with_accent(blue).colors.on_accent, WHITE);
+        let yellow = Color::hex(0xf5c211);
+        assert_eq!(Theme::dark().with_accent(yellow).colors.accent, yellow);
+        assert_eq!(Theme::dark().with_accent(yellow).colors.on_accent, BLACK);
+    }
+
+    fn everything_reads(themes: [Theme; 2]) {
+        for theme in themes {
             let c = theme.colors;
             let surfaces = [
                 ("canvas", c.canvas),

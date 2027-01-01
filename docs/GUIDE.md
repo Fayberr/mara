@@ -3350,6 +3350,75 @@ Both follow the system while the window is open. With reduced motion, transition
 
 In a test, `app.window_event(WindowEvent::HighContrastChanged(true))` does what the system would.
 
+### Accent color, text size and less transparency
+
+The user also sets these in the system, and a program decides whether it follows them. Nothing changes by itself.
+
+```rust
+//! A window that takes its accent color, text size and glass from the system.
+
+use mara::prelude::*;
+use mara::types::ColorScheme;
+use mara::ui::{accent_color, less_transparency, text_scale};
+
+pub fn view(cx: Scope) -> Element {
+    // `None` only in a test, which has no real window.
+    let window = try_use_window();
+    let theme = cx.signal(Theme::light());
+    cx.effect(move || {
+        let scheme = window.as_ref().map(|w| w.color_scheme().get());
+        let base = match scheme {
+            Some(ColorScheme::Dark) => Theme::dark(),
+            _ => Theme::light(),
+        };
+        let sized = base.with_text_scale(text_scale());
+        theme.set(match accent_color() {
+            Some(color) => sized.with_accent(color),
+            None => sized,
+        });
+    });
+
+    themed(theme, |_| {
+        let t = use_theme();
+        let plain = move || less_transparency().then(|| t.with(|t| t.colors.raised));
+        column()
+            .full()
+            .center()
+            .bg(linear_gradient(
+                135.0,
+                [Color::hex(0x7dd3fc), Color::hex(0xf0abfc)],
+            ))
+            .child(
+                column()
+                    .gap(12.0)
+                    .padding(20.0)
+                    .radius(14.0)
+                    .backdrop_blur(16.0)
+                    .bg_rx(move || t.with(|t| t.colors.raised.with_alpha(0.7)))
+                    .solid_rx(plain)
+                    .child(text("Looks like the system"))
+                    .child(button("Save").primary()),
+            )
+    })
+}
+
+fn main() -> mara::Result<()> {
+    App::new()
+        .window(Window::new("System look").size(360.0, 220.0), view)
+        .run()
+}
+```
+
+`mara::ui::accent_color()` is `None` where the system has no accent color, `text_scale()` is 1.0 for normal text, and `less_transparency()` is `true` when the user turned transparency effects off. All three are reactive and change while the window is open.
+
+- `Theme::with_accent(color)` makes buttons, links, badges, the focus ring and the selection fit any color. If the color cannot be read on the theme's surfaces, it is shifted until it can.
+- `Theme::with_text_scale(scale)` multiplies the text sizes of the theme and makes controls higher to match. Sizes you set yourself need the factor too: `.font_size_rx(|| 20.0 * text_scale())`.
+- `.solid_rx(|| less_transparency().then_some(color))` after the glass turns an element into a plain area of `color`. With `None` the glass is back. It knows nothing about the text on it, so pick a color the text reads on.
+
+Where the values come from: on Windows the settings of the user, known before the first frame. On Linux the desktop portal, which answers a moment after the start, so the first frame has the values of a system without these settings. The text size comes from GNOME's setting, other desktops do not report one, and no Linux desktop reports less transparency. They are read only once your code calls one of the three.
+
+In a test, `TestApp::builder().accent_color(color).text_scale(1.5).less_transparency(true)` starts on such a system, and `app.window_event(WindowEvent::TextScaleChanged(2.0))` changes it.
+
 **Common mistake:** calling `animated(...)` or `Keyframes::play()` inside an event handler, or asserting `app.assert_idle()` while a `Keyframes::forever()` animation is mounted.
 
 ## Overlays

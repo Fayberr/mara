@@ -108,6 +108,9 @@ mod guide_split;
 #[path = "../examples/guide_styling.rs"]
 mod guide_styling;
 #[allow(dead_code)]
+#[path = "../examples/guide_system_look.rs"]
+mod guide_system_look;
+#[allow(dead_code)]
 #[path = "../examples/guide_table.rs"]
 mod guide_table;
 #[allow(dead_code)]
@@ -441,6 +444,23 @@ fn chapter_examples_run_headless() {
     theme.click("Dark mode");
     theme.advance(400);
     theme.assert_idle();
+
+    let mut look = TestApp::builder()
+        .size(360.0, 220.0)
+        .build(guide_system_look::view);
+    assert!(look.diagnostics().is_empty());
+    let corner = |app: &mut TestApp| {
+        let button = app.find(role_name(Role::Button, "Save")).expect("button");
+        let at = app.ui().bounds(button).expect("mounted");
+        app.render().rgb_at(at.x as u32 + 6, at.y as u32 + 6)
+    };
+    assert_ne!(corner(&mut look), [0x0f, 0x76, 0x6e]);
+    look.window_event(mara_types::WindowEvent::AccentColorChanged(Some(
+        mara_types::Color::hex(0x0f766e),
+    )));
+    look.settle();
+    assert_eq!(corner(&mut look), [0x0f, 0x76, 0x6e]);
+    look.assert_idle();
 
     let mut lists = TestApp::builder()
         .size(500.0, 440.0)

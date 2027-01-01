@@ -98,8 +98,8 @@ pub use paint::{
 #[cfg(feature = "3d")]
 pub use port::graphics_card;
 pub use port::{
-    copy_to_clipboard, focus, high_contrast, reduced_motion, set_direction, set_reduced_motion,
-    set_zoom,
+    accent_color, copy_to_clipboard, focus, high_contrast, less_transparency, reduced_motion,
+    set_direction, set_reduced_motion, set_zoom, text_scale,
 };
 pub use scroll::{ScrollExt, ScrollHandle, ScrollInfo, ScrollbarStyle, Snap, SnapAlign};
 pub use sizing::{Sizing, fit_content, max_content, min_content};

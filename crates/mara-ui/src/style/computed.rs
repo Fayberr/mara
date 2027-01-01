@@ -370,6 +370,16 @@ impl PaintStyle {
         }
     }
 
+    /// Replaces the background and whatever shows or changes what is behind.
+    pub fn make_solid(&mut self, color: Color) {
+        self.set_background(color.into());
+        self.backdrop_blur = 0.0;
+        self.backdrop_filters = Filters::default();
+        self.glass = None;
+        #[cfg(feature = "effects")]
+        self.set_effect(EffectSlot::Behind, None);
+    }
+
     pub fn has_backdrop(&self) -> bool {
         #[cfg(feature = "effects")]
         if self.effect(EffectSlot::Behind).is_some() {

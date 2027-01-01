@@ -214,6 +214,10 @@ pub enum HostRequest {
     PlaceOnMonitor(MonitorPlacement),
     /// Requests a fresh monitor snapshot via `WindowEvent::MonitorsChanged`.
     RefreshMonitors,
+    /// From now on the host tells the window the accent color, the text size and whether less
+    /// transparency is wanted: what holds as soon as it knows, then every change. Most windows
+    /// never ask, and then nothing is read.
+    FollowSystemLook,
 }
 
 /// Where a custom title bar's parts are, so the OS can treat them natively.

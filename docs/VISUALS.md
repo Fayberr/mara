@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 288, missing 24, not tested 7, together 319.**
+**Works 291, missing 21, not tested 8, together 320.**
 
 ## Text
 
@@ -98,11 +98,11 @@ Cases: `crates/mara-visuals/src/cases/fonts.rs`
 | Emoji as plain text | missing | the call `emoji_presentation` exists and a test shows one color; not compared with a browser, and fonts with pictures are open |
 | Kerning and optical size on or off | works | `fonts-typography-controls`. `kern` as a feature, optical sizing as a switch or explicit `opsz` |
 | Match a fallback font in size | works | `fonts-fallback-size`, `fonts-fallback-size-125` check a per-family size factor. X-height matching uses the primary and fallback face metrics when supplied. |
-| Bigger text by system setting | missing | not read |
+| Bigger text by system setting | works | `system-text-size`, `system-text-size-125`, `crates/mara-ui/tests/system_look.rs::text_grows_with_the_system_and_nonsense_is_normal`; the program multiplies its sizes or asks the theme to |
 
 ## Color
 
-Cases: `crates/mara-visuals/src/cases/color.rs`
+Cases: `crates/mara-visuals/src/cases/color.rs` and `system.rs`
 
 | Thing | Status | Proof or note |
 | --- | --- | --- |
@@ -111,9 +111,10 @@ Cases: `crates/mara-visuals/src/cases/color.rs`
 | Wide color (Display P3) and HDR | missing | output is sRGB |
 | Light and dark theme, following the system | works | `color-theme`, `crates/mara/src/context.rs::window_host_syncs_signals_and_actions`; the program connects the system setting to the theme |
 | High contrast mode of the system | works | `color-high-contrast`, `crates/mara-visuals/tests/color.rs::a_view_follows_the_high_contrast_setting_both_ways`; the program reacts itself, widgets do not |
-| The accent color of the system | missing | not read from the system |
+| The accent color of the system | works | `system-accent-orange`, `system-accent-pale-125`, `crates/mara-ui/tests/system_look.rs::code_sees_the_look_and_every_change`; the program hands it to the theme, which shifts a color nobody could read |
 | Text color chosen by contrast | works | `color-contrast`; calculated by the program |
-| Less transparency by system setting | missing | not read |
+| Less transparency by system setting | works | `system-glass`, `system-glass-plain`, `system-glass-plain-125`, `crates/mara-ui/tests/system_look.rs::glass_turns_plain_and_back`; the program names the plain color; no Linux desktop has the setting |
+| Accent color, text size and less transparency as a real desktop reports them | not tested | the Windows part was only compiled, the Linux part only ran against a made-up session bus |
 
 ## Boxes and backgrounds
 

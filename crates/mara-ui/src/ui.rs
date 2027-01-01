@@ -327,6 +327,7 @@ impl Ui {
             match command {
                 Command::Copy(text) => self.requests.push(HostRequest::WriteClipboard(text)),
                 Command::Focus(handle) => self.port_focus = handle.get(),
+                Command::FollowLook => self.requests.push(HostRequest::FollowSystemLook),
             }
         }
     }
@@ -776,6 +777,21 @@ impl WindowContent for Ui {
                 if self.port.high_contrast.get_untracked() != on {
                     self.port.high_contrast.set(on);
                 }
+            }
+            WindowEvent::AccentColorChanged(accent) => {
+                self.port.change_look(|look| look.accent = accent);
+            }
+            WindowEvent::TextScaleChanged(scale) => {
+                // Zero or no number would make text vanish.
+                let scale = if scale.is_finite() && scale > 0.0 {
+                    scale.clamp(0.5, 4.0)
+                } else {
+                    1.0
+                };
+                self.port.change_look(|look| look.text_scale = scale);
+            }
+            WindowEvent::LessTransparencyChanged(less) => {
+                self.port.change_look(|look| look.less_transparency = less);
             }
             #[cfg(feature = "3d")]
             WindowEvent::GraphicsCard(card) => {

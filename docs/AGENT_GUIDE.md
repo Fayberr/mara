@@ -139,13 +139,13 @@ Anim: ms(u64) -> Duration | Ease::{LINEAR,DEFAULT,IN,OUT,IN_OUT,cubic_bezier,ste
   Keyframes::new(dur, stops) .ease(Ease) .repeat(n) .forever() .alternate() .delay(dur) .ease_at(offset, Ease) .play() | .play_on(Playback) -> Animated<T>
   cx.playback() -> Playback (Copy; one clock for all its scripts): .pause() .resume() .seek(Duration) .reverse() .set_speed(f32) .restart() .speed() .time() | reactive: .is_paused() .ended()
   Route::new(&Path) .turning() | .at(0..1) -> (x, y) .direction(0..1) -> degrees .length()
-  mara::ui::{reduced_motion() -> bool, high_contrast() -> bool} (reactive, follow the system) | set_reduced_motion(Option<bool>) (None: system)
+  mara::ui::{reduced_motion() -> bool, high_contrast() -> bool} (reactive, follow the system) | set_reduced_motion(Option<bool>) (None: system) | {accent_color() -> Option<Color>, text_scale() -> f32, less_transparency() -> bool} (reactive, read from the system once used)
 Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle (follows opener visibility; closes if anchor unmounts)
   Overlay::{popover(), dialog(), at(Point), tooltip()} .anchor(NodeRef) .placement(Placement: Start/End lines and Before/After sides follow the direction) .gap(f32)
   .match_anchor_width(bool) .dismiss_on_outside_press(bool) .dismiss_on_escape(bool) .take_focus(bool) .trap_focus(bool) .modal(bool) .scrim(Color)
   overlay(Signal<bool>, Overlay, |cx| E) -> Element | popover(Signal<bool>, |cx| E) -> Element
   OverlayHandle: .close() | .is_open() -> bool
-Theme: Theme::light() | Theme::dark() | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
+Theme: Theme::light() | Theme::dark() | .with_accent(Color) .with_text_scale(f32) | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
   themed(Signal<Theme>, impl Fn(Scope) -> E + 'static) -> Element
 Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   button(label) icon_button(icon, name)   // .primary .secondary .ghost .danger .small .large .icon .loading .disabled .disabled_rx .prefix(el) .suffix(el); custom_button(label, |ButtonState|)
@@ -211,7 +211,7 @@ Path (mara::scene::Path): Path::new() .move_to .line_to .quad_to .cubic_to .clos
 
 ## Testing with `mara-testing`
 ```text
-TestApp::new(view) | TestApp::builder().size(w,h).scale(s).clear(c).text_color(c).font_size(f).reduced_motion(b).verify_damage(b).snapshot_dir(p).snapshot_tolerance(u8).build(view)
+TestApp::new(view) | TestApp::builder().size(w,h).scale(s).clear(c).text_color(c).font_size(f).reduced_motion(b).accent_color(c).text_scale(f).less_transparency(b).verify_damage(b).snapshot_dir(p).snapshot_tolerance(u8).build(view)
 Queries: "&str" (exact text) | text_contains(s) | role(Role) | role_name(Role, name) | test_id(id)
   (avoid importing mara_testing::query::text alongside mara_ui::text)
 Actions: click double_click right_click hover move_to(x,y) click_at(x,y) drag(from,to) scroll(q, delta)
