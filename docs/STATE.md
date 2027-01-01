@@ -31,11 +31,11 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - **Tools:** headless tests; a headless app CLI (`mara-headless`: snapshots, JSON trees, visual lint, scripts, filmstrips, crop, daemon, video via `ffmpeg`, motion trace); live reload; installer; update and crash report support; and size and speed budgets.
 
 ## Never tried on real hardware
-- Touch, pen, and touchpad input, moving a window between real monitors, and Wayland.
-- The web view on Windows has never shown a page: it does not start in the windowless test setup. On Linux it opens the browser.
+- Touch, pen, and touchpad input, monitors with different scales, and Wayland.
+- Several web pages in one window on Windows, and a page in a window whose graphics device was lost. On Linux the web view opens the browser.
 - Fast glass and video were measured without a window, not watched on a screen. Only one graphics card (RTX 3080 Ti) was used.
 - Reserving a screen edge on Windows, bars next to full screen programs, clicks reaching the program below on Windows, and any of the special windows under a real X11 window manager. Wayland can do almost none of them and says so.
-- The Snap Layouts flyout, taskbar badges, a real installer run, and code signing.
+- A real installer run, and code signing.
 
 ## Missing
 - Playing video files with sound: the next step in [ROADMAP.md](ROADMAP.md).
@@ -48,9 +48,10 @@ What works, what has not been tried on real hardware, and what is missing, as of
 - A frame cut from a picture was not checked for seams while turned or scaled.
 - Text flows around rectangles only, and columns stay within one text element. Fields have neither.
 - Cell tables tell screen readers rows, cells and headers, but not how far a cell spans.
-- Of the things taken from the system, the Windows parts were only compiled, and the Linux parts ran against a made-up desktop service. Nobody has tried them on a real desktop.
+- Found on a real Windows 11 desktop on January 1, 2027 and not solved yet: resting on the maximize button of an own title bar does not open the Snap Layouts, file dialogs open beside the middle of their window, and after typing in a web page keys such as F11 do not reach the program.
+- The accent color and text size were never read from a real Linux desktop.
 - With larger text from the system, check boxes and switches keep their size.
-- 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver, all without a window. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels. Nobody has turned a scene by hand in a real window yet.
+- 3D scenes were tested with a software graphics driver on Linux, and on January 1, 2027 on Direct3D 11 with an RTX 3080 Ti and with Microsoft's software driver. The lamp of `examples/model.rs` was also turned, zoomed and clicked in a real window on the RTX, with no frame slower than 60 per second. Model files have not been tried there. Drawn again on the RTX, a few pixels can differ by 1 or 2 of 255 levels.
 - Model files and their shaders were tested on the software graphics driver under Linux only. Pictures on models always repeat at their edges, cut out surfaces throw the shadow of the whole shape, and the smaller versions of large pictures are made in the window's thread, which can hold it up when a model first shows.
 - Only the sun of a 3D scene throws a shadow, panes of glass that cut through each other mix wrongly, and exported pictures show a gray box in place of the scene.
 - An element turned in space (3D tilt) does not turn into another one, it is simply there.
