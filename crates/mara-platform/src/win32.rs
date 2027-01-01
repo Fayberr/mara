@@ -400,6 +400,9 @@ fn adjust_for_autohide_taskbar(hwnd: HWND, rect: &mut RECT) {
     } {
         return;
     }
+    // One pixel stays free at the edge where a taskbar hides itself. It is not a rounding error:
+    // the taskbar comes up when the pointer reaches the edge of the screen, and it does not where a
+    // window covers that edge. So the content of a maximized window is one pixel smaller there.
     // Query per monitor. The system taskbar rectangle describes a single taskbar.
     for (edge, coordinate, inset) in [
         (ABE_LEFT, &mut rect.left, 1),
