@@ -211,4 +211,29 @@ mod tests {
         assert!(!hlsl.code.contains("naga"), "{}", hlsl.code);
         assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));
     }
+
+    /// Direct3D 11 connects the two stages by register, so both have to list the same.
+    #[cfg(feature = "3d")]
+    #[test]
+    fn what_a_3d_fragment_does_not_take_is_not_handed_over() {
+        let hlsl = hlsl::translate_space(
+            "struct Out {
+                 @location(0) unused: vec3<f32>,
+                 @location(1) color: vec4<f32>,
+                 @builtin(position) at: vec4<f32>,
+             }
+             @vertex fn vs_main(@location(0) at: vec3<f32>) -> Out {
+                 return Out(at, vec4<f32>(1.0), vec4<f32>(at, 1.0));
+             }
+             @fragment fn fs_main(@location(1) color: vec4<f32>) -> @location(0) vec4<f32> {
+                 return color;
+             }",
+        )
+        .expect("translates");
+        let start = hlsl.code.find("struct VertexOutput_").expect("an output");
+        let output = hlsl.code[start..].split('}').next().unwrap_or_default();
+        assert!(output.contains(": LOC1;"), "{output}");
+        assert!(output.contains(": SV_Position;"), "{output}");
+        assert!(!output.contains(": LOC0;"), "{output}");
+    }
 }

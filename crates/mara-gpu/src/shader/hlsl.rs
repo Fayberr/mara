@@ -26,7 +26,7 @@ pub(crate) struct Space {
 /// Translates a [`mara_scene::SpaceShader`]. Attributes become `LOC0`, `LOC1` and so on.
 #[cfg(feature = "3d")]
 pub(crate) fn translate_space(source: &str) -> Result<Space, String> {
-    let (code, names) = write(source, false)?;
+    let (code, names) = write(source, false, true)?;
     let find = |entry: &str| {
         let found = names.iter().find(|(name, _)| name == entry);
         found.map(|(_, translated)| translated.clone())
@@ -74,7 +74,7 @@ fn plain_samplers(code: &str) -> Result<String, String> {
 /// map to the register of the same number. `builtin` marks our own shaders,
 /// whose loops are known to end and must not be unrolled.
 pub(crate) fn translate(source: &str, builtin: bool) -> Result<Translated, String> {
-    let (code, names) = write(source, builtin)?;
+    let (code, names) = write(source, builtin, false)?;
     let find = |entry: &str| {
         let found = names.iter().find(|(name, _)| name == entry);
         found.map_or_else(|| entry.to_owned(), |(_, translated)| translated.clone())
@@ -89,7 +89,9 @@ pub(crate) fn translate(source: &str, builtin: bool) -> Result<Translated, Strin
 /// The HLSL of a module, and the name each entry point has there.
 type Written = (String, Vec<(String, String)>);
 
-fn write(source: &str, builtin: bool) -> Result<Written, String> {
+/// `matched` leaves out what `vs_main` gives and `fs_main` does not take. Direct3D 11 connects the
+/// two by register, in the order of the locations, so a gap would shift everything after it.
+fn write(source: &str, builtin: bool, matched: bool) -> Result<Written, String> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::DUAL_SOURCE_BLENDING)
         .validate(&module)
@@ -102,9 +104,12 @@ fn write(source: &str, builtin: bool) -> Result<Written, String> {
         ..hlsl::Options::default()
     };
     let pipeline = hlsl::PipelineOptions::default();
+    let fragment = matched
+        .then(|| hlsl::FragmentEntryPoint::new(&module, "fs_main"))
+        .flatten();
     let mut code = String::new();
     let reflection = hlsl::Writer::new(&mut code, &options, &pipeline)
-        .write(&module, &info, None)
+        .write(&module, &info, fragment.as_ref())
         .map_err(|e| e.to_string())?;
     let mut names = Vec::new();
     for (entry, name) in module.entry_points.iter().zip(reflection.entry_point_names) {
