@@ -1490,6 +1490,15 @@ fn main() -> mara::Result<()> {
 
 A control owns how it behaves (keyboard, pointer, focus, selection, accessibility and state). What you see is made of parts, and each part has a `<part>_view` method that takes a function from the part's state to any element. The control attaches its behaviour to exactly the element you return. The themed look is only the default view, so you replace one part or all of them without rewriting behaviour.
 
+Some controls are small and have no parts of their own, but save work:
+
+- `list_item(title)`: a clickable row for a list. `.icon(icons::..)` or `.leading(element)` in front, `.detail(text)` as a quieter second line, `.trailing(element)` at the end, `.selected(signal)` highlights it.
+- `sidebar_item(icon, title)`: the same, tighter, for a sidebar.
+- `empty_state(icon, title)`: what stands where a list has nothing yet. `.description(text)`, and `.action(button)` for the way out.
+- `kbd("Ctrl+K")`: the keys of a shortcut as small caps.
+- `.tooltip(tooltip_with_keys("Search", "Ctrl+K"))`: a tooltip that names the shortcut too. `tooltip("Search")` is the one without.
+- `confirm(open, title)`: a question with two buttons. `.description(text)`, `.confirm_label("Delete")` (else "OK"), `.cancel_label("Keep")` (else "Cancel"), `.destructive()` for a red button. `.on_confirm(..)` and `.on_cancel(..)` run when a button is pressed. Escape closes it without running either, and a press outside does nothing.
+
 ### Select parts
 
 `select` has `button_view`, `option_view`, `popup_view` and `empty_view`. Set styles for the button after `button_view`, give every row the same height with `option_height`, and widen the popup with `popup_width`.
