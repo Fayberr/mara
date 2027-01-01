@@ -5071,6 +5071,182 @@ Platform summary:
 
 **Common mistake:** dropping the `TrayIcon`, `SingleInstance`, `GlobalShortcuts`, or `SleepGuard` handle immediately after creating it. Each handle owns the OS registration and tears it down on `Drop`.
 
+The blocks below are from `crates/mara/examples/guide_desktop.rs`. `APP_ID` there is `"com.example.notes"`; use one name of your own everywhere.
+
+### Starting with the system
+
+```rust
+/// A switch in the settings. The system keeps the answer, not the app.
+fn start_with_system(cx: Scope) -> Element {
+    let on = cx.signal(autostart::is_autostart_enabled(APP_ID).unwrap_or(false));
+    switch(on)
+        .label("Start when I sign in")
+        .on_change(move |wanted| {
+            let done = std::env::current_exe().map_err(Into::into).and_then(|exe| {
+                autostart::set_autostart(APP_ID, "Notes", &exe, &["--in-tray"], wanted)
+            });
+            if let Err(error) = done {
+                eprintln!("autostart: {error}");
+                on.set(!wanted);
+            }
+        })
+        .into_element()
+}
+```
+
+`set_autostart(id, name, exe, arguments, on)` writes an entry for this user only: a value under `Run` in the registry on Windows, a `.desktop` file in the `autostart` folder on Linux. `is_autostart_enabled(id)` says whether the entry is there. It does not see that somebody turned the app off in the Task Manager or in the settings of the desktop. The entry holds the path of the program, so write it again after the program moved. The argument is yours: read it at the start to stay in the tray.
+
+### Links that open the app
+
+```rust
+/// Opens `notes://tea` links, also while the app already runs.
+/// `None` means that another one runs and got the link: then end this one.
+fn follow_links(cx: Scope, open: impl Fn(&str) + 'static) -> Result<Option<SingleInstance>> {
+    let (sender, later) = event_channel::<Vec<String>>(cx);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(only) = SingleInstance::acquire(APP_ID, &args, sender)? else {
+        return Ok(None);
+    };
+    if !deeplink::is_scheme_registered("notes")? {
+        deeplink::register_scheme("notes", "Notes", &std::env::current_exe()?)?;
+    }
+    let follow = move |args: Vec<String>| {
+        // Anybody can write a link, so it only ever names something to show.
+        if let Some(name) = args.iter().find_map(|a| a.strip_prefix("notes://")) {
+            open(name);
+        }
+    };
+    follow(args);
+    later.on_event(cx, follow);
+    Ok(Some(only))
+}
+```
+
+The system starts the program with the whole link as an argument. With `SingleInstance` a second start hands its arguments to the first one and ends, so both ways lead to `follow`. Keep the returned handle as long as the app runs, for example with `cx.provide_context(Rc::new(only))`.
+
+`register_scheme(scheme, name, exe)` is for this user, `unregister_scheme(scheme)` takes it back, and `is_scheme_registered(scheme)` says whether there is an entry, not whether it leads to this program. On Linux `register_scheme` also asks `xdg-mime` to make the app the default, and does not report when that fails. Browsers may add a slash at the end of a link.
+
+**Common mistake:** doing what a link says. Every web page can send one, so let it open something, and ask before anything else.
+
+### A tray icon that changes
+
+```rust
+/// A tray icon that follows the app.
+fn tray(cx: Scope, unread: Signal<u32>, paused: Signal<bool>) -> Result<()> {
+    let menu = |paused: bool| {
+        vec![
+            MenuItem::action("read", "Mark all as read"),
+            MenuItem::Separator,
+            MenuItem::check("pause", "Pause", paused),
+        ]
+    };
+    let blue = RgbaIcon::solid(32, Color::hex(0x2563eb));
+    let gray = RgbaIcon::solid(32, Color::hex(0x64748b));
+    let (sender, events) = event_channel(cx);
+    let icon = TrayIcon::new(
+        TrayConfig {
+            id: APP_ID.into(),
+            title: "Notes".into(),
+            tooltip: "Notes".into(),
+            icon: blue.clone(),
+            overlay_icon: None,
+            badge: None,
+            menu: menu(false),
+        },
+        sender,
+    )?;
+    events.on_event(cx, move |event| match event {
+        TrayEvent::MenuClick(id) if id == "read" => {
+            unread.set(0);
+        }
+        TrayEvent::MenuToggle { id, checked } if id == "pause" => {
+            paused.set(checked);
+        }
+        _ => {}
+    });
+    // The effect owns the icon, so it stays as long as the view.
+    cx.effect(move || {
+        let (unread, paused) = (unread.get(), paused.get());
+        let _ = icon.set_icon(if paused { gray.clone() } else { blue.clone() });
+        let _ = icon.set_badge(Some(unread).filter(|n| *n > 0));
+        let _ = icon.set_tooltip(&format!("Notes, {unread} unread"));
+        let _ = icon.set_menu(menu(paused));
+    });
+    Ok(())
+}
+```
+
+`set_icon`, `set_tooltip` and `set_menu` replace what was given at the start. `set_menu` takes the whole menu. A check item flips by itself when it is clicked and then sends `MenuToggle` with its new state. `set_badge(Some(n))` puts a mark for unread things on the icon and `set_overlay_icon(Some(icon))` a small picture of your own, which wins over the badge; `None` takes them away. On Linux the desktop draws the icon, and some leave out the overlay. GNOME shows tray icons only with an extension.
+
+### The button in the taskbar
+
+```rust
+/// A number and a progress bar on the button in the taskbar.
+fn taskbar(cx: Scope, hwnd: Option<isize>, unread: Signal<u32>, done: Signal<f32>) -> Result<()> {
+    let bar = Rc::new(Taskbar::new("com.example.notes.desktop", hwnd)?);
+    let badge = bar.clone();
+    cx.effect(move || badge.set_badge(Some(unread.get())));
+    cx.effect(move || match done.get() {
+        share if share < 1.0 => bar.set_progress(ProgressState::Normal, share),
+        _ => bar.set_progress(ProgressState::None, 0.0),
+    });
+    Ok(())
+}
+```
+
+`Taskbar` shows a number with `set_badge`, and a bar with `set_progress(state, share)`, whose states are `Normal`, `Paused`, `Error`, `Indeterminate` and `None`. `flash(times)` and `clear_flash()` ask for attention; for that, `request_attention` on the window handle is simpler.
+
+- **Windows** needs the handle of the window (`HWND`) as a number. Mara does not hand it out yet, so the app has to find its window by title, as `window` in `crates/mara/examples/desktop_check/win.rs` does. Without one, `Taskbar::new` returns an error. The badge is a red dot with one digit, and a plus sign from ten on.
+- **Linux** needs the name of the app's `.desktop` file. Only docks that know the launcher protocol of Unity show anything, and none of them says so. All states but `None` look the same there.
+
+### The window where it was last
+
+```rust
+/// Writes down where the window is, once it has rested there for half a second.
+fn remember_place(cx: Scope, file: &'static Path) {
+    let window = use_window();
+    let (bounds, maximized) = (window.bounds(), window.maximized());
+    let mut waiting: Option<TimerHandle> = None;
+    cx.effect(move || {
+        let (now, maximized) = (bounds.get(), maximized.get());
+        if let Some(earlier) = waiting.take() {
+            earlier.cancel();
+        }
+        waiting = Some(cx.timeout(ms(500), move || {
+            // Without a position, as on Wayland, the size is still worth keeping.
+            let (x, y) = now.position.unwrap_or_default();
+            let text = format_placement(&WindowPlacement {
+                x,
+                y,
+                width: now.size.width.round() as u32,
+                height: now.size.height.round() as u32,
+                maximized,
+            });
+            if let Err(error) = std::fs::write(file, text) {
+                eprintln!("window place: {error}");
+            }
+        }));
+    });
+}
+
+/// The window as it was last, or as on the first day.
+fn window(file: &Path) -> Window {
+    let window = Window::new("Notes").size(760.0, 480.0);
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    match parse_placement(&text) {
+        Some(place) => window
+            .bounds(WindowBounds {
+                position: Some((place.x, place.y)),
+                size: Size::new(place.width as f32, place.height as f32),
+            })
+            .maximized(place.maximized),
+        None => window,
+    }
+}
+```
+
+`format_placement` and `parse_placement` turn a place into one line of text and back, for a settings file of your own; `save_placement(path, &place)` and `load_placement(path)` write and read a file. What cannot be read counts as no place. `Window::bounds` keeps the size and drops a position that no screen shows, so `clamp_to_monitors` is only for windows that you place by other means.
+
 ### The window itself
 
 `use_window()` gives the handle of the window a view is mounted in.

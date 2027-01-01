@@ -51,8 +51,8 @@ pub struct WindowPlacement {
 
 /// Ensures `saved` sits visibly inside one of `monitors`.
 ///
-/// If a monitor holds at least a 64x48 portion of the window's top bar area,
-/// the window is clamped to that monitor. Otherwise it is centered on the first
+/// If a monitor shows enough of the window's top 48 pixels, an area of at least
+/// 64x24, the window is clamped to that monitor. Otherwise it is centered on the first
 /// monitor and shrunk to fit if needed.
 pub fn clamp_to_monitors(
     saved: WindowPlacement,

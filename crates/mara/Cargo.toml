@@ -194,6 +194,11 @@ test = true
 
 
 [[example]]
+name = "guide_desktop"
+path = "examples/guide_desktop.rs"
+required-features = ["desktop"]
+
+[[example]]
 name = "guide_export"
 path = "examples/guide_export.rs"
 required-features = ["export"]
