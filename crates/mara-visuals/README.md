@@ -31,4 +31,10 @@ Filters match substrings. With no filter, `refs` fills in missing or outdated re
 
 An off pixel is any pixel with a channel more than 32 levels away. Mean is the average absolute channel delta in byte levels. Mara snapshots tolerate at most two levels per channel. Sheets default to nearest-neighbor 3x zoom, six cases per page, and reduce zoom to fit 2200 px. Use `--zoom` and `--per-page` to adjust those defaults. Difference brightness is the largest channel delta amplified 8x.
 
-The GPU test runs on the software adapter and requires a software Vulkan driver on Linux. Failed tests print the target directory that contains their PNGs.
+The GPU test defaults to the software adapter, which requires a software Vulkan driver on Linux. Failed tests print the directory that contains their PNGs.
+
+1. Cross-compile with `scripts/cargo xwin test -p mara-visuals --features gpu --test gpu --target x86_64-pc-windows-msvc --no-run`.
+2. Copy the printed `gpu-*.exe` and the `crates/mara-visuals/assets` folder to the Windows test directory.
+3. In PowerShell, set `$env:MARA_VISUALS_ROOT = (Get-Location).Path` from that directory.
+4. Set `$env:MARA_GPU_ADAPTER = 'hardware'` or `'software'` and optionally `$env:MARA_VISUALS_ONLY = 'borders'` to select case IDs by substring.
+5. Run `.\gpu-<hash>.exe gpu_matches_cpu --exact --nocapture`. Omit `gpu_matches_cpu --exact` to run the full GPU test binary.

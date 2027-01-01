@@ -9,6 +9,13 @@ use mara_visuals::{
     runner::capture_gpu,
 };
 
+fn adapter() -> Adapter {
+    match std::env::var("MARA_GPU_ADAPTER").as_deref() {
+        Ok("hardware") => Adapter::Hardware,
+        _ => Adapter::Software,
+    }
+}
+
 // The same max-channel and >2 share gates as mara-gpu/tests/scenes.rs, plus
 // one allowance per case where the two renderers differ for a measured reason.
 fn tolerance(case: &Case) -> (u8, f32) {
@@ -48,25 +55,35 @@ fn tolerance(case: &Case) -> (u8, f32) {
     }
 }
 
-/// Pixels on which both answers are right. `gradients-conic` has a hard stop
-/// along the 135 degree diagonal from (170, 45), which runs exactly through
-/// pixel centers: there the last bit of each `atan2` picks the color.
+/// The two hard diagonals of `gradients-conic` run upward and downward to the
+/// right from (170, 45). At those pixel centers the last bit of `atan2` picks
+/// the color.
 fn is_tie(case: &Case, x: u32, y: u32) -> bool {
-    case.id == "gradients-conic" && case.scale == 1.0 && x >= 170 && x - 170 + 45 == y
+    case.id == "gradients-conic"
+        && case.scale == 1.0
+        && (170..205).contains(&x)
+        && (y == 45 + (x - 170) || y + (x - 170) == 44)
 }
 
 #[test]
-fn software_gpu_matches_cpu() -> Result<()> {
-    let mut gpu = Gpu::headless(Adapter::Software)?;
-    println!("adapter: {}", gpu.description());
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("visuals-gpu-failures");
-    let mut failed = Vec::new();
-    // While working on one group: only cases whose id contains this.
+fn gpu_matches_cpu() -> Result<()> {
     let only = std::env::var("MARA_VISUALS_ONLY").unwrap_or_default();
-    for case in cases::all()? {
-        if !case.id.contains(&only) {
-            continue;
-        }
+    let mut cases = cases::all()?;
+    cases.retain(|case| case.id.contains(&only));
+    assert!(!cases.is_empty(), "no visual case ids contain {only:?}");
+
+    let mut gpu = Gpu::headless(adapter())?;
+    println!("adapter: {}", gpu.description());
+    println!("comparing {} visual cases", cases.len());
+    let compiled_tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let tmp = if compiled_tmp.is_dir() {
+        compiled_tmp
+    } else {
+        std::env::temp_dir()
+    };
+    let out = tmp.join("visuals-gpu-failures");
+    let mut failed = Vec::new();
+    for case in cases {
         let (cpu, mut gpu) = match capture_gpu(case, &mut gpu) {
             Ok(pictures) => pictures,
             Err(error) => {
@@ -105,13 +122,13 @@ fn software_gpu_matches_cpu() -> Result<()> {
 }
 
 #[test]
-fn software_gpu_partial_repaints_match_full_for_transform_and_effect_changes() -> Result<()> {
+fn gpu_partial_repaints_match_full_for_transform_and_effect_changes() -> Result<()> {
     use mara_gpu::Canvas;
     use mara_scene::{Damage, DamageTracker, host::WindowContent};
     use mara_testing::TestApp;
     use mara_ui::prelude::*;
 
-    let mut gpu = Gpu::headless(Adapter::Software)?;
+    let mut gpu = Gpu::headless(adapter())?;
     for scale in [1.0, 1.25] {
         let mut app =
             TestApp::builder()
@@ -205,14 +222,14 @@ fn software_gpu_partial_repaints_match_full_for_transform_and_effect_changes() -
 
 /// A changed parameter repaints only what the effect can change, and the same as a full frame.
 #[test]
-fn software_gpu_partial_repaints_match_full_for_effects() -> Result<()> {
+fn gpu_partial_repaints_match_full_for_effects() -> Result<()> {
     use mara_gpu::Canvas;
     use mara_scene::{Damage, DamageTracker, host::WindowContent};
     use mara_testing::TestApp;
     use mara_ui::prelude::*;
     use mara_visuals::cases::effects::{sweep, wave};
 
-    let mut gpu = Gpu::headless(Adapter::Software)?;
+    let mut gpu = Gpu::headless(adapter())?;
     for scale in [1.0, 1.25] {
         let mut app =
             TestApp::builder()
@@ -329,7 +346,7 @@ fn mistakes(wgsl: &str, param: &'static str) -> Result<Vec<String>> {
     use mara_ui::{Effect, prelude::*};
 
     let effect = Effect::new(wgsl.to_owned()).param(param, 1.0);
-    let mut gpu = Gpu::headless(Adapter::Software)?;
+    let mut gpu = Gpu::headless(adapter())?;
     let mut app = TestApp::builder().size(60.0, 20.0).build(move |_| {
         let red = || row().size(20.0).bg(Color::new(1.0, 0.0, 0.0, 1.0));
         row()

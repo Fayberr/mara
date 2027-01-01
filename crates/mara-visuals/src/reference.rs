@@ -23,7 +23,13 @@ body { margin: 0; background: white; color: black; font: 14px Inter; font-optica
 "#;
 
 pub fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if !compiled.join("assets").is_dir()
+        && let Some(root) = std::env::var_os("MARA_VISUALS_ROOT")
+    {
+        return PathBuf::from(root);
+    }
+    compiled
 }
 
 pub fn path(case: &Case) -> PathBuf {
