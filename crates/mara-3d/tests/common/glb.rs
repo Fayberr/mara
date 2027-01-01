@@ -266,3 +266,19 @@ pub fn arm() -> Vec<u8> {
               "channels": [{{"sampler": 0, "target": {{"node": 0, "path": "scale"}}}}]}}]"#
     ))
 }
+
+/// A square with one shape key that moves it by 1 to the right, half of which shows at rest. Its
+/// clip "Push" takes the key from nothing to all within a second.
+pub fn pushed() -> Vec<u8> {
+    let mut file = Glb::default();
+    let square = file.square();
+    let right = file.floats(3, &[1.0, 0.0, 0.0].repeat(4));
+    let (times, shares) = (file.floats(1, &[0.0, 1.0]), file.floats(1, &[0.0, 1.0]));
+    file.finish(&format!(
+        r#""nodes": [{{"mesh": 0}}],
+        "meshes": [{{"weights": [0.5], "primitives": [{{{square}}}, "targets": [{{"POSITION": {right}}}], "material": 0}}]}}],
+        "materials": [{{"extensions": {{"KHR_materials_unlit": {{}}}}, "pbrMetallicRoughness": {{"baseColorFactor": [0, 0, 1, 1]}}}}],
+        "animations": [{{"name": "Push", "samplers": [{{"input": {times}, "output": {shares}}}],
+            "channels": [{{"sampler": 0, "target": {{"node": 0, "path": "weights"}}}}]}}]"#
+    ))
+}

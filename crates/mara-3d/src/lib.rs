@@ -28,7 +28,7 @@ pub use camera::{Camera, View};
 pub use element::{Scene3d, scene3d};
 #[cfg(feature = "gltf")]
 pub use gltf::{
-    ModelError, ModelExt, ModelFile, ModelInput, ModelLoad, ModelSource, ModelState, model,
+    ModelError, ModelExt, ModelFile, ModelInput, ModelLoad, ModelSource, ModelState, Play, model,
 };
 pub use light::Light;
 pub use mara_scene::SpaceMeshError as MeshError;

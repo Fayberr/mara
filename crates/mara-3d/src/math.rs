@@ -170,6 +170,11 @@ impl Turn {
         }
     }
 
+    #[cfg(feature = "gltf")]
+    pub(crate) fn numbers(self) -> [f32; 4] {
+        [self.x, self.y, self.z, self.w]
+    }
+
     /// Around `axis` by `degrees`, counterclockwise seen from where the axis points to.
     pub fn around(axis: impl Into<Vec3>, degrees: f32) -> Self {
         let (sin, cos) = (degrees.to_radians() * 0.5).sin_cos();

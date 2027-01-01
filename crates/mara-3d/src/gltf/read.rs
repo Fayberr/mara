@@ -1,6 +1,7 @@
 //! From the JSON of a file to nodes, surfaces, cameras and lights.
 
 use super::buffers::Source;
+use super::clip;
 use super::data::{Data, FileNode, Shape, Skin};
 use super::error::{Result, broken, too_large, unsupported};
 use super::json::Value;
@@ -154,6 +155,7 @@ impl Reader<'_> {
             }
         }
         Ok(Data {
+            clips: clip::read(self.source, &numbers, &nodes)?,
             nodes,
             cameras,
             lights,

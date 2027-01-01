@@ -1,5 +1,6 @@
 //! A model as it is kept: everything a scene needs, shared by all who show it.
 
+use super::clip::Clip;
 use super::shape::Keys;
 use crate::camera::Camera;
 use crate::light::Light;
@@ -14,6 +15,7 @@ pub(crate) struct Data {
     pub nodes: Vec<FileNode>,
     pub cameras: Vec<(Arc<str>, Camera)>,
     pub lights: Vec<Light>,
+    pub clips: Vec<Clip>,
     pub around: Around,
     /// What looks different from what the file asks for.
     pub notes: Vec<String>,

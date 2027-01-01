@@ -2,6 +2,8 @@
 
 use super::data::{Shape, Skin};
 use super::load::{ModelExt, ModelFile, ModelLoad, ModelSource, ModelState};
+use super::play::Play;
+use super::shape::Keys;
 use crate::element::Shared;
 use crate::material::Material;
 use crate::node::{Node, Value, group};
@@ -52,6 +54,7 @@ pub(crate) struct Model {
     from: Input,
     parts: Vec<(Arc<str>, Node)>,
     surfaces: Vec<(Arc<str>, Value<Color>)>,
+    pub(super) plays: Vec<Play>,
 }
 
 /// A node that shows a model file. It is placed, turned, sized and clicked like any other, and
@@ -83,13 +86,14 @@ pub fn model(from: impl Into<ModelInput>) -> Node {
             from: from.into().0,
             parts: Vec::new(),
             surfaces: Vec::new(),
+            plays: Vec::new(),
         })),
         ..group()
     }
 }
 
 impl Node {
-    fn of_model(&mut self, what: &str) -> Option<&mut Model> {
+    pub(super) fn of_model(&mut self, what: &str) -> Option<&mut Model> {
         if self.model.is_none() {
             eprintln!("mara: `{what}` is for nodes made by `model` and does nothing here.");
         }
@@ -132,24 +136,22 @@ pub(crate) struct Whole {
 impl Shared {
     /// Stands a model in the node `root`, as soon as it is there.
     pub(crate) fn mount_model(self: &Rc<Self>, model: Model, whole: Whole, root: Id, cx: Scope) {
-        let Model {
-            from,
-            parts,
-            surfaces,
-        } = model;
-        let (load, loud) = match from {
-            Input::File(file) => return self.stand(&file, parts, surfaces, whole, root, cx),
-            Input::Load(load) => (load, false),
+        let (load, loud) = match &model.from {
+            Input::File(file) => {
+                let file = file.clone();
+                return self.stand(&file, model, whole, root, cx);
+            }
+            Input::Load(load) => (*load, false),
             // Nobody else can see the state of this one.
-            Input::Source(source) => (cx.load_model(source), true),
+            Input::Source(source) => (cx.load_model(source.clone()), true),
         };
         let shared = Rc::clone(self);
-        let mut waiting = Some((parts, surfaces, whole));
+        let mut waiting = Some((model, whole));
         cx.effect(move || match load.state() {
             ModelState::Loading => {}
             ModelState::Ready(file) => {
-                if let Some((parts, surfaces, whole)) = waiting.take() {
-                    untrack(|| shared.stand(&file, parts, surfaces, whole, root, cx));
+                if let Some((model, whole)) = waiting.take() {
+                    untrack(|| shared.stand(&file, model, whole, root, cx));
                 }
             }
             ModelState::Failed(error) if loud => eprintln!("mara: {error}"),
@@ -157,15 +159,13 @@ impl Shared {
         });
     }
 
-    fn stand(
-        self: &Rc<Self>,
-        file: &ModelFile,
-        parts: Vec<(Arc<str>, Node)>,
-        surfaces: Vec<(Arc<str>, Value<Color>)>,
-        whole: Whole,
-        root: Id,
-        cx: Scope,
-    ) {
+    fn stand(self: &Rc<Self>, file: &ModelFile, model: Model, whole: Whole, root: Id, cx: Scope) {
+        let Model {
+            parts,
+            surfaces,
+            plays,
+            ..
+        } = model;
         let nodes = &file.0.nodes;
         // Of each node of the file: the group the app changes, and which one that is.
         let mut hands: Vec<Option<Node>> = nodes.iter().map(|_| None).collect();
@@ -206,6 +206,7 @@ impl Shared {
 
         let mut skins: Vec<(Arc<Skin>, Rc<Bones>)> = Vec::new();
         let mut named: Vec<(Arc<str>, Id)> = Vec::new();
+        let mut forms: Vec<(Id, usize, Arc<Keys>)> = Vec::new();
         self.change(|tree| {
             for (index, node) in nodes.iter().enumerate() {
                 for shape in &node.shapes {
@@ -220,6 +221,9 @@ impl Shared {
                             bones
                         });
                         tree.set_bones(id, bones, Arc::clone(&shape.bones));
+                    }
+                    if let Some(keys) = &shape.keys {
+                        forms.push((id, index, Arc::clone(keys)));
                     }
                     if let Some(name) = &shape.surface {
                         named.push((Arc::clone(name), id));
@@ -248,6 +252,7 @@ impl Shared {
             }
             color.bind(cx, self.all(ids, |t, id, c| t.set_paint(id, Some(c))));
         }
+        self.play(file, plays, places, forms, cx);
     }
 
     /// Hands a value to many nodes.
@@ -277,7 +282,7 @@ fn insert(tree: &mut Tree, shape: &Shape, weights: &[f32], parent: Id, shadow: b
 }
 
 /// Tells the developer about a name that is not in the file, and which ones are.
-fn missing<'a>(what: &str, name: &str, known: impl Iterator<Item = &'a str>) {
+pub(super) fn missing<'a>(what: &str, name: &str, known: impl Iterator<Item = &'a str>) {
     let mut known: Vec<&str> = known.take(41).collect();
     if known.len() > 40 {
         known[40] = "and more";

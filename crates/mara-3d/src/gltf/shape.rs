@@ -43,6 +43,10 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
+    pub fn count(&self) -> usize {
+        self.keys.len()
+    }
+
     /// The shape with this much of each key added.
     pub fn bent(&self, weights: &[f32]) -> Mesh {
         let data = &self.rest.data;

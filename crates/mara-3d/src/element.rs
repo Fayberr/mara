@@ -29,6 +29,12 @@ pub(crate) struct Shared {
     pub hovered: RefCell<Vec<Listener>>,
     pub pressed: RefCell<Vec<Listener>>,
     pub cursor: Signal<Option<CursorIcon>>,
+    /// Nobody sees the scene, so movements without an end wait.
+    #[cfg(feature = "gltf")]
+    pub asleep: Signal<bool>,
+    /// A movement changed the scene, which has not been painted since.
+    #[cfg(feature = "gltf")]
+    unseen: Cell<bool>,
 }
 
 impl Shared {
@@ -37,6 +43,33 @@ impl Shared {
         let changed = change(&mut self.tree.borrow_mut());
         if changed {
             self.changes.update(|n| *n += 1);
+        }
+    }
+
+    /// [`change`](Self::change) for every frame of a movement. If the one before was never
+    /// painted, the scene is out of view.
+    #[cfg(feature = "gltf")]
+    pub fn animate(&self, change: impl FnOnce(&mut Tree) -> bool) {
+        let mut changed = false;
+        let sleeps = self.unseen.get();
+        self.change(|tree| {
+            changed = change(tree);
+            changed
+        });
+        if changed {
+            self.unseen.set(true);
+            if sleeps {
+                self.asleep.set(true);
+            }
+        }
+    }
+
+    /// The scene is painted, so it is seen.
+    #[cfg(feature = "gltf")]
+    fn seen(&self) {
+        self.unseen.set(false);
+        if untrack(|| self.asleep.get()) {
+            self.asleep.set(false);
         }
     }
 
@@ -149,6 +182,8 @@ impl Leaf for Picture {
             return;
         }
         let space = shared.tree.borrow_mut().picture(size);
+        #[cfg(feature = "gltf")]
+        shared.seen();
         out.push(Op::Space(SpaceOp::new(space, rect)));
     }
 }
@@ -299,6 +334,10 @@ fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
         hovered: RefCell::default(),
         pressed: RefCell::default(),
         cursor: cx.signal(None),
+        #[cfg(feature = "gltf")]
+        asleep: cx.signal(false),
+        #[cfg(feature = "gltf")]
+        unseen: Cell::new(false),
     });
     let missing = shared.missing;
     let this = Rc::clone(&shared);

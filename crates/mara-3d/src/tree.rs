@@ -261,6 +261,14 @@ impl Tree {
         }
     }
 
+    /// Another form of the same surface.
+    #[cfg(feature = "gltf")]
+    pub fn set_mesh(&mut self, id: Id, mesh: Mesh) -> bool {
+        let changed = self.set(id, Some(mesh), |i| &mut i.mesh).is_some();
+        self.regroup |= changed;
+        changed
+    }
+
     pub fn set_shown(&mut self, id: Id, shown: bool) -> bool {
         let item = self.set(id, shown, |i| &mut i.shown);
         item.map(|i| i.moved = true).is_some()
