@@ -8,7 +8,6 @@ use crate::mesh::Mesh;
 use crate::pick::Handlers;
 use mara_scene::{Image, Space, SpaceDepth, SpaceDraw, SpaceId, SpaceShader};
 use mara_types::Color;
-use std::cmp::Ordering;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -378,7 +377,7 @@ impl Tree {
             }
         };
         let mut glass: Vec<(f32, Id)> = self.glass.iter().map(|id| (distance(id), *id)).collect();
-        glass.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+        glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         draws.extend(glass.iter().filter_map(|&(_, id)| self.draw(id, 1)));
 
         let lit = self.lights.iter().flatten().copied().collect::<Vec<_>>();
@@ -642,6 +641,18 @@ mod tests {
         assert_eq!(order(&tree.picture(SIZE)), [-3.0, 0.0, 3.0]);
         tree.set_camera(Camera::new((0.0, 0.0, -10.0), Vec3::ZERO).flat(4.0));
         assert_eq!(order(&tree.picture(SIZE)), [3.0, 0.0, -3.0]);
+    }
+
+    #[test]
+    fn places_that_are_no_numbers_do_no_harm() {
+        let mut tree = Tree::new();
+        for i in 0..60 {
+            let id = tree.insert(None, Some(Mesh::cube(1.0)), true);
+            tree.set_material(id, Color::WHITE.with_alpha(0.5).into());
+            let z = if i % 3 == 0 { f32::NAN } else { i as f32 };
+            tree.set_at(id, Vec3::new(0.0, 0.0, z));
+        }
+        assert_eq!(tree.picture(SIZE).draws.len(), 60);
     }
 
     #[test]

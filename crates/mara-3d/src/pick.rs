@@ -178,18 +178,25 @@ impl Tree {
             1.0 - at.y / size.height * 2.0,
         );
         let (from, along) = camera.ray(x, y, size.width / size.height);
-        let ray = Ray { from, along };
+        // Only what is drawn can be hit, which begins and ends at planes across the view.
+        let ahead = (camera.target - camera.at).unit_or(along).dot(along);
+        let [near, far] = [camera.range.0, camera.range.1].map(|v| v.max(0.0) / ahead.max(1e-3));
+        let ray = Ray {
+            from: from + along * near,
+            along,
+        };
         let mut best: Option<Met> = None;
         for (id, item) in self.items() {
             let Some(mesh) = item.mesh.as_ref().filter(|_| item.visible) else {
                 continue;
             };
-            let most = best.as_ref().map_or(camera.range.1, |b| b.t);
+            let most = best.as_ref().map_or(far - near, |b| b.t);
             if let Some((t, normal)) = meet(mesh, &item.world, ray, both_sides(item), most) {
                 best = Some(Met { id, t, normal });
             }
         }
         let Met { id, t, normal } = best?;
+        let t = t + near;
         let normal = normal.unit_or(-along);
         let hit = Hit {
             at: from + along * t,
@@ -372,6 +379,23 @@ mod tests {
                 .0,
             far
         );
+    }
+
+    #[test]
+    fn what_the_camera_leaves_out_is_not_hit() {
+        let mut tree = Tree::new();
+        let near = tree.insert(None, Some(Mesh::cube(1.0)), true);
+        tree.set_at(near, Vec3::new(0.0, 0.0, 5.0));
+        let far = tree.insert(None, Some(Mesh::cube(1.0)), true);
+        for (from, to, want) in [
+            (0.1, 100.0, Some((near, 4.5))),
+            (6.0, 100.0, Some((far, 9.5))),
+            (6.0, 9.0, None),
+        ] {
+            let hit = pick(&mut tree, front().range(from, to), 100.0, 50.0);
+            let hit = hit.map(|(id, hit)| (id, (hit.distance * 100.0).round() / 100.0));
+            assert_eq!(hit, want);
+        }
     }
 
     #[test]
