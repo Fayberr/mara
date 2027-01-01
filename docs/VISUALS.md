@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 270, missing 29, not tested 7, together 306.**
+**Works 271, missing 30, not tested 7, together 308.**
 
 ## Text
 
@@ -372,7 +372,9 @@ Cases: `crates/mara-visuals/src/cases/animation.rs`
 | Typing, counting, shimmer, spinner | works | `animation-typing`, `animation-spinner`, `crates/mara-visuals/tests/animation.rs::the_spinner_keeps_turning` |
 | Tied to pointer movement | works | `animation-pointer` |
 | Less motion when the system asks | works | `animation-reduced-motion` |
-| Lottie animations | not tested | a part of the format |
+| Lottie vector sticker frames and looping JSON playback | works | `crates/mara-lottie/tests/render_refs.rs::eased_moving_circle_matches_reference_positions` proves position easing, filled ellipses and the exclusive out point. `crates/mara-lottie/tests/render_refs.rs::trim_path_gradient_and_mask_render_expected_pixels` proves a trimmed Bézier stroke and an add-mask clip over a linear fill. `crates/mara-lottie/tests/render_refs.rs::precomp_and_malformed_json_behave_safely` proves a translated solid in a precomposition. `crates/mara-lottie/tests/render_refs.rs::parented_radial_gradient_stroke_moves_and_loops` proves parenting through a null layer, a radial stroke on a rounded rectangle, and elapsed-time looping. |
+| Other Lottie vector combinations | not tested | The renderer also accepts keyframed anchor, scale, rotation, opacity and compatible paths, linear strokes, radial fills, nested shape groups and precomposition timing. The picture tests cover the combinations above. |
+| Lottie features beyond the vector subset | missing | Image and text layers, expressions, layer effects, track mattes, repeaters, merge paths, subtract/intersect masks and gzip `.tgs` are unsupported. Add masks clip geometrically and multiply opacity. Radial gradients are centered, and gradient alpha stops only apply at matching color-stop offsets. |
 | Thousands of particles | works | `animation-particles` |
 | Several movements added up | works | `animation-added`; through the `add_` calls, elsewhere the last one wins |
 | From fixed size to the size of the content | works | `animation-to-auto-height`, `animation-to-auto-width`, `animation-to-content-size`, `crates/mara-ui/tests/motion_fit.rs::content_that_changes_on_the_way_moves_the_goal` |

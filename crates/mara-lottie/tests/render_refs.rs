@@ -1,7 +1,8 @@
 use mara_cpu::{CpuRenderer, Damage, Target};
 use mara_lottie::Lottie;
-use mara_scene::{GlyphBitmap, GlyphKey, GlyphSource, Scene, SceneBuilder};
+use mara_scene::{GlyphBitmap, GlyphKey, GlyphSource, Scene};
 use mara_types::{Color, Rect};
+use std::time::Duration;
 
 struct NoGlyphs;
 impl GlyphSource for NoGlyphs {
@@ -13,11 +14,14 @@ impl GlyphSource for NoGlyphs {
 fn render_to_rgba(lottie: &Lottie, frame: f32, w: u32, h: u32) -> Vec<u8> {
     let mut scene = Scene::new((w, h), Color::rgb8(10, 10, 20));
     lottie.render_frame(frame, Rect::new(0.0, 0.0, w as f32, h as f32), &mut scene);
-    let _ = std::mem::size_of::<SceneBuilder>();
+    rasterize(&scene, w, h)
+}
+
+fn rasterize(scene: &Scene, w: u32, h: u32) -> Vec<u8> {
     let mut pixels = vec![0u32; (w * h) as usize];
     let mut renderer = CpuRenderer::new();
     let mut target = Target::new(&mut pixels, w, h);
-    renderer.render(&scene, &Damage::Full, &mut NoGlyphs, &mut target);
+    renderer.render(scene, &Damage::Full, &mut NoGlyphs, &mut target);
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for px in pixels {
         let a = ((px >> 24) & 0xFF) as u8;
@@ -65,6 +69,7 @@ fn eased_moving_circle_matches_reference_positions() {
     }"##;
     let lottie = Lottie::parse(json).unwrap();
     let f0 = render_to_rgba(&lottie, 0.0, 100, 100);
+    let f15 = render_to_rgba(&lottie, 15.0, 100, 100);
     let f30 = render_to_rgba(&lottie, 30.0, 100, 100);
     let f59 = render_to_rgba(&lottie, 59.99, 100, 100);
     let f60 = render_to_rgba(&lottie, 60.0, 100, 100);
@@ -72,6 +77,10 @@ fn eased_moving_circle_matches_reference_positions() {
     // At frame 0 circle is centered at (20, 50).
     assert_eq!(px(&f0, 100, 20, 50), [255, 0, 0, 255]);
     assert_eq!(px(&f0, 100, 80, 50), [10, 10, 20, 255]);
+
+    // At a quarter of the duration the eased center is near x=28; linear would be x=35.
+    assert_eq!(px(&f15, 100, 18, 50), [255, 0, 0, 255]);
+    assert_eq!(px(&f15, 100, 44, 50), [10, 10, 20, 255]);
 
     // Symmetric ease-in-out at t=0.5 puts circle exactly at (50, 50).
     assert_eq!(px(&f30, 100, 50, 50), [255, 0, 0, 255]);
@@ -159,4 +168,56 @@ fn precomp_and_malformed_json_behave_safely() {
     assert!(Lottie::parse("").is_err());
     assert!(Lottie::parse("{bad").is_err());
     assert!(Lottie::parse(&"[".repeat(120)).is_err());
+}
+
+#[test]
+fn parented_radial_gradient_stroke_moves_and_loops() {
+    let json = r#"{
+        "w": 100, "h": 100, "fr": 20, "ip": 10, "op": 30,
+        "layers": [
+            {
+                "ty": 4, "ind": 2, "parent": 1, "ip": 10, "op": 30,
+                "shapes": [{"ty": "gr", "it": [
+                    {"ty": "rc", "s": {"k": [32, 16]}, "r": {"k": 3}},
+                    {"ty": "gs", "t": 2, "s": {"k": [0, 8]}, "e": {"k": [15, 8]},
+                     "w": {"k": 6}, "g": {"p": 2, "k": {"k": [0, 1, 0, 0, 1, 0, 0, 1]}}}
+                ]}]
+            },
+            {
+                "ty": 3, "ind": 1, "ip": 10, "op": 30,
+                "ks": {"p": {"a": 1, "k": [
+                    {"t": 10, "s": [22, 50], "e": [78, 50]},
+                    {"t": 30, "s": [78, 50]}
+                ]}}
+            }
+        ]
+    }"#;
+    let lottie = Lottie::parse(json).unwrap();
+    let at = |millis| {
+        let mut scene = Scene::new((100, 100), Color::rgb8(10, 10, 20));
+        lottie.render_at(
+            Duration::from_millis(millis),
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            &mut scene,
+        );
+        rasterize(&scene, 100, 100)
+    };
+    let start = at(0);
+    let half = at(500);
+    let background = [10, 10, 20, 255];
+    assert_eq!(lottie.duration(), Duration::from_secs(1));
+    assert_eq!(at(1000), start);
+    assert_eq!(
+        px(&start, 100, 22, 50),
+        background,
+        "stroke leaves the center clear"
+    );
+    assert_eq!(px(&start, 100, 50, 58), background);
+    assert_eq!(px(&half, 100, 22, 58), background);
+    for (image, center) in [(&start, 22), (&half, 50)] {
+        let red = px(image, 100, center, 58);
+        let blue = px(image, 100, center + 13, 58);
+        assert!(red[0] > 220 && red[2] < 60, "{red:?}");
+        assert!(blue[2] > 180 && blue[0] < 100, "{blue:?}");
+    }
 }
