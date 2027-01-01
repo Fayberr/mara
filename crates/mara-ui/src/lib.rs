@@ -92,6 +92,8 @@ pub use mara_scene::effect::{EffectImage, EffectPixel};
 pub use mara_scene::host::{AccessDetail, AccessSort};
 pub use overlay::{NodeRef, Overlay, OverlayExt, OverlayHandle, Placement, overlay, popover};
 pub use paint::{DrawGroup, DrawImage, DrawText, Fill, Painter, Pattern, TextSide, TextSize};
+#[cfg(feature = "3d")]
+pub use port::graphics_card;
 pub use port::{
     copy_to_clipboard, focus, high_contrast, reduced_motion, set_direction, set_reduced_motion,
     set_zoom,

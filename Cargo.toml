@@ -15,6 +15,7 @@ mara = { path = "crates/mara" }
 mara-types = { path = "crates/mara-types" }
 mara-reactive = { path = "crates/mara-reactive" }
 mara-scene = { path = "crates/mara-scene" }
+mara-3d = { path = "crates/mara-3d" }
 mara-text = { path = "crates/mara-text" }
 mara-cpu = { path = "crates/mara-cpu" }
 mara-ui = { path = "crates/mara-ui" }

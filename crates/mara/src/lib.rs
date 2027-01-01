@@ -42,6 +42,8 @@ pub use mara_types::{
     ScreenEdge, Support, WindowBounds, WindowCapabilities, WindowLayer, WindowSetting,
 };
 
+#[cfg(feature = "3d")]
+pub use mara_3d as space;
 #[cfg(feature = "desktop")]
 pub use mara_desktop as desktop;
 #[cfg(feature = "headless")]

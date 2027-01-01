@@ -148,6 +148,27 @@ mod tests {
         }
     }
 
+    /// Windows translates it while the program runs.
+    #[cfg(feature = "3d")]
+    #[test]
+    fn the_shader_of_3d_scenes_translates_to_hlsl() {
+        let source = include_str!("../../../mara-3d/src/scene.wgsl");
+        let hlsl = hlsl::translate_space(source).expect("translates");
+        assert!(!hlsl.code.contains("naga"), "{}", hlsl.code);
+        assert_eq!(hlsl.depth.as_deref(), Some("vs_depth"));
+        for entry in [&hlsl.vertex, &hlsl.fragment] {
+            assert!(hlsl.code.contains(&format!(" {entry}(")), "{entry}");
+        }
+        // Shader model 5.0 has gradients only outside of loops and branches.
+        let sampled = hlsl.code.find(".Sample(").expect("reads the picture");
+        let body = hlsl
+            .code
+            .find(&format!(" {}(", hlsl.fragment))
+            .expect("a body");
+        assert!(sampled > body && !hlsl.code[body..sampled].contains("if ("));
+        assert_eq!(hlsl.code.matches(".Sample(").count(), 1);
+    }
+
     /// Everything a 3D picture may bind, in one shader.
     #[cfg(feature = "3d")]
     #[test]

@@ -1,0 +1,23 @@
+[package]
+name = "mara-3d"
+description = "3D scenes as elements of Mara"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-types.workspace = true
+mara-reactive.workspace = true
+mara-scene = { workspace = true, features = ["3d"] }
+mara-ui = { workspace = true, features = ["3d"] }
+
+[dev-dependencies]
+mara-testing = { workspace = true, features = ["3d"] }
+# The pictures come from the software graphics driver.
+mara-gpu = { workspace = true, features = ["3d"] }
+png.workspace = true
+
+[lints]
+workspace = true

@@ -777,6 +777,12 @@ impl WindowContent for Ui {
                     self.port.high_contrast.set(on);
                 }
             }
+            #[cfg(feature = "3d")]
+            WindowEvent::GraphicsCard(card) => {
+                if self.port.card.get_untracked() != card {
+                    self.port.card.set(card);
+                }
+            }
             WindowEvent::Focused(false) => {
                 self.input.alt.reset();
                 self.cancel_touch();

@@ -1,0 +1,325 @@
+//! A scene as an element.
+
+use crate::camera::Camera;
+use crate::light::Light;
+use crate::math::Vec3;
+use crate::node::{Children, Node, Value};
+use crate::tree::{Id, Tree};
+use mara_reactive::{Reactive, Scope, Signal, untrack};
+use mara_scene::{Op, Scene, SpaceOp};
+use mara_types::{Rect, Size};
+use mara_ui::{
+    Element, Interactive, IntoElement, Leaf, LeafCx, Overflow, StyleParts, Styled, column, dynamic,
+    graphics_card, leaf, show_else,
+};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// The nodes of a scene and how the element hears that they changed.
+pub(crate) struct Shared {
+    pub tree: RefCell<Tree>,
+    changes: Signal<u64>,
+    /// Whether the graphics card paints the window.
+    card: Cell<bool>,
+    painted: Cell<bool>,
+    /// Set once it is known that the card never will.
+    missing: Signal<bool>,
+}
+
+impl Shared {
+    /// Changes the scene, which is painted again if `change` says that something is different.
+    pub fn change(&self, change: impl FnOnce(&mut Tree) -> bool) {
+        let changed = change(&mut self.tree.borrow_mut());
+        if changed {
+            self.changes.update(|n| *n += 1);
+        }
+    }
+
+    fn setter<T: 'static>(
+        self: &Rc<Self>,
+        id: Id,
+        set: fn(&mut Tree, Id, T) -> bool,
+    ) -> impl FnMut(T) + 'static {
+        let shared = Rc::clone(self);
+        move |value| shared.change(|tree| set(tree, id, value))
+    }
+
+    /// Adds `node` and keeps it up to date as long as `cx` lives.
+    fn mount(self: &Rc<Self>, node: Node, parent: Option<Id>, cx: Scope) -> Id {
+        let mut tree = self.tree.borrow_mut();
+        let id = tree.insert(parent, node.mesh, node.shadow);
+        drop(tree);
+        node.at.bind(cx, self.setter::<Vec3>(id, Tree::set_at));
+        node.turn.bind(cx, self.setter(id, Tree::set_turn));
+        node.size.bind(cx, self.setter(id, Tree::set_size));
+        node.shown.bind(cx, self.setter(id, Tree::set_shown));
+        node.material.bind(cx, self.setter(id, Tree::set_material));
+        for children in node.children {
+            self.mount_children(children, Some(id), cx);
+        }
+        id
+    }
+
+    fn mount_children(self: &Rc<Self>, children: Children, parent: Option<Id>, cx: Scope) {
+        let make = match children {
+            Children::One(node) => {
+                self.mount(*node, parent, cx);
+                return;
+            }
+            Children::Live(make) => make,
+        };
+        let shared = Rc::clone(self);
+        let mut current: Option<(Scope, Vec<Id>)> = None;
+        cx.effect(move || {
+            // What it makes besides nodes, such as an animation, lasts until it runs again.
+            let nodes = make();
+            let scope = cx.child_scope();
+            untrack(|| {
+                let old = current.take();
+                if let Some((scope, _)) = &old {
+                    scope.dispose();
+                }
+                shared.change(|tree| {
+                    let ids = old.iter().flat_map(|(_, ids)| ids);
+                    ids.for_each(|&id| tree.remove(id));
+                    true
+                });
+                let ids = nodes
+                    .into_iter()
+                    .map(|node| shared.mount(node, parent, scope))
+                    .collect();
+                current = Some((scope, ids));
+            });
+        });
+    }
+}
+
+struct Picture {
+    shared: Rc<Shared>,
+    /// Whether the app gave something to show without a graphics card.
+    stand_in: bool,
+}
+
+impl Leaf for Picture {
+    fn measure(&mut self, _: &mut LeafCx<'_>, _: Option<f32>) -> Size {
+        Size::ZERO
+    }
+
+    fn paint(&mut self, cx: &mut LeafCx<'_>, rect: Rect, out: &mut Scene) {
+        let shared = &self.shared;
+        let size = (rect.width.round() as u32, rect.height.round() as u32);
+        if size.0 == 0 || size.1 == 0 {
+            return;
+        }
+        if !shared.card.get() {
+            // A window moves to the card with the first frame that needs it, so the frame after
+            // that one knows.
+            if !shared.painted.replace(true) {
+                cx.animate();
+            } else if !untrack(|| shared.missing.get()) {
+                shared.missing.set(true);
+                if !self.stand_in {
+                    eprintln!(
+                        "mara: a 3D scene is shown as a gray box, because no graphics card paints \
+                         this window. Give it a `stand_in`, and build with the feature `gpu`."
+                    );
+                }
+            }
+        }
+        let space = shared.tree.borrow_mut().picture(size);
+        out.push(Op::Space(SpaceOp::new(space, rect)));
+    }
+}
+
+/// A 3D scene as an element, made by [`scene3d`].
+#[must_use = "an element does nothing until it is mounted"]
+pub struct Scene3d {
+    root: Element,
+    camera: Value<Camera>,
+    lights: Vec<Value<Light>>,
+    nodes: Vec<Children>,
+    stand_in: Option<StandIn>,
+    /// Ordinary elements on top.
+    over: Vec<Element>,
+}
+
+type StandIn = Rc<dyn Fn(Scope) -> Element>;
+
+impl std::fmt::Debug for Scene3d {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene3d").finish_non_exhaustive()
+    }
+}
+
+/// An element that shows nodes in 3D. Give it a size; its background shows behind the scene, and
+/// its corners cut it. Without a light of its own it has a sun and a soft sky.
+///
+/// It is painted again when a signal one of its nodes reads changes, and at no other time.
+///
+/// ```
+/// use mara_3d::{Camera, Mesh, Turn, node, scene3d};
+/// use mara_reactive::Scope;
+/// use mara_ui::{Color, Element, IntoElement, Styled};
+///
+/// fn view(cx: Scope) -> Element {
+///     let angle = cx.signal(30.0);
+///     scene3d()
+///         .camera(Camera::new((0.0, 1.5, 4.0), (0.0, 0.0, 0.0)))
+///         .node(
+///             node(Mesh::cube(1.0))
+///                 .material(Color::hex(0x2563eb))
+///                 .turn_rx(move || Turn::y(angle.get())),
+///         )
+///         .size(300.0)
+///         .into_element()
+/// }
+/// ```
+pub fn scene3d() -> Scene3d {
+    Scene3d {
+        root: column().overflow(Overflow::Hidden),
+        camera: Value::Fixed(Camera::default()),
+        lights: Vec::new(),
+        nodes: Vec::new(),
+        stand_in: None,
+        over: Vec::new(),
+    }
+}
+
+impl Scene3d {
+    pub fn camera(mut self, camera: Camera) -> Self {
+        self.camera = Value::Fixed(camera);
+        self
+    }
+
+    pub fn camera_rx(mut self, camera: impl Reactive<Camera>) -> Self {
+        self.camera = Value::live(camera);
+        self
+    }
+
+    /// Adds a light. With the first one the usual lights go.
+    pub fn light(mut self, light: Light) -> Self {
+        self.lights.push(Value::Fixed(light));
+        self
+    }
+
+    pub fn light_rx(mut self, light: impl Reactive<Light>) -> Self {
+        self.lights.push(Value::live(light));
+        self
+    }
+
+    pub fn node(mut self, node: Node) -> Self {
+        self.nodes.push(Children::One(Box::new(node)));
+        self
+    }
+
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = Node>) -> Self {
+        let nodes = nodes.into_iter().map(|n| Children::One(Box::new(n)));
+        self.nodes.extend(nodes);
+        self
+    }
+
+    /// Nodes made by a function, see [`Node::children_rx`].
+    pub fn nodes_rx(mut self, nodes: impl Fn() -> Vec<Node> + 'static) -> Self {
+        self.nodes.push(Children::Live(Rc::new(nodes)));
+        self
+    }
+
+    /// What is shown instead where no graphics card paints the window. Without it there is a
+    /// gray box.
+    pub fn stand_in<E: IntoElement>(mut self, view: impl Fn(Scope) -> E + 'static) -> Self {
+        self.stand_in = Some(Rc::new(move |cx| view(cx).into_element()));
+        self
+    }
+
+    /// An ordinary element on top of the scene.
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.over.push(child.into_element());
+        self
+    }
+}
+
+impl Styled for Scene3d {
+    fn style_parts(&mut self) -> &mut StyleParts {
+        self.root.style_parts()
+    }
+}
+
+impl Interactive for Scene3d {
+    fn element_mut(&mut self) -> &mut Element {
+        &mut self.root
+    }
+}
+
+/// What is made into nodes when the element is mounted, where its scope is known.
+struct Content {
+    camera: Value<Camera>,
+    lights: Vec<Value<Light>>,
+    nodes: Vec<Children>,
+}
+
+fn mount(content: Content, stand_in: Option<StandIn>, cx: Scope) -> Element {
+    let shared = Rc::new(Shared {
+        tree: RefCell::new(Tree::new()),
+        changes: cx.signal(0),
+        card: Cell::new(false),
+        painted: Cell::new(false),
+        missing: cx.signal(false),
+    });
+    let (this, missing) = (Rc::clone(&shared), shared.missing);
+    cx.effect(move || {
+        this.card.set(graphics_card());
+        if this.card.get() {
+            missing.set(false);
+        }
+    });
+    let this = Rc::clone(&shared);
+    content
+        .camera
+        .bind(cx, move |camera| this.change(|t| t.set_camera(camera)));
+    for light in content.lights {
+        let index = shared.tree.borrow_mut().add_light();
+        let this = Rc::clone(&shared);
+        light.bind(cx, move |light| this.change(|t| t.set_light(index, light)));
+    }
+    for nodes in content.nodes {
+        shared.mount_children(nodes, None, cx);
+    }
+    let changes = shared.changes;
+    let has = stand_in.is_some();
+    let picture = move |_: Scope| {
+        let view = Picture {
+            shared: Rc::clone(&shared),
+            stand_in: has,
+        };
+        fill(leaf(view, changes))
+    };
+    match stand_in {
+        Some(stand_in) => show_else(
+            missing,
+            move |cx| fill(column().child(stand_in(cx))),
+            picture,
+        ),
+        None => picture(cx),
+    }
+}
+
+fn fill(element: Element) -> Element {
+    element.absolute().inset(0.0)
+}
+
+impl IntoElement for Scene3d {
+    fn into_element(self) -> Element {
+        let content = Cell::new(Some(Content {
+            camera: self.camera,
+            lights: self.lights,
+            nodes: self.nodes,
+        }));
+        let stand_in = self.stand_in;
+        // Reads no signal itself, so it runs once.
+        let scene = dynamic(move |cx| match content.take() {
+            Some(content) => untrack(|| mount(content, stand_in.clone(), cx)),
+            None => column(),
+        });
+        self.root.child(scene).children(self.over)
+    }
+}

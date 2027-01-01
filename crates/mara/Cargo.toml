@@ -21,6 +21,8 @@ effects = [
     "mara-headless?/effects",
     "mara-dylib?/effects",
 ]
+# 3D scenes as elements, `mara::space`. They show on the graphics card, so enable `gpu` too.
+3d = ["dep:mara-3d", "mara-platform/3d", "mara-headless?/3d"]
 headless = ["dep:mara-headless"]
 export = ["mara-ui/export"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
@@ -44,6 +46,7 @@ mara-ui.workspace = true
 mara-platform.workspace = true
 mara-webview = { workspace = true, optional = true }
 mara-widgets.workspace = true
+mara-3d = { workspace = true, optional = true }
 mara-desktop = { workspace = true, optional = true }
 mara-dev = { workspace = true, optional = true }
 mara-headless = { workspace = true, optional = true }

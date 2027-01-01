@@ -614,6 +614,13 @@ impl HeadlessSession {
             gpu.trim();
             self.last_gpu_window = Some(wid);
         }
+        // 3D scenes show only where the graphics card paints.
+        #[cfg(feature = "3d")]
+        if slot.gpu_canvas.is_none() {
+            use mara_scene::host::WindowContent;
+            let card = mara_types::WindowEvent::GraphicsCard(true);
+            let _ = slot.target.ui_mut().handle(card);
+        }
         let canvas = slot
             .gpu_canvas
             .get_or_insert_with(mara_gpu::Canvas::default);
