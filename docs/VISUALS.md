@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 277, missing 30, not tested 7, together 314.**
+**Works 280, missing 30, not tested 7, together 317.**
 
 ## Text
 
@@ -246,7 +246,8 @@ Cases: `crates/mara-visuals/src/cases/transforms.rs`
 | Skew and free matrix | works | `transforms-skew-matrix`, `transforms-skew-matrix-125`; both follow `Prop::Transform` |
 | Own turning point | works | `transforms-origin` |
 | Tilt in 3D with perspective | works | `transforms-tilt-3d`; always turns around x first |
-| Shared 3D space for several children (cube, card stack) | missing | each layer is flat on its own |
+| Shared 3D space for several pictures (cube, card stack) | works | `crates/mara-3d/tests/scene.rs::a_picture_lies_upright_on_a_box`, `crates/mara-3d/tests/scene.rs::glass_shows_what_is_behind_it`; as shapes of a 3D scene with a picture on them |
+| Shared 3D space for several elements with their children | missing | each layer is flat on its own, and a 3D scene takes pictures, not elements |
 | Hide the back side | works | `transforms-card-flip`, `transforms-card-flip-125`; also removes pointer hits |
 | Move along a path | works | `animation-path`; also turning with it |
 | Sharp text while scaled | works | `transforms-scaled-text` |
@@ -429,7 +430,9 @@ Cases: `crates/mara-visuals/src/cases/media.rs`
 | Own effects that read pictures | works | `effects-images`, `effects-images-125`; up to four, smooth or sharp, repeated or not; no smaller versions are kept, so a picture shown much smaller flickers when it moves |
 | Own effects that run with time and follow the pointer | works | `crates/mara-visuals/tests/effects.rs::time_runs_only_while_somebody_sees_it`, `crates/mara-visuals/tests/effects.rs::the_pointer_is_measured_in_the_turned_box_and_wakes_only_over_it` |
 | Drawing with the raw graphics device inside an element | missing | needs a contract for textures of the app |
-| Real 3D scene | missing | step 4 |
+| Real 3D scene: own and made shapes, colors, pictures, metal, light, a soft shadow, glass | works | `crates/mara-3d/tests/scene.rs::shapes_light_and_shadow_look_as_before`, `crates/mara-3d/tests/scene.rs::a_lit_plane_has_the_color_the_formulas_give`, `crates/mara-3d/tests/scene.rs::glass_shows_what_is_behind_it`; on a graphics card only, elsewhere the app's stand-in; the tests use a software graphics driver; panes of glass that cut through each other do not mix correctly |
+| Clicking things in a 3D scene, turning and zooming it by hand | works | `crates/mara-3d/tests/input.rs::nodes_hear_of_the_pointer_from_the_inside_out`, `crates/mara-3d/tests/input.rs::hands_and_keys_move_the_camera_and_a_drag_is_no_click` |
+| 3D model files, moving bones | missing | no loader; an app makes shapes from its own vertices |
 | A web page inside | not tested | optional, Windows only |
 | PDF, formulas, maps, code colors | works | `media-page`, `media-map`, `media-code-colors`; drawn from parts; there is no reader for PDF files |
 | Playback controls, subtitles, cover picture | works | `media-playback`; built from parts |

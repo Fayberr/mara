@@ -94,6 +94,7 @@ Other things sit behind features too, so you only compile what you use:
 | `media` (on by default) | PNG, JPEG, WebP, GIF, BMP and ICO pictures |
 | `gpu` | drawing on the graphics card |
 | `effects` | your own visual effects, written as small WGSL functions, and a few finished ones such as ripple and dissolve |
+| `3d` | 3D scenes as elements, with light, shadow and clicks; needs `gpu` |
 | `desktop` | tray icon, notifications, global shortcuts, file dialogs, single instance, installer |
 | `update`, `update-http` | updating an installed app |
 | `access` | screen reader support |

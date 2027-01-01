@@ -22,6 +22,7 @@ Mara is a retained-mode Rust GUI framework with fine-grained signals. What it is
 - [Async work and threads](#async-work-and-threads)
 - [Custom drawing with canvas](#custom-drawing-with-canvas)
 - [Own effects](#own-effects)
+- [3D scenes](#3d-scenes)
 - [Images](#images)
 - [Video](#video)
 - [Testing](#testing)
@@ -3788,6 +3789,119 @@ fn paint(at: Place) -> vec4<f32> {
 - `distort(strength)`: bent by turbulent noise with bumps of `size`. With `.timed()` it flows, `speed` bumps a second.
 - `streak(sigma)`: a blur in the direction `angle` only.
 - `mesh_gradient([((x, y), color), ..])`: a background whose colors flow into each other. `points` and `colors` can be moved.
+
+## 3D scenes
+
+A scene is an element that shows shapes in 3D. It sits in a layout like any other: it has a size, a background, round corners, and ordinary elements can lie on top of it. Turn on the feature `3d`, and `gpu` with it, because 3D is drawn by the graphics card:
+
+```toml
+mara = { version = "0.1", features = ["3d", "gpu"] }
+```
+
+Everything for it is in `mara::space`:
+
+```rust
+use mara::prelude::*;
+use mara::space::{Camera, Light, Material, Mesh, Orbit, Turn, group, node, scene3d};
+```
+
+Start with one box:
+
+```rust
+/// A box. There is a camera and light already, so this is all it takes.
+fn first() -> Element {
+    scene3d()
+        .node(node(Mesh::cube(1.0)).material(Color::hex(0x2563eb)))
+        .size(200.0)
+        .into_element()
+}
+```
+
+`node(mesh)` is a shape that stands in the scene. `Mesh::cube`, `ball`, `plane` and `cylinder` make the common ones, around the middle of the scene. X points right, y up and z toward you, and the unit is yours to choose.
+
+**Moving things.** A node has a place (`.at((x, y, z))`), a turn (`.turn(Turn::y(degrees))`) and a size (`.size(2.0)`, or three numbers). Each has an `_rx` form that follows a signal, and `animated` and scripts work as everywhere else:
+
+```rust
+/// The same box, turned by a signal. Only this element is painted again.
+fn turning(cx: Scope) -> Element {
+    let open = cx.signal(false);
+    let angle = move || if open.get() { 120.0 } else { 30.0 };
+    let angle = animated(angle, (ms(500), Ease::OUT));
+    scene3d()
+        .node(
+            node(Mesh::cube(1.0))
+                .material(Color::hex(0x2563eb))
+                .turn_rx(move || Turn::y(angle.get()))
+                .cursor(CursorIcon::Pointer)
+                .on_click(move || open.update(|on| *on = !*on)),
+        )
+        .size(200.0)
+        .into_element()
+}
+```
+
+The scene is drawn again when something in it changes, and at no other time. Only the numbers of what changed are sent to the graphics card. To turn something smoothly, animate the angle as above. `Vec3` and `Camera` can be animated directly.
+
+**Groups.** `group()` holds other nodes. Their places count from the group, so moving or turning it takes them along. A lid turns around its hinge if it is in a group that stands at the hinge. `.children_rx(|| ..)` makes nodes from a signal, for lists that change.
+
+**Camera.** `Camera::new(at, target)` stands at one place and looks at another. `.angle(degrees)` is how much it sees from the bottom to the top; `.flat(height)` has no perspective, for boards and plans. An `Orbit` holds a camera that people can move: drag to turn it, drag with the right button or Shift to move it, use the wheel or two fingers to zoom. With the keyboard the arrows turn, Shift and the arrows move, plus and minus zoom, and Home goes back.
+
+Here is a small stage with all of it:
+
+```rust
+/// Light, shadow, groups, and a camera that people can move.
+fn stage(_: Scope) -> Element {
+    let orbit = Orbit::new(Camera::new((3.0, 2.5, 5.0), (0.0, 0.5, 0.0)).angle(35.0));
+    let gold = Material::new(Color::hex(0xffcf70)).metal(1.0).rough(0.3);
+    let glass = Material::new(Color::hex(0x38bdf8).with_alpha(0.35)).rough(0.1);
+
+    let trophy = group()
+        .at((-0.7, 0.0, 0.0))
+        .child(node(Mesh::cylinder(0.5, 0.2)).at((0.0, 0.1, 0.0)))
+        .child(node(Mesh::ball(0.4)).at((0.0, 0.6, 0.0)).material(gold));
+
+    scene3d()
+        .orbit(orbit)
+        .light(Light::sun((-1.0, -2.0, -1.0)).strength(0.9).shadow())
+        .light(Light::around(Color::hex(0xdbe7ff), Color::hex(0x8a7f72)).strength(0.4))
+        .node(
+            node(Mesh::plane(6.0, 6.0))
+                .material(Material::new(Color::hex(0xe7e5e4)).rough(0.9))
+                .no_shadow(),
+        )
+        .node(trophy)
+        .node(node(Mesh::cube(0.8)).at((0.8, 0.4, 0.4)).material(glass))
+        .stand_in(|_| text("This picture needs a graphics card."))
+        .aria_label("A trophy, turn it with the arrow keys")
+        .width(360.0)
+        .height(240.0)
+        .radius(16.0)
+        .bg(Color::hex(0xf1f5f9))
+        // An ordinary button on top.
+        .child(
+            row()
+                .absolute()
+                .right(10.0)
+                .top(10.0)
+                .child(button("Reset view").on_click(move || orbit.reset())),
+        )
+        .into_element()
+}
+```
+
+**Materials.** A color is enough. `Material::new(color)` adds `.metal(1.0)` for bare metal, `.rough(0.0 to 1.0)` from polished to chalk, `.picture(image)`, `.glow(color, strength)`, `.two_sided()` for shapes that are open, and `.unlit()` to show exactly the color. A see-through color makes glass. Glass is drawn after everything else, the farthest node first, so two panes that cut through each other do not mix correctly.
+
+**Light.** A scene without lights gets a sun and a soft sky. With the first light of your own they go. `Light::sun(direction)` is parallel light and the only one that throws a shadow, with `.shadow()` or `.soft(0.0 to 1.0)`. `Light::point(at)` shines to all sides up to its `.reach(distance)`, and a scene takes eight of them. `Light::around(sky, ground)` is the soft light from everywhere, without which shadows are black. The shadow is as sharp as its map allows, and the map spans everything that throws one, so give a large floor `.no_shadow()`.
+
+**Clicks.** Nodes have `.on_click`, `.on_pointer_enter`, `.on_pointer_leave`, `.on_pointer_down`, `.on_pointer_up`, `.on_pointer_move` and `.cursor`. The nearest shape under the pointer gets the event, then the groups around it. `.on_click_event(|hit| ..)` tells the place on the shape (`hit.local`) and in the scene (`hit.at`). Keyboards and screen readers do not reach nodes, so offer the same with a button or a list as well.
+
+**Your own shapes.** `Mesh::new(vertices, indices)` takes triangles, counterclockwise seen from the front, each `Vertex` with its place, normal and place in the picture. `Mesh::from_points(points, triangles)` works out flat faces. Make a mesh once and clone it: clones are kept on the graphics card once, and equal shapes of one kind are drawn together. `examples/model.rs` builds a lamp shade this way.
+
+**Without a graphics card.** `.stand_in(|cx| ..)` gives an element to show instead. Without one there is a gray box, and a message says so once. A window with `RenderMode::Auto` starts on the processor and moves to the card when it shows a scene. Exported pictures are painted by the processor and have the gray box. So are the snapshots of `mara-testing`, which show the stand-in if you turn on its feature `3d`.
+
+**What it costs.** A scene keeps its finished picture, so hovering a button on top of it does not draw it again. Drawing needs 32 bytes per pixel for depth and smooth edges, shared by scenes of one size and freed after a while without use, and the shadow 1 to 16 MB. A scene that is removed or hidden frees its own memory at once. Turning or scaling the *element* stretches the finished picture; to come closer, move the camera.
+
+**Your own shaders.** Below the scene lies a plain description of meshes and WGSL, `mara::scene::Space`, which a `leaf` can paint without using nodes at all. See the chapter on 3D pictures in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Images
 
