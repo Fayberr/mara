@@ -69,6 +69,13 @@ fn picture(pos: vec2<f32>) -> vec4<f32> {
     return straight(mix(top, bottom, t.y));
 }
 
+// How far a step of whole pixels on the screen is, measured like `at.pos`. Reading the picture
+// at such steps from `at.pos` gives its pixels as they are, also where it is turned or scaled.
+fn pixel_step(steps: vec2<f32>) -> vec2<f32> {
+    let m = params.mara_inverse;
+    return vec2<f32>(m.x * steps.x + m.z * steps.y, m.y * steps.x + m.w * steps.y);
+}
+
 // A color with its alpha multiplied in. Sums and averages of colors are made of these.
 fn premultiplied(color: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(color.xyz * color.w, color.w);

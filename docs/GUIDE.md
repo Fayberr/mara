@@ -4116,7 +4116,7 @@ fn main() -> mara::Result<()> {
 
 **Pictures.** `.image(picture)` adds a picture that the effect can read, up to four, and `image(0, uv)` is the first one at a place from 0 to 1. `EffectImage::new(picture)` with `.sharp()` shows each of its pixels as a hard square, and with `.repeat()` it goes on beside itself. `.with_image(0, other)` swaps one. A picture is read at its own size, so make one that is shown much smaller smaller first.
 
-**Helpers.** `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
+**Helpers.** `pixel_step(steps)` says how far a step of whole pixels on the screen is in the measure of `at.pos`, to read the neighbors of a pixel sharply also where the element is turned. `blend(a, b, t)` and `over(top, bottom)` mix colors without dark edges, `premultiplied(c)` and `straight(c)` convert, `random(cell)`, `noise(p)` and `turbulence(p, layers)` give numbers from 0 to 1.
 
 **Without a graphics card.** `.cpu(paint)` takes the same program as a Rust function. It gets an `EffectPixel` with the same fields, and `number`, `point`, `color` and `picture` in place of `params` and `picture`; the helpers are in `mara::scene::effect`. A window without a graphics card uses it. If there is no such function, the color or gradient of `.stand_in(..)` is shown, and without that the element stays as it is and a message says so once. `use_window().graphics_card()` is a signal that says whether the card paints the window. A window with `RenderMode::Auto` starts on the processor and moves to the card when it shows an effect without a function.
 
@@ -4137,6 +4137,7 @@ fn paint(at: Place) -> vec4<f32> {
 - `dissolve()`: falls apart into specks as `amount` goes from 0 to 1. `size` is that of the specks, `edge` a color for their rim.
 - `distort(strength)`: bent by turbulent noise with bumps of `size`. With `.timed()` it flows, `speed` bumps a second.
 - `streak(sigma)`: a blur in the direction `angle` only.
+- `grow(pixels, color)`: the silhouette of the element and its children grows in `color`, an outline around any shape or text. Below 0 it shrinks, and `color` shows at the rim; a transparent one only makes it thinner. Move `by`; `round` at 0 keeps corners square. Meant for some pixels: its cost grows with the square of `by`.
 - `mesh_gradient([((x, y), color), ..])`: a background whose colors flow into each other. `points` and `colors` can be moved.
 
 ## 3D scenes

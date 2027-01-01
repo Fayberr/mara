@@ -13,6 +13,7 @@ mod controls;
 mod direction;
 mod edges;
 pub mod effects;
+mod filters;
 mod fonts;
 mod gradients;
 mod images;
@@ -75,6 +76,7 @@ pub fn all() -> Result<Vec<&'static Case>, String> {
         direction::CASES,
         edges::CASES,
         effects::CASES,
+        filters::CASES,
         fonts::CASES,
         gradients::CASES,
         images::CASES,

@@ -565,6 +565,13 @@ impl EffectPixel<'_> {
             frame.texel,
         )
     }
+
+    /// How far a step of whole pixels on the screen is, measured like [`pos`](Self::pos), as
+    /// `pixel_step` in WGSL. Reading the [`picture`](Self::picture) at such steps from `pos`
+    /// gives its pixels as they are, also where it is turned or scaled.
+    pub fn pixel_step(&self, x: f32, y: f32) -> Point {
+        apply(self.frame.inverse, x, y)
+    }
 }
 
 /// Mixes the four pixels around a position counted in pixels from the center of the first.
@@ -669,6 +676,22 @@ mod tests {
             .unwrap();
         assert_eq!(frame.pixel(far, Point::new(10.5, 4.5)), Color::WHITE);
         assert_eq!(effect.halo(), 4);
+    }
+
+    #[test]
+    fn a_step_of_pixels_is_one_also_in_a_turned_box() {
+        fn beside(at: &EffectPixel<'_>) -> Color {
+            let step = at.pixel_step(1.0, 2.0);
+            at.picture(Point::new(at.pos.x + step.x, at.pos.y + step.y))
+        }
+        let effect = element(Vec::new(), &[]);
+        let texel = |x, y| if (x, y) == (-5, 32) { 0xffff_ffff } else { 0 };
+        let turn = Affine([0.0, 1.5, -1.5, 0.0, 0.0, 0.0]);
+        let frame = effect
+            .frame(Rect::new(0.0, 0.0, 40.0, 20.0), turn, &texel)
+            .unwrap();
+        let seen = frame.pixel(beside, Point::new(-5.5, 30.5));
+        assert!(seen.a > 0.999, "{seen:?}");
     }
 
     #[test]

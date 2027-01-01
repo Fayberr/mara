@@ -19,12 +19,14 @@
 
 mod dissolve;
 mod distort;
+mod grow;
 mod mesh;
 mod ripple;
 mod streak;
 
 pub use dissolve::dissolve;
 pub use distort::distort;
+pub use grow::grow;
 pub use mesh::mesh_gradient;
 pub use ripple::ripple;
 pub use streak::streak;
@@ -38,6 +40,7 @@ pub fn every() -> Vec<(&'static str, Effect)> {
     vec![
         ("dissolve", dissolve()),
         ("distort", distort(8.0)),
+        ("grow", grow(4.0, Color::WHITE)),
         (
             "mesh_gradient",
             mesh_gradient([((0.0, 0.0), Color::BLACK), ((1.0, 1.0), Color::WHITE)]),

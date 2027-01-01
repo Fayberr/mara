@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 295, missing 18, not tested 12, together 325.**
+**Works 296, missing 17, not tested 12, together 325.**
 
 ## Text
 
@@ -237,7 +237,7 @@ Cases: `crates/mara-visuals/src/cases/compositing.rs`
 | Film grain and noise | works | `compositing-noise`, `crates/mara-visuals/tests/compositing.rs::noise_grains_the_pane_more_when_it_is_stronger`; only as a glass pane |
 | Add light, erase, keep the overlap (`plus-lighter`, `xor`) | works | `compositing-cover-elements`, `compositing-cover-elements-125`, `compositing-cover-drawing`, `compositing-cover-drawing-125`, `crates/mara-ui/tests/cutting.rs::an_element_cuts_all_of_its_group_and_nothing_behind_it`; on elements inside an `isolate(true)` one, and on groups in a drawing |
 | Blur in one direction | works | `effects-streak`, `effects-streak-125` against `feGaussianBlur`, `effects-finished` at an angle |
-| Grow or shrink a silhouette | missing | no finished effect |
+| Grow or shrink a silhouette | works | `filters-grow`, `filters-grow-125`, `filters-grow-text`, `filters-grow-text-125` against `feMorphology`, `filters-grow-round`, `filters-grow-round-125`, `crates/mara-visuals/tests/effects.rs::a_silhouette_grows_and_shrinks_by_what_it_is_told`; with `mara::ui::effects::grow` |
 
 ## Moving and turning
 

@@ -439,3 +439,71 @@ fn a_picture_exported_larger_shows_the_effect_as_a_larger_window_does() {
         .count();
     assert_eq!(far, 0);
 }
+
+/// How many pixels of a row have more than half of a color that is not the ground.
+fn wide(app: &TestApp, y: u32, channel: usize) -> usize {
+    (0..60)
+        .filter(|&x| app.pixels().rgba_at(x, y)[channel] < 128)
+        .count()
+}
+
+#[test]
+fn a_silhouette_grows_and_shrinks_by_what_it_is_told() {
+    use mara_ui::effects;
+
+    let mut app = app(|cx| {
+        let by = cx.signal(0.0);
+        let grow = effects::grow(6.0, Color::BLACK);
+        stack().full().bg(Color::WHITE).child(
+            row()
+                .absolute()
+                .left(20.0)
+                .top(20.0)
+                .size(20.0)
+                .bg(Color::hex(0xff0000))
+                .test_id("box")
+                .effect_rx(move || grow.with("by", by.get()))
+                .transition(Transition::new([Prop::Effect], ms(100), Ease::LINEAR))
+                .on_click(move || by.update(|by| *by = if *by > 0.0 { -6.0 } else { 6.0 })),
+        )
+    });
+    app.render();
+    // Nothing of it shows at 0, and red has no green.
+    assert_eq!((wide(&app, 30, 0), wide(&app, 30, 1)), (0, 20));
+    app.click(test_id("box"));
+    app.advance(50);
+    let middle = wide(&app, 30, 1);
+    assert!((24..=28).contains(&middle), "{middle}");
+    app.settle();
+    assert_eq!((wide(&app, 30, 0), wide(&app, 30, 1)), (12, 32));
+    // Six above, and the corner is round.
+    assert_eq!(app.pixels().rgba_at(30, 14), [0, 0, 0, 255]);
+    assert_eq!(app.pixels().rgba_at(30, 13), [255; 4]);
+    assert_eq!(app.pixels().rgba_at(14, 14), [255; 4]);
+    // Shrunk, the outline is within the box.
+    app.click(test_id("box"));
+    app.settle();
+    assert_eq!((wide(&app, 30, 0), wide(&app, 30, 1)), (12, 20));
+    app.assert_idle();
+}
+
+#[test]
+fn a_translucent_element_stays_as_translucent_when_it_shrinks() {
+    use mara_ui::effects;
+
+    let mut app = app(|_| {
+        stack().full().bg(Color::WHITE).child(
+            row()
+                .absolute()
+                .left(20.0)
+                .top(20.0)
+                .size(20.0)
+                .bg(Color::new(0.0, 0.0, 0.0, 0.5))
+                .effect(effects::grow(-4.0, Color::TRANSPARENT)),
+        )
+    });
+    let pixels = app.render();
+    assert!((126..=129).contains(&pixels.rgba_at(30, 30)[0]));
+    assert!((126..=129).contains(&pixels.rgba_at(25, 30)[0]));
+    assert_eq!(pixels.rgba_at(22, 30), [255; 4]);
+}
