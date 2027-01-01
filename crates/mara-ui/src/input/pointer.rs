@@ -4,6 +4,7 @@ use super::{Capture, LastClick, Press};
 use crate::events::{Event, EventKind};
 use crate::tree::{NodeId, NodeKind};
 use crate::ui::Ui;
+use mara_scene::Cursor;
 use mara_scene::host::HostRequest;
 use mara_types::{
     CursorIcon, Point, PointerButton, PointerEvent, PointerEventKind, PointerId, PointerType,
@@ -456,22 +457,25 @@ impl Ui {
             .zip(self.input.pointer)
             .is_some_and(|(n, at)| self.link_under(n, at).is_some());
         let cursor = if self.selection.is_dragging() {
-            CursorIcon::Text
+            CursorIcon::Text.into()
         } else if over_link {
-            CursorIcon::Pointer
+            CursorIcon::Pointer.into()
         } else {
             let data = node.and_then(|n| self.tree.nodes.get(n));
             let text =
                 data.is_some_and(|n| matches!(n.kind, NodeKind::Text(_)) && n.inherited.selectable);
-            match data.and_then(|n| n.inherited.cursor) {
+            match data.and_then(|n| n.inherited.cursor.clone()) {
                 Some(cursor) => cursor,
-                None if text && !node.is_some_and(|n| self.clickable(n)) => CursorIcon::Text,
-                None => CursorIcon::Default,
+                None if text && !node.is_some_and(|n| self.clickable(n)) => CursorIcon::Text.into(),
+                None => Cursor::default(),
             }
         };
         if cursor != self.input.cursor {
+            self.requests.push(match &cursor {
+                Cursor::Icon(icon) => HostRequest::SetCursor(*icon),
+                Cursor::Picture(picture) => HostRequest::SetCursorPicture(picture.clone()),
+            });
             self.input.cursor = cursor;
-            self.requests.push(HostRequest::SetCursor(cursor));
         }
     }
 }

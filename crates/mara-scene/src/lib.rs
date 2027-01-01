@@ -2,6 +2,7 @@
 
 mod access;
 mod brush;
+mod cursor;
 mod damage;
 #[cfg(feature = "effects")]
 pub mod effect;
@@ -22,6 +23,7 @@ mod video;
 mod video_source;
 
 pub use brush::*;
+pub use cursor::{Cursor, CursorPicture};
 pub use damage::{Damage, DamageRects, DamageTracker, Move, Update};
 pub use glyph::*;
 pub use image::*;

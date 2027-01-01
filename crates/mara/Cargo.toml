@@ -65,7 +65,7 @@ gif = { version = "0.14", default-features = false, features = ["raii_no_panic",
 
 # The popup test drives real windows on a private X server.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]
-x11rb = { workspace = true, features = ["xtest", "shape"] }
+x11rb = { workspace = true, features = ["xtest", "shape", "xfixes"] }
 
 # The same on Windows, asking the windows what they are.
 [target.'cfg(windows)'.dev-dependencies]
@@ -87,6 +87,10 @@ windows = { workspace = true, features = [
 
 [[test]]
 name = "after_present_x11"
+harness = false
+
+[[test]]
+name = "cursor_x11"
 harness = false
 
 [[test]]

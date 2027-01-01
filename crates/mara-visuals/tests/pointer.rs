@@ -1,8 +1,8 @@
 //! Behavior behind the pointer and window rows that a picture cannot show.
 
 use mara_testing::{HostRequest, TestApp};
-use mara_ui::CursorIcon;
 use mara_ui::prelude::*;
+use mara_ui::{Cursor, CursorIcon, CursorPicture};
 
 const CURSORS: [CursorIcon; 36] = [
     CursorIcon::Default,
@@ -87,4 +87,33 @@ fn a_see_through_window_keeps_its_alpha_while_things_change() {
     // The old place has to become see-through again, not keep its paint.
     app.click_at(5.0, 5.0);
     assert_eq!((alpha(&mut app, 10), alpha(&mut app, 70)), (0, 128));
+}
+
+#[test]
+fn an_own_picture_reaches_the_window_and_makes_way_again() {
+    let image = Image::from_straight_rgba8(2, 2, &[255; 16]).expect("an image");
+    let brush = CursorPicture::new(image, (1.0, 1.0)).or(CursorIcon::Crosshair);
+    let tile = || row().width(20.0).height(20.0);
+    let mut app = TestApp::builder().size(60.0, 20.0).build({
+        let brush = brush.clone();
+        |_| {
+            row()
+                .child(tile().cursor(brush).child(tile()))
+                .child(tile().cursor(CursorIcon::Grab))
+        }
+    });
+    let asked = |app: &mut TestApp, x| {
+        app.clear_requests();
+        app.move_to(x, 10.0);
+        let cursor = |r: &HostRequest| match r {
+            HostRequest::SetCursor(icon) => Some(Cursor::Icon(*icon)),
+            HostRequest::SetCursorPicture(picture) => Some(Cursor::Picture(picture.clone())),
+            _ => None,
+        };
+        app.requests().iter().filter_map(cursor).collect::<Vec<_>>()
+    };
+    // The child inherits it, and staying on it asks for nothing.
+    assert_eq!(asked(&mut app, 10.0), [Cursor::Picture(brush)]);
+    assert_eq!(asked(&mut app, 12.0), []);
+    assert_eq!(asked(&mut app, 30.0), [Cursor::Icon(CursorIcon::Grab)]);
 }

@@ -4,7 +4,7 @@ pub use crate::access::{
     AccessActionRequest, AccessDetail, AccessNodeAction, AccessNodeData, AccessNodeId,
     AccessNodeRole, AccessNodeState, AccessSort, AccessTextSelection, AccessTreeUpdate,
 };
-use crate::{GlyphSource, Scene};
+use crate::{CursorPicture, GlyphSource, Scene};
 #[cfg(feature = "native-view")]
 pub mod native;
 use mara_types::{
@@ -175,6 +175,9 @@ pub struct EventResult {
 #[non_exhaustive]
 pub enum HostRequest {
     SetCursor(CursorIcon),
+    /// Shows a picture of the program as the pointer, until the next of these two. A host that
+    /// cannot do this shows [`CursorPicture::fallback`].
+    SetCursorPicture(CursorPicture),
     SetTitle(SharedStr),
     WriteClipboard(SharedStr),
     /// Answered with `WindowEvent::ClipboardText`.

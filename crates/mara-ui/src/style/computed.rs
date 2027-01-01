@@ -16,9 +16,9 @@ use crate::sizing::Held;
 use crate::sticky::Sticky;
 use crate::text::{Direction, LineHeight, TextAlign, TextStyle, TextWrap, WrapStyle};
 use crate::tree::NodeId;
-use mara_scene::{BlendMode, Glass};
+use mara_scene::{BlendMode, Cursor, Glass};
 use mara_text::TextOptions;
-use mara_types::{Affine, Color, Corners, CursorIcon, Point, Rect, SharedStr, Transform3d};
+use mara_types::{Affine, Color, Corners, Point, Rect, SharedStr, Transform3d};
 use std::rc::Rc;
 
 /// Properties of one node after states are applied.
@@ -32,7 +32,7 @@ pub(crate) struct Computed {
     pub disabled: bool,
     pub focusable: Option<bool>,
     pub tab_stop: Option<bool>,
-    pub cursor: Option<CursorIcon>,
+    pub cursor: Option<Cursor>,
     pub touch_action: Option<TouchAction>,
     pub selectable: Option<bool>,
     /// The direction set here, resolved once the style is complete.
@@ -638,7 +638,7 @@ pub(crate) struct Inherited {
     pub visible: bool,
     pub pointer_events: bool,
     pub disabled: bool,
-    pub cursor: Option<CursorIcon>,
+    pub cursor: Option<Cursor>,
     pub selectable: bool,
     pub look: Shared<Look>,
 }
@@ -702,7 +702,7 @@ impl Inherited {
             visible: own.visible.unwrap_or(self.visible),
             pointer_events: own.pointer_events.unwrap_or(self.pointer_events),
             disabled: self.disabled || own.disabled,
-            cursor: own.cursor.or(self.cursor),
+            cursor: own.cursor.clone().or_else(|| self.cursor.clone()),
             selectable: own.selectable.unwrap_or(self.selectable),
             look: Look::extend(&self.look, &own.look, t.color.is_some()),
         })

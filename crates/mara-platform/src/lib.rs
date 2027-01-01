@@ -7,6 +7,7 @@ mod access_status;
 #[cfg(windows)]
 mod access_win;
 mod after_present;
+mod cursor;
 mod damage;
 #[cfg(target_os = "linux")]
 mod dbus;

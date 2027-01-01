@@ -22,13 +22,13 @@ use crate::units::{
 };
 use mara_reactive::Reactive;
 use mara_scene::host::AccessDetail;
-use mara_scene::{BlendMode, Glass};
+use mara_scene::{BlendMode, Cursor, Glass};
 use mara_text::{
     EmojiPresentation, FeatureSettings, FontPalette, FontSizeAdjust, HangingPunctuation,
     Hyphenator, LineBreaks, TextBaseline, TextCase, TextColumns, TextDecoration, TextEmphasis,
     TextEnding, TextFit, TextIndent, TextTrim, VariationSettings,
 };
-use mara_types::{Affine, Color, Corners, CursorIcon, Point, SharedStr, Transform3d};
+use mara_types::{Affine, Color, Corners, Point, SharedStr, Transform3d};
 use std::rc::Rc;
 use std::sync::Arc;
 use taffy::style as ts;
@@ -1220,7 +1220,7 @@ style_table! {
     /// going to it. See [`TouchAction`].
     TouchAction: val touch_action / touch_action_rx TouchAction => |s, v| s.touch_action = Some(v);
     /// Mouse cursor over the element.
-    Cursor: val cursor / cursor_rx CursorIcon => |s, v| s.cursor = Some(v);
+    Cursor: into cursor / cursor_rx Cursor => |s, v| s.cursor = Some(v);
     /// Hidden elements keep their space but are not drawn or clickable.
     Visible: val visible / visible_rx bool => |s, v| s.visible = Some(v);
     /// Whether the pointer can hit this element. Inherited.

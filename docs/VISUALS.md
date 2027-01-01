@@ -12,7 +12,7 @@ The pictures come from `crates/mara-visuals` and are drawn by the software rende
 
 A test keeps this page honest: counts and test names must be right.
 
-**Works 291, missing 21, not tested 8, together 320.**
+**Works 292, missing 20, not tested 9, together 321.**
 
 ## Text
 
@@ -449,7 +449,8 @@ Cases: `crates/mara-visuals/src/cases/pointer.rs`
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | All mouse pointers | works | `crates/mara-visuals/tests/pointer.rs::every_pointer_shape_reaches_the_window`; checks what the window is asked to show, not the screen |
-| Own picture as pointer | missing | no call |
+| Own picture as pointer | works | `crates/mara-visuals/tests/pointer.rs::an_own_picture_reaches_the_window_and_makes_way_again`; `crates/mara/tests/cursor_x11.rs` reads back what an X server shows at scale 1, 1.25 and 2 |
+| Own picture as pointer on Windows and Wayland | not tested | the same code through winit, on Windows only compiled |
 | Look changes on hover, press, focus | works | `pointer-states`, `pointer-pressed`, `pointer-hover` |
 | Full screen | not tested |  |
 | Changes when the window is see-through | works | `crates/mara-visuals/tests/pointer.rs::a_see_through_window_keeps_its_alpha_while_things_change`; checked in memory, not on a desktop |

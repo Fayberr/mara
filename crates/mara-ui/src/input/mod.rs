@@ -12,8 +12,9 @@ use crate::scroll::bar::BarPart;
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::ui::Ui;
 use mara_reactive::{batch, with_owner};
+use mara_scene::Cursor;
 use mara_scene::host::HostRequest;
-use mara_types::{CursorIcon, Point, PointerButton, PointerId, PointerType, Size};
+use mara_types::{Point, PointerButton, PointerId, PointerType, Size};
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -61,7 +62,7 @@ pub(crate) struct InputState {
     /// The last input was a key, so focus that moves should show.
     pub(crate) keyboard_last: bool,
     last_click: Option<LastClick>,
-    cursor: CursorIcon,
+    cursor: Cursor,
     pointer_type: PointerType,
     /// For the click count of pointer downs.
     pub(crate) last_press: Option<LastClick>,

@@ -14,12 +14,13 @@ use crate::scheduler::{LoopWait, WindowScheduler, combine_wait};
 use crate::titlebar::{
     CSD_RESIZE_BORDER, DoubleClickTracker, TitlebarHit, hit_test_resize_edge, hit_test_titlebar,
 };
+use mara_scene::Cursor;
 #[cfg(not(windows))]
 use mara_scene::host::TitlebarRegions;
 use mara_scene::host::{Wakeup, WindowContent};
 #[cfg(windows)]
 use mara_types::ColorScheme;
-use mara_types::{CursorIcon, PointerEventKind, WindowEvent};
+use mara_types::{PointerEventKind, WindowEvent};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -229,6 +230,8 @@ struct App {
     first_error: Option<PlatformError>,
     exit_when_empty: bool,
     popups: Popups,
+    /// Pointers made from pictures.
+    pictures: crate::cursor::Pictures,
     /// The settings as last read, to tell windows only what changed.
     settings: Readable,
     /// What the desktop portal said, for windows that open later.
@@ -389,7 +392,8 @@ impl App {
             maximized,
             fullscreen: false,
             ime_allowed: false,
-            cursor_icon: CursorIcon::Default,
+            cursor: Cursor::default(),
+            cursor_due: false,
             cursor_visible: true,
             cursor_inside: false,
             csd_override_cursor: None,
@@ -801,6 +805,8 @@ impl ApplicationHandler<LoopMessage> for App {
                     let _ = inner_size_writer.request_inner_size(size);
                 }
                 let scale = w.translator.set_scale_factor(scale_factor);
+                // A picture is drawn for the scale.
+                w.cursor_due |= crate::cursor::picture_of(&w.cursor).is_some();
                 w.refresh_csd_cursor_override();
                 w.update_refresh_rate();
                 if w.desk_edge_reserve.is_some() {
@@ -1068,8 +1074,12 @@ impl ApplicationHandler<LoopMessage> for App {
                     }
                 }
                 self.popups.sync(event_loop, w);
+                w.show_cursor_picture(event_loop, &mut self.pictures);
+                self.popups
+                    .show_cursor_pictures(event_loop, w, &mut self.pictures);
             }
         }
+        self.pictures.release();
 
         self.remove_closed_windows(event_loop);
         self.flush_pending_drag();
@@ -1224,6 +1234,7 @@ where
         first_error: None,
         exit_when_empty: true,
         popups,
+        pictures: Default::default(),
         settings: Readable::now(),
         reported: Vec::new(),
     };

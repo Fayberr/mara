@@ -129,9 +129,10 @@ pub use virtual_list::{RowAlign, RowsInView, virtual_list};
 #[cfg(unix)]
 pub use mara_scene::DmaBufPlane;
 pub use mara_scene::{
-    BlendMode, ColorMatrix, ColorRange, FillRule, Filter, Glass, Image, ImageId, LineCap, LineJoin,
-    Path, RgbaMatrix, SharedFormat, SharedHandle, SharedSync, SharedTexture, Stroke, VideoColor,
-    VideoError, VideoFrame, VideoPixels, VideoPlane, VideoRotation, VideoSource, VideoStats,
+    BlendMode, ColorMatrix, ColorRange, Cursor, CursorPicture, FillRule, Filter, Glass, Image,
+    ImageId, LineCap, LineJoin, Path, RgbaMatrix, SharedFormat, SharedHandle, SharedSync,
+    SharedTexture, Stroke, VideoColor, VideoError, VideoFrame, VideoPixels, VideoPlane,
+    VideoRotation, VideoSource, VideoStats,
 };
 pub use mara_types::{
     Affine, ClipboardImage, Color, Corners, CursorIcon, DataDropEvent, DragData, DragRequest,

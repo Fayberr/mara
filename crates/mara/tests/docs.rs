@@ -84,6 +84,9 @@ mod guide_own_look;
 #[path = "../examples/guide_perf.rs"]
 mod guide_perf;
 #[allow(dead_code)]
+#[path = "../examples/guide_pointer.rs"]
+mod guide_pointer;
+#[allow(dead_code)]
 #[path = "../examples/guide_reading_list.rs"]
 mod guide_reading_list;
 #[allow(dead_code)]
@@ -461,6 +464,16 @@ fn chapter_examples_run_headless() {
     look.settle();
     assert_eq!(corner(&mut look), [0x0f, 0x76, 0x6e]);
     look.assert_idle();
+
+    let mut pointer = TestApp::builder()
+        .size(320.0, 200.0)
+        .build(guide_pointer::view);
+    assert!(pointer.diagnostics().is_empty());
+    pointer.move_to(100.0, 50.0);
+    let asked = pointer.requests().iter().any(|request| {
+        matches!(request, mara_testing::HostRequest::SetCursorPicture(p) if p.image_for(1.25).size == (30, 30))
+    });
+    assert!(asked, "the ring is the pointer");
 
     let mut lists = TestApp::builder()
         .size(500.0, 440.0)

@@ -1,4 +1,5 @@
 use crate::after_present::{self, PresentObserver};
+use crate::cursor::{Pictures, picture_of};
 #[cfg(not(windows))]
 use crate::desk::basic_monitors;
 use crate::desk::{
@@ -14,6 +15,7 @@ use crate::presenter::{Drawn, Presenter};
 use crate::scheduler::WindowScheduler;
 #[cfg(not(windows))]
 use crate::titlebar::{DoubleClickTracker, csd_resize_cursor_override};
+use mara_scene::Cursor;
 #[cfg(not(windows))]
 use mara_scene::host::TitlebarRegions;
 use mara_scene::host::{HostRequest, WindowContent};
@@ -26,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::event_loop::ActiveEventLoop;
 use winit::window::{Fullscreen, Window, WindowLevel};
 
 pub(crate) struct ManagedWindow {
@@ -45,7 +48,9 @@ pub(crate) struct ManagedWindow {
     pub(crate) maximized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) ime_allowed: bool,
-    pub(crate) cursor_icon: CursorIcon,
+    pub(crate) cursor: Cursor,
+    /// The pointer is a picture that is not shown yet: only the event loop can make one.
+    pub(crate) cursor_due: bool,
     pub(crate) cursor_visible: bool,
     pub(crate) cursor_inside: bool,
     pub(crate) csd_override_cursor: Option<CursorIcon>,
@@ -100,8 +105,15 @@ impl Drop for ManagedWindow {
 
 impl ManagedWindow {
     pub(crate) fn sync_cursor(&mut self) {
-        let desired = self.csd_override_cursor.unwrap_or(self.cursor_icon);
-        match map_cursor_icon(desired) {
+        let icon = match (self.csd_override_cursor, &self.cursor) {
+            (Some(icon), _) | (None, &Cursor::Icon(icon)) => icon,
+            (None, Cursor::Picture(_)) => {
+                self.cursor_due = true;
+                return;
+            }
+        };
+        self.cursor_due = false;
+        match map_cursor_icon(icon) {
             None => {
                 if self.cursor_visible {
                     self.window.set_cursor_visible(false);
@@ -115,6 +127,20 @@ impl ManagedWindow {
                 }
                 self.window.set_cursor(icon);
             }
+        }
+    }
+
+    /// Shows the picture that [`sync_cursor`](Self::sync_cursor) could not.
+    pub(crate) fn show_cursor_picture(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        pictures: &mut Pictures,
+    ) {
+        if std::mem::take(&mut self.cursor_due)
+            && let Some(picture) = picture_of(&self.cursor)
+        {
+            pictures.show(event_loop, &self.window, self.backend, picture);
+            self.cursor_visible = true;
         }
     }
 
@@ -174,13 +200,14 @@ impl ManagedWindow {
             if requests.is_empty() {
                 break;
             }
+            let mut cursor = None;
             for req in requests {
                 match req {
                     HostRequest::SetCursor(icon) => {
-                        if icon != self.cursor_icon {
-                            self.cursor_icon = icon;
-                            self.sync_cursor();
-                        }
+                        cursor = Some(Cursor::Icon(icon));
+                    }
+                    HostRequest::SetCursorPicture(picture) => {
+                        cursor = Some(Cursor::Picture(picture));
                     }
                     HostRequest::SetTitle(title) => {
                         self.window.set_title(&title);
@@ -317,6 +344,12 @@ impl ManagedWindow {
                     }
                     _ => {}
                 }
+            }
+            if let Some(cursor) = cursor
+                && cursor != self.cursor
+            {
+                self.cursor = cursor;
+                self.sync_cursor();
             }
         }
     }

@@ -14,8 +14,9 @@ mod os;
 
 #[cfg(any(windows, feature = "access"))]
 use crate::access::{AccessBridge, AccessWindowEvent};
+use crate::cursor::{Pictures, picture_of, show_icon};
 use crate::drag::LocalPopup;
-use crate::events::{map_cursor_icon, physical_to_logical_point};
+use crate::events::physical_to_logical_point;
 use crate::managed_window::ManagedWindow;
 #[cfg(any(windows, feature = "access"))]
 use crate::runner::LoopMessage;
@@ -23,8 +24,8 @@ use mara_cpu::{CpuRenderer, Target};
 use mara_scene::host::Popup;
 #[cfg(windows)]
 use mara_scene::host::PopupKind;
-use mara_scene::{Damage, DamageTracker};
-use mara_types::{CursorIcon, IntRect, PointerEventKind, Rect, WindowEvent};
+use mara_scene::{Cursor, Damage, DamageTracker};
+use mara_types::{IntRect, PointerEventKind, Rect, WindowEvent};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -68,7 +69,9 @@ struct PopupWindow {
     pixels: Vec<u32>,
     popup: Popup,
     at: (i32, i32),
-    cursor: CursorIcon,
+    cursor: Cursor,
+    /// It is a picture, which only the event loop can show.
+    cursor_due: bool,
     /// The system dropped what was shown.
     stale: bool,
 }
@@ -203,7 +206,7 @@ impl Popups {
         let Ok(inner) = w.window.inner_position() else {
             return;
         };
-        let cursor = w.cursor_icon;
+        let cursor = w.cursor.clone();
         for (index, popup) in list.iter().enumerate() {
             let at = (inner.x + popup.area.x, inner.y + popup.area.y);
             let found = self
@@ -227,8 +230,7 @@ impl Popups {
                 continue;
             };
             if p.cursor != cursor {
-                p.cursor = cursor;
-                set_cursor(&p.window, cursor);
+                p.set_cursor(&cursor);
             }
             // Those above it in the list were stacked before it existed.
             if created {
@@ -289,7 +291,8 @@ impl Popups {
             pixels: Vec::new(),
             popup: *popup,
             at,
-            cursor: CursorIcon::Default,
+            cursor: Cursor::default(),
+            cursor_due: false,
             stale: true,
         })
     }
@@ -503,8 +506,7 @@ impl Popups {
                 return;
             }
             WinitEvent::CursorEntered { .. } => {
-                set_cursor(&p.window, w.cursor_icon);
-                p.cursor = w.cursor_icon;
+                p.set_cursor(&w.cursor);
                 // The position of the move that follows is not known yet.
                 return;
             }
@@ -559,23 +561,39 @@ impl Popups {
             w.scheduler.needs_redraw = true;
         }
         w.apply_requests(clipboard);
-        if p.cursor != w.cursor_icon {
-            p.cursor = w.cursor_icon;
-            set_cursor(&p.window, w.cursor_icon);
+        if p.cursor != w.cursor {
+            p.set_cursor(&w.cursor);
+        }
+    }
+
+    /// Shows pictures as pointers in the popups of `w`.
+    pub fn show_cursor_pictures(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        w: &ManagedWindow,
+        pictures: &mut Pictures,
+    ) {
+        let owner = w.window.id();
+        for p in self.windows.iter_mut().filter(|p| p.owner == owner) {
+            if std::mem::take(&mut p.cursor_due)
+                && let Some(picture) = picture_of(&p.cursor)
+            {
+                pictures.show(event_loop, &p.window, w.backend, picture);
+            }
+        }
+    }
+}
+
+impl PopupWindow {
+    fn set_cursor(&mut self, cursor: &Cursor) {
+        self.cursor = cursor.clone();
+        self.cursor_due = picture_of(cursor).is_some();
+        if let Cursor::Icon(icon) = cursor {
+            show_icon(&self.window, *icon);
         }
     }
 }
 
 fn size_of(area: IntRect) -> PhysicalSize<u32> {
     PhysicalSize::new(area.width.max(1) as u32, area.height.max(1) as u32)
-}
-
-fn set_cursor(window: &Window, icon: CursorIcon) {
-    match map_cursor_icon(icon) {
-        Some(icon) => {
-            window.set_cursor_visible(true);
-            window.set_cursor(icon);
-        }
-        None => window.set_cursor_visible(false),
-    }
 }
