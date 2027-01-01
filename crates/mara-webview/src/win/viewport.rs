@@ -11,9 +11,9 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::{GetFocus, SetFocus},
             WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, IsChild, SW_HIDE, SW_SHOWNOACTIVATE,
-                SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow, WS_CHILD, WS_CLIPCHILDREN,
-                WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY,
+                CreateWindowExW, DestroyWindow, HWND_TOP, IsChild, SW_HIDE, SW_SHOWNOACTIVATE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+                WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY,
             },
         },
     },
@@ -44,7 +44,25 @@ impl Viewport {
                 None,
             )?
         };
-        Ok(Self { window, parent })
+        let viewport = Self { window, parent };
+        // Windows puts a new child below the others, and one of them may be the surface the
+        // graphics card draws the whole window into: the page would work, but not be seen. That
+        // surface goes to the bottom itself when it is the later one, see `gpu_win32.rs` in
+        // `mara-platform`. What Mara draws over the page is not above it in this order: the page is
+        // hidden meanwhile, and a picture of it is drawn instead.
+        // SAFETY: the child was made above on this thread.
+        unsafe {
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )?;
+        }
+        Ok(viewport)
     }
 
     pub fn prepare(&self, place: &Placement) -> Result<()> {
@@ -206,4 +224,53 @@ fn contour(shape: Shape, ox: i32, oy: i32) -> Vec<POINT> {
         }
     }
     points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT, GetWindow, WS_POPUP};
+
+    fn child(parent: Option<HWND>) -> HWND {
+        let style = if parent.is_some() { WS_CHILD } else { WS_POPUP };
+        // SAFETY: a system class, and a parent of this thread or none.
+        unsafe {
+            CreateWindowExW(
+                Default::default(),
+                w!("STATIC"),
+                PCWSTR::null(),
+                style,
+                0,
+                0,
+                10,
+                10,
+                parent,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a window")
+    }
+
+    #[test]
+    fn each_new_page_lies_above_what_was_there() {
+        let parent = child(None);
+        let surface = child(Some(parent));
+        let first = Viewport::new(parent).expect("a page");
+        let second = Viewport::new(parent).expect("another page");
+        let mut order = Vec::new();
+        // SAFETY: walks the children of a live window of this thread.
+        unsafe {
+            let mut next = GetWindow(parent, GW_CHILD).ok();
+            while let Some(at) = next {
+                order.push(at);
+                next = GetWindow(at, GW_HWNDNEXT).ok();
+            }
+        }
+        assert_eq!(order, [second.window, first.window, surface]);
+        drop((first, second));
+        // SAFETY: made above; its child goes with it.
+        unsafe { DestroyWindow(parent) }.expect("destroyed");
+    }
 }

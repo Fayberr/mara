@@ -5,6 +5,17 @@
 //! swapchain on a transparent, disabled child HWND leaves the main HWND free
 //! for custom framing, Snap Layouts, hit testing, IME, drag and drop,
 //! accessibility, popups, and lossless fallback to GDI when the GPU is lost.
+//!
+//! It is the lowest of the children. Mara draws the whole window into it, and DWM puts the children
+//! over each other in their order, so whatever lies below it cannot be seen, although it still gets
+//! the clicks: this child lets them through. Windows puts a new child *below* the ones there are,
+//! contrary to the words of `CreateWindowEx`. So two rules hold the order, each at the moment a
+//! window is made, whichever comes first:
+//! - This one goes to the bottom, also one made for a window that moves to the graphics card late,
+//!   or after the device was lost.
+//! - A native view goes to the top (`Viewport::new` in `mara-webview`), also over other views.
+//!
+//! Nothing else changes the order: later calls pass `SWP_NOZORDER`.
 
 use std::num::NonZeroIsize;
 use std::sync::{Arc, Once};
@@ -175,7 +186,7 @@ impl SwapchainHost {
         }
         .map_err(|e| format!("CreateWindowExW failed: {e}"))?;
 
-        // Keep the swapchain surface behind any native child views (e.g. WebView2).
+        // Below the native views that are there already, see the top of this file.
         // SAFETY: `child_hwnd` is a valid newly created child window.
         unsafe {
             let _ = SetWindowPos(
