@@ -146,8 +146,12 @@ fn nearer_things_hide_farther_ones_in_any_order_and_see_through_ones_mix() {
         Rect::new(0.0, 0.0, 8.0, 8.0),
     );
     let pixels = test.full(&on_white((8, 8), [Op::Space(op)]));
+    // Half of 255 is between two levels, and cards round it either way.
+    let half = |p: u32| matches!(p & 255, 0x7f | 0x80);
     assert!(
-        pixels.iter().all(|&p| p == 0xff00_8080 || p == 0xff00_807f),
+        pixels
+            .iter()
+            .all(|&p| p >> 16 == 0xff00 && half(p) && half(p >> 8)),
         "{:x}",
         pixels[0]
     );
