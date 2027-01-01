@@ -254,11 +254,11 @@ pub trait ModelExt {
     ///     scene3d()
     ///         .camera_rx(camera)
     ///         .node(model(robot))
-    ///         .child(move || match robot.state() {
+    ///         .child(text_rx(move || match robot.state() {
     ///             ModelState::Loading => "Loading".to_owned(),
     ///             ModelState::Ready(_) => String::new(),
     ///             ModelState::Failed(error) => error.to_string(),
-    ///         })
+    ///         }))
     ///         .size(300.0)
     ///         .into_element()
     /// }
