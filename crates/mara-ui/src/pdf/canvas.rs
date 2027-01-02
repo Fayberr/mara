@@ -327,6 +327,31 @@ impl Round {
         path
     }
 
+    pub fn is_sharp(&self, corner: usize) -> bool {
+        self.across[corner] <= 0.0 || self.down[corner] <= 0.0
+    }
+
+    /// Points along a side, from the middle of one corner to the middle of the next.
+    pub fn side(&self, side: usize) -> Vec<Point> {
+        const STEPS: usize = 32;
+        let corners = self.corners();
+        let bend = |n: usize, from: f32| {
+            let [a, b, c, d] = corners[n % 4];
+            let steps = if a == d { 0 } else { STEPS };
+            (0..=steps).map(move |i| {
+                let t = from + 0.5 * i as f32 / STEPS as f32;
+                let u = 1.0 - t;
+                let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                let sum = |of: fn(Point) -> f32| {
+                    let parts = [a, b, c, d].map(of).into_iter().zip(weights);
+                    parts.map(|(v, w)| v * w).sum()
+                };
+                Point::new(sum(|p| p.x), sum(|p| p.y))
+            })
+        };
+        bend(side, 0.5).chain(bend(side + 1, 0.0)).collect()
+    }
+
     /// What lies between this outline and that inside a border of these widths. Sides without
     /// a width have no outline of their own, which some viewers would show as a faint line.
     pub fn ring(&self, widths: [f32; 4]) -> Path {

@@ -249,19 +249,6 @@ pub fn rasterize_border_pattern(
     crate::border_pattern::mask(style, middle, width, transform, rect)
 }
 
-/// The dashes or dots of a border as a shape to fill, in the space of `shape` and fine enough
-/// for `transform`.
-pub fn border_pattern_outline(
-    shape: Shape,
-    widths: Insets,
-    style: BorderStyle,
-    transform: Affine,
-) -> Path {
-    let width = [widths.top, widths.right, widths.bottom, widths.left].map(|v| v.max(0.0));
-    let middle = crate::shape::Round::new(shape).inner(width.map(|v| v * 0.5));
-    crate::border_pattern::outline(style, middle, width, transform)
-}
-
 /// Whether the operations `after` an outer shadow paint its box opaquely.
 pub fn under_box(shadow: &ShadowOp, after: &[Op], end: impl Fn(usize) -> usize) -> bool {
     crate::shadow_box::under_box(shadow, after, end)

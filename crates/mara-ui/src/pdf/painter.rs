@@ -1,7 +1,7 @@
 //! Turns the operations of a scene into those of a page. What the file cannot show as shapes
 //! is drawn by the renderer for the processor and put there as a picture, only that part.
 
-use super::canvas::{Canvas, Round};
+use super::canvas::Canvas;
 use super::file::{File, Num, Ref};
 use super::font::Fonts;
 use super::picture::{self, Jpeg, Placed};
@@ -10,8 +10,8 @@ use super::{Error, glyphs};
 use crate::text::SharedText;
 use mara_cpu::{CpuRenderer, Target};
 use mara_scene::{
-    BorderOp, BorderStyle, Brush, Damage, FillRule, Filter, Image, ImageId, ImageOp, Layer,
-    LineCap, LineJoin, Op, Path, PathOp, PathPaint, RectOp, Sampling, Scene, ShadowOp, Shape,
+    Brush, Damage, FillRule, Filter, Image, ImageId, ImageOp, Layer, LineCap, LineJoin, Op, Path,
+    PathOp, PathPaint, RectOp, Sampling, Scene, ShadowOp, Shape,
 };
 use mara_types::{Affine, Color, Corners, Point, Rect};
 use std::collections::HashMap;
@@ -317,7 +317,7 @@ impl<'p, 'a> Painter<'p, 'a> {
         self.picture(vec![Op::Rect(op)], region, Color::TRANSPARENT, 1.0)
     }
 
-    fn path(&mut self, op: &PathOp) -> Result<(), Error> {
+    pub fn path(&mut self, op: &PathOp) -> Result<(), Error> {
         let Some(bounds) = op.path.bounds() else {
             return Ok(());
         };
@@ -386,53 +386,6 @@ impl<'p, 'a> Painter<'p, 'a> {
             }
         }
         self.canvas.restore();
-        Ok(())
-    }
-
-    fn border(&mut self, op: &BorderOp) -> Result<(), Error> {
-        let w = op.widths;
-        let widths = [w.top, w.right, w.bottom, w.left].map(|v| v.max(0.0));
-        if op.shape.rect.is_empty() {
-            return Ok(());
-        }
-        let outer = Round::new(op.shape);
-        let outline = if op.style == BorderStyle::Solid {
-            outer.ring(widths)
-        } else {
-            mara_cpu::coverage::border_pattern_outline(op.shape, op.widths, op.style, op.transform)
-        };
-        let t = op.transform;
-        let sides: Vec<usize> = (0..4).filter(|&i| widths[i] > 0.0).collect();
-        let Some(&first) = sides.first() else {
-            return Ok(());
-        };
-        if sides.iter().all(|&i| op.brushes[i] == op.brushes[first]) {
-            let draw = |canvas: &mut Canvas| canvas.path(&outline, t);
-            return self.fill(
-                draw,
-                FillRule::NonZero,
-                &op.brushes[first],
-                t,
-                op.shape.rect,
-            );
-        }
-        let mut done = [false; 4];
-        for &side in &sides {
-            if done[side] {
-                continue;
-            }
-            self.canvas.save();
-            for &other in &sides {
-                if op.brushes[other] == op.brushes[side] {
-                    done[other] = true;
-                    self.canvas.path(&sector(op.shape.rect, widths, other), t);
-                }
-            }
-            self.canvas.clip(FillRule::NonZero);
-            let draw = |canvas: &mut Canvas| canvas.path(&outline, t);
-            self.fill(draw, FillRule::NonZero, &op.brushes[side], t, op.shape.rect)?;
-            self.canvas.restore();
-        }
         Ok(())
     }
 
@@ -662,37 +615,6 @@ pub(super) fn append(path: &mut Path, other: &Path) {
             Close => path.close(),
         };
     }
-}
-
-/// The part of a box that the color of one side of its border takes: nearer to that side than
-/// to the others, measured in border widths. Sides are top, right, bottom, left.
-fn sector(r: Rect, widths: [f32; 4], side: usize) -> Path {
-    let [t, right, b, l] = widths;
-    // How many border widths it is to the middle, where opposite sides meet.
-    let meet = |room: f32, both: f32| if both > 0.0 { room / both } else { f32::MAX };
-    let s = meet(r.width, l + right)
-        .min(meet(r.height, t + b))
-        .min(r.width.max(r.height));
-    let outer = [
-        Point::new(r.x, r.y),
-        Point::new(r.right(), r.y),
-        Point::new(r.right(), r.bottom()),
-        Point::new(r.x, r.bottom()),
-    ];
-    let inner = [
-        Point::new(r.x + l * s, r.y + t * s),
-        Point::new(r.right() - right * s, r.y + t * s),
-        Point::new(r.right() - right * s, r.bottom() - b * s),
-        Point::new(r.x + l * s, r.bottom() - b * s),
-    ];
-    let next = (side + 1) % 4;
-    let mut path = Path::new();
-    path.move_to(outer[side])
-        .line_to(outer[next])
-        .line_to(inner[next])
-        .line_to(inner[side])
-        .close();
-    path
 }
 
 /// The shape that casts a shadow, as the renderers have it.

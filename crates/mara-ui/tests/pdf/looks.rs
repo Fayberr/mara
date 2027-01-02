@@ -227,6 +227,18 @@ fn shapes_look_as_mara_draws_them() {
             SMOOTH,
         ),
         (
+            "sharp dashes",
+            || {
+                page(
+                    tile()
+                        .border_width((8.0, 4.0, 8.0, 12.0))
+                        .border_color(BLUE.with_alpha(0.5))
+                        .border_style(BorderStyle::Dashed),
+                )
+            },
+            SMOOTH,
+        ),
+        (
             "dots",
             || page(tile().border(6.0, PINK).border_style(BorderStyle::Dotted)),
             SMOOTH,

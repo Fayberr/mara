@@ -24,6 +24,7 @@
 //! ```
 
 mod block;
+mod border;
 mod breaks;
 mod canvas;
 mod cff;
