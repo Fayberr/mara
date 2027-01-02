@@ -134,7 +134,7 @@ Cases: `crates/mara-visuals/src/cases/boxes.rs`, `ovals.rs` and `backgrounds.rs`
 | Repeating background pattern | works | `backgrounds-layers`, `backgrounds-repeats`, `backgrounds-repeats-125`; pictures and gradients, across and down on their own; at 1.25 thin lines all get the same weight, the browser draws them one and two pixels wide in turn |
 | Several backgrounds on one box | works | `backgrounds-layers`, `crates/mara-ui/tests/backgrounds.rs::a_plain_background_and_layers_replace_each_other`; a transition between lists switches at once |
 | Background only behind the padding or the content | works | `backgrounds-layers`, `crates/mara-ui/tests/backgrounds.rs::layers_fill_their_part_of_the_box_without_gaps` |
-| Half pixel positions stay sharp | works | `boxes-half-pixels` |
+| Half pixel positions stay sharp | works | `boxes-half-pixels`, `layout-thin-boxes-125`; a 1 px box is 1 or 2 pixels thick at 1.25, as in the browser |
 | Background that stays while content scrolls | works | `boxes-fixed-background`; as a layer behind |
 | Pattern with gaps or whole tiles | works | `backgrounds-repeats`, `backgrounds-repeats-125`; tiles with gaps lie on whole pixels, the browser blurs their edges at 1.25 |
 | Two pictures fading into each other | works | `boxes-crossfade`; by stacking |
