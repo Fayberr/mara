@@ -332,15 +332,15 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
         );
         let root = input.pointer(root, vertical, thumb);
         if !layered {
-            let thick = symbol(theme, THICK);
             let place = move || pct(range.fraction(value.get()) * 100.0);
             let knob = input.knob(
                 0,
                 false,
                 knob_look(thumb)
                     .absolute()
-                    .top_rx(move || (thick() - thumb.size()) / 2.0)
-                    .margin_start_rx(move || -thumb.size() / 2.0)
+                    // By its middle.
+                    .top(pct(50.0))
+                    .margin_rx(move || -thumb.size() / 2.0)
                     .start_rx(place),
             );
             return root.child(themed_track(thumb, knob, place));
@@ -407,13 +407,13 @@ fn themed_track(
         column()
             .absolute()
             .top(0.0)
-            .height_rx(thick)
+            .bottom(0.0)
             .bg_rx(token(theme, |t| t.colors.accent))
     };
     // The knob's centre travels between the margins, so it never leaves
     // the slider, while the track runs the full width.
     let travel = column()
-        .height_rx(thick)
+        .height(pct(100.0))
         .margin_x_rx(move || thumb.size() / 2.0)
         .child(accent().start(0.0).width_rx(place))
         .child(focus_ring(knob, theme));
@@ -426,7 +426,7 @@ fn themed_track(
             accent()
                 .start(0.0)
                 .width_rx(move || thumb.size() / 2.0 + 1.0)
-                .radius_start_rx(move || thick() / 2.0),
+                .radius_start(THICK * 4.0),
         )
         .child(travel)
 }
