@@ -4,7 +4,7 @@ use super::HitClipGeom;
 use super::brush::brush_for;
 use super::contour::Contour;
 use super::fragment::{inner_radii, scale_corners};
-use super::geom::{physical_affine, snap_rect, snap_width};
+use super::geom::{physical_affine, snap_rect, snap_widths};
 use crate::style::{PaintStyle, Paints, ResolvedClip};
 use mara_scene::{
     Backdrop, BlendMode, Clip, FillRule, Filter, Glass, Layer, Mask, MaskMode, Op, Path, PathVerb,
@@ -144,6 +144,11 @@ fn corners([a, b, c, d]: [f32; 4]) -> Corners {
     Corners::new(a, b, c, d)
 }
 
+/// The middle of a border, as distances from the outside.
+pub(crate) fn half(w: Insets) -> Insets {
+    Insets::new(w.top * 0.5, w.right * 0.5, w.bottom * 0.5, w.left * 0.5)
+}
+
 /// The shape content of an overflow container is cut to, in logical pixels.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PaddingClip {
@@ -156,6 +161,8 @@ pub(crate) struct PaddingClip {
     pub bent: Option<Contour>,
     /// The box stands between pixels, see [`Geometry::exact`](super::fragment::Geometry).
     pub exact: bool,
+    /// Cut at the middle of the border, which is painted over the content afterwards.
+    pub middle: bool,
 }
 
 impl PaddingClip {
@@ -170,6 +177,7 @@ impl PaddingClip {
                 smoothing: style.smoothing,
                 bent: style.is_bent().then_some(inner),
                 exact: false,
+                middle: false,
             };
         }
         let radii = Shape::new(rect, style.radius, style.smoothing).normalized_radii();
@@ -181,6 +189,15 @@ impl PaddingClip {
             smoothing: style.smoothing,
             bent: None,
             exact: false,
+            middle: false,
+        }
+    }
+
+    /// The same box cut at the middle of its border.
+    pub fn to_middle(rect: Rect, border: Insets, style: &PaintStyle) -> Self {
+        Self {
+            middle: true,
+            ..Self::padding_box(rect, half(border), style)
         }
     }
 
@@ -208,6 +225,11 @@ impl PaddingClip {
         self.radii == self.down && self.bent.is_none()
     }
 
+    /// Whether it cuts anything off the corners of its box.
+    pub fn is_curved(&self) -> bool {
+        self.radii != Corners::ZERO || self.down != Corners::ZERO || self.bent.is_some()
+    }
+
     /// What pointers are cut to.
     pub fn hit(&self) -> HitClipGeom {
         if self.is_round() {
@@ -232,14 +254,10 @@ impl PaddingClip {
             true => Rect::new(outer.x * s, outer.y * s, outer.width * s, outer.height * s),
             false => snap_rect(outer, s),
         };
+        let widths = snap_widths(border, s);
         let snapped = boxed
             .translate(Point::new(-shift.x, -shift.y))
-            .inset(Insets::new(
-                snap_width(border.top, s),
-                snap_width(border.right, s),
-                snap_width(border.bottom, s),
-                snap_width(border.left, s),
-            ));
+            .inset(if self.middle { half(widths) } else { widths });
         let m = physical_affine(affine, s, snap);
         let mut layer = Layer::new(m.transform_rect(snapped));
         let [a, b, c, d, _, _] = m.0;

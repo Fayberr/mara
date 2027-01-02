@@ -3,12 +3,13 @@
 use super::brush::brush_for;
 use super::contour::Contour;
 use super::geom::{snap_rect, snap_width, snap_widths};
+use super::layers::half;
 use super::rim::Rim;
 use super::text::TextPaint;
 use super::tiles::Areas;
 use crate::layout::{Notch, fit_image};
 use crate::leaf::{LeafCx, LeafState};
-use crate::style::{Background, BorderStyle, ImageFit, PaintStyle};
+use crate::style::{Background, BorderStyle, ImageFit, Inherited, PaintStyle};
 use crate::text::TextSystem;
 use crate::tree::{Node, NodeId, NodeKind};
 use mara_scene::{
@@ -238,6 +239,43 @@ pub(crate) fn visual_bounds(
     bounds
 }
 
+fn border_colors(style: &PaintStyle, inherited: &Inherited) -> [Color; 4] {
+    std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color))
+}
+
+/// Whether the border is opaque and solid all around, which hides whatever
+/// stops at its middle.
+fn rimmed(style: &PaintStyle, colors: &[Color; 4], geometry: &Geometry) -> bool {
+    let border = geometry.border;
+    geometry.gap.is_none()
+        && style.border_fill().is_none()
+        && style.frame().is_none()
+        && style.border_style == BorderStyle::Solid
+        && [border.top, border.right, border.bottom, border.left]
+            .into_iter()
+            .all(|w| w >= 1.0)
+        && colors.iter().all(|c| c.a >= 1.0)
+}
+
+/// How many operations before those of the content draw the border of a node
+/// that hides what stops at its middle. 0 for any other.
+pub(crate) fn rim_ops(node: &Node, geometry: &Geometry) -> usize {
+    let style = &node.computed.paint;
+    let colors = border_colors(style, &node.inherited);
+    if geometry.suppress_chrome || geometry.rect.is_empty() || !rimmed(style, &colors, geometry) {
+        return 0;
+    }
+    let sides = (0..4)
+        .filter(|&i| !colors[..i].contains(&colors[i]))
+        .count();
+    // Other corners have no border operation: each color is a path in a clip.
+    let odd = style.odd_contour(geometry.rect, geometry.scale);
+    match odd.is_some_and(|contour| contour.shape().is_none()) && sides > 1 {
+        true => sides * 3,
+        false => 1,
+    }
+}
+
 pub(crate) fn build(
     node: &mut Node,
     id: NodeId,
@@ -277,19 +315,10 @@ pub(crate) fn build(
     ];
     let oval = style.odd_contour(rect, s);
     let mut ops = Vec::new();
-    let colors: [Color; 4] =
-        std::array::from_fn(|i| style.border_colors[i].unwrap_or(inherited.text.color));
+    let colors = border_colors(style, inherited);
     let border = geometry.border;
     let border_fill = style.border_fill();
-    // An opaque solid rim hides whatever stops at its middle.
-    let rimmed = geometry.gap.is_none()
-        && border_fill.is_none()
-        && style.frame().is_none()
-        && style.border_style == BorderStyle::Solid
-        && [border.top, border.right, border.bottom, border.left]
-            .into_iter()
-            .all(|w| w >= 1.0)
-        && colors.iter().all(|c| c.a >= 1.0);
+    let rimmed = rimmed(style, &colors, &geometry);
 
     if !geometry.suppress_chrome {
         let shadow = |shape: Shape, sh: &crate::style::Shadow| {
@@ -314,19 +343,12 @@ pub(crate) fn build(
             None => ops.extend(around.map(|sh| shadow(outer, sh))),
         }
 
-        let half =
-            |w: Insets| Insets::new(w.top * 0.5, w.right * 0.5, w.bottom * 0.5, w.left * 0.5);
         let under = oval.map(|oval| match rimmed {
             true => oval.inset(half(border)),
             false => oval,
         });
         let background_shape = if rimmed {
-            let inset = Insets::new(
-                border.top * 0.5,
-                border.right * 0.5,
-                border.bottom * 0.5,
-                border.left * 0.5,
-            );
+            let inset = half(border);
             // Keep the fill behind the middle of the opaque rim. Brush coordinates
             // still describe the full box, including image crops and gradient stops.
             Shape::new(
@@ -440,12 +462,7 @@ pub(crate) fn build(
             );
             // Without padding the picture goes on beneath the border.
             let shown = match gap == border {
-                true if rimmed => oval.inset(Insets::new(
-                    border.top * 0.5,
-                    border.right * 0.5,
-                    border.bottom * 0.5,
-                    border.left * 0.5,
-                )),
+                true if rimmed => oval.inset(half(border)),
                 true => oval,
                 false => oval.inset(gap),
             };

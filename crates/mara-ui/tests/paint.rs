@@ -180,11 +180,16 @@ fn clips_follow_rounded_corners_and_rotation() {
     assert!(all.iter().all(|l| !l.requires_offscreen()));
     match &all[0].clip {
         Some(Clip::Shape(shape)) => {
-            assert_eq!(shape.rect, Rect::new(2.0, 2.0, 36.0, 36.0));
-            assert_eq!(shape.radii.top_left, 8.0);
+            // At the middle of the border, which is painted over it.
+            assert_eq!(shape.rect, Rect::new(1.0, 1.0, 38.0, 38.0));
+            assert_eq!(shape.radii.top_left, 9.0);
         }
         other => panic!("rounded clip expected, got {other:?}"),
     }
+    let ops = ui.ui.scene().ops();
+    let end = ops.iter().position(|op| matches!(op, Op::PopLayer));
+    let border = ops.iter().position(|op| matches!(op, Op::Border(_)));
+    assert!(end.is_some() && end < border);
     assert!(matches!(all[1].clip, Some(Clip::Path(..))));
 }
 

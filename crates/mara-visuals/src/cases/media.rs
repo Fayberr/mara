@@ -23,7 +23,15 @@ pub const CASES: &[Case] = &[
     </div>
 "#)
     .size(288, 104)
-    .scale(1.25),
+    .scale(1.25)
+    // Against 32x32 samples of the round box Mara is 2 levels off at most, Chromium 79.
+    .loosen(
+        crate::Limits {
+            off_pixels: 0.0023,
+            mean: 0.15,
+        },
+        super::clipping::RIM_BLEED,
+    ),
     case("media-camera", camera, r#"
     <div style="position: relative; width: 280px; height: 160px">
       <img src="assets/media-frame.png" style="position: absolute; left: 12px; top: 12px; width: 128px; height: 72px; transform: scaleX(-1)">

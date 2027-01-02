@@ -92,7 +92,15 @@ pub const CASES: &[Case] = &[
     "#,
     )
     .size(240, 120)
-    .scale(1.25),
+    .scale(1.25)
+    // Against 32x32 samples of the round box Mara is 2 levels off at most, Chromium 50.
+    .loosen(
+        Limits {
+            off_pixels: 0.0011,
+            mean: 0.07,
+        },
+        super::clipping::RIM_BLEED,
+    ),
     case(
     "rounded-border",
     view,

@@ -949,6 +949,8 @@ impl Walker<'_> {
         // Where the picture of the content begins, and the background if that is in it.
         let (mut content_from, mut wrapped) = (usize::MAX, None);
         let mut fading = None;
+        // The border, if it is to be painted over the content.
+        let mut rim = Vec::new();
         let can_wrap_bg = visible
             && morph.is_none()
             && on_screen
@@ -1103,6 +1105,17 @@ impl Walker<'_> {
                             ops::transform(op, if with_letters { letters } else { matrix });
                         }
                     }
+                    // Cut along the inside of a round border, content would mix with what is
+                    // behind the border. It goes beneath the border instead.
+                    let curved = corners.or(clip_shape).is_some_and(|clip| clip.is_curved());
+                    if curved
+                        && motion.is_none()
+                        && !node.layout_children.is_empty()
+                        && fragment.content_start() == fragment.own().len()
+                    {
+                        let count = fragment::rim_ops(node, &geometry);
+                        rim = self.ops.split_off(self.ops.len() - count);
+                    }
                     self.add(place.affine.transform_rect(bounds));
                 }
             }
@@ -1242,6 +1255,15 @@ impl Walker<'_> {
                         Some(self.cut(corners, border, outer, place, &mut inside, clips));
                 }
                 clip_start = Some(self.cut(shape, frame, outer, place, &mut inside, clips));
+                // Raised elements are painted after the border and keep the clip along its inside.
+                if !rim.is_empty()
+                    && let Some((at, _)) = corner_start.or(clip_start)
+                    && let Some(node) = self.tree.nodes.get(id)
+                {
+                    let middle = PaddingClip::to_middle(rect, border, &node.computed.paint);
+                    let layer = middle.layer(place.affine, border, outer, s, !place.moving);
+                    self.ops[at] = Op::PushLayer(layer);
+                }
             }
             let lined = |node: &crate::tree::Node| {
                 let paint = &node.computed.paint;
@@ -1300,6 +1322,7 @@ impl Walker<'_> {
                 clips.pop();
             }
         }
+        self.ops.append(&mut rim);
 
         if let Some(paint) = motion {
             let area = self.drawn.pop().unwrap_or(Rect::ZERO);

@@ -231,7 +231,8 @@ Otherwise grayscale. The renderer makes this choice per run.
   retain their position and area as they move. Quantize only after integrating a pixel.
 - Treat a box fill or image and its adjacent matching border as one surface. Integrate the interior and
   the rim separately and composite once at the outer edge. Opaque borders at least one device
-  pixel wide can also cover a fill inset to their midpoint. Applying a clip that repeats an
+  pixel wide can also cover a fill, or clipped children, inset to their midpoint, and are then painted
+  over them. Applying a clip that repeats an
   existing silhouette must preserve its coverage.
 
 ## 3D pictures (feature `3d`)

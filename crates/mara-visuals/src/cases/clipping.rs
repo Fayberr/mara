@@ -1,7 +1,7 @@
 use crate::{Case, Limits, case, image::Picture, reference};
 use mara_ui::prelude::*;
 
-const RIM_BLEED: &str = "Chromium bleeds parent background color into rounded and clipped child edges (up to 55-89/255); Mara groups rim pixels so edges mix straight to the canvas";
+pub(super) const RIM_BLEED: &str = "Chromium bleeds parent background color into rounded and clipped child edges (up to 55-89/255); Mara groups rim pixels so edges mix straight to the canvas";
 
 pub const CASES: &[Case] = &[
     case(
