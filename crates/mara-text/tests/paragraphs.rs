@@ -244,9 +244,7 @@ fn a_document_edited_many_times_lies_like_a_fresh_one() {
             };
             let start = text.floor_char_boundary(next(text.len()));
             let end = text.floor_char_boundary((start + 12).min(text.len()));
-            rich = rich
-                .with_span(start..end, bold)
-                .with_box(at, 3, 20.0, 12.0);
+            rich = rich.with_span(start..end, bold).with_box(at, 3, 20.0, 12.0);
         }
         let style = TextStyle {
             align: aligns[next(20).min(2)],

@@ -612,7 +612,10 @@ mod tests {
             }
         });
         assert_eq!(again, 0);
-        assert!(narrow.lines().len() > wide.lines().len(), "some are wrapped");
+        assert!(
+            narrow.lines().len() > wide.lines().len(),
+            "some are wrapped"
+        );
         let parts = |layout: &TextLayout| match &layout.0 {
             Repr::Stack(stack) => stack.clone(),
             Repr::One(_) => panic!("several paragraphs"),
@@ -634,7 +637,10 @@ mod tests {
     fn two_edited_documents_do_not_push_each_other_out() {
         let mut system = system();
         let style = TextStyle::default();
-        let mut texts = ["one\nfirst field\n".repeat(200), "two\nsecond\n".repeat(200)];
+        let mut texts = [
+            "one\nfirst field\n".repeat(200),
+            "two\nsecond\n".repeat(200),
+        ];
         let widths = [300.0, 290.0];
         let lay_out = |s: &mut TextSystem, text: &String| {
             for width in widths {

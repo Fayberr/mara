@@ -116,13 +116,9 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
         let keys: Vec<Option<K>> = items.iter().map(|item| Some(key(item))).collect();
         let old_ids = std::mem::take(&mut self.ids);
         let most = keys.len().min(old_keys.len());
-        let head = (0..most)
-            .take_while(|&i| keys[i] == old_keys[i])
-            .count();
+        let head = (0..most).take_while(|&i| keys[i] == old_keys[i]).count();
         let tail = (0..most - head)
-            .take_while(|&i| {
-                keys[keys.len() - 1 - i] == old_keys[old_keys.len() - 1 - i]
-            })
+            .take_while(|&i| keys[keys.len() - 1 - i] == old_keys[old_keys.len() - 1 - i])
             .count();
 
         // Repeated keys are matched in order.
