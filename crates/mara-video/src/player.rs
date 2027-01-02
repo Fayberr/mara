@@ -642,12 +642,14 @@ impl PlayerCore {
             self.sync_ticker(out);
             return;
         }
-        // The picture of a running seek counts although a newer seek waits: while
-        // paused it is the only one until that one is done.
-        let of_running_seek = matches!(event, BackendEvent::Frame { .. })
-            && self
-                .seek_in_flight
-                .is_some_and(|(generation, _)| generation == event.generation());
+        // News of a running seek count although a newer seek waits. Its picture is the only one
+        // while paused, and after an error that seek is never done. Only the time is out of date.
+        let of_running_seek = !matches!(
+            event,
+            BackendEvent::Clock { .. } | BackendEvent::EndOfStream { .. }
+        ) && self
+            .seek_in_flight
+            .is_some_and(|(generation, _)| generation == event.generation());
         if event.generation() != self.generation && !of_running_seek {
             #[cfg(test)]
             if matches!(event, BackendEvent::Frame { .. }) {

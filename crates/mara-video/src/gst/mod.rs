@@ -20,6 +20,7 @@
 mod ffi;
 mod frames;
 mod license;
+mod lost;
 mod pipeline;
 mod worker;
 

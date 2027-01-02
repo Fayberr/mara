@@ -10,32 +10,54 @@ use std::time::Duration;
 use super::ffi::*;
 use super::frames::{Stream, query_position};
 use super::license::Allowed;
+use super::lost::{Lost, arrived};
 use super::pipeline::Pipeline;
 use super::{Command, Opening, Wake};
-use crate::backend::{BackendEvent, BackendMeta, SeekRequest};
+use crate::backend::{BackendEvent, BackendMeta, EventSender, SeekRequest};
 use crate::types::PlaybackError;
+
+/// The input opened last, which outlives its session.
+struct Opened {
+    events: EventSender,
+    /// Of the newest command read. An error that ends the session has to carry it, because the
+    /// player takes an older one for news from before its last seek.
+    generation: u64,
+    /// Why there is no session any longer. Commands sent before the player knew get it again.
+    error: Option<PlaybackError>,
+}
+
+impl Opened {
+    fn fail(&mut self, error: PlaybackError) {
+        self.error = Some(error.clone());
+        self.events.send(BackendEvent::Error {
+            generation: self.generation,
+            error,
+        });
+    }
+}
 
 pub(super) fn run(wake: &Wake) {
     let mut session = None;
     let mut opened = None;
     let result = catch_unwind(AssertUnwindSafe(|| serve(wake, &mut session, &mut opened)));
     if result.is_err()
-        && let Some((events, generation)) = opened
+        && let Some(mut opened) = opened
     {
         let detail = "the video worker stopped because of an internal error".to_owned();
-        let error = PlaybackError::DecodeFailed { detail };
-        events.send(BackendEvent::Error { generation, error });
+        opened.fail(PlaybackError::DecodeFailed { detail });
     }
 }
 
-fn serve(
-    wake: &Wake,
-    session: &mut Option<Session>,
-    opened: &mut Option<(crate::backend::EventSender, u64)>,
-) {
+fn serve(wake: &Wake, session: &mut Option<Session>, opened: &mut Option<Opened>) {
     loop {
         // A pipeline wakes us through its bus, which every command posts to.
         while let Some(command) = wake.next(session.is_none()) {
+            if let Some(opened) = opened
+                && let Command::Seek(SeekRequest { generation, .. }) | Command::Stop(generation) =
+                    command
+            {
+                opened.generation = generation;
+            }
             match command {
                 Command::Close => {
                     close(wake, session);
@@ -43,23 +65,29 @@ fn serve(
                 }
                 Command::Open(opening) => {
                     close(wake, session);
-                    *opened = Some((opening.events.clone(), opening.generation));
-                    let (events, generation) = (opening.events.clone(), opening.generation);
+                    let opened = opened.insert(Opened {
+                        events: opening.events.clone(),
+                        generation: opening.generation,
+                        error: None,
+                    });
                     match Session::open(*opening) {
                         Ok(new) => {
                             wake.set_bus(Some((new.pipeline.api, new.pipeline.bus.ptr())));
                             *session = Some(new);
                         }
-                        Err(error) => {
-                            events.send(BackendEvent::Error { generation, error });
-                        }
+                        Err(error) => opened.fail(error),
                     }
                 }
                 command => {
-                    if let Some(open) = session
-                        && !open.command(command)
+                    if let Some(open) = session {
+                        if !open.command(command) {
+                            close(wake, session);
+                        }
+                    } else if matches!(command, Command::Play | Command::Seek(_))
+                        && let Some(opened) = opened
+                        && let Some(error) = opened.error.take()
                     {
-                        close(wake, session);
+                        opened.fail(error);
                     }
                 }
             }
@@ -67,9 +95,10 @@ fn serve(
         if let Some(open) = session
             && let Err(error) = open.wait()
         {
-            let generation = open.stream.generation();
-            open.stream.send(BackendEvent::Error { generation, error });
             close(wake, session);
+            if let Some(opened) = opened {
+                opened.fail(error);
+            }
         }
     }
 }
@@ -87,6 +116,7 @@ pub(super) unsafe extern "C" fn keep_relevant(
     message: *mut GstMessage,
     data: *mut c_void,
 ) -> c_int {
+    arrived(message);
     const ALWAYS: GstMessageType = GST_MESSAGE_EOS
         | GST_MESSAGE_ERROR
         | GST_MESSAGE_WARNING
@@ -114,15 +144,6 @@ pub(super) unsafe extern "C" fn keep_relevant(
         (api.gst_mini_object_unref)(message.cast());
     }
     GST_BUS_DROP
-}
-
-struct Message(&'static GstApi, *mut GstMessage);
-
-impl Drop for Message {
-    fn drop(&mut self) {
-        // SAFETY: the bus gave this reference to us.
-        unsafe { (self.0.gst_mini_object_unref)(self.1.cast()) };
-    }
 }
 
 /// A seek that GStreamer has not finished.
@@ -277,13 +298,19 @@ impl Session {
     /// Sleeps until the next message and handles it. An error ends the session.
     fn wait(&mut self) -> Result<(), PlaybackError> {
         let api = self.pipeline.api;
-        let timeout = if self.failed { 0 } else { GST_CLOCK_TIME_NONE };
+        let timeout = match self.pipeline.lost.next() {
+            Lost::Error(message) => return self.handle(&message),
+            // It takes `decodebin` a moment, and nothing tells us when it is done.
+            Lost::Undecided => 1_000_000,
+            Lost::None if self.failed => 0,
+            Lost::None => GST_CLOCK_TIME_NONE,
+        };
         // SAFETY: we hold the bus, and get our own reference to the message.
         let message = unsafe { (api.gst_bus_timed_pop)(self.pipeline.bus.ptr(), timeout) };
         if !message.is_null() {
             return self.handle(&Message(api, message));
         }
-        if !self.failed {
+        if !self.failed || timeout != 0 {
             return Ok(());
         }
         Err(PlaybackError::OpenFailed {
@@ -407,15 +434,23 @@ impl Session {
         true
     }
 
+    /// The generation of the newest seek, which news about the whole input belongs to.
+    fn newest(&self) -> u64 {
+        let running = self.running.as_ref().and_then(|running| running.request);
+        self.next
+            .or(running)
+            .map_or_else(|| self.stream.generation(), |request| request.generation)
+    }
+
     fn warn(&self, error: PlaybackError) {
-        let generation = self.stream.generation();
+        let generation = self.newest();
         self.stream
             .send(BackendEvent::Warning { generation, error });
     }
 
     fn send_buffering(&self) {
         self.stream.send(BackendEvent::Buffering {
-            generation: self.stream.generation(),
+            generation: self.newest(),
             active: self.buffering,
         });
     }
@@ -451,7 +486,7 @@ impl Session {
     }
 
     fn report_silence(&self, detail: String) {
-        let generation = self.stream.generation();
+        let generation = self.newest();
         self.stream
             .send(BackendEvent::AudioUnavailable { generation, detail });
     }
@@ -498,7 +533,7 @@ impl Session {
                 if streams != self.reported {
                     self.reported = streams;
                     self.stream.send(BackendEvent::Streams {
-                        generation: self.stream.generation(),
+                        generation: self.newest(),
                         duration: streams.0,
                         has_audio: streams.1,
                     });

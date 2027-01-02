@@ -882,6 +882,27 @@ fn joined_seeks_while_paused_show_every_picture_that_arrives() {
 }
 
 #[test]
+fn news_of_a_running_seek_count_while_a_newer_one_waits() {
+    let cx = Scope::new_root();
+    let (player, backend, _clock, _watch) = setup(cx);
+    open_ready(&player, &backend, 10_000, false);
+    player.seek(Duration::from_millis(5_000));
+    let generation = backend.current_gen();
+    player.seek(Duration::from_millis(4_500));
+    let detail = "no sound".to_owned();
+    backend.send_on_thread(vec![BackendEvent::AudioUnavailable { generation, detail }]);
+    assert!(player.error().get_untracked().is_some());
+    assert_ne!(player.state().get_untracked(), PlaybackState::Error);
+    // Nothing follows an error, so the newer seek would wait for ever.
+    let error = PlaybackError::DecodeFailed {
+        detail: "broken".to_owned(),
+    };
+    backend.send_on_thread(vec![BackendEvent::Error { generation, error }]);
+    assert_eq!(player.state().get_untracked(), PlaybackState::Error);
+    cx.dispose();
+}
+
+#[test]
 fn a_music_file_is_not_hidden_by_the_video_before_it() {
     let cx = Scope::new_root();
     let (player, backend, clock, watch) = setup(cx);

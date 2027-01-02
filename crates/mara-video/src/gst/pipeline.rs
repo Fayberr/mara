@@ -11,6 +11,7 @@ use std::sync::Arc;
 use super::ffi::*;
 use super::frames::Stream;
 use super::license::Allowed;
+use super::lost::LostErrors;
 use crate::types::{MediaInput, PlaybackError};
 
 /// Names another sink for the sound, or describes a whole bin in the syntax of
@@ -21,6 +22,7 @@ pub(super) struct Pipeline {
     pub(super) api: &'static GstApi,
     pub(super) playbin: Object<GstElement>,
     pub(super) bus: Object<GstBus>,
+    pub(super) lost: Arc<LostErrors>,
     /// The sink for the sound, or why there is only a silent one.
     pub(super) audio_sink: Result<Object<GstElement>, String>,
     /// Holds `MediaInput::Bytes` while the pipeline reads it by its number.
@@ -32,6 +34,7 @@ impl Drop for Pipeline {
     fn drop(&mut self) {
         // Joins the streaming threads, after which no callback runs.
         self.set_state(GST_STATE_NULL);
+        self.lost.clear();
     }
 }
 
@@ -170,11 +173,13 @@ impl Pipeline {
                     ptr::null::<c_char>(),
                 );
             }
-            Object::own(api, (api.gst_element_get_bus)(playbin.ptr()), false)
+            let bus = || Object::own(api, (api.gst_element_get_bus)(playbin.ptr()), false);
+            bus().zip(bus())
         };
-        let bus = bus.ok_or_else(|| PlaybackError::OpenFailed {
+        let (bus, second) = bus.ok_or_else(|| PlaybackError::OpenFailed {
             detail: "the pipeline has no bus".to_owned(),
         })?;
+        let lost = LostErrors::watch(api, &playbin, second);
         // SAFETY: the handler only compares the pointer of the pipeline.
         unsafe {
             (api.gst_bus_set_sync_handler)(
@@ -188,6 +193,7 @@ impl Pipeline {
             api,
             playbin,
             bus,
+            lost,
             audio_sink: sound,
             _file: file,
             uri,
@@ -256,6 +262,7 @@ impl Pipeline {
 
     /// Drops messages nobody has read yet.
     pub(super) fn forget_messages(&self) {
+        self.lost.clear();
         // SAFETY: we hold the bus.
         unsafe {
             (self.api.gst_bus_set_flushing)(self.bus.ptr(), G_TRUE);

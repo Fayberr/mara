@@ -403,6 +403,8 @@ api! {
         gst_element_get_factory: unsafe extern "C" fn(element: *mut GstElement) -> *mut GstObject;
         gst_element_set_state: unsafe extern "C" fn(element: *mut GstElement, state: GstState) -> GstStateChangeReturn;
         gst_element_get_state: unsafe extern "C" fn(element: *mut GstElement, state: *mut GstState, pending: *mut GstState, timeout: GstClockTime) -> GstStateChangeReturn;
+        gst_element_set_bus: unsafe extern "C" fn(element: *mut GstElement, bus: *mut GstBus);
+        gst_element_is_locked_state: unsafe extern "C" fn(element: *mut GstElement) -> GBoolean;
         gst_element_get_bus: unsafe extern "C" fn(element: *mut GstElement) -> *mut GstBus;
         gst_element_get_static_pad: unsafe extern "C" fn(element: *mut GstElement, name: *const c_char) -> *mut GstPad;
         gst_element_send_event: unsafe extern "C" fn(element: *mut GstElement, event: *mut GstEvent) -> GBoolean;
@@ -415,6 +417,7 @@ api! {
         gst_event_parse_tag: unsafe extern "C" fn(event: *mut GstEvent, tags: *mut *mut GstTagList);
         gst_query_add_allocation_meta: unsafe extern "C" fn(query: *mut GstQuery, api: GType, params: *const GstStructure);
         gst_pad_add_probe: unsafe extern "C" fn(pad: *mut GstPad, mask: c_uint, callback: GstPadProbeCallback, data: *mut c_void, destroy: Option<GDestroyNotify>) -> c_ulong;
+        gst_bus_new: unsafe extern "C" fn() -> *mut GstBus;
         gst_bus_timed_pop: unsafe extern "C" fn(bus: *mut GstBus, timeout: GstClockTime) -> *mut GstMessage;
         gst_bus_post: unsafe extern "C" fn(bus: *mut GstBus, message: *mut GstMessage) -> GBoolean;
         gst_bus_set_flushing: unsafe extern "C" fn(bus: *mut GstBus, flushing: GBoolean);
@@ -551,6 +554,16 @@ pub(super) unsafe fn owned_str(api: &GstApi, text: *mut c_char) -> Option<String
         let copy = borrowed_str(text);
         (api.g_free)(text.cast());
         copy
+    }
+}
+
+/// One strong reference to a message.
+pub(super) struct Message(pub(super) &'static GstApi, pub(super) *mut GstMessage);
+
+impl Drop for Message {
+    fn drop(&mut self) {
+        // SAFETY: gives back the reference its maker took over.
+        unsafe { (self.0.gst_mini_object_unref)(self.1.cast()) };
     }
 }
 

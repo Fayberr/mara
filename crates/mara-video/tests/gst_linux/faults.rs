@@ -186,3 +186,49 @@ gst_test!(a_thread_that_cannot_start_is_an_error, |dir| {
     );
     assert_eq!(screen.player.error().get_untracked(), result.err());
 });
+
+// `decodebin` loses the error of a demuxer that fails while it is being connected.
+gst_test!(an_error_at_the_last_moment_of_opening_arrives, |dir| {
+    for clip in ["h264_aac.mp4", "av1.webm"] {
+        let clip = fs::read(dir.join(clip)).expect("clip");
+        for round in 0..100 {
+            let screen = Screen::new();
+            let half = MediaInput::bytes(&clip[..clip.len() / 2]);
+            screen.player.open(half).expect("open");
+            screen.player.play();
+            assert!(
+                pump_until(WAIT, || screen.state() != PlaybackState::Loading),
+                "round {round}: {}",
+                screen.describe()
+            );
+        }
+    }
+});
+
+gst_test!(an_error_during_a_seek_arrives, |dir| {
+    let mut bytes = fs::read(dir.join("network.mkv")).expect("clip");
+    for (i, byte) in bytes.iter_mut().enumerate().skip(1500).step_by(211) {
+        *byte ^= i as u8 | 1;
+    }
+    for round in 0..20 {
+        let screen = Screen::new();
+        let damaged = MediaInput::bytes(&bytes[..]);
+        screen.player.open(damaged).expect("open");
+        screen.player.play();
+        screen.expect_state(PlaybackState::Playing);
+        // Also when the worker reads a seek after it gave up.
+        for target in [9_000, 8_000, 9_500] {
+            screen.player.seek(Duration::from_millis(target));
+            thread::sleep(Duration::from_millis(round));
+            turn();
+        }
+        assert!(
+            pump_until(WAIT, || matches!(
+                screen.state(),
+                PlaybackState::Error | PlaybackState::Ended
+            )),
+            "round {round}: {}",
+            screen.describe()
+        );
+    }
+});
