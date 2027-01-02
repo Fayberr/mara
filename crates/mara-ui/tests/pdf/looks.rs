@@ -18,6 +18,10 @@ struct Picture {
 }
 
 fn ghostscript(file: &[u8]) -> Option<Picture> {
+    ghostscript_page(file, 1)
+}
+
+fn ghostscript_page(file: &[u8], page: usize) -> Option<Picture> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!("mara-pdf-{}-{n}.pdf", std::process::id()));
@@ -30,6 +34,8 @@ fn ghostscript(file: &[u8]) -> Option<Picture> {
             "-dPDFSTOPONERROR",
         ])
         .arg(format!("-r{}", 96.0 * SCALE))
+        .arg(format!("-dFirstPage={page}"))
+        .arg(format!("-dLastPage={page}"))
         .arg("-sOutputFile=-")
         .arg(&path)
         .output();
@@ -64,11 +70,11 @@ fn ghostscript(file: &[u8]) -> Option<Picture> {
     })
 }
 
-fn mara(view: fn() -> Element) -> Picture {
+fn mara(view: fn() -> Element, size: (f32, f32)) -> Picture {
     let image = export::element(
         |_| view(),
         UiConfig {
-            size: Size::new(SIZE.0, SIZE.1),
+            size: Size::new(size.0, size.1),
             scale: SCALE,
             ..fonts()
         },
@@ -143,10 +149,12 @@ fn compare(cases: &[Case]) {
         let Some(theirs) = ghostscript(&file) else {
             return;
         };
-        let ours = mara(*view);
+        let ours = mara(*view, SIZE);
         let (average, most) = distance(&ours, &theirs);
         if let Some(folder) = std::env::var_os("MARA_PDF_LOOKS") {
-            save(&std::path::PathBuf::from(folder), name, &[&ours, &theirs]);
+            let folder = std::path::PathBuf::from(folder);
+            save(&folder, name, &[&ours, &theirs]);
+            std::fs::write(folder.join(name).with_extension("pdf"), &file).expect("file");
         }
         println!("{name}: {average:.2} on average, {most:.1} at most");
         if most > *allowed || average > 2.0 {
@@ -170,6 +178,24 @@ fn page(content: Element) -> Element {
 
 fn tile() -> Element {
     row().width(120.0).height(80.0)
+}
+
+/// The border is opaque and covers the corners of the children.
+fn card() -> Element {
+    let side = |a, b| {
+        let half = |color| row().grow(1.0).bg(color);
+        row().grow(1.0).child(half(a)).child(half(b))
+    };
+    column()
+        .width(120.0)
+        .height(80.0)
+        .radius(20.0)
+        .overflow(Overflow::Hidden)
+        .bg(Color::WHITE)
+        .border(4.0, BLUE)
+        .shadow(Shadow::new(0.0, 4.0, 12.0, Color::BLACK.with_alpha(0.5)))
+        .child(side(GOLD, PINK))
+        .child(side(PINK, GOLD))
 }
 
 #[test]
@@ -356,6 +382,7 @@ fn effects_look_as_mara_draws_them() {
             },
             SMOOTH,
         ),
+        ("card", || page(card()), SMOOTH),
         (
             "shadow of a translucent box",
             || {
@@ -502,6 +529,53 @@ fn effects_look_as_mara_draws_them() {
             SMOOTH,
         ),
     ]);
+}
+
+#[test]
+fn a_card_higher_than_a_page_goes_on_on_the_next_one() {
+    const HEIGHT: f32 = 100.0;
+    fn long_card() -> Element {
+        let part = |color| row().height(HEIGHT - 4.0).shrink(0.0).bg(color);
+        row().padding((0.0, 20.0)).child(
+            column()
+                .width(120.0)
+                .radius(20.0)
+                .overflow(Overflow::Hidden)
+                .bg(Color::WHITE)
+                .border(4.0, BLUE)
+                .shadow(Shadow::new(0.0, 4.0, 12.0, Color::BLACK.with_alpha(0.5)))
+                .child(part(GOLD))
+                .child(part(PINK)),
+        )
+    }
+    let mut file = Vec::new();
+    let summary = paper(SIZE.0, HEIGHT)
+        .resolution(96.0 * SCALE)
+        .write(&mut file, |flow| flow.add(long_card()))
+        .expect("document");
+    assert_eq!(summary.pages, 2);
+    let mut whole = mara(long_card, (SIZE.0, HEIGHT * 2.0));
+    let rest = whole.data.split_off(whole.data.len() / 2);
+    whole.height /= 2;
+    let second = Picture {
+        data: rest,
+        ..whole
+    };
+    for (n, ours) in [whole, second].iter().enumerate() {
+        let Some(theirs) = ghostscript_page(&file, n + 1) else {
+            return;
+        };
+        if let Some(folder) = std::env::var_os("MARA_PDF_LOOKS") {
+            save(folder.as_ref(), &format!("cut {}", n + 1), &[ours, &theirs]);
+        }
+        let (average, most) = distance(ours, &theirs);
+        println!("page {}: {average:.2} on average, {most:.1} at most", n + 1);
+        assert!(
+            average < 2.0 && most < SMOOTH,
+            "{}: {average} {most}",
+            n + 1
+        );
+    }
 }
 
 #[test]

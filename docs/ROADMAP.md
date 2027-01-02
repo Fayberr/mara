@@ -6,7 +6,7 @@ The [vision](VISION.md) defines where Mara is going. This page outlines the majo
 
 In rough priority order:
 
-1. **Web visual parity** (in progress, 312 of 331 items working). [VISUALS.md](VISUALS.md) tracks web rendering capabilities and marks each item as `works`, `missing`, or `not tested`. Mara covers this visual range with composable native building blocks. Remaining large gaps include printing, vertical text, and wide-gamut/HDR color.
+1. **Web visual parity** (in progress, 313 of 331 items working). [VISUALS.md](VISUALS.md) tracks web rendering capabilities and marks each item as `works`, `missing`, or `not tested`. Mara covers this visual range with composable native building blocks. Remaining large gaps include printing, vertical text, and wide-gamut/HDR color.
 2. **Custom effects** (implemented behind the `effects` feature). Per-pixel WGSL shaders for element backgrounds, overlays, and backdrops, with signal-driven parameters, image inputs, live reload, CPU fallbacks, and built-in effects (ripple, dissolve, outlines, relief lighting, and more). Remaining work: live-window verification on hardware GPUs and an API for custom raw GPU drawing inside an element.
 3. **3D scenes inside UI** (implemented behind the `3d` and `gltf` features). 3D scenes embedded as standard UI elements with materials, lighting, soft shadows, pointer picking, orbit camera, glTF 2.0 models with skeletal and morph-target animations, and 3D-pinned UI overlays. Remaining work: hardware GPU verification of glTF models, environment maps, spot lights, and custom raw GPU drawing. Physics and level tools are out of scope.
 4. **Video playback with audio** (planned). Optional media playback built on native Windows and Linux codecs.

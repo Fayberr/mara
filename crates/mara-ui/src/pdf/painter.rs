@@ -14,6 +14,7 @@ use mara_scene::{
     PathOp, PathPaint, RectOp, Sampling, Scene, ShadowOp, Shape,
 };
 use mara_types::{Affine, Color, Corners, Point, Rect};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -105,6 +106,9 @@ pub(super) struct Painter<'p, 'a> {
     pub grouped: bool,
     /// Something on the page is mixed with what is below it, so the paper has to be there.
     pub needs_paper: bool,
+    /// The layer whose end was looked for last, and that end. The shadows of a box ask for the
+    /// layer of its content, which is painted next.
+    closed: Cell<Option<(usize, usize)>>,
 }
 
 impl<'p, 'a> Painter<'p, 'a> {
@@ -123,6 +127,19 @@ impl<'p, 'a> Painter<'p, 'a> {
             sliced,
             grouped: false,
             needs_paper: false,
+            closed: Cell::new(None),
+        }
+    }
+
+    /// Where the layer that opens at `at` closes.
+    fn end_of(&self, at: usize) -> usize {
+        match self.closed.get() {
+            Some((known, end)) if known == at => end,
+            _ => {
+                let end = closing(self.ops, at);
+                self.closed.set(Some((at, end)));
+                end
+            }
         }
     }
 
@@ -135,7 +152,7 @@ impl<'p, 'a> Painter<'p, 'a> {
             };
             match op {
                 Op::PushLayer(layer) => {
-                    let end = closing(ops, at).min(range.end);
+                    let end = self.end_of(at).min(range.end);
                     if layer.bounds.intersect(self.region).is_some() {
                         self.layer(layer, at, end)?;
                     }
@@ -393,8 +410,10 @@ impl<'p, 'a> Painter<'p, 'a> {
         if op.shape.rect.is_empty() || op.color.a <= 0.0 {
             return Ok(());
         }
-        let after = self.ops.get(at + 1..).unwrap_or_default();
-        let covered = mara_cpu::coverage::under_box(op, after);
+        let first = at + 1;
+        let after = self.ops.get(first..).unwrap_or_default();
+        let end = |at| self.end_of(first + at) - first;
+        let covered = !op.inset && mara_cpu::coverage::under_box(op, after, end);
         let sigma = (op.blur * 0.5).max(0.0);
         let sharp = op.blur.is_nan() || sigma * scale_of(op.transform) < 0.25;
         let spread = if op.inset { -op.spread } else { op.spread };
