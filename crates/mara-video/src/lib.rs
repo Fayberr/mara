@@ -5,14 +5,11 @@
 //! trait. Decoded frames flow through [`mara_scene::VideoSource`], keeping
 //! `mara-ui` and the renderers independent of codecs.
 //!
-//! No platform playback backend is registered on non-Linux targets yet, so
-//! [`VideoPlayer::open`] returns [`PlaybackError::Unsupported`] there. On Linux
-//! the GStreamer 1.x backend is loaded at run time via `dlopen` when opening
-//! media.
-
 mod backend;
 #[cfg(target_os = "linux")]
 mod gst;
+#[cfg(windows)]
+mod mf;
 mod player;
 mod types;
 

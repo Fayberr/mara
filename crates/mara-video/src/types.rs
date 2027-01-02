@@ -90,7 +90,7 @@ pub enum PlaybackError {
     Closed,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl PlaybackError {
     pub(crate) fn unsupported(reason: impl Into<String>) -> Self {
         Self::Unsupported {

@@ -2,7 +2,7 @@
 //!
 //! # Contract
 //! - Backends pace video frames and emit each frame when it is due (for
-//!   example `appsink sync=true` on Linux or Media Engine frame-server mode on
+//!   example `appsink sync=true` on Linux or Source Reader with an audio clock on
 //!   Windows). The core does not buffer or delay early frames.
 //! - Timeline-changing commands (`open`, `stop`, `seek`) carry the player's
 //!   monotonic `generation: u64`. Every [`BackendEvent`] echoes the generation
@@ -107,7 +107,10 @@ impl FrameSlot {
 /// Message delivered into the player's UI task.
 #[derive(Clone, Debug)]
 pub(crate) enum UiMsg {
-    #[cfg_attr(all(not(test), not(target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        all(not(test), not(any(target_os = "linux", windows))),
+        allow(dead_code)
+    )]
     Event(BackendEvent),
     FrameReady,
 }
@@ -127,7 +130,10 @@ impl EventSender {
     }
 
     /// Sends an event to the player. Returns `false` if the session is closed.
-    #[cfg_attr(all(not(test), not(target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(
+        all(not(test), not(any(target_os = "linux", windows))),
+        allow(dead_code)
+    )]
     pub(crate) fn send(&self, event: BackendEvent) -> bool {
         if self.tx.is_closed() {
             return false;
@@ -149,7 +155,10 @@ impl EventSender {
 
 /// Asynchronous event emitted by a backend, always tagged with its generation.
 #[derive(Clone, Debug)]
-#[cfg_attr(all(not(test), not(target_os = "linux")), allow(dead_code))]
+#[cfg_attr(
+    all(not(test), not(any(target_os = "linux", windows))),
+    allow(dead_code)
+)]
 pub(crate) enum BackendEvent {
     Ready {
         generation: u64,
@@ -160,6 +169,7 @@ pub(crate) enum BackendEvent {
         size: (u32, u32),
     },
     /// What [`Ready`](Self::Ready) could not know yet, as with a live source.
+    #[cfg_attr(windows, allow(dead_code))]
     Streams {
         generation: u64,
         duration: Option<Duration>,
@@ -182,6 +192,7 @@ pub(crate) enum BackendEvent {
         generation: u64,
         active: bool,
     },
+    #[cfg_attr(windows, allow(dead_code))]
     AudioUnavailable {
         generation: u64,
         detail: String,
@@ -246,7 +257,14 @@ pub(crate) fn create_platform_backend(
     Ok(Box::new(crate::gst::GstBackend::new(strict_licenses)))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub(crate) fn create_platform_backend(
+    _strict_licenses: bool,
+) -> Result<Box<dyn PlaybackBackend>, PlaybackError> {
+    Ok(Box::new(crate::mf::MfBackend::new()))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub(crate) fn create_platform_backend(
     _strict_licenses: bool,
 ) -> Result<Box<dyn PlaybackBackend>, PlaybackError> {
