@@ -283,6 +283,8 @@ pub(crate) enum Asked {
     /// The same with its element and property.
     Named(u32, usize),
     Content(Content),
+    /// A share of the parent in whole device pixels, for a border: the share and the scale.
+    Whole(f32, f32),
 }
 
 impl Sum {
@@ -294,6 +296,12 @@ impl Sum {
     }
 }
 
+/// A share of the parent in whole pixels at this scale. It is a range with a number in it.
+pub(crate) fn whole(share: f32, scale: f32) -> CalcHandle {
+    let scale = u64::from(scale.to_bits().saturating_add(1 << 4)) & !0x1f;
+    CalcHandle::from_bits(u64::from(share.to_bits()) << 32 | scale | RANGE)
+}
+
 pub(crate) fn named(element: u32, property: usize) -> CalcHandle {
     CalcHandle::from_bits(u64::from(element) << 32 | (property as u64) << 5 | NAMED)
 }
@@ -302,7 +310,10 @@ pub(crate) fn asked(handle: CalcHandle) -> Asked {
     let bits = handle.to_bits();
     match bits & KIND {
         NAMED => Asked::Named((bits >> 32) as u32, (bits >> 5 & 0x7) as usize),
-        RANGE => Asked::Range,
+        RANGE => match bits as u32 & !0x1f {
+            0 => Asked::Range,
+            scale => Asked::Whole(f32::from_bits((bits >> 32) as u32), f32::from_bits(scale)),
+        },
         CONTENT => Asked::Content(match bits >> 5 & 0x3 {
             0 => Content::Min,
             1 => Content::Max,

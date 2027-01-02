@@ -189,3 +189,83 @@ fn a_new_scale_lays_out_with_the_new_widths() {
         assert!((outer.width - inner.width - 2.0 * inset).abs() < 1e-4);
     }
 }
+
+#[test]
+fn a_child_meets_a_border_given_in_percent() {
+    for scale in SCALES {
+        for share in [0.3, 1.3, 2.1, 3.7, 5.0] {
+            for step in 0..8 {
+                let at = 4.0 + step as f32 * 0.25 / scale;
+                let pixels = ui(scale, move |_| {
+                    stack().size(100.0).bg(Color::WHITE).child(
+                        // The share is one of this width.
+                        column().absolute().left(at).top(at).width(83.0).child(
+                            column()
+                                .width(60.3)
+                                .height(40.7)
+                                .bg(PARENT)
+                                .border_width(pct(share))
+                                .border_color(BORDER)
+                                .child(row().grow(1.0).bg(CHILD)),
+                        ),
+                    )
+                })
+                .render();
+                let n = device(83.0 * share / 100.0, scale);
+                let middle = (20.0 * scale) as u32;
+                for line in [row_runs(&pixels, middle), column_runs(&pixels, middle)] {
+                    let names: String = line.iter().map(|r| r.0).collect();
+                    let what = format!("scale {scale} share {share} at {at}: {line:?}");
+                    assert_eq!(names, "wbcbw", "{what}");
+                    assert_eq!((line[1].1, line[3].1), (n, n), "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// In percent a border follows the parent, the scale and a transition like any other.
+#[test]
+fn a_border_in_percent_follows_its_parent_and_the_scale() {
+    let handle = std::rc::Rc::new(std::cell::Cell::new(None));
+    let out = handle.clone();
+    let mut harness = ui(1.0, move |cx| {
+        let (width, share) = (cx.signal(80.0), cx.signal(5.0));
+        out.set(Some((width, share)));
+        stack().size(100.0).bg(Color::WHITE).child(
+            column().width_rx(width).child(
+                column()
+                    .height(40.0)
+                    .bg(PARENT)
+                    .border_width_rx(move || pct(share.get()))
+                    .border_color(BORDER)
+                    .transition(Transition::new([Prop::Border], ms(100), Ease::LINEAR))
+                    .child(row().grow(1.0).bg(CHILD)),
+            ),
+        )
+    });
+    let (width, share) = handle.get().expect("mounted");
+    let left = |harness: &mut Harness, scale: f32| {
+        let line = row_runs(&harness.render(), (20.0 * scale) as u32);
+        let names: String = line.iter().map(|r| r.0).collect();
+        assert_eq!(names, "bcbw", "{line:?}");
+        line[0].1
+    };
+    assert_eq!(left(&mut harness, 1.0), 4);
+    width.set(40.0);
+    assert_eq!(left(&mut harness, 1.0), 2);
+    width.set(90.0);
+    harness.send(WindowEvent::ScaleFactorChanged(1.5));
+    assert_eq!(left(&mut harness, 1.5), 6);
+    share.set(10.0);
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        harness.advance(10);
+        seen.push(left(&mut harness, 1.5));
+    }
+    assert!(
+        seen.is_sorted() && seen.iter().any(|&n| n > 6 && n < 13),
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&13));
+}

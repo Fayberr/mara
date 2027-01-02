@@ -6,6 +6,7 @@
 //! which layout reads instead.
 
 use super::LayoutTree;
+use crate::paint::snap_width;
 use crate::sizing::{Asked, Content, Held, asks, named};
 use crate::style::{Computed, Shared};
 use crate::text::TextSystem;
@@ -119,6 +120,7 @@ fn value(raw: CompactLength, range: Option<Held>, parent: f32) -> Option<f32> {
             Asked::Sum(sum) => Some(sum.resolve(parent)),
             Asked::Range | Asked::Named(..) => range.map(|range| range.resolve(parent)),
             Asked::Content(_) => None,
+            Asked::Whole(share, scale) => Some(whole_width(share, scale, parent)),
         },
     }
 }
@@ -132,7 +134,21 @@ pub(super) fn answer(sized: &SizedStyles, handle: CalcHandle, parent: f32) -> f3
             .and_then(|sized| sized.answer(property, parent))
             .unwrap_or(0.0),
         Asked::Range | Asked::Content(_) => 0.0,
+        Asked::Whole(share, scale) => whole_width(share, scale, parent),
     }
+}
+
+/// The same where only borders are calculated.
+pub(super) fn border(handle: CalcHandle, parent: f32) -> f32 {
+    match crate::sizing::asked(handle) {
+        Asked::Whole(share, scale) => whole_width(share, scale, parent),
+        _ => 0.0,
+    }
+}
+
+/// A border as wide as painting draws it.
+fn whole_width(share: f32, scale: f32, parent: f32) -> f32 {
+    snap_width(share * parent, scale) / scale
 }
 
 impl Sized {

@@ -16,6 +16,16 @@ pub const CASES: &[Case] = &[case(
 )
 .size(180, 94),
 
+    case("layout-thin-boxes-125", thin_boxes, r#"
+<style>.l { display: flex; padding: 7.3px; gap: 12px } .l > div { display: flex; flex-direction: column }
+  .l i { display: block; width: 60px; height: 1px; background: #0f172a }</style>
+<div class="l">
+  <div style="gap: 2.3px"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div><i></i><i style="background:#dc2626"></i><i></i><i style="background:#dc2626"></i><i></i><i style="background:#dc2626"></i></div>
+  <div style="gap: 2.3px"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+</div>
+<style>.l b { display: block; width: 60px; height: 0; border-top: 1px solid #0f172a }</style>
+"#).size(230, 46).scale(1.25),
     case("layout-flex-flow", flex_flow, r#"
 <style>
   .flow { margin: 8px; display:flex; flex-direction:column; gap:8px; align-items:start }
@@ -868,4 +878,19 @@ fn named_areas(_: Scope) -> Element {
             .child(place("side", 0x2f6091))
             .child(place("head", 0xb74546)),
     )
+}
+
+/// Boxes that are one pixel high, with and without space between them, and
+/// lines made of borders, which are as thick everywhere.
+fn thin_boxes(_: Scope) -> Element {
+    let thin = |color| row().width(60.0).height(1.0).bg(Color::hex(color));
+    let line = || row().width(60.0).border_top(1.0, Color::hex(0x0f172a));
+    let touching = (0..6).map(|n| thin(if n % 2 == 0 { 0x0f172a } else { 0xdc2626 }));
+    row()
+        .padding(7.3)
+        .gap(12.0)
+        .align(Align::Start)
+        .child(column().gap(2.3).children((0..8).map(|_| thin(0x0f172a))))
+        .child(column().children(touching))
+        .child(column().gap(2.3).children((0..8).map(|_| line())))
 }

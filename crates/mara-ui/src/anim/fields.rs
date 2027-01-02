@@ -2,6 +2,7 @@
 
 use super::Prop;
 use super::value::{Shape, Unit, Value, color_from};
+use crate::sizing::{Asked, asks};
 use crate::style::{
     Computed, Inherited, Outline, OvalCorners, PaintStyle, Paints, Shadows, TextStroke,
 };
@@ -145,7 +146,10 @@ fn unit(raw: CompactLength) -> (Unit, f32) {
     match raw.tag() {
         CompactLength::LENGTH_TAG => (Unit::Px, raw.value()),
         CompactLength::PERCENT_TAG => (Unit::Pct, raw.value()),
-        _ => (Unit::Auto, 0.0),
+        _ => match asks(raw) {
+            Some(Asked::Whole(share, _)) => (Unit::Pct, share),
+            _ => (Unit::Auto, 0.0),
+        },
     }
 }
 

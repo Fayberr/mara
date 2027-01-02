@@ -454,11 +454,11 @@ pub(crate) type Sides = taffy::geometry::Rect<f32>;
 /// Margin, border and padding in pixels.
 pub(crate) fn edges(style: &taffy::Style, parent_width: Option<f32>) -> (Sides, Sides, Sides) {
     use taffy::util::ResolveOrZero;
-    let calc = |_, _| 0.0;
+    let none = |_, _| 0.0;
     (
-        style.margin.resolve_or_zero(parent_width, calc),
-        style.border.resolve_or_zero(parent_width, calc),
-        style.padding.resolve_or_zero(parent_width, calc),
+        style.margin.resolve_or_zero(parent_width, none),
+        style.border.resolve_or_zero(parent_width, sized::border),
+        style.padding.resolve_or_zero(parent_width, none),
     )
 }
 

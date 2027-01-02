@@ -6,6 +6,7 @@ use crate::cells::Within;
 use crate::element::BoxLayout;
 use crate::overlay::Anchor;
 use crate::paint::snap_width;
+use crate::sizing::whole;
 use crate::style::{Computed, Inherited, Shared, StateKind};
 use crate::text::Direction;
 use mara_types::Size;
@@ -132,7 +133,12 @@ fn snap_borders(kind: &NodeKind, computed: &mut Computed, scale: f32) {
     };
     let given = computed.layout.border;
     let snap = |side: ts::LengthPercentage| {
-        length(side.into_raw()).map_or(side, ts::LengthPercentage::length)
+        let raw = side.into_raw();
+        if raw.tag() == ts::CompactLength::PERCENT_TAG && raw.value() > 0.0 {
+            // Snapped once the width of the parent is known.
+            return ts::LengthPercentage::calc(whole(raw.value(), scale));
+        }
+        length(raw).map_or(side, ts::LengthPercentage::length)
     };
     let border = taffy::geometry::Rect {
         left: snap(given.left),
