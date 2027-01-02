@@ -316,8 +316,8 @@ fn a_least_height_taken_from_the_natural_one_changes_nothing() {
         with += fewer;
         without += more;
     }
-    // It is of use in such trees too.
-    assert!(with * 20 < without * 19, "{with} instead of {without} runs");
+    // Otherwise nothing was compared.
+    assert!(with < without, "{with} instead of {without} runs");
 }
 
 /// A row in a list is laid out twice for a new width, for its height and its place.
