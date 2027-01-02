@@ -33,6 +33,7 @@ mara-headless  optional CLI, daemon, scripts, strips, video           -> types, 
 mara-picture   picture elements and simple SVG icons                  -> types, reactive, scene, ui, media
 mara-3d        3D scenes as elements, optional                        -> types, reactive, scene, ui, [media]
 mara-lottie    a player for part of the Lottie format                 -> types, scene
+mara-video     optional video playback core and backend interface      -> reactive, scene
 mara-desktop   tray, notifications, shortcuts, install, updates       -> types, reactive
 mara-dev       live reload while developing                           (no Mara dependencies)
 mara-ship      packaging, installers, release signing (a tool)        -> desktop
@@ -40,7 +41,7 @@ mara-visuals   picture comparison with a browser (tests only)         -> types, 
 mara-dylib     Mara as one shared library, for debug builds           -> types, reactive, scene, text, cpu, ui, widgets,
                                                                          platform, [picture]
 mara           facade: App, Window, prelude                           -> types, reactive, scene, ui, widgets, platform,
-                                                                         [picture, 3d, webview, desktop, lottie, headless, dev, dylib]
+                                                                         [picture, 3d, webview, desktop, lottie, video, headless, dev, dylib]
 ```
 
 In brackets: only with a feature. Test-only dependencies are omitted. `mara-dylib` is outside the workspace and is built by the `dynamic` feature of `mara`.
@@ -327,6 +328,18 @@ impl TextLayout {   // cheap Clone (Arc inside)
 - Hostile files give an error: limits on dimensions, frame count and total memory.
 - Animated images decode frames on demand and keep at most a few. `Animation::frame_at(time)` gives the
   image and when the next one is due.
+
+## mara-video
+- Optional behind the `video` feature on `mara` (`mara::video`). It depends only on `mara-reactive`, `mara-scene`, and `libc` on Linux, so `mara-ui` and the renderers learn nothing about codecs or playback.
+- Contains `VideoPlayer` state machine, reactive signals, clock extrapolation, seek generation coalescing, single-frame `FrameSlot` hand-off, ordered message delivery, late-frame dropping with starvation guard, visibility gating, and non-blocking teardown on `Drop` or scope disposal.
+- Player and backend contract: backends pace video frames and deliver each when due. Timeline-changing commands (`open`, `stop`, `seek`) carry a monotonic `generation: u64`, every backend event echoes its generation over a `mara_reactive::channel`, and old generations are discarded. `close` signals the worker without joining on the UI thread.
+- On Linux, `GstBackend` loads GStreamer 1.x via `dlopen` on the worker thread at the first `open` and drives a `playbin`. It opens `Path`, `Url`, and `Bytes` (via `memfd_create`), maps `NV12`, `I420`, or `BGRA` `GstBuffer` planes without copying when the decoder puts them in one memory, and sleeps on the bus without a timeout.
+- The worker runs one seek at a time and sends the newest waiting one when the pipeline has settled. Pictures take the new generation at the segment that follows the flush, so none from before the seek carries it. Times are stream times, so edit lists and trimmed files start at zero.
+- When the audio sink fails, the worker restarts the pipeline at the same position with a silent sink that keeps time. Network sources pause while they buffer. Live sources do not preroll and cannot seek.
+- `set_strict_licenses(true)` allows a fixed list of free plugins and refuses everything else, through `autoplug-sort` and `autoplug-select`. FFmpeg decoders are allowed when the `libavcodec` that the plugin links reports the LGPL. Strict mode refuses to play when it cannot filter the decoders.
+- Not handled on Linux: mirrored orientation tags (only the rotation applies), pixels that are not square, and the colors of BT.2020 and HDR (shown as BT.709).
+- Zero-copy DMA-BUF GPU import on Linux is not implemented yet. It would need `video/x-raw(memory:DMABuf)` caps, `GstDmaBufMemory`/`GstVideoInfoDmaDrm` extraction into `SharedHandle::DmaBuf`, and multi-planar import with producer sync in `mara-gpu`.
+- On non-Linux targets no backend is registered yet, so `VideoPlayer::open` returns `PlaybackError::Unsupported`. Creating a player loads no library and starts no thread or task.
 
 ## mara-reactive
 - One runtime per UI thread. `Signal<T>` and `Memo<T>` are `Copy`, `!Send`, and point into a
