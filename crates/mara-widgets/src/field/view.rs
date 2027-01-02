@@ -122,7 +122,7 @@ impl Leaf for FieldView {
     fn place_children(&mut self, cx: &mut LeafCx<'_>, size: Size) -> Vec<Option<Rect>> {
         let field = self.field.borrow();
         let (layout, _) = lay_out(cx, &field, Some(size.width));
-        let scroll = scroll_for(&field, &layout, size);
+        let scroll = scroll_for(&field, &layout, field.caret_rect(&layout), size);
         let count = field.object_sizes.len();
         let mut places = vec![None; count];
         // Where the popup's sign stands, or the caret while there is none.
@@ -163,12 +163,13 @@ impl Leaf for FieldView {
         let view = Size::new(rect.width / scale, rect.height / scale);
         let (layout, empty) = lay_out(cx, &field, Some(view.width));
         let mut caret = field.caret_rect(&layout);
+        let scroll = scroll_for(&field, &layout, caret, view);
         let rtl = cx.style.direction.is_rtl();
         if empty && rtl && cx.style.align == mara_text::TextAlign::Start {
             caret.x = view.width;
         }
 
-        field.scroll = scroll_for(&field, &layout, view);
+        field.scroll = scroll;
         field.follow_caret = false;
         field.view = view;
         field.origin = Point::new(rect.x / scale, rect.y / scale);
@@ -394,9 +395,9 @@ fn visible_bytes(layout: &TextLayout, top: f32, height: f32) -> Range<usize> {
 }
 
 /// How far the text is scrolled in a view of this size. The same answer before
-/// painting, where the objects are placed, and while painting.
-fn scroll_for(field: &Field, layout: &TextLayout, view: Size) -> Point {
-    let mut caret = field.caret_rect(layout);
+/// painting, where the objects are placed, and while painting. `caret` is where the
+/// field has it.
+fn scroll_for(field: &Field, layout: &TextLayout, mut caret: Rect, view: Size) -> Point {
     // At the end of the text there is no letter to stand on, but the caret has a width.
     let width = match field.caret.shape {
         CaretShape::Line => field.caret.width.max(1.0),

@@ -14,11 +14,11 @@ use crate::element::{Element, IntoElement, Kind};
 use crate::list::{Change, ListSource, affected};
 use crate::tree::{MountCx, NodeUpdate, Sink, Slot};
 use mara_reactive::{Reactive, Scope, Signal, with_owner};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::hash::Hash;
+use std::hash::{BuildHasher, Hash};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -57,16 +57,35 @@ pub(crate) struct VirtualSpec {
 
 enum Undo<K> {
     Insert(usize),
-    Remove(usize, u64, Option<Rc<K>>),
+    Remove(usize, u64, Option<K>),
+    /// The key was taken from an item whose key may change.
+    Take(usize, u64, K),
+}
+
+impl<K> Undo<K> {
+    /// The key that is no longer in the list, and the row it stood for.
+    fn taken(&self) -> Option<(&K, u64)> {
+        match self {
+            Self::Insert(_) => None,
+            Self::Remove(_, id, key) => Some((key.as_ref()?, *id)),
+            Self::Take(_, id, key) => Some((key, *id)),
+        }
+    }
+}
+
+fn hash_of(key: &impl Hash) -> u64 {
+    FxBuildHasher.hash_one(key)
 }
 
 struct Source<T, K> {
     data: Rc<ListSource<T>>,
     snapshot: Option<Vec<T>>,
     /// The key and row id of each item.
-    keys: Vec<Option<Rc<K>>>,
-    /// Unique keys can follow edits without comparing the rest of the list.
-    unique: Option<FxHashMap<Rc<K>, u64>>,
+    keys: Vec<Option<K>>,
+    /// The hashes of all keys, if no two are the same. Such keys can follow edits without
+    /// comparing the rest of the list. Two keys with one hash count as repeated, which
+    /// costs time and nothing else.
+    unique: Option<FxHashSet<u64>>,
     ids: Vec<u64>,
     next: u64,
     mounted: FxHashMap<u64, Mounted<T>>,
@@ -94,25 +113,15 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
         // Nothing to compare with: none of them is news.
         let first = self.ids.is_empty();
         let old_keys = std::mem::take(&mut self.keys);
-        let keys: Vec<Rc<K>> = items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                let key = key(item);
-                match old_keys.get(index).and_then(Option::as_ref) {
-                    Some(old) if **old == key => old.clone(),
-                    _ => Rc::new(key),
-                }
-            })
-            .collect();
+        let keys: Vec<Option<K>> = items.iter().map(|item| Some(key(item))).collect();
         let old_ids = std::mem::take(&mut self.ids);
         let most = keys.len().min(old_keys.len());
         let head = (0..most)
-            .take_while(|&i| Some(&keys[i]) == old_keys[i].as_ref())
+            .take_while(|&i| keys[i] == old_keys[i])
             .count();
         let tail = (0..most - head)
             .take_while(|&i| {
-                Some(&keys[keys.len() - 1 - i]) == old_keys[old_keys.len() - 1 - i].as_ref()
+                keys[keys.len() - 1 - i] == old_keys[old_keys.len() - 1 - i]
             })
             .count();
 
@@ -120,17 +129,14 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
         let mut between: FxHashMap<&K, VecDeque<u64>> = FxHashMap::default();
         for i in head..old_keys.len() - tail {
             if let Some(key) = &old_keys[i] {
-                between
-                    .entry(key.as_ref())
-                    .or_default()
-                    .push_back(old_ids[i]);
+                between.entry(key).or_default().push_back(old_ids[i]);
             }
         }
         let mut ids = Vec::with_capacity(keys.len());
         ids.extend_from_slice(&old_ids[..head]);
         self.fresh.clear();
-        for key in &keys[head..keys.len() - tail] {
-            let id = match between.get_mut(key.as_ref()).and_then(VecDeque::pop_front) {
+        for key in keys[head..keys.len() - tail].iter().flatten() {
+            let id = match between.get_mut(key).and_then(VecDeque::pop_front) {
                 Some(id) => id,
                 None => {
                     self.next += 1;
@@ -156,14 +162,9 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
         self.unique = self
             .data
             .logs_changes()
-            .then(|| {
-                keys.iter()
-                    .cloned()
-                    .zip(ids.iter().copied())
-                    .collect::<FxHashMap<_, _>>()
-            })
+            .then(|| keys.iter().flatten().map(hash_of).collect::<FxHashSet<_>>())
             .filter(|unique| unique.len() == keys.len());
-        self.keys = keys.into_iter().map(Some).collect();
+        self.keys = keys;
         let reordered = old_ids != ids;
         self.ids = ids;
         reordered
@@ -190,9 +191,7 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
             return Some(Vec::new());
         }
         if let [Change::Update(at)] = changes
-            && self.keys[*at]
-                .as_deref()
-                .is_some_and(|old| *old == key(&items[*at]))
+            && self.keys[*at] == Some(key(&items[*at]))
         {
             self.update_row(self.ids[*at], &items[*at]);
             return Some(Vec::new());
@@ -219,26 +218,21 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
             }
         }
         let dirty = affected(changes);
-        let mut taken: FxHashMap<_, _> = undo
-            .iter()
-            .filter_map(|edit| match edit {
-                Undo::Remove(_, id, Some(key)) => Some((key.clone(), *id)),
-                _ => None,
-            })
-            .collect();
         for &index in &dirty {
-            if let Some(key) = &self.keys[index] {
-                taken.insert(key.clone(), self.ids[index]);
+            if let Some(key) = self.keys[index].take() {
+                undo.push(Undo::Take(index, self.ids[index], key));
             }
         }
-        let pending: FxHashMap<_, _> = dirty
+        let mut taken: FxHashMap<&K, u64> = undo.iter().filter_map(Undo::taken).collect();
+        let pending: FxHashMap<K, usize> = dirty
             .iter()
-            .map(|&index| (Rc::new(key(&items[index])), index))
+            .map(|&index| (key(&items[index]), index))
             .collect();
-        if pending.len() != dirty.len()
+        let hashes: FxHashSet<u64> = pending.keys().map(hash_of).collect();
+        if hashes.len() != dirty.len()
             || pending
                 .keys()
-                .any(|key| unique.contains_key(key) && !taken.contains_key(key))
+                .any(|key| unique.contains(&hash_of(key)) && !taken.contains_key(key))
         {
             for edit in undo.into_iter().rev() {
                 match edit {
@@ -250,12 +244,13 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
                         self.ids.insert(index, id);
                         self.keys.insert(index, key);
                     }
+                    Undo::Take(index, _, key) => self.keys[index] = Some(key),
                 }
             }
             return None;
         }
         for key in taken.keys() {
-            unique.remove(key);
+            unique.remove(&hash_of(key));
         }
         for (key, index) in pending {
             let id = taken.remove(&key).unwrap_or_else(|| {
@@ -269,7 +264,7 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
                 edits.push(HeightEdit::Set(index, id));
             }
             self.ids[index] = id;
-            unique.insert(key.clone(), id);
+            unique.insert(hash_of(&key));
             self.keys[index] = Some(key);
             if let Some(row) = self.mounted.get(&id)
                 && row.value.with_untracked(|value| value != &items[index])
@@ -305,7 +300,7 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Source<T, K> {
 
 impl<T: Clone + PartialEq + 'static, K: Hash + Eq + 'static> Rows for Source<T, K> {
     fn key(&self, index: usize) -> Option<&dyn Any> {
-        self.keys.get(index)?.as_deref().map(|key| key as &dyn Any)
+        self.keys.get(index)?.as_ref().map(|key| key as &dyn Any)
     }
 
     fn probe(&mut self, index: usize) -> Option<(Scope, Probe)> {
