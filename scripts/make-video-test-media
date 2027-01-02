@@ -1,0 +1,148 @@
+#!/usr/bin/env sh
+# Generate small test clips for mara-video's GStreamer integration tests.
+#
+# Usage: scripts/make-video-test-media <out-dir> [--bench]
+set -eu
+
+if [ "$#" -lt 1 ]; then
+    echo "usage: $0 <out-dir> [--bench]" >&2
+    exit 2
+fi
+
+OUT="$1"
+BENCH=0
+if [ "${2:-}" = "--bench" ]; then
+    BENCH=1
+fi
+
+mkdir -p "$OUT"
+
+# 4 s H.264 + AAC: red (0-1s), green (1-2s), blue (2-3s), yellow (3-4s).
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=red:s=320x240:r=25:d=1" \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=1" \
+    -f lavfi -i "color=c=blue:s=320x240:r=25:d=1" \
+    -f lavfi -i "color=c=yellow:s=320x240:r=25:d=1" \
+    -f lavfi -i "sine=frequency=440:duration=4" \
+    -filter_complex "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0[v]" \
+    -map "[v]" -map 4:a \
+    -c:v libx264 -pix_fmt yuv420p -profile:v baseline -g 25 \
+    -c:a aac -ar 44100 -ac 1 \
+    "$OUT/h264_aac.mp4"
+
+# 4 s whose picture tells the time: luma is 16 + 2 * frame number at 25 fps. A tone sounds for
+# the first 100 ms of every second. Lossless sound keeps encoder delay out of sync measurements.
+ffmpeg -y -v error \
+    -f lavfi -i "nullsrc=s=160x120:r=25:d=4,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128" \
+    -f lavfi -i "aevalsrc='if(lt(mod(t,1),0.1),0.5*sin(2*PI*1000*t),0)':s=48000:d=4" \
+    -c:v libx264 -crf 12 -g 25 -bf 2 -c:a pcm_s16le \
+    "$OUT/timecode.mkv"
+
+# The same pictures with the first half second cut off by an edit list, so that timestamps in
+# the file and times of playback differ.
+ffmpeg -y -v error -ss 0.5 -i "$OUT/timecode.mkv" -an -c copy "$OUT/trimmed.mp4"
+
+# Detailed 10 s clip for a slow network, and the same kind of stream for a live source.
+ffmpeg -y -v error \
+    -f lavfi -i "testsrc2=size=640x360:rate=25:duration=10" \
+    -f lavfi -i "sine=frequency=440:duration=10" \
+    -c:v libx264 -preset veryfast -b:v 1500k -g 25 -c:a libmp3lame \
+    "$OUT/network.mkv"
+ffmpeg -y -v error -i "$OUT/network.mkv" -c copy -f mpegts "$OUT/live.ts"
+
+# A picture next to a subtitle track of a kind hardly any system can decode.
+printf '1\n00:00:00,000 --> 00:00:01,500\nsubtitle\n' > "$OUT/.sub.srt"
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=2" -i "$OUT/.sub.srt" \
+    -map 0:v -map 1:s -c:v libx264 -pix_fmt yuv420p -c:s text \
+    "$OUT/subtitle.mkv"
+rm -f "$OUT/.sub.srt"
+
+# A picture next to a data track.
+head -c 4096 /dev/zero > "$OUT/.data"
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=2" -f data -i "$OUT/.data" \
+    -map 0:v -map 1:d -c:v libx264 -pix_fmt yuv420p -c:d copy -f mpegts "$OUT/data.ts"
+rm -f "$OUT/.data"
+
+# MPEG-4 part 2, which only FFmpeg decodes, with and without sound.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=2" -f lavfi -i "sine=frequency=440:duration=2" \
+    -c:v mpeg4 -c:a libmp3lame "$OUT/mpeg4_mp3.mkv"
+ffmpeg -y -v error -i "$OUT/mpeg4_mp3.mkv" -an -c copy "$OUT/mpeg4.mkv"
+
+# VP9 + Opus (LGPL decoders only).
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=2" \
+    -f lavfi -i "sine=frequency=440:duration=2" \
+    -c:v libvpx-vp9 -pix_fmt yuv420p -b:v 200k \
+    -c:a libopus \
+    "$OUT/vp9_opus.webm"
+
+# VP9 + AAC in Matroska (strict mode plays VP9 video and warns on AAC).
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=2" \
+    -f lavfi -i "sine=frequency=440:duration=2" \
+    -c:v libvpx-vp9 -pix_fmt yuv420p -b:v 200k \
+    -c:a aac -ar 44100 -ac 1 \
+    "$OUT/vp9_aac.mkv"
+
+# Audio-only MP3.
+ffmpeg -y -v error \
+    -f lavfi -i "sine=frequency=440:duration=2" \
+    -c:a libmp3lame -q:a 5 \
+    "$OUT/audio_only.mp3"
+
+# Video-only MP4.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=blue:s=320x240:r=25:d=2" \
+    -c:v libx264 -pix_fmt yuv420p -profile:v baseline -an \
+    "$OUT/video_only.mp4"
+
+# H.265 / HEVC MP4.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=red:s=320x240:r=25:d=1" \
+    -c:v libx265 -pix_fmt yuv420p -x265-params log-level=error -an \
+    "$OUT/h265.mp4"
+
+# AV1 WebM.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=red:s=320x240:r=25:d=1" \
+    -c:v libaom-av1 -cpu-used 8 -pix_fmt yuv420p -b:v 200k -an \
+    "$OUT/av1.webm"
+
+# 10-bit H.264.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=1" \
+    -c:v libx264 -pix_fmt yuv420p10le -an \
+    "$OUT/h264_10bit.mp4"
+
+# Rotated MP4 using a real Display Matrix tag (without transposing pixels).
+ffmpeg -y -v error -display_rotation 90 -i "$OUT/video_only.mp4" -c copy "$OUT/rotated.mp4"
+
+# Short clip for looping (0.5 s).
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=red:s=320x240:r=25:d=0.5" \
+    -c:v libx264 -pix_fmt yuv420p -profile:v baseline -an \
+    "$OUT/short_loop.mp4"
+
+# Mid-stream resolution change (160x120 -> 320x240) in MPEG-TS.
+TMP_A="$OUT/.res_a.ts"
+TMP_B="$OUT/.res_b.ts"
+ffmpeg -y -v error -f lavfi -i "color=c=red:s=160x120:r=25:d=1" \
+    -c:v libx264 -pix_fmt yuv420p -profile:v baseline -g 10 -an -f mpegts "$TMP_A"
+ffmpeg -y -v error -f lavfi -i "color=c=blue:s=320x240:r=25:d=1" \
+    -c:v libx264 -pix_fmt yuv420p -profile:v baseline -g 10 -an -f mpegts "$TMP_B"
+cat "$TMP_A" "$TMP_B" > "$OUT/res_change.ts"
+rm -f "$TMP_A" "$TMP_B"
+
+if [ "$BENCH" = "1" ]; then
+    ffmpeg -y -v error \
+        -f lavfi -i "testsrc2=size=1920x1080:rate=30:duration=30" \
+        -f lavfi -i "sine=frequency=440:duration=30" \
+        -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 \
+        -c:a aac -ar 48000 -ac 2 \
+        "$OUT/bench_1080p30.mp4"
+fi
+
+echo "generated test media in $OUT"

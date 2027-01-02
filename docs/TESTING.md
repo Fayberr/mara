@@ -162,3 +162,39 @@ cargo xwin build --release -p mara --features desktop,webview,3d,gpu \
 ```
 
 Pass `--steps 1,2,5` to run specific steps. Results are saved locally to `mara-check-result.txt` beside the binary (previous runs are preserved as `mara-check-result-earlier-N.txt`). Run it interactively on a desktop because it opens real windows, dialogs, and notifications. Its unit tests (`cargo test -p mara --features desktop,webview,3d,gpu --example desktop_check`) run headlessly.
+
+## Linux GStreamer video tests
+
+`mara-video`'s Linux backend loads GStreamer at run time through `dlopen`. On a machine without system GStreamer packages, unpack the distro packages into a local directory without `sudo`:
+
+```sh
+mkdir -p gst/debs gst/root && cd gst/debs
+apt-get download gstreamer1.0-tools gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
+  gstreamer1.0-libav libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+  libgstreamer-plugins-good1.0-0 libgstreamer-plugins-bad1.0-0 liborc-0.4-0t64
+for deb in *.deb; do dpkg-deb -x "$deb" ../root; done
+```
+
+Generate the test clips with `ffmpeg` (`--bench` adds the 1080p30 clip for measurements):
+
+```sh
+scripts/make-video-test-media "$PWD/media"
+```
+
+Then run the integration test. `MARA_VIDEO_TEST_MEDIA` names the directory with the clips. Without it or without GStreamer the tests skip, and `MARA_VIDEO_REQUIRE_GST=1` makes them fail instead. `MARA_VIDEO_AUDIO_SINK=fakesink` keeps sound away from every device. The variable also takes a pipeline description such as `"volume ! fakesink sync=true"`.
+
+```sh
+ARCH=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+ROOT="$PWD/gst/root"
+LD_LIBRARY_PATH="$ROOT/usr/lib/$ARCH" \
+GST_PLUGIN_PATH="$ROOT/usr/lib/$ARCH/gstreamer-1.0" \
+GST_PLUGIN_SCANNER="$ROOT/usr/lib/$ARCH/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner" \
+GST_REGISTRY="$PWD/gst/registry.bin" \
+MARA_VIDEO_AUDIO_SINK=fakesink \
+MARA_VIDEO_REQUIRE_GST=1 \
+MARA_VIDEO_TEST_MEDIA="$PWD/media" \
+cargo test -p mara-video --test gst_linux -- --test-threads=1
+```
+
+Every test runs in a child process of its own, because strict license mode, the sink and the leak tracer hold for a whole process. Tests that check times and processor use need a machine that is not busy. `MARA_VIDEO_TEST_ROUNDS` sets how many times the leak test opens and closes a clip.
