@@ -569,15 +569,30 @@ fn build_range_row(
         };
     }
     scratch.clear();
-    scratch.reserve((hi - lo) as usize);
-    for x in lo..hi {
-        let p = point(x, y);
+    scratch.resize((hi - lo) as usize, 1.0);
+    let cover = |i: usize| {
+        let p = point(lo + i as i32, y);
         let p = if inverse == Affine::IDENTITY {
             p
         } else {
             inverse.transform_point(p)
         };
-        scratch.push(round.coverage(p, inverse));
+        round.coverage(p, inverse)
+    };
+    // The shape is convex: between two pixels it covers whole, it covers all.
+    let mut whole = scratch.len();
+    for (i, area) in scratch.iter_mut().enumerate() {
+        *area = cover(i);
+        if *area == 1.0 {
+            whole = i;
+            break;
+        }
+    }
+    for i in (whole + 1..scratch.len()).rev() {
+        scratch[i] = cover(i);
+        if scratch[i] == 1.0 {
+            break;
+        }
     }
     let first_nz = scratch.iter().position(|&a| a != 0.0);
     let Some(nz_lo) = first_nz else {
