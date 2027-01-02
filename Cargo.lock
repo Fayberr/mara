@@ -1688,6 +1688,7 @@ dependencies = [
  "mara-testing",
  "mara-types",
  "mara-ui",
+ "mara-video",
  "mara-webview",
  "mara-widgets",
  "png",
@@ -1923,6 +1924,15 @@ dependencies = [
  "rustc-hash 2.1.5",
  "slotmap",
  "taffy",
+]
+
+[[package]]
+name = "mara-video"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mara-reactive",
+ "mara-scene",
 ]
 
 [[package]]

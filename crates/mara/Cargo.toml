@@ -28,6 +28,8 @@ gltf = ["3d", "mara-3d/gltf"]
 headless = ["dep:mara-headless"]
 export = ["mara-ui/export"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
+# Optional video playback (`mara::video`): GStreamer via dlopen on Linux, core only elsewhere.
+video = ["dep:mara-video"]
 default = ["media"]
 media = ["dep:mara-picture", "mara-dylib?/media"]
 # Images on the clipboard (copy and paste pictures).
@@ -47,6 +49,7 @@ mara-scene.workspace = true
 mara-ui.workspace = true
 mara-platform.workspace = true
 mara-webview = { workspace = true, optional = true }
+mara-video = { workspace = true, optional = true }
 mara-widgets.workspace = true
 mara-3d = { workspace = true, optional = true }
 mara-desktop = { workspace = true, optional = true }
@@ -228,6 +231,11 @@ name = "model"
 path = "examples/model.rs"
 required-features = ["3d", "gpu"]
 test = true
+
+[[example]]
+name = "video_player"
+path = "examples/video_player.rs"
+required-features = ["video"]
 
 [[example]]
 name = "desktop_check"

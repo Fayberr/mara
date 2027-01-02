@@ -1,0 +1,18 @@
+[package]
+name = "mara-video"
+description = "Optional video playback core and platform backend interface for Mara"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mara-reactive.workspace = true
+mara-scene.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

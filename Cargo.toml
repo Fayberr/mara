@@ -28,6 +28,7 @@ mara-dev = { path = "crates/mara-dev" }
 mara-testing = { path = "crates/mara-testing" }
 mara-headless = { path = "crates/mara-headless" }
 mara-webview = { path = "crates/mara-webview" }
+mara-video = { path = "crates/mara-video" }
 
 winit = "0.30.13"
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
