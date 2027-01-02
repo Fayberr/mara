@@ -40,6 +40,8 @@ mod outline;
 mod paint;
 mod paragraphs;
 mod raster;
+#[cfg(feature = "pdf")]
+mod recorded;
 mod relayout;
 mod ruby;
 mod shape;
@@ -58,6 +60,8 @@ pub use lines::{find_in_text, without_soft_hyphens};
 pub use options::*;
 pub use outline::GlyphShape;
 pub use paint::SpanPaint;
+#[cfg(feature = "pdf")]
+pub use recorded::{FaceMetrics, FontFace, RunText};
 pub use ruby::{Ruby, RubyPosition};
 pub use spacing::HangingPunctuation;
 pub use system::TextSystem;

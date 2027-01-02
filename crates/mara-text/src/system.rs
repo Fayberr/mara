@@ -813,7 +813,14 @@ impl TextSystem {
                 &mut self.registry,
                 None,
                 &mut self.outlines,
-                Note::default(),
+                Note {
+                    #[cfg(feature = "pdf")]
+                    words: Some(crate::recorded::Words {
+                        boxes: &a.boxes,
+                        cuts: &a.cuts,
+                    }),
+                    ..Note::default()
+                },
             )
         }
     }
@@ -998,6 +1005,11 @@ impl TextSystem {
             Note {
                 raised,
                 added: added.as_mut(),
+                #[cfg(feature = "pdf")]
+                words: Some(crate::recorded::Words {
+                    boxes: &a.boxes,
+                    cuts: &a.cuts,
+                }),
             },
         );
         StyledPaint {

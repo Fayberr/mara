@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The characters behind painted glyphs and the outlines of fonts, for writing PDF files.
+pdf = []
+
 [dependencies]
 mara-types.workspace = true
 mara-scene.workspace = true

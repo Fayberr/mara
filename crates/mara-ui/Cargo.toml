@@ -16,6 +16,8 @@ effects = ["mara-scene/effects", "mara-cpu?/effects"]
 # Effects from files are read again when they are saved.
 dev = []
 export = ["dep:mara-cpu", "dep:png"]
+# Documents of pages as PDF files.
+pdf = ["export", "mara-text/pdf", "dep:flate2"]
 
 [dependencies]
 mara-types.workspace = true
@@ -27,6 +29,8 @@ slotmap.workspace = true
 rustc-hash.workspace = true
 mara-cpu = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
+# Compresses the pages of PDF files (already compiled for png).
+flate2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 mara-cpu.workspace = true

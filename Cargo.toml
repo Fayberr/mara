@@ -37,6 +37,8 @@ parley = "0.14"
 taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "grid", "grid_lanes", "content_size", "calc"] }
 tiny-skia = "0.12"
 png = "0.18"
+# What png already brings (MIT or Apache-2.0), used directly to write PDF files.
+flate2 = "1.1"
 slotmap = "1.1"
 rustc-hash = "2.1"
 arboard = { version = "3.7", default-features = false }

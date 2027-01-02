@@ -27,6 +27,8 @@ effects = [
 gltf = ["3d", "mara-3d/gltf"]
 headless = ["dep:mara-headless"]
 export = ["mara-ui/export"]
+# Documents of pages as PDF files, `mara::pdf`.
+pdf = ["export", "mara-ui/pdf"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
 # Optional video playback (`mara::video`): GStreamer via dlopen on Linux, core only elsewhere.
 video = ["dep:mara-video"]
@@ -210,6 +212,12 @@ required-features = ["webview"]
 name = "guide_export"
 path = "examples/guide_export.rs"
 required-features = ["export"]
+
+[[example]]
+name = "document"
+path = "examples/document/main.rs"
+required-features = ["pdf"]
+test = true
 
 [[example]]
 name = "guide_own_effects"

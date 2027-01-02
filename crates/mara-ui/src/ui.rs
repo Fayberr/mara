@@ -748,6 +748,38 @@ fn valid_scale(scale: f32) -> f32 {
     }
 }
 
+/// For documents, which show one block after the other in the same tree.
+#[cfg(feature = "pdf")]
+impl Ui {
+    pub(crate) fn root_scope(&self) -> Scope {
+        self.root_scope
+    }
+
+    /// Takes the content away and mounts another one, which belongs to its own scope.
+    pub(crate) fn replace_root(&mut self, next: Option<(Element, Scope)>) {
+        let root = self.tree.root;
+        let old = self.tree.nodes.get(root).map(|n| n.children.clone());
+        for id in old.unwrap_or_default() {
+            if id != self.tree.overlay_layer {
+                self.tree.unmount(id);
+            }
+        }
+        let layer = self.tree.overlay_layer;
+        if let Some(node) = self.tree.nodes.get_mut(root) {
+            node.children = vec![layer];
+            node.layout_children.clear();
+        }
+        if let Some((element, scope)) = next {
+            self.tree.mount_root(element, scope);
+        }
+        self.tree.invalidate_layout(root);
+    }
+
+    pub(crate) fn fit_window(&mut self, size: Size) {
+        self.resize(size);
+    }
+}
+
 impl Ui {
     /// The window's tree, or that of one popup, if anything is listening.
     pub(crate) fn access_update(

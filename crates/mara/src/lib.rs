@@ -59,6 +59,8 @@ pub use mara_types as types;
 pub use mara_ui as ui;
 #[cfg(feature = "export")]
 pub use mara_ui::export;
+#[cfg(feature = "pdf")]
+pub use mara_ui::pdf;
 #[cfg(feature = "video")]
 pub use mara_video as video;
 #[cfg(feature = "webview")]

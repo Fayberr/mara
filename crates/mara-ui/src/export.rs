@@ -126,7 +126,7 @@ pub fn clipboard_image(image: &Image) -> Result<ClipboardImage, Error> {
     })
 }
 
-fn rgba8(image: &Image) -> Result<Vec<u8>, Error> {
+pub(crate) fn rgba8(image: &Image) -> Result<Vec<u8>, Error> {
     let count = pixel_count(image.size)?;
     if image.pixels.len() != count {
         return Err(Error::Pixels);

@@ -137,8 +137,6 @@ fn dashes(width: f64, length: f64, sharp: [bool; 2]) -> Option<(f64, f64)> {
     Some((dash * fit, gap * fit))
 }
 
-/// Builds the painted bands as geometry so dots and dash ends maintain their
-/// area under translation and rotation. All sides share one winding mask.
 pub(crate) fn mask(
     style: BorderStyle,
     middle: Round,
@@ -146,6 +144,19 @@ pub(crate) fn mask(
     transform: Affine,
     rect: IntRect,
 ) -> Option<Vec<u8>> {
+    let outline = outline(style, middle, widths, transform);
+    rasterize(&outline, FillRule::NonZero, transform, rect)
+}
+
+/// Builds the painted bands as geometry so dots and dash ends maintain their
+/// area under translation and rotation. All sides share one winding outline.
+#[inline(always)]
+pub(crate) fn outline(
+    style: BorderStyle,
+    middle: Round,
+    widths: [f32; 4],
+    transform: Affine,
+) -> Path {
     let r = middle.rect;
     let [a, b, c, d, _, _] = transform.0.map(f64::from);
     let scale = (a * a + b * b + c * c + d * d).sqrt();
@@ -285,7 +296,7 @@ pub(crate) fn mask(
         }
         paint(&path, &stroke);
     }
-    rasterize(&outline, FillRule::NonZero, transform, rect)
+    outline
 }
 
 #[cfg(test)]

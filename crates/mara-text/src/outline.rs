@@ -114,6 +114,26 @@ fn load(font: &FontData, run: &GlyphRun, glyph: u32) -> GlyphShape {
     GlyphShape::Path(Arc::new(pen.path))
 }
 
+/// The outline of a glyph at a size, upright, or nothing if it has none.
+#[cfg(feature = "pdf")]
+pub(crate) fn unhinted(face: &FontRef<'_>, glyph: u32, size: f32, coords: &[i16]) -> Path {
+    let coords: Vec<NormalizedCoord> = coords
+        .iter()
+        .map(|&c| NormalizedCoord::from_bits(c))
+        .collect();
+    let mut pen = Pen {
+        path: Path::new(),
+        skew: 0.0,
+        shift: 0.0,
+    };
+    let settings = DrawSettings::unhinted(Size::new(size), LocationRef::new(&coords));
+    let drawn = face
+        .outline_glyphs()
+        .get(GlyphId::new(glyph))
+        .is_some_and(|outline| outline.draw(settings, &mut pen).is_ok());
+    if drawn { pen.path } else { Path::new() }
+}
+
 /// Turns font coordinates, with y up, into a path with y down.
 struct Pen {
     path: Path,

@@ -1914,6 +1914,7 @@ version = "0.1.0"
 name = "mara-ui"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "mara-cpu",
  "mara-reactive",
  "mara-scene",

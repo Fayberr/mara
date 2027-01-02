@@ -39,6 +39,8 @@ pub(crate) use geom::{as_affine, local_transform, project_rect, snap_width};
 pub(crate) use layers::transform_path;
 #[cfg(feature = "export")]
 pub(crate) use ops::scale_for_export;
+#[cfg(feature = "pdf")]
+pub(crate) use ops::{stroke_reach, transform};
 pub(crate) use shared::{SharedPaint, shared_paint};
 
 #[cfg(feature = "effects")]

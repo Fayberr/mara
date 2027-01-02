@@ -6,6 +6,8 @@ use parley::{FontContext, FontData};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider, Tag};
 use std::collections::HashMap;
+#[cfg(feature = "pdf")]
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Shared by all text systems: a renderer may serve several of them, so an id must not
@@ -25,10 +27,17 @@ pub(crate) struct FontRegistry {
     ids: HashMap<(u64, u32), FontId>,
     fonts: HashMap<FontId, Face>,
     variants: HashMap<FontId, Vec<FontId>>,
+    #[cfg(feature = "pdf")]
+    pub recording: Option<crate::recorded::Recording>,
 }
 
 impl FontRegistry {
     pub fn id(&mut self, font: &FontData) -> FontId {
+        #[cfg(feature = "pdf")]
+        if let Some(text) = self.recording.as_mut().and_then(|r| r.pending.take()) {
+            let shared = self.id(font);
+            return self.record(shared, Arc::new(text));
+        }
         let key = (font.data.id(), font.index);
         if let Some(&id) = self.ids.get(&key) {
             return id;
@@ -51,6 +60,11 @@ impl FontRegistry {
         text: bool,
         palette: Option<&crate::FontPalette>,
     ) -> FontId {
+        #[cfg(feature = "pdf")]
+        if let Some((shared, run)) = self.recording.as_ref().and_then(|r| r.get(font)).cloned() {
+            let shared = self.appearance(shared, text, palette);
+            return self.record(shared, run);
+        }
         let variants = self.variants.entry(font).or_default();
         if let Some(&id) = variants.iter().find(|id| {
             self.fonts
@@ -73,6 +87,30 @@ impl FontRegistry {
         );
         variants.push(id);
         id
+    }
+
+    /// A new id for one run in a font.
+    #[cfg(feature = "pdf")]
+    fn record(&mut self, shared: FontId, run: Arc<crate::recorded::RunText>) -> FontId {
+        let id = FontId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        if let (Some(face), Some(recording)) = (self.fonts.get(&shared), &mut self.recording) {
+            let face = Face {
+                font: face.font.clone(),
+                appearance: face.appearance.clone(),
+            };
+            self.fonts.insert(id, face);
+            recording.insert(id, shared, run);
+        }
+        id
+    }
+
+    #[cfg(feature = "pdf")]
+    pub fn forget_runs(&mut self) {
+        if let Some(recording) = &mut self.recording {
+            for id in std::mem::take(recording).ids() {
+                self.fonts.remove(&id);
+            }
+        }
     }
 
     pub fn face(&self, id: FontId) -> Option<&Face> {

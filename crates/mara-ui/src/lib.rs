@@ -57,6 +57,8 @@ mod list;
 mod native_view;
 mod overlay;
 mod paint;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 mod port;
 mod query;
 mod safe_area;

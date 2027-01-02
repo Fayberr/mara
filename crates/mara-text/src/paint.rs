@@ -104,6 +104,9 @@ pub(crate) struct Note<'a> {
     pub raised: bool,
     /// Gets what the lists hold after each line.
     pub added: Option<&'a mut Vec<Added>>,
+    /// Leads from the shaped text to the one that was passed in, if they can differ.
+    #[cfg(feature = "pdf")]
+    pub words: Option<crate::recorded::Words<'a>>,
 }
 
 #[derive(Debug, Default)]
@@ -128,7 +131,12 @@ impl PaintList {
         outlines: &mut Option<Box<OutlineCache>>,
         note: Note<'_>,
     ) -> Self {
-        let Note { raised, mut added } = note;
+        let Note {
+            raised,
+            mut added,
+            #[cfg(feature = "pdf")]
+            words,
+        } = note;
         let mut list = Self::default();
         for line in layout.lines().take(visible) {
             let line_range = line.text_range();
@@ -148,6 +156,8 @@ impl PaintList {
             let first_decoration = list.decorations.len();
             let first_run = list.runs.len();
             let first_tint = list.tints.len();
+            #[cfg(feature = "pdf")]
+            let mut taken = crate::recorded::Taken::default();
             for item in line.items() {
                 match item {
                     PositionedLayoutItem::GlyphRun(run) => {
@@ -166,7 +176,17 @@ impl PaintList {
                         if STYLED {
                             list.tint(&run, left, right, first_tint);
                         }
+                        #[cfg(feature = "pdf")]
+                        if let Some(recording) = &mut fonts.recording {
+                            let run = crate::recorded::words(&run, text, words, &mut taken);
+                            recording.pending = Some(run);
+                        }
                         list.push_run(&run, text, &line_range, fonts);
+                        #[cfg(feature = "pdf")]
+                        if let Some(recording) = &mut fonts.recording {
+                            // A run without glyphs did not take it.
+                            recording.pending = None;
+                        }
                     }
                     PositionedLayoutItem::InlineBox(b) => {
                         list.boxes
