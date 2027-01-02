@@ -3,7 +3,7 @@
 use super::{Entry, LintElement, LintFinding, LintRule, describe};
 use mara_scene::host::Wakeup;
 use mara_scene::{Op, Scene};
-use mara_types::Affine;
+use mara_types::{Affine, Insets, Point};
 use mara_ui::{NodeId, NodeKindInfo, Rect, Role, Size, Ui};
 use std::collections::HashMap;
 
@@ -473,7 +473,64 @@ fn check_click_target(ui: &Ui, entry: &Entry, out: &mut Vec<LintFinding>) {
     }
 }
 
+fn off_grid(v: f32) -> bool {
+    (v - v.round()).abs() > GRID_TOLERANCE
+}
+
+/// For each pushed layer, the index of the operation that closes it.
+fn layer_ends(ops: &[Op]) -> Vec<usize> {
+    let mut ends = vec![ops.len(); ops.len()];
+    let mut open = Vec::new();
+    for (at, op) in ops.iter().enumerate() {
+        match op {
+            Op::PushLayer(_) => open.push(at),
+            Op::PopLayer => {
+                if let Some(start) = open.pop() {
+                    ends[start] = at;
+                }
+            }
+            _ => {}
+        }
+    }
+    ends
+}
+
+/// Whether the fill at `idx` ends at the middle of its own border, so that no
+/// background shows around the rim. The border is among the next few operations
+/// of the same layer. One that clips content to the box counts as a single step,
+/// whatever is in it: the border is painted after it.
+fn ends_under_border(fill: Rect, ops: &[Op], idx: usize, ends: &[usize]) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= GRID_TOLERANCE;
+    let mut at = idx + 1;
+    for _ in 0..4 {
+        match ops.get(at) {
+            None | Some(Op::PopLayer) => return false,
+            Some(Op::PushLayer(_)) => at = ends[at],
+            Some(Op::Border(b)) => {
+                let shift = Point::new(b.transform.0[4], b.transform.0[5]);
+                let outer = b.shape.rect.translate(shift);
+                let w = b.widths;
+                let half = Insets::new(w.top * 0.5, w.right * 0.5, w.bottom * 0.5, w.left * 0.5);
+                let middle = outer.inset(half);
+                if !off_grid(outer.x)
+                    && !off_grid(outer.y)
+                    && near(fill.x, middle.x)
+                    && near(fill.y, middle.y)
+                    && near(fill.right(), middle.right())
+                    && near(fill.bottom(), middle.bottom())
+                {
+                    return true;
+                }
+            }
+            Some(_) => {}
+        }
+        at += 1;
+    }
+    false
+}
+
 fn check_pixel_grid(scene: &Scene, viewport: Size, scale: f32, out: &mut Vec<LintFinding>) {
+    let ends = layer_ends(scene.ops());
     let mut layer_depth = 0usize;
     let mut reported_rect = false;
     let mut reported_glyph = false;
@@ -483,7 +540,6 @@ fn check_pixel_grid(scene: &Scene, viewport: Size, scale: f32, out: &mut Vec<Lin
             && t.0[2].abs() < 1e-4
             && (t.0[3] - 1.0).abs() < 1e-4
     };
-    let off_grid = |v: f32| (v - v.round()).abs() > GRID_TOLERANCE;
     let ops = scene.ops();
     for (idx, op) in ops.iter().enumerate() {
         match op {
@@ -500,24 +556,10 @@ fn check_pixel_grid(scene: &Scene, viewport: Size, scale: f32, out: &mut Vec<Lin
                 let y = r.shape.rect.y + r.transform.0[5];
                 let w = r.shape.rect.width;
                 let h = r.shape.rect.height;
-                // Opaque-bordered boxes tuck their fill half a border width inside the
-                // pixel-snapped border so no background fringe leaks around the rim.
-                let tucked_under_border = ops[idx + 1..].iter().take(4).any(|next| {
-                    if let Op::Border(b) = next {
-                        let bx = b.shape.rect.x + b.transform.0[4];
-                        let by = b.shape.rect.y + b.transform.0[5];
-                        !off_grid(bx)
-                            && !off_grid(by)
-                            && (x - (bx + b.widths.left * 0.5)).abs() <= GRID_TOLERANCE
-                            && (y - (by + b.widths.top * 0.5)).abs() <= GRID_TOLERANCE
-                    } else {
-                        false
-                    }
-                });
-                if !tucked_under_border
-                    && w >= 2.0
+                if w >= 2.0
                     && h >= 2.0
                     && (off_grid(x) || off_grid(y) || off_grid(x + w) || off_grid(y + h))
+                    && !ends_under_border(Rect::new(x, y, w, h), ops, idx, &ends)
                 {
                     reported_rect = true;
                     out.push(LintFinding {
@@ -580,4 +622,99 @@ fn has_any_border(entry: &Entry) -> bool {
     let b = entry.info.border;
     (b.top > 0.0 || b.right > 0.0 || b.bottom > 0.0 || b.left > 0.0)
         && entry.info.border_colors.iter().any(|c| c.a > 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mara_scene::{BorderOp, Layer, RectOp};
+    use mara_types::Color;
+
+    const BOX: Rect = Rect::new(10.0, 10.0, 40.0, 30.0);
+
+    fn fill(rect: Rect) -> Op {
+        Op::Rect(RectOp::new(rect, Color::WHITE))
+    }
+
+    fn tucked() -> Op {
+        fill(BOX.inset(Insets::new(0.5, 0.5, 0.5, 0.5)))
+    }
+
+    fn border(rect: Rect) -> Op {
+        Op::Border(BorderOp::new(
+            rect,
+            Insets::new(1.0, 1.0, 1.0, 1.0),
+            Color::BLACK,
+        ))
+    }
+
+    fn push() -> Op {
+        Op::PushLayer(Layer::new(BOX))
+    }
+
+    fn findings(ops: impl IntoIterator<Item = Op>) -> usize {
+        let mut scene = Scene::new((100, 100), Color::WHITE);
+        for op in ops {
+            scene.push(op);
+        }
+        let mut out = Vec::new();
+        check_pixel_grid(&scene, Size::new(100.0, 100.0), 1.0, &mut out);
+        out.len()
+    }
+
+    #[test]
+    fn a_fill_that_ends_under_its_border_is_on_the_grid() {
+        assert_eq!(findings([tucked(), border(BOX)]), 0);
+        // After the content it clips, with layers in that, however long it is.
+        let mut ops = vec![tucked(), push()];
+        for _ in 0..50 {
+            ops.extend([
+                push(),
+                fill(BOX),
+                push(),
+                fill(BOX),
+                Op::PopLayer,
+                Op::PopLayer,
+            ]);
+        }
+        ops.extend([Op::PopLayer, border(BOX)]);
+        assert_eq!(findings(ops), 0);
+        // A box of that kind inside another one.
+        let inside = [
+            push(),
+            tucked(),
+            push(),
+            fill(BOX),
+            Op::PopLayer,
+            border(BOX),
+        ];
+        let around = [Op::PopLayer, border(BOX)];
+        assert_eq!(
+            findings([tucked()].into_iter().chain(inside).chain(around)),
+            0
+        );
+    }
+
+    #[test]
+    fn a_fill_between_pixels_without_a_border_of_its_own_is_reported() {
+        let content = || [push(), fill(BOX), Op::PopLayer];
+        assert_eq!(findings([tucked()]), 1);
+        assert_eq!(findings([tucked()].into_iter().chain(content())), 1);
+        // The border of another box, or one that only starts at the same corner.
+        for other in [
+            Rect::new(20.0, 10.0, 40.0, 30.0),
+            Rect::new(10.0, 10.0, 60.0, 30.0),
+            Rect::new(10.0, 10.0, 40.0, 50.0),
+        ] {
+            let ops = [tucked()].into_iter().chain(content());
+            assert_eq!(findings(ops.chain([border(other)])), 1, "{other:?}");
+        }
+        // One that is part of the content, or belongs to what is around the layer.
+        assert_eq!(findings([tucked(), push(), border(BOX), Op::PopLayer]), 1);
+        assert_eq!(findings([push(), tucked(), Op::PopLayer, border(BOX)]), 1);
+        // A border between pixels itself hides nothing.
+        let off = BOX.translate(Point::new(0.25, 0.25));
+        let under = fill(off.inset(Insets::new(0.5, 0.5, 0.5, 0.5)));
+        assert_eq!(findings([under, border(off)]), 1);
+    }
 }
