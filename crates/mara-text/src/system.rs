@@ -11,6 +11,7 @@ use crate::layout::{LayoutData, Repr, TextLayout};
 use crate::lines::{Extras, Hyphen, Placed, SOFT_HYPHEN, Side};
 use crate::outline::{GlyphShape, OutlineCache};
 use crate::paint::{Note, PaintList};
+use crate::paragraphs::Documents;
 use crate::raster::Rasterizer;
 use crate::relayout::Paragraph;
 use crate::shape::{Ink, ParleyLayout, Shaper};
@@ -45,6 +46,7 @@ pub struct TextSystem {
     #[cfg(target_os = "linux")]
     pub(crate) on_demand: Option<crate::fontconfig::OnDemand>,
     pub(crate) cache: Cache,
+    pub(crate) documents: Documents,
     /// Counts changes to the set of fonts, which make shaped text stale.
     pub(crate) fonts: u32,
     /// Texts shaped so far, to tell a cache hit from work done again.
@@ -103,6 +105,7 @@ impl TextSystem {
             #[cfg(target_os = "linux")]
             on_demand: None,
             cache: Cache::default(),
+            documents: Documents::default(),
             fonts: 0,
             shaped_count: 0,
             lines: LineBoxes::default(),
@@ -133,6 +136,7 @@ impl TextSystem {
         }
         // Earlier layouts may have used a fallback that the new font replaces.
         self.cache.clear();
+        self.documents = Documents::default();
         self.lines.clear();
         self.fonts = self.fonts.wrapping_add(1);
         self.families.register(&names);
@@ -263,6 +267,38 @@ impl TextSystem {
             source: Some(&shaped.source),
         };
         let unbroken = shaped.layout.clone();
+        let layout = self.finish(unbroken, paragraph, text, style, max_width, scale, part);
+        self.cache
+            .insert_layout(text, style, max_width, scale, part, layout.clone());
+        layout
+    }
+
+    /// A paragraph of a document. The document keeps it, so only the finished layout goes into
+    /// the cache, for another paragraph with the same text.
+    pub(crate) fn layout_apart(
+        &mut self,
+        text: &RichText,
+        style: &TextStyle,
+        c: Constraints,
+        part: Part,
+    ) -> TextLayout {
+        if style.options.as_ref().is_some_and(|o| o.fit.is_some()) {
+            return self.layout_part(text, style, c, part);
+        }
+        let (max_width, scale) = usable(c);
+        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+            return layout;
+        }
+        let shaped = self.shape(text, style, scale, part);
+        let paragraph = Paragraph {
+            boxes: shaped.boxes,
+            min_content: shaped.min_content,
+            empty: shaped.empty,
+            source: Some(&shaped.source),
+        };
+        // A copy is as large as the text needs, the original has room to grow.
+        let unbroken = shaped.layout.clone();
+        drop(shaped.layout);
         let layout = self.finish(unbroken, paragraph, text, style, max_width, scale, part);
         self.cache
             .insert_layout(text, style, max_width, scale, part, layout.clone());

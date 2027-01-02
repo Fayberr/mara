@@ -65,27 +65,7 @@ impl TextSystem {
                         },
                         |input| same_shaped_text(input, text),
                     )
-                    && (!(style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty)
-                        || (!crate::casing::requested(text, style)
-                            && data.boxes_map.tabs().is_empty()
-                            && data
-                                .boxes_map
-                                .extras
-                                .as_ref()
-                                .is_none_or(|e| e.ruby.is_empty())
-                            && !style.options.as_ref().is_some_and(|o| {
-                                o.small_caps == Some(true)
-                                    || o.autospace == Some(true)
-                                    || o.font_size_adjust.is_some()
-                                    || o.emoji_presentation.is_some()
-                                    || o.hyphenator.is_some()
-                            })
-                            && !text.spans.iter().any(|s| {
-                                s.style
-                                    .options
-                                    .as_ref()
-                                    .is_some_and(|o| o.small_caps == Some(true))
-                            }))) =>
+                    && data.breaks_again(text, style) =>
             {
                 data
             }
@@ -128,6 +108,54 @@ impl TextSystem {
         next
     }
 
+    /// A paragraph of a document at another width, the way [`relayout`](Self::relayout) does it
+    /// for a whole text. `style` is the one it was made with.
+    pub(crate) fn refit(
+        &mut self,
+        layout: &TextLayout,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+        part: Part,
+    ) -> TextLayout {
+        let Repr::One(data) = &layout.0 else {
+            return layout.clone();
+        };
+        if data.holds_at(style, max_width) {
+            return layout.clone();
+        }
+        let plain;
+        let text = match &data.input {
+            Some(input) => &**input,
+            None => {
+                plain = RichText {
+                    text: data.text.clone(),
+                    ..RichText::default()
+                };
+                &plain
+            }
+        };
+        let fitted = style.options.as_ref().is_some_and(|o| o.fit.is_some());
+        if fitted || data.cut || !data.breaks_again(text, style) {
+            return self.layout_apart(text, style, Constraints { max_width, scale }, part);
+        }
+        let paragraph = Paragraph {
+            boxes: data.boxes_map.clone(),
+            min_content: data.min_content,
+            empty: data.empty,
+            source: None,
+        };
+        self.finish(
+            data.layout.clone(),
+            paragraph,
+            text,
+            style,
+            max_width,
+            scale,
+            part,
+        )
+    }
+
     /// Whether `layout` was made with the fonts this system has now.
     pub fn is_current(&self, layout: &TextLayout) -> bool {
         match &layout.0 {
@@ -138,12 +166,38 @@ impl TextSystem {
 }
 
 impl LayoutData {
+    /// Whether breaking the shaped text into lines again gives all that laying it out would.
+    fn breaks_again(&self, text: &RichText, style: &TextStyle) -> bool {
+        let reads_text = style.ellipsis || style.wrap_style == crate::WrapStyle::Pretty;
+        !reads_text
+            || (!crate::casing::requested(text, style)
+                && self.boxes_map.tabs().is_empty()
+                && self
+                    .boxes_map
+                    .extras
+                    .as_ref()
+                    .is_none_or(|e| e.ruby.is_empty())
+                && !style.options.as_ref().is_some_and(|o| {
+                    o.small_caps == Some(true)
+                        || o.autospace == Some(true)
+                        || o.font_size_adjust.is_some()
+                        || o.emoji_presentation.is_some()
+                        || o.hyphenator.is_some()
+                })
+                && !text.spans.iter().any(|s| {
+                    s.style
+                        .options
+                        .as_ref()
+                        .is_some_and(|o| o.small_caps == Some(true))
+                }))
+    }
+
     /// Whether these lines are also the ones of `max_width`: one line, left to right,
     /// starting at the left, whole and still fitting.
     fn holds_at(&self, style: &TextStyle, max_width: Option<f32>) -> bool {
         if !matches!(style.align, TextAlign::Start | TextAlign::Left)
             || self.truncated
-            || self.layout.len() != 1
+            || self.visible != 1
             || self.layout.is_rtl()
             || self.frame.as_ref().is_some_and(|f| f.width.is_some())
         {

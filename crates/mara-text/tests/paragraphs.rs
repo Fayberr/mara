@@ -205,3 +205,79 @@ fn without_a_width_alignment_is_relative_to_the_longest_paragraph() {
     let middle = |i: usize| lines[i].x + lines[i].width / 2.0;
     assert!((middle(0) - middle(1)).abs() < 1.0, "{lines:?}");
 }
+
+/// Edits, other widths and going back give what a system that never saw the text gives.
+#[test]
+fn a_document_edited_many_times_lies_like_a_fresh_one() {
+    let lines = [
+        "short",
+        "",
+        "a line that is long enough to be wrapped at the narrower widths",
+        "שלום עולם",
+        "ends in spaces     ",
+        "tab\there",
+    ];
+    let aligns = [TextAlign::Start, TextAlign::Center, TextAlign::Justify];
+    let mut seed = 7_u32;
+    let mut next = |below: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % below
+    };
+    let mut used = system();
+    let mut text = "first\nsecond\nthird".to_owned();
+    for step in 0..120 {
+        let at = (0..=next(text.len() + 1))
+            .rev()
+            .find(|&i| text.is_char_boundary(i))
+            .unwrap_or(0);
+        match next(4) {
+            0 => text.insert(at, 'x'),
+            1 => text.insert_str(at, &format!("\n{}\n", lines[next(lines.len())])),
+            2 => text.replace_range(text.floor_char_boundary(at.saturating_sub(9))..at, ""),
+            _ => {}
+        }
+        let mut rich = RichText::new(text.clone());
+        if step % 3 == 0 && !text.is_empty() {
+            let bold = SpanStyle {
+                weight: Some(700),
+                ..SpanStyle::default()
+            };
+            let start = text.floor_char_boundary(next(text.len()));
+            let end = text.floor_char_boundary((start + 12).min(text.len()));
+            rich = rich
+                .with_span(start..end, bold)
+                .with_box(at, 3, 20.0, 12.0);
+        }
+        let style = TextStyle {
+            align: aligns[next(20).min(2)],
+            ..style(16.0)
+        };
+        let c = match next(4) {
+            0 => Constraints::default(),
+            1 => Constraints::width(90.0),
+            2 => Constraints::width(91.5),
+            _ => Constraints::width(300.0),
+        };
+        let a = used.layout_paragraphs(&rich, &style, c);
+        let b = system().layout_paragraphs(&rich, &style, c);
+        assert_eq!(a.size(), b.size(), "step {step}");
+        assert_eq!(a.min_content_width(), b.min_content_width(), "step {step}");
+        assert_eq!(
+            format!("{:?}{:?}", a.lines(), a.boxes()),
+            format!("{:?}{:?}", b.lines(), b.boxes()),
+            "step {step}"
+        );
+        let painted = |layout: &TextLayout| {
+            let mut all = Vec::new();
+            for run in runs(layout) {
+                all.extend(run.glyphs.iter().map(|g| (g.id, g.x, g.y)));
+            }
+            all
+        };
+        assert_eq!(painted(&a), painted(&b), "step {step}");
+        for index in (0..=text.len()).step_by(5) {
+            let pos = TextPosition::downstream(index);
+            assert_eq!(a.caret_rect(pos), b.caret_rect(pos), "step {step}");
+        }
+    }
+}

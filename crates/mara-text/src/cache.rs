@@ -5,7 +5,7 @@ use crate::layout::TextLayout;
 use crate::shape::ParleyLayout;
 use crate::source::{BoxMap, Source};
 use crate::types::{RichText, TextAlign, TextStyle, WrapStyle, hash_color};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -17,9 +17,6 @@ const MAX_ENTRIES: usize = 512;
 const BIG_TEXT: usize = MAX_TEXT_BYTES / 4;
 /// Such texts kept: one being edited and the version before it.
 const MAX_BIG: usize = 2;
-/// Calls of `layout_paragraphs` whose paragraphs are remembered. A field
-/// measures, places and paints, at up to two widths.
-const MAX_DOCUMENTS: usize = 4;
 
 #[derive(Debug)]
 pub(crate) struct ShapedText {
@@ -287,9 +284,6 @@ impl<T: Clone> Lru<T> {
 pub(crate) struct Cache {
     shaped: Lru<Rc<ShapedText>>,
     layouts: Lru<TextLayout>,
-    /// The paragraphs of recent documents, newest first. A long one has far
-    /// more of them than the two caches above keep.
-    documents: VecDeque<HashMap<u64, Entry<TextLayout>>>,
     clock: u64,
 }
 
@@ -385,60 +379,6 @@ impl Cache {
         let fit = Fit::new(style, max_width, part);
         self.layouts
             .insert(text, style, scale.to_bits(), fit, layout, now);
-    }
-
-    /// A paragraph of one of the recent documents, laid out as asked.
-    pub fn paragraph(
-        &self,
-        text: &RichText,
-        style: &TextStyle,
-        max_width: Option<f32>,
-        scale: f32,
-        part: Part,
-    ) -> Option<TextLayout> {
-        let fit = Fit::new(style, max_width, part);
-        let scale = scale.to_bits();
-        let at = key(text, style, scale, fit);
-        let entry = self.documents.iter().find_map(|d| d.get(&at))?;
-        let same = entry.scale == scale
-            && entry.fit == fit
-            && if fit.paint {
-                entry.style == *style && entry.text == *text
-            } else {
-                entry.style.same_shaping(style) && same_shaped_text(&entry.text, text)
-            };
-        same.then(|| entry.value.clone())
-    }
-
-    /// Keeps the paragraphs of one document until a few others have come.
-    pub fn remember_document<'a>(
-        &mut self,
-        paragraphs: impl Iterator<Item = (&'a RichText, Part, TextLayout)>,
-        style: &TextStyle,
-        max_width: Option<f32>,
-        scale: f32,
-    ) {
-        let scale = scale.to_bits();
-        let document: HashMap<_, _> = paragraphs
-            .map(|(text, part, value)| {
-                let fit = Fit::new(style, max_width, part);
-                let entry = Entry {
-                    text: text.clone(),
-                    style: style.clone(),
-                    scale,
-                    fit,
-                    value,
-                    used: 0,
-                };
-                (key(text, style, scale, fit), entry)
-            })
-            .collect();
-        // The same text laid out again takes no second place.
-        self.documents.retain(|old| {
-            old.len() != document.len() || !old.keys().all(|k| document.contains_key(k))
-        });
-        self.documents.push_front(document);
-        self.documents.truncate(MAX_DOCUMENTS);
     }
 
     pub fn clear(&mut self) {
