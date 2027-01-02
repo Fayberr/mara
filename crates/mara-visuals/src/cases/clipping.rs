@@ -66,7 +66,15 @@ pub const CASES: &[Case] = &[
     "#,
     )
     .size(168, 84)
-    .scale(1.25),
+    .scale(1.25)
+    // Against 32x32 samples of the second card Mara is 3 levels off at most, Chromium 86.
+    .loosen(
+        Limits {
+            off_pixels: 0.0030,
+            mean: 0.44,
+        },
+        RIM_BLEED,
+    ),
     case(
         "clipping-fade-mask",
         fade_mask,
