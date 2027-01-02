@@ -6,7 +6,7 @@ Usage:
   tools/bench --update   # measure and write new limits (say why in the commit message)
 
 It needs no display and everything it checks is independent of how busy the machine is:
-instructions, allocations and live heap of the counter, chat and password vault examples (measured
+instructions, allocations and live heap of the counter, chat, password vault and cost examples (measured
 headless by their `budget` tests), the number of crates in an app and the size of a release binary.
 Times are printed by the tests for reading and are never checked; compile times and wall clock
 comparisons belong to tools/compare.
@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CARGO = ROOT / "scripts" / "cargo"
 BUDGETS = ROOT / "tools" / "budgets.json"
-EXAMPLES = ("counter", "chat", "vault")
+EXAMPLES = ("counter", "chat", "vault", "cost")
 
 # How far above the measured value a new limit is set, by the end of the metric's name. The room is
 # for what changes without a change in Mara: font files, hash seeds, the compiler's inlining.
