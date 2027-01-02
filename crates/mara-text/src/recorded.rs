@@ -270,7 +270,7 @@ impl TextSystem {
     /// assert_eq!(text.clusters().map(|(_, c)| c).collect::<String>(), "ab");
     /// ```
     pub fn record_runs(&mut self) {
-        self.cache.clear();
+        self.forget_layouts();
         self.registry.recording.get_or_insert_default();
     }
 
@@ -282,7 +282,7 @@ impl TextSystem {
 
     /// Frees the recorded runs. Scenes and layouts made so far cannot be drawn afterwards.
     pub fn forget_runs(&mut self) {
-        self.cache.clear();
+        self.forget_layouts();
         self.registry.forget_runs();
     }
 

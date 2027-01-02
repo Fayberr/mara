@@ -83,7 +83,11 @@ impl TextSystem {
             return TextLayout(Repr::One(data));
         }
         let part = Part::default();
-        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+        if let Some(layout) = self
+            .layouts
+            .cache
+            .layout(text, style, max_width, scale, part)
+        {
             return layout;
         }
         // Lines that nobody else holds are made again where they are.
@@ -102,7 +106,8 @@ impl TextSystem {
         };
         let next = self.finish(layout, paragraph, text, style, max_width, scale, part);
         if shared {
-            self.cache
+            self.layouts
+                .cache
                 .insert_layout(text, style, max_width, scale, part, next.clone());
         }
         next

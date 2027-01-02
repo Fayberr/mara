@@ -187,10 +187,10 @@ impl TextSystem {
             return self.layout(text, style, c);
         }
         let (max_width, scale) = usable(c);
-        if let Some(known) = self.documents.find(text, style, max_width, scale) {
+        if let Some(known) = self.layouts.documents.find(text, style, max_width, scale) {
             return TextLayout(Repr::Stack(known));
         }
-        let base = self.documents.base(text, style, max_width, scale);
+        let base = self.layouts.documents.base(text, style, max_width, scale);
         let paragraphs = split(text);
         let mut stack = self.stack(text, &paragraphs, style, c, base.as_ref());
         if c.max_width.is_none() && !matches!(style.align, TextAlign::Left) {
@@ -216,7 +216,7 @@ impl TextSystem {
             scale,
             stack: stack.clone(),
         };
-        self.documents.remember(document, base.as_ref());
+        self.layouts.documents.remember(document, base.as_ref());
         TextLayout(Repr::Stack(stack))
     }
 
@@ -629,7 +629,11 @@ mod tests {
             .count();
         // The empty end of the text is measured by a space and broken again.
         assert_eq!(same, 200, "all others that are one line at both widths");
-        assert_eq!(system.documents.0.len(), 2, "two widths of one text");
+        assert_eq!(
+            system.layouts.documents.0.len(),
+            2,
+            "two widths of one text"
+        );
     }
 
     /// The version before an edit makes room, and the field beside it stays.

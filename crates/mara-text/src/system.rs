@@ -27,6 +27,14 @@ use parley::{BaseDirection, FontContext, LayoutContext};
 use std::fmt;
 use std::sync::Arc;
 
+/// Every store of finished layouts, so that they are all emptied together. Layouts hold font ids,
+/// and a store left out would hand out ids that lead nowhere.
+#[derive(Debug, Default)]
+pub(crate) struct Layouts {
+    pub cache: Cache,
+    pub documents: Documents,
+}
+
 /// Fonts, layout and glyph rasterization. Create one per UI thread and keep it.
 ///
 /// ```
@@ -45,8 +53,7 @@ pub struct TextSystem {
     /// System fonts looked up as layouts ask for them.
     #[cfg(target_os = "linux")]
     pub(crate) on_demand: Option<crate::fontconfig::OnDemand>,
-    pub(crate) cache: Cache,
-    pub(crate) documents: Documents,
+    pub(crate) layouts: Layouts,
     /// Counts changes to the set of fonts, which make shaped text stale.
     pub(crate) fonts: u32,
     /// Texts shaped so far, to tell a cache hit from work done again.
@@ -104,8 +111,7 @@ impl TextSystem {
             own,
             #[cfg(target_os = "linux")]
             on_demand: None,
-            cache: Cache::default(),
-            documents: Documents::default(),
+            layouts: Layouts::default(),
             fonts: 0,
             shaped_count: 0,
             lines: LineBoxes::default(),
@@ -135,12 +141,16 @@ impl TextSystem {
             on_demand.fonts_changed();
         }
         // Earlier layouts may have used a fallback that the new font replaces.
-        self.cache.clear();
-        self.documents = Documents::default();
+        self.forget_layouts();
         self.lines.clear();
         self.fonts = self.fonts.wrapping_add(1);
         self.families.register(&names);
         names
+    }
+
+    /// Empties every store of layouts, for when the font ids in them stop being right.
+    pub(crate) fn forget_layouts(&mut self) {
+        self.layouts = Layouts::default();
     }
 
     /// Counts up whenever fonts are added, after which text may have to be laid out again.
@@ -213,19 +223,25 @@ impl TextSystem {
         part: Part,
     ) -> TextLayout {
         let (max_width, scale) = usable(c);
-        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+        if let Some(layout) = self
+            .layouts
+            .cache
+            .layout(text, style, max_width, scale, part)
+        {
             return layout;
         }
         if let Some(fit) = style.options.as_ref().and_then(|options| options.fit) {
             let constraints = Constraints { max_width, scale };
             let layout = self.fit_text(text, style, constraints, part, fit);
-            self.cache
+            self.layouts
+                .cache
                 .insert_layout(text, style, max_width, scale, part, layout.clone());
             return layout;
         }
         if style.ellipsis
             && decorated(text, style)
             && let Some(TextLayout(Repr::One(old))) = self
+                .layouts
                 .cache
                 .layout_for_repaint(text, style, max_width, scale, part)
         {
@@ -249,15 +265,18 @@ impl TextSystem {
                     .as_ref()
                     .map_or_else(Placed::default, |f| f.placed.clone()),
             });
-            self.cache
+            self.layouts
+                .cache
                 .insert_layout(text, style, max_width, scale, part, layout.clone());
             return layout;
         }
-        let shaped = match self.cache.shaped(text, style, scale, part) {
+        let shaped = match self.layouts.cache.shaped(text, style, scale, part) {
             Some(shaped) => shaped,
             None => {
                 let shaped = self.shape(text, style, scale, part);
-                self.cache.insert_shaped(text, style, scale, part, shaped)
+                self.layouts
+                    .cache
+                    .insert_shaped(text, style, scale, part, shaped)
             }
         };
         let paragraph = Paragraph {
@@ -268,7 +287,8 @@ impl TextSystem {
         };
         let unbroken = shaped.layout.clone();
         let layout = self.finish(unbroken, paragraph, text, style, max_width, scale, part);
-        self.cache
+        self.layouts
+            .cache
             .insert_layout(text, style, max_width, scale, part, layout.clone());
         layout
     }
@@ -286,7 +306,11 @@ impl TextSystem {
             return self.layout_part(text, style, c, part);
         }
         let (max_width, scale) = usable(c);
-        if let Some(layout) = self.cache.layout(text, style, max_width, scale, part) {
+        if let Some(layout) = self
+            .layouts
+            .cache
+            .layout(text, style, max_width, scale, part)
+        {
             return layout;
         }
         let shaped = self.shape(text, style, scale, part);
@@ -300,7 +324,8 @@ impl TextSystem {
         let unbroken = shaped.layout.clone();
         drop(shaped.layout);
         let layout = self.finish(unbroken, paragraph, text, style, max_width, scale, part);
-        self.cache
+        self.layouts
+            .cache
             .insert_layout(text, style, max_width, scale, part, layout.clone());
         layout
     }

@@ -35,6 +35,7 @@ flate2 = { workspace = true, optional = true }
 [dev-dependencies]
 mara-cpu.workspace = true
 mara-testing.workspace = true
+mara-widgets.workspace = true
 # Decodes the JPEG files that documents keep as they are.
 mara-media = { path = "../mara-media" }
 png.workspace = true

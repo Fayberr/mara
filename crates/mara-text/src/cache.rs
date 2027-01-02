@@ -380,8 +380,4 @@ impl Cache {
         self.layouts
             .insert(text, style, scale.to_bits(), fit, layout, now);
     }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
 }

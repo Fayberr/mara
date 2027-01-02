@@ -1922,6 +1922,7 @@ dependencies = [
  "mara-testing",
  "mara-text",
  "mara-types",
+ "mara-widgets",
  "png",
  "rustc-hash 2.1.5",
  "slotmap",

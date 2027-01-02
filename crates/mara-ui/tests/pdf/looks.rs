@@ -7,21 +7,21 @@ use mara_ui::prelude::*;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-const SCALE: f32 = 2.0;
+pub const SCALE: f32 = 2.0;
 const SIZE: (f32, f32) = (160.0, 120.0);
 
 /// Red, green and blue of each pixel.
-struct Picture {
-    width: usize,
+pub struct Picture {
+    pub width: usize,
     height: usize,
-    data: Vec<[u8; 3]>,
+    pub data: Vec<[u8; 3]>,
 }
 
 fn ghostscript(file: &[u8]) -> Option<Picture> {
     ghostscript_page(file, 1)
 }
 
-fn ghostscript_page(file: &[u8], page: usize) -> Option<Picture> {
+pub fn ghostscript_page(file: &[u8], page: usize) -> Option<Picture> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!("mara-pdf-{}-{n}.pdf", std::process::id()));

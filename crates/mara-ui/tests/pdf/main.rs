@@ -1,5 +1,6 @@
 //! Documents as PDF files: what they say, where they break and what they look like.
 
+mod fields;
 mod looks;
 mod reader;
 
