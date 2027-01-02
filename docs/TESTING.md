@@ -198,3 +198,51 @@ cargo test -p mara-video --test gst_linux -- --test-threads=1
 ```
 
 Every test runs in a child process of its own, because strict license mode, the sink and the leak tracer hold for a whole process. Tests that check times and processor use need a machine that is not busy. `MARA_VIDEO_TEST_ROUNDS` sets how many times the leak test opens and closes a clip.
+
+## Windows Media Foundation video tests
+
+Generate the clips on a machine with FFmpeg. `--bench` adds those for the measurements.
+
+```sh
+scripts/make-video-test-media "$PWD/media" --bench
+```
+
+The tests open no window and make no sound. By default they use no sound device. `MARA_VIDEO_AUDIO_SINK=silent` opens the real one at volume 0 and writes silence.
+
+```powershell
+$env:MARA_VIDEO_TEST_MEDIA = "$PWD\media"
+$env:MARA_VIDEO_REQUIRE_MF = '1'
+$env:MARA_VIDEO_AUDIO_SINK = 'silent'
+cargo test -p mara-video --lib --test mf_windows -- --nocapture
+```
+
+Each case runs in a process of its own. The HTTP cases use a server on 127.0.0.1. `MARA_VIDEO_REQUIRE_SHARED=1` demands pictures as D3D11 textures, and `MARA_VIDEO_WINDOWS_DECODE=software` decodes without the graphics card. `installed_formats` lists what the machine can play. `-- --ignored sound_clock` plays a minute on the sound device at volume 0 and measures its clock against that of the system. The unit tests in `worker_tests.rs` simulate the loss of the sound device and of the graphics device.
+
+### Check on another PC
+
+`mf_windows_check` runs all of this on a PC without Rust, and ends by itself within three minutes. Build it with a static C runtime:
+
+```sh
+RUSTFLAGS='-C target-feature=+crt-static' \
+scripts/cargo xwin build --release -p mara-video --example mf_windows_check \
+  --target x86_64-pc-windows-msvc
+```
+
+Copy the program and the `media` directory to the PC and run:
+
+```powershell
+$p = Start-Process .\mf_windows_check.exe -ArgumentList 'media','mara-video-result.txt' -Wait -PassThru
+Get-Content .\mara-video-result.txt
+$p.ExitCode
+```
+
+It also compares the pictures of both renderers, measures the processor time of a 1080p30 clip, and opens and closes a clip 1,000 times (`MARA_VIDEO_TEST_ROUNDS` changes the number). The exit code is not zero when a part fails or runs out of time.
+
+- Processor time is a share of one logical core and includes drawing into a 680×460 target without a window. Windows can count zero in a short run with little load, so the result also has processor cycles.
+- The distance to the sound is measured when the worker delivers a picture. The screen and the speakers come after that.
+- Private memory rises by about 2 MiB per 1,000 rounds on the graphics card. Opening and closing the same clip with bare Media Foundation calls rises at least as fast.
+- `llvm-readobj --coff-imports mf_windows_check.exe` must not list `mfplat.dll`, `mfreadwrite.dll`, `mf.dll` or `mfmediaengine.dll`.
+
+### What ran on a real PC
+
+Windows 11, Ryzen 7 5700X3D, RTX 3080 Ti, with HEVC, VP9 and AV1 decoders installed. Not tried: Windows 10, Windows N, Intel and AMD graphics, a PC with two graphics cards, a window on a screen, audible sound, a sound device that is unplugged and a graphics driver that restarts while a clip plays.
