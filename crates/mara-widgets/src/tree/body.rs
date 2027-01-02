@@ -301,7 +301,7 @@ pub(super) fn line<T: Clone + PartialEq + 'static, K: Clone + Hash + Eq + 'stati
     let opening = key.clone();
     let looks = body.clone();
     let toggle = column()
-        .width(16.0)
+        .width_rx(crate::style::symbol(body.theme, 16.0))
         .shrink(0.0)
         .align_self(Align::Stretch)
         .center()

@@ -1,9 +1,9 @@
 //! A slider made of separate layers: track, filled part, marks, thumb and
 //! value bubble. The slider places them; their views give them their look.
 
-use super::{SliderMark, SliderState};
+use super::{SliderMark, SliderState, THICK, Thumb};
 use crate::part::Part;
-use crate::style::{motion, token};
+use crate::style::{motion, symbol, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::SharedStr;
@@ -31,8 +31,6 @@ impl Looks {
     }
 }
 
-/// How thick the themed track is.
-const THICK: f32 = 4.0;
 /// How wide the box of a bubble may get.
 const BUBBLE: f32 = 200.0;
 
@@ -41,7 +39,7 @@ pub(super) struct Layers<'a> {
     pub state: SliderState,
     pub looks: &'a Looks,
     pub marks: &'a [(f32, Option<SharedStr>)],
-    pub thumb: f32,
+    pub thumb: Thumb,
 }
 
 impl Layers<'_> {
@@ -78,9 +76,9 @@ impl Layers<'_> {
     fn themed_bar(&self) -> Element {
         let bar = column().rounded_full();
         if self.state.vertical() {
-            bar.width(THICK)
+            bar.width_rx(symbol(self.theme, THICK))
         } else {
-            bar.height(THICK)
+            bar.height_rx(symbol(self.theme, THICK))
         }
     }
 
@@ -105,17 +103,20 @@ impl Layers<'_> {
             Some(view) => view(state),
             None => self.themed_bar().bg_rx(token(theme, |t| t.colors.accent)),
         };
-        let half = self.thumb / 2.0;
+        let thumb = self.thumb;
+        let half = move || thumb.size() / 2.0;
         let filled = self
             .across_box(fill)
             .grow_rx(move || (state.fill_end() - state.fill_start()).max(0.0));
-        let rest = column().grow_rx(move || 1.0 - state.fill_end()).basis(half);
+        let rest = column()
+            .grow_rx(move || 1.0 - state.fill_end())
+            .basis_rx(half);
         let mut sections = Vec::new();
         if two {
-            sections.push(column().grow_rx(move || state.fill_start()).basis(half));
+            sections.push(column().grow_rx(move || state.fill_start()).basis_rx(half));
             sections.push(filled.basis(0.0));
         } else {
-            sections.push(filled.basis(half));
+            sections.push(filled.basis_rx(half));
         }
         sections.push(rest);
         let both = if vertical {
@@ -138,12 +139,13 @@ impl Layers<'_> {
 
     /// The length the thumb's middle travels.
     fn travel(&self) -> Element {
-        let half = self.thumb / 2.0;
+        let thumb = self.thumb;
+        let half = move || thumb.size() / 2.0;
         let travel = column().absolute().pointer_events(false);
         if self.state.vertical() {
-            travel.left(0.0).right(0.0).top(half).bottom(half)
+            travel.left(0.0).right(0.0).top_rx(half).bottom_rx(half)
         } else {
-            travel.left(half).right(half).top(0.0).bottom(0.0)
+            travel.left_rx(half).right_rx(half).top(0.0).bottom(0.0)
         }
     }
 
@@ -162,12 +164,12 @@ impl Layers<'_> {
 
     /// A box centered on a point, so that what is in it is placed by its middle.
     fn centered(&self, content: Element) -> Element {
-        let side = self.thumb.max(THICK);
+        let thumb = self.thumb;
         column()
             .absolute()
-            .left(-side / 2.0)
-            .top(-side / 2.0)
-            .size(side)
+            .left_rx(move || -thumb.side() / 2.0)
+            .top_rx(move || -thumb.side() / 2.0)
+            .size_rx(move || thumb.side())
             .center()
             .child(content)
     }
@@ -188,16 +190,19 @@ impl Layers<'_> {
             }
             let element = match &self.looks.mark {
                 Some(view) => view(mark),
-                None => column().size(THICK).rounded_full().bg_rx(move || {
-                    let filled = mark.filled();
-                    theme.with(|t| {
-                        if filled {
-                            t.colors.on_accent
-                        } else {
-                            t.colors.text_muted
-                        }
-                    })
-                }),
+                None => column()
+                    .size_rx(symbol(theme, THICK))
+                    .rounded_full()
+                    .bg_rx(move || {
+                        let filled = mark.filled();
+                        theme.with(|t| {
+                            if filled {
+                                t.colors.on_accent
+                            } else {
+                                t.colors.text_muted
+                            }
+                        })
+                    }),
             };
             let point = self.point(move || inside, self.centered(element));
             Some(match label {
@@ -209,17 +214,21 @@ impl Layers<'_> {
     }
 
     fn mark_label(&self, label: SharedStr) -> Element {
-        let away = self.thumb.max(THICK) / 2.0 + 4.0;
+        let thumb = self.thumb;
+        let away = move || thumb.side() / 2.0 + 4.0;
         let theme = self.theme;
         let holder = if self.state.vertical() {
             row()
-                .end(away)
+                .end_rx(away)
                 .top(-BUBBLE / 2.0)
                 .height(BUBBLE)
                 .align(Align::Center)
                 .justify(Justify::End)
         } else {
-            column().left(-BUBBLE / 2.0).top(away).align(Align::Center)
+            column()
+                .left(-BUBBLE / 2.0)
+                .top_rx(away)
+                .align(Align::Center)
         };
         holder.absolute().width(BUBBLE).child(
             text(label)
@@ -241,11 +250,12 @@ impl Layers<'_> {
             None if self.looks.themed_bubble => themed_bubble(theme, state),
             None => return None,
         };
-        let away = self.thumb / 2.0 + 6.0;
+        let thumb = self.thumb;
+        let away = move || thumb.size() / 2.0 + 6.0;
         let holder = if state.vertical() {
             row()
                 .absolute()
-                .start(away)
+                .start_rx(away)
                 .top(-BUBBLE / 2.0)
                 .height(BUBBLE)
                 .width(BUBBLE)
@@ -253,7 +263,7 @@ impl Layers<'_> {
         } else {
             column()
                 .absolute()
-                .bottom(away)
+                .bottom_rx(away)
                 .left(-BUBBLE / 2.0)
                 .width(BUBBLE)
                 .align(Align::Center)

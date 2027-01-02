@@ -1,7 +1,7 @@
 //! What widgets share: reading theme tokens reactively, the look of interactive
 //! surfaces, and a few small parts.
 
-use crate::theme::Theme;
+use crate::theme::{Theme, use_theme};
 use mara_reactive::{Reactive, Signal};
 use mara_types::CursorIcon;
 use mara_ui::{
@@ -15,6 +15,11 @@ pub(crate) fn token<T: 'static>(
     pick: impl Fn(&Theme) -> T + 'static,
 ) -> impl Fn() -> T {
     move || theme.with(&pick)
+}
+
+/// A length of something small beside text, which grows with it.
+pub(crate) fn symbol(theme: Signal<Theme>, length: f32) -> impl Fn() -> f32 + Copy {
+    move || theme.with(|t| t.symbol(length))
 }
 
 /// A shared, clonable source, so one condition can drive several properties.
@@ -65,11 +70,12 @@ pub(crate) fn lift(theme: Signal<Theme>) -> impl Fn() -> [Shadow; 2] {
     })
 }
 
-/// A 16 by 16 icon from filled path data, in the inherited text color.
+/// A 16 by 16 icon from filled path data, in the inherited text color. It is `size` large
+/// beside text of the usual size.
 pub(crate) fn glyph(data: &str, size: f32) -> Element {
     let icon = svg_path(data)
         .view_box(0.0, 0.0, 16.0, 16.0)
-        .size(size)
+        .size_rx(symbol(use_theme(), size))
         .shrink(0.0);
     match data {
         crate::icons::ARROW_RIGHT | crate::icons::CHEVRON_LEFT | crate::icons::CHEVRON_RIGHT => {

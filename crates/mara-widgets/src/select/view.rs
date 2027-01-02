@@ -2,7 +2,7 @@
 
 use super::SelectOption;
 use crate::icons;
-use crate::style::{glyph, interactive, token};
+use crate::style::{glyph, interactive, symbol, token};
 use crate::surface::surface;
 use crate::theme::Theme;
 use mara_reactive::{Memo, Signal};
@@ -72,7 +72,7 @@ pub(super) fn option(theme: Signal<Theme>, state: SelectOption) -> Element {
         })
         .child(
             column()
-                .size(16.0)
+                .size_rx(symbol(theme, 16.0))
                 .shrink(0.0)
                 .color_rx(token(theme, |t| t.colors.accent_text))
                 .child(

@@ -2,7 +2,7 @@
 //! the track and thumb of a switch.
 
 use crate::icons;
-use crate::style::{STATE_PROPS, focus_ring, glyph, motion, token};
+use crate::style::{STATE_PROPS, focus_ring, glyph, motion, symbol, token};
 use crate::theme::{Theme, contrast};
 use mara_reactive::Signal;
 use mara_types::Color;
@@ -36,10 +36,10 @@ pub(super) fn check_box(
     let on2 = move || m2() || checked.get();
     let on3 = move || m5() || checked.get();
     let square = stack()
-        .size(16.0)
+        .size_rx(symbol(theme, 16.0))
         .shrink(0.0)
         .center()
-        .radius_rx(token(theme, |t| t.radius.sm + 1.0))
+        .radius_rx(token(theme, |t| t.symbol(t.radius.sm + 1.0)))
         .border_width(1.0)
         .bg_rx(move || {
             let on = on();
@@ -82,13 +82,14 @@ pub(super) fn check_box(
 
 pub(super) fn circle(theme: Signal<Theme>, selected: Signal<usize>, index: usize) -> Element {
     let is_on = move || selected.get() == index;
+    let ring = symbol(theme, 5.0);
     let circle = column()
-        .size(16.0)
+        .size_rx(symbol(theme, 16.0))
         .shrink(0.0)
         .rounded_full()
         .transition(motion(theme, STATE_PROPS))
         // A thick accent border leaves the white dot in the middle.
-        .border_width_rx(move || if is_on() { 5.0 } else { 1.0 })
+        .border_width_rx(move || if is_on() { ring() } else { 1.0 })
         .bg_rx(move || {
             let on = is_on();
             theme.with(|t| {
@@ -123,13 +124,18 @@ pub(super) fn circle(theme: Signal<Theme>, selected: Signal<usize>, index: usize
     focus_ring(circle, theme)
 }
 
+/// The thumb of a switch, and the room around it. It travels its own width.
+const THUMB: f32 = 14.0;
+const GAP: f32 = 2.0;
+
 pub(super) fn thumb(theme: Signal<Theme>, on: Signal<bool>) -> Element {
+    let (gap, size) = (symbol(theme, GAP), symbol(theme, THUMB));
     column()
         .absolute()
-        .top(2.0)
-        .size(14.0)
+        .top_rx(gap)
+        .size_rx(size)
         .rounded_full()
-        .start_rx(move || if on.get() { 16.0 } else { 2.0 })
+        .start_rx(move || if on.get() { gap() + size() } else { gap() })
         .transition(Transition::new(
             [Prop::Inset],
             theme.with_untracked(|t| t.motion.normal),
@@ -151,9 +157,10 @@ pub(super) fn thumb(theme: Signal<Theme>, on: Signal<bool>) -> Element {
 }
 
 pub(super) fn track(theme: Signal<Theme>, on: Signal<bool>) -> Element {
+    let (gap, size) = (symbol(theme, GAP), symbol(theme, THUMB));
     let track = column()
-        .width(32.0)
-        .height(18.0)
+        .width_rx(move || 2.0 * (gap() + size()))
+        .height_rx(move || 2.0 * gap() + size())
         .shrink(0.0)
         .rounded_full()
         .transition(motion(theme, STATE_PROPS))

@@ -1,6 +1,6 @@
 //! Shared input and accessibility for single and paired handles.
 
-use super::{Changed, Range};
+use super::{Changed, Range, Thumb};
 use mara_reactive::{Scope, Signal};
 use mara_types::{CursorIcon, Key, PointerButton, SharedStr};
 use mara_ui::{
@@ -206,7 +206,7 @@ impl Input {
         }
     }
 
-    pub fn pointer(&self, root: Element, vertical: bool, thumb: f32) -> Element {
+    pub fn pointer(&self, root: Element, vertical: bool, thumb: Thumb) -> Element {
         let at = move |e: &Event| {
             let (length, along) = if vertical {
                 (e.size().height, e.size().height - e.local_position().y)
@@ -215,6 +215,7 @@ impl Input {
             } else {
                 (e.size().width, e.local_position().x)
             };
+            let thumb = mara_reactive::untrack(|| thumb.size());
             let travel = length - thumb;
             if travel <= 0.0 {
                 return None;

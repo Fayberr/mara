@@ -2,7 +2,7 @@
 
 use crate::icons;
 use crate::part::{Part, part};
-use crate::style::{glyph, token};
+use crate::style::{glyph, symbol, token};
 use crate::theme::{Theme, use_theme};
 use mara_reactive::{Scope, Signal, memo, signal, untrack};
 use mara_scene::Scene;
@@ -143,7 +143,7 @@ fn header_look(theme: Signal<Theme>, state: SectionHeader) -> Element {
     let (lit, ringed, turned) = (state.clone(), state.clone(), state.clone());
     let turned_rtl = turned.clone();
     row()
-        .height(32.0)
+        .height_rx(token(theme, |t| t.row(32.0)))
         .align(Align::Center)
         .gap(6.0)
         .padding_x(8.0)
@@ -173,7 +173,7 @@ fn header_look(theme: Signal<Theme>, state: SectionHeader) -> Element {
         })
         .child(
             column()
-                .size(16.0)
+                .size_rx(symbol(theme, 16.0))
                 .shrink(0.0)
                 .center()
                 .color_rx(token(theme, |t| t.colors.text_secondary))

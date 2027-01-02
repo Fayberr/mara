@@ -135,6 +135,9 @@ pub struct Theme {
     pub space: Spacing,
     pub text: TypeScale,
     pub control: ControlHeights,
+    /// How many times their usual size checkboxes, radio buttons, switches, sliders and icons
+    /// have. [`with_text_scale`](Self::with_text_scale) sets it along with the text.
+    pub symbols: f32,
     pub motion: Motion,
     /// A CSS font family list.
     pub font: SharedStr,
@@ -142,6 +145,11 @@ pub struct Theme {
 
 const fn alpha(rgb: u32, a: u8) -> Color {
     Color::rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, a)
+}
+
+/// How much higher a line of text gets at `scale`.
+pub(crate) fn line_growth(size: f32, scale: f32) -> f32 {
+    ((scale - 1.0) * size * 1.35).max(0.0).round()
 }
 
 impl Theme {
@@ -163,6 +171,26 @@ impl Theme {
             Shadow::new(0.0, 0.0, 0.0, inner).spread(1.0),
             Shadow::new(0.0, 0.0, 0.0, outer).spread(3.0),
         ]
+    }
+
+    /// What a length of a checkbox, an icon or the like comes to with [`symbols`](Self::symbols),
+    /// in whole pixels, for the parts an app draws itself.
+    ///
+    /// ```
+    /// use mara_widgets::Theme;
+    /// assert_eq!(Theme::light().symbol(16.0), 16.0);
+    /// assert_eq!(Theme::light().with_text_scale(1.5).symbol(16.0), 24.0);
+    /// ```
+    pub fn symbol(&self, length: f32) -> f32 {
+        if self.symbols == 1.0 {
+            return length;
+        }
+        (length * self.symbols).round().max(1.0)
+    }
+
+    /// The height of a row with one line of text, which grows by as much as the line does.
+    pub(crate) fn row(&self, height: f32) -> f32 {
+        height + line_growth(self.text.body / self.symbols, self.symbols)
     }
 
     fn metrics(dark: bool, colors: Palette) -> Self {
@@ -196,6 +224,7 @@ impl Theme {
                 md: 32.0,
                 lg: 38.0,
             },
+            symbols: 1.0,
             motion: Motion {
                 fast: Duration::from_millis(90),
                 normal: Duration::from_millis(160),

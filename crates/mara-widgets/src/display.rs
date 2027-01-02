@@ -1,7 +1,7 @@
 //! Widgets that mostly show things: progress, spinner, badge, avatar, card,
 //! divider, label and link.
 
-use crate::style::{STATE_PROPS, hug, motion, token};
+use crate::style::{STATE_PROPS, hug, motion, symbol, token};
 use crate::theme::{Theme, use_theme};
 use mara_reactive::Reactive;
 use mara_scene::{LineCap, Op, Path, PathOp, PathPaint, Scene, Stroke};
@@ -34,7 +34,7 @@ pub fn progress(done: impl Reactive<f32>) -> Element {
     let amount = Rc::new(amount);
     let (width, value) = (amount.clone(), amount);
     column()
-        .height(6.0)
+        .height_rx(symbol(theme, 6.0))
         .min_width(80.0)
         .rounded_full()
         .role(Role::ProgressBar)
@@ -42,7 +42,7 @@ pub fn progress(done: impl Reactive<f32>) -> Element {
         .bg_rx(token(theme, |t| t.colors.sunken))
         .child(
             column()
-                .height(6.0)
+                .height_rx(symbol(theme, 6.0))
                 .rounded_full()
                 .width_rx(move || pct(width() * 100.0))
                 .transition(motion(theme, [Prop::Width]))
@@ -208,7 +208,7 @@ pub fn badge(label: impl Into<SharedStr>) -> Badge {
     let root = row()
         .center()
         .shrink(0.0)
-        .height(20.0)
+        .height_rx(token(theme, |t| t.row(20.0)))
         .padding_x(8.0)
         .rounded_full()
         .font_weight(weight::MEDIUM)

@@ -7,7 +7,7 @@ mod state;
 pub use state::{SliderMark, SliderState};
 
 use crate::part::part;
-use crate::style::{focus_ring, token};
+use crate::style::{focus_ring, symbol, token};
 use crate::theme::{Theme, use_theme};
 use crate::watch::Watch;
 use mara_reactive::{Signal, signal};
@@ -16,6 +16,10 @@ use mara_ui::{Element, Interactive, IntoElement, Shadow, StyleParts, Styled, col
 type Changed = Box<dyn FnMut(f32, f32)>;
 
 const KNOB: f32 = 16.0;
+/// How thick the themed track is.
+const THICK: f32 = 4.0;
+/// How much room a slider takes across.
+const ACROSS: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Range {
@@ -66,7 +70,7 @@ pub struct Slider<const TWO_HANDLES: bool = false> {
     changed: Option<Changed>,
     looks: parts::Looks,
     marks: Vec<(f32, Option<SharedStr>)>,
-    thumb: f32,
+    thumb: Option<f32>,
     vertical: bool,
 }
 
@@ -103,7 +107,9 @@ pub type RangeSlider = Slider<true>;
 
 fn make_slider<const TWO: bool>(value: Signal<f32>, to: Option<Signal<f32>>) -> Slider<TWO> {
     Slider {
-        root: column().height(20.0).min_width(120.0),
+        root: column()
+            .height_rx(symbol(use_theme(), ACROSS))
+            .min_width(120.0),
         value,
         range: Range {
             min: 0.0,
@@ -115,7 +121,7 @@ fn make_slider<const TWO: bool>(value: Signal<f32>, to: Option<Signal<f32>>) -> 
         changed: None,
         looks: parts::Looks::default(),
         marks: Vec::new(),
-        thumb: KNOB,
+        thumb: None,
         vertical: false,
     }
 }
@@ -166,7 +172,7 @@ impl<const TWO: bool> Slider<TWO> {
         self.vertical = true;
         self.root = self
             .root
-            .width(20.0)
+            .width_rx(symbol(use_theme(), ACROSS))
             .height(mara_ui::auto())
             .min_width(0.0)
             .min_height(120.0);
@@ -204,7 +210,7 @@ impl<const TWO: bool> Slider<TWO> {
     /// of zero or more is ignored.
     pub fn thumb_size(mut self, size: f32) -> Self {
         if size >= 0.0 && size.is_finite() {
-            self.thumb = size;
+            self.thumb = Some(size);
         }
         self
     }
@@ -268,9 +274,10 @@ impl<const TWO: bool> Slider<TWO> {
 }
 
 /// The themed knob, without a place.
-fn knob_look(theme: Signal<Theme>) -> Element {
+fn knob_look(thumb: Thumb) -> Element {
+    let theme = thumb.theme;
     column()
-        .size(KNOB)
+        .size_rx(move || thumb.size())
         .rounded_full()
         .bg_rx(token(theme, |t| t.colors.knob))
         .border_width(1.0)
@@ -308,7 +315,11 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
             std::mem::swap(&mut range.min, &mut range.max);
         }
         let theme = use_theme();
-        let layered = TWO || vertical || !marks.is_empty() || looks.any() || thumb != KNOB;
+        let layered = TWO || vertical || !marks.is_empty() || looks.any() || thumb.is_some();
+        let thumb = Thumb {
+            theme,
+            given: thumb,
+        };
         let lower_dragging = layered.then(|| signal(false));
         let upper_dragging = to.map(|_| signal(false));
         let input = input::Input::new(
@@ -321,17 +332,18 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
         );
         let root = input.pointer(root, vertical, thumb);
         if !layered {
+            let thick = symbol(theme, THICK);
             let place = move || pct(range.fraction(value.get()) * 100.0);
             let knob = input.knob(
                 0,
                 false,
-                knob_look(theme)
+                knob_look(thumb)
                     .absolute()
-                    .top(-6.0)
-                    .margin_start(-KNOB / 2.0)
+                    .top_rx(move || (thick() - thumb.size()) / 2.0)
+                    .margin_start_rx(move || -thumb.size() / 2.0)
                     .start_rx(place),
             );
-            return root.child(themed_track(theme, knob, place));
+            return root.child(themed_track(thumb, knob, place));
         }
 
         let watch = Watch::new();
@@ -347,7 +359,7 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
             let watch = state.watch();
             let element = match &looks.thumb {
                 Some(view) => view(state),
-                None => focus_ring(knob_look(theme).size(thumb), theme),
+                None => focus_ring(knob_look(thumb), theme),
             };
             let element = input.knob(index, vertical, watch.keyboard(element));
             if TWO { watch.pointer(element) } else { element }
@@ -363,36 +375,58 @@ impl<const TWO: bool> IntoElement for Slider<TWO> {
     }
 }
 
+/// The size of the thumb: the one an app gave, or that of the theme.
+#[derive(Clone, Copy)]
+struct Thumb {
+    theme: Signal<Theme>,
+    given: Option<f32>,
+}
+
+impl Thumb {
+    /// Reactive.
+    fn size(self) -> f32 {
+        self.given.unwrap_or_else(symbol(self.theme, KNOB))
+    }
+
+    /// Its size, or that of the track if it is smaller.
+    fn side(self) -> f32 {
+        self.size().max(symbol(self.theme, THICK)())
+    }
+}
+
 /// The themed horizontal track with its knob.
 fn themed_track(
-    theme: Signal<Theme>,
+    thumb: Thumb,
     knob: Element,
     place: impl Fn() -> mara_ui::Length + Copy + 'static,
 ) -> Element {
+    let theme = thumb.theme;
+    let thick = symbol(theme, THICK);
+    let across = symbol(theme, ACROSS);
     let accent = move || {
         column()
             .absolute()
             .top(0.0)
-            .height(4.0)
+            .height_rx(thick)
             .bg_rx(token(theme, |t| t.colors.accent))
     };
     // The knob's centre travels between the margins, so it never leaves
     // the slider, while the track runs the full width.
     let travel = column()
-        .height(4.0)
-        .margin_x(KNOB / 2.0)
+        .height_rx(thick)
+        .margin_x_rx(move || thumb.size() / 2.0)
         .child(accent().start(0.0).width_rx(place))
         .child(focus_ring(knob, theme));
     column()
-        .height(4.0)
-        .margin_top(8.0)
+        .height_rx(thick)
+        .margin_top_rx(move || (across() - thick()) / 2.0)
         .rounded_full()
         .bg_rx(token(theme, |t| t.colors.border_strong))
         .child(
             accent()
                 .start(0.0)
-                .width(KNOB / 2.0 + 1.0)
-                .radius_start(2.0),
+                .width_rx(move || thumb.size() / 2.0 + 1.0)
+                .radius_start_rx(move || thick() / 2.0),
         )
         .child(travel)
 }

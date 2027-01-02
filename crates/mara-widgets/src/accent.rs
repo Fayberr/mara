@@ -1,7 +1,7 @@
 //! A theme around a color or a text size that the user picked, not a designer: whatever comes
 //! in, what comes out can be read.
 
-use crate::theme::{BLACK, Palette, Theme, WHITE, companion, contrast};
+use crate::theme::{BLACK, Palette, Theme, WHITE, companion, contrast, line_growth};
 use mara_types::Color;
 
 /// `top` painted over the opaque `below`.
@@ -121,7 +121,8 @@ impl Theme {
     }
 
     /// This theme with all text sizes multiplied, such as by the text size of the system.
-    /// Controls become as much higher as their text, so that it still fits.
+    /// Controls become as much higher as their text, so that it still fits. Checkboxes, radio
+    /// buttons, switches, sliders and icons grow with it, and stay as they are beside smaller text.
     ///
     /// ```
     /// use mara_widgets::Theme;
@@ -134,7 +135,7 @@ impl Theme {
             return self;
         }
         let text = &mut self.text;
-        let more = ((scale - 1.0) * text.body * 1.35).max(0.0).round();
+        let more = line_growth(text.body, scale);
         for size in [
             &mut text.caption,
             &mut text.small,
@@ -149,6 +150,8 @@ impl Theme {
         for height in [&mut control.sm, &mut control.md, &mut control.lg] {
             *height += more;
         }
+        // Small text still needs marks that can be hit.
+        self.symbols *= scale.max(1.0);
         self
     }
 }

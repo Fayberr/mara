@@ -321,8 +321,8 @@ pub fn kbd(keys: impl Into<SharedStr>) -> Element {
         .children(caps.into_iter().map(|name| {
             row()
                 .center()
-                .height(18.0)
-                .min_width(18.0)
+                .height_rx(token(theme, |t| t.row(18.0)))
+                .min_width_rx(token(theme, |t| t.row(18.0)))
                 .padding_x(5.0)
                 .border_width((1.0, 1.0, 2.0, 1.0))
                 .radius_rx(token(theme, |t| t.radius.sm + 1.0))

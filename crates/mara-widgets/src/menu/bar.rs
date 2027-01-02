@@ -285,7 +285,7 @@ impl Bar {
 fn title_look(theme: Signal<Theme>, state: MenuTitle, content: Element) -> Element {
     let (lit, ringed) = (state.clone(), state);
     row()
-        .height(28.0)
+        .height_rx(token(theme, |t| t.row(28.0)))
         .padding_x(10.0)
         .align(Align::Center)
         .radius_rx(token(theme, |t| t.radius.sm))

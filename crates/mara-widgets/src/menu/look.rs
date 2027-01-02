@@ -3,7 +3,7 @@
 use super::{Flag, MenuIcon};
 use crate::icons;
 use crate::part::Part;
-use crate::style::{glyph, token};
+use crate::style::{glyph, symbol, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::{Color, SharedStr};
@@ -182,7 +182,7 @@ macro_rules! replaces_parts {
 pub(super) use replaces_parts;
 
 fn mark(theme: Signal<Theme>, row: &MenuRow) -> Element {
-    let slot = column().width(16.0).height(16.0).shrink(0.0).center();
+    let slot = column().size_rx(symbol(theme, 16.0)).shrink(0.0).center();
     match (&row.checked, &row.icon) {
         (Some(checked), _) => {
             let checked = checked.clone();
@@ -205,7 +205,7 @@ pub(super) fn item(theme: Signal<Theme>, state: MenuRow, marked: bool) -> Elemen
     let mut line = row()
         .gap(9.0)
         .align(Align::Center)
-        .height(ROW_HEIGHT)
+        .height_rx(token(theme, |t| t.row(ROW_HEIGHT)))
         .shrink(0.0)
         .padding_x(8.0)
         .radius_rx(token(theme, |t| t.radius.sm + 1.0))

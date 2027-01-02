@@ -3,7 +3,7 @@
 use super::{DropPlace, TreeRow};
 use crate::display::spinner;
 use crate::icons;
-use crate::style::{glyph, token};
+use crate::style::{glyph, symbol, token};
 use crate::theme::Theme;
 use mara_reactive::Signal;
 use mara_types::Color;
@@ -73,7 +73,7 @@ fn mark(theme: Signal<Theme>, state: TreeRow, indent: f32, place: DropPlace) -> 
 /// The arrow that points right when closed and down when open.
 pub(super) fn toggle(theme: Signal<Theme>, state: TreeRow) -> Element {
     column()
-        .size(16.0)
+        .size_rx(symbol(theme, 16.0))
         .center()
         .color_rx(token(theme, |t| t.colors.text_secondary))
         .rotate_rx(move || if state.open() { 0.0 } else { -90.0 })
@@ -87,7 +87,7 @@ pub(super) fn guide(theme: Signal<Theme>) -> Element {
         .absolute()
         .top(0.0)
         .bottom(0.0)
-        .start(7.0)
+        .start_rx(token(theme, |t| t.symbol(16.0) / 2.0 - 1.0))
         .border_start_rx(move || (1.0, theme.with(|t| t.colors.border)))
 }
 
@@ -98,7 +98,7 @@ pub(super) fn waiting(theme: Signal<Theme>) -> Element {
         .color_rx(token(theme, |t| t.colors.text_muted))
         .child(
             column()
-                .size(16.0)
+                .size_rx(symbol(theme, 16.0))
                 .center()
                 .shrink(0.0)
                 .child(spinner().size(12.0).into_element()),

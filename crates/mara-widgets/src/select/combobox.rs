@@ -5,7 +5,7 @@ use super::{Changed, SelectOption, list_of, overlay_options};
 use crate::field::{TextInput, edit_with, text_input};
 use crate::icons;
 use crate::part::{Part, part};
-use crate::style::{glyph, token};
+use crate::style::{glyph, symbol, token};
 use crate::surface::probe;
 use crate::theme::use_theme;
 use mara_reactive::{Scope, Signal, effect, memo, signal, untrack};
@@ -303,7 +303,7 @@ impl IntoElement for Combobox {
         let button = match &button_view {
             Some(view) => view(state),
             None => column()
-                .size(24.0)
+                .size_rx(symbol(theme, 24.0))
                 .center()
                 .shrink(0.0)
                 .radius(4.0)
