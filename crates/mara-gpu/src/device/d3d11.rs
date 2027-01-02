@@ -313,10 +313,10 @@ impl D3d11Device {
                 unsafe { self.context.OMSetBlendState(blend, None, u32::MAX) };
                 bound = Some((draw.pipeline, draw.blend));
             }
-            if let Some(bytes) = draw.params.as_ref().and_then(&block) {
+            if let Some(bytes) = draw.params.as_ref().and_then(block) {
                 Self::write(&self.device, &self.context, &mut self.params, bytes)?;
             }
-            if let Some(bytes) = draw.app.as_ref().and_then(&block) {
+            if let Some(bytes) = draw.app.as_ref().and_then(block) {
                 Self::write(&self.device, &self.context, &mut self.app, bytes)?;
             }
             let views: Vec<Option<ID3D11ShaderResourceView>> = draw

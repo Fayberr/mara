@@ -41,6 +41,9 @@ impl Audio {
     pub(super) fn format(ty: &IMFMediaType) -> windows::core::Result<Format> {
         // SAFETY: the live audio type owns these scalar format attributes.
         unsafe {
+            if ty.GetGUID(&MF_MT_SUBTYPE)? != MFAudioFormat_Float {
+                return Err(MF_E_INVALIDMEDIATYPE.into());
+            }
             let rate = ty.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
             let channels = ty.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)? as usize;
             let mask = ty.GetUINT32(&MF_MT_AUDIO_CHANNEL_MASK).unwrap_or_default();
@@ -92,6 +95,10 @@ impl Audio {
             played: 0,
         };
         (audio, warning)
+    }
+
+    pub(super) fn matches_format(&self, format: Format) -> bool {
+        self.format == format
     }
 
     pub(super) fn output_clock(&self) -> bool {
@@ -191,9 +198,11 @@ impl Audio {
                 self.packet = Some(Packet {
                     start,
                     values: bytes[skip * align..]
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|p| {
-                            let value = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+                            let value = f32::from_le_bytes(*p);
                             if value.is_finite() { value } else { 0.0 }
                         })
                         .collect(),
@@ -261,7 +270,7 @@ impl Audio {
         let limit = (self.format.rate / 10) as usize;
         let additional = limit.saturating_sub(self.stretch.buffered());
         let gap = packet.start.saturating_sub(self.accepted);
-        let fill = (gap as usize).min(additional);
+        let fill = gap.min(additional as u64) as usize;
         if fill > 0 {
             self.stretch
                 .push(std::iter::repeat_n(0.0, fill * self.format.channels));
@@ -270,8 +279,8 @@ impl Audio {
         if self.accepted >= packet.start
             && let Some(packet) = self.packet.take()
         {
-            let skip = (self.accepted - packet.start) as usize;
             let frames = packet.values.len() / self.format.channels;
+            let skip = (self.accepted - packet.start).min(frames as u64) as usize;
             if skip < frames {
                 self.stretch
                     .push(packet.values[skip * self.format.channels..].iter().copied());

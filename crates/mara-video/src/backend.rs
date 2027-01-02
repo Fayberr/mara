@@ -243,6 +243,10 @@ pub(crate) trait PlaybackBackend: fmt::Debug {
     fn set_volume(&mut self, volume: f32);
     fn set_muted(&mut self, muted: bool);
     fn set_speed(&mut self, speed: f32);
+    #[cfg(windows)]
+    fn windows_stats(&self) -> Option<crate::WindowsVideoStats> {
+        None
+    }
     /// Signals teardown without blocking the UI thread.
     fn close(&mut self);
 }
@@ -258,8 +262,13 @@ pub(crate) fn create_platform_backend(
 
 #[cfg(windows)]
 pub(crate) fn create_platform_backend(
-    _strict_licenses: bool,
+    strict_licenses: bool,
 ) -> Result<Box<dyn PlaybackBackend>, PlaybackError> {
+    if strict_licenses {
+        return Err(PlaybackError::Unsupported {
+            reason: "Media Foundation does not report installed decoder licenses".to_owned(),
+        });
+    }
     Ok(Box::new(crate::mf::MfBackend::new()))
 }
 

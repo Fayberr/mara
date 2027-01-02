@@ -5,10 +5,16 @@ mod api;
 mod audio;
 mod frames;
 mod gpu;
+mod input;
+mod memory;
 mod reader;
+mod stats;
 mod stretch;
+mod tracks;
 mod wasapi;
 mod worker;
+
+pub use stats::WindowsVideoStats;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -102,6 +108,8 @@ struct Queue {
 struct Work {
     queue: Mutex<Queue>,
     wake: Arc<Wake>,
+    stats: Arc<stats::Stats>,
+    retire: Arc<gpu::Retire>,
 }
 
 impl Work {
@@ -166,9 +174,12 @@ impl PlaybackBackend for MfBackend {
             let failure = |detail| PlaybackError::OpenFailed { detail };
             let wake = Wake::new()
                 .map_err(|error| failure(format!("cannot create the video event: {error}")))?;
+            let wake = Arc::new(wake);
             let work = Arc::new(Work {
-                wake: Arc::new(wake),
+                retire: Arc::new(gpu::Retire::new(wake.clone())),
+                wake,
                 queue: Mutex::default(),
+                stats: Arc::default(),
             });
             let worker = work.clone();
             thread::Builder::new()
@@ -221,6 +232,10 @@ impl PlaybackBackend for MfBackend {
     fn set_speed(&mut self, speed: f32) {
         self.speed = speed;
         self.send(Command::Speed(speed));
+    }
+
+    fn windows_stats(&self) -> Option<WindowsVideoStats> {
+        self.work.as_ref().map(|work| work.stats.snapshot())
     }
 
     fn close(&mut self) {

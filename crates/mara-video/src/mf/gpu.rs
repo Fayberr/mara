@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::Media::MediaFoundation::{IMFDXGIBuffer, IMFDXGIDeviceManager, IMFSample};
 use windows::core::{Interface, PCWSTR};
 
+use super::Wake;
 use super::api::{Api, required};
 use super::frames::{Layout, copy_planes};
 
@@ -74,9 +75,66 @@ struct Device {
     d3d: ID3D11Device,
     context: ID3D11DeviceContext,
     staging: Mutex<Option<Staging>>,
+    pool: Mutex<Vec<Arc<Surface>>>,
 }
 
 impl Device {
+    /// One video device per process on the default hardware adapter. On the
+    /// first open it is empty. Each reader has its own decoder and manager.
+    fn for_decode() -> windows::core::Result<Arc<Self>> {
+        static DEVICE: Mutex<Option<Arc<Device>>> = Mutex::new(None);
+        let mut saved = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(device) = saved.as_ref().filter(|device| device.alive()) {
+            return Ok(device.clone());
+        }
+        let device = Arc::new(Self::new()?);
+        *saved = Some(device.clone());
+        Ok(device)
+    }
+
+    fn new() -> windows::core::Result<Self> {
+        let (mut d3d, mut context) = (None, None);
+        // SAFETY: same default hardware adapter and feature level as Mara's
+        // D3D11 renderer. The device also permits calls from the MF threads.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_VIDEO_SUPPORT
+                    | D3D11_CREATE_DEVICE_BGRA_SUPPORT
+                    | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
+                Some(&[D3D_FEATURE_LEVEL_11_0]),
+                D3D11_SDK_VERSION,
+                Some(&mut d3d),
+                None,
+                Some(&mut context),
+            )?;
+        }
+        let (d3d, context) = (required(d3d)?, required(context)?);
+        let multithread = context.cast::<ID3D11Multithread>()?;
+        let dxgi = d3d.cast::<IDXGIDevice>()?;
+        // SAFETY: the interfaces are live. Multithread protection permits
+        // calls from other playback workers, MF threads and CPU drawing.
+        unsafe {
+            let _ = multithread.SetMultithreadProtected(true);
+            if dxgi.GetAdapter()?.GetDesc()?.VendorId == 0x1414 {
+                return Err(E_FAIL.into());
+            }
+        }
+        Ok(Self {
+            d3d,
+            context,
+            staging: Mutex::default(),
+            pool: Mutex::default(),
+        })
+    }
+
+    fn alive(&self) -> bool {
+        // SAFETY: a scalar query on the live D3D11 device.
+        unsafe { self.d3d.GetDeviceRemovedReason() }.is_ok()
+    }
+
     fn texture(&self, size: (u32, u32), staging: bool) -> windows::core::Result<ID3D11Texture2D> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: size.0,
@@ -137,6 +195,25 @@ impl Device {
         })
     }
 
+    fn take_surface(&self, size: (u32, u32)) -> Option<Arc<Surface>> {
+        let mut pool = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(surface) = pool
+            .iter()
+            .find(|surface| surface.size == size && Arc::strong_count(surface) == 1)
+        {
+            return Some(Arc::clone(surface));
+        }
+        if pool.len() >= POOL {
+            let idle = pool
+                .iter()
+                .position(|surface| Arc::strong_count(surface) == 1)?;
+            pool.swap_remove(idle);
+        }
+        let surface = Arc::new(self.surface(size).ok()?);
+        pool.push(Arc::clone(&surface));
+        Some(surface)
+    }
+
     fn readback(&self, surface: &Surface, layout: Layout, pts: Duration) -> Option<VideoFrame> {
         let mut staging = self.staging.lock().unwrap_or_else(PoisonError::into_inner);
         if staging
@@ -180,10 +257,30 @@ impl Device {
         // SAFETY: mapped NV12 staging memory is RowPitch * (height + height/2)
         // bytes. The guard keeps the map and its texture live.
         let bytes = unsafe { std::slice::from_raw_parts(map.pData.cast::<u8>(), length) };
-        let (width, height) = layout.size;
-        let (y, uv) = copy_planes(bytes, stride, width, height).ok()?;
+        let (y, uv, stride) =
+            copy_planes(bytes, stride, staging.size.1, (0, 0), layout.size).ok()?;
         drop(mapped);
-        layout.from_planes(y, uv, stride, pts).ok()
+        layout.memory_frame(y, uv, stride, pts).ok()
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        let staging = self
+            .staging
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(staging.take());
+        self.pool
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        // SAFETY: the worker is releasing the last device reference. No
+        // frame or reader uses this context, and all our textures were released.
+        unsafe {
+            self.context.ClearState();
+            self.context.Flush();
+        }
     }
 }
 
@@ -199,61 +296,119 @@ impl Drop for Mapped<'_> {
     }
 }
 
+/// Frames can be dropped by either renderer or retained past player close.
+/// Their D3D resources always go back to the worker before being released.
+pub(super) struct Retire {
+    wake: Arc<Wake>,
+    state: Mutex<Retired>,
+}
+
+#[derive(Default)]
+struct Retired {
+    live: usize,
+    closing: bool,
+    dropped: Vec<(Arc<Surface>, Arc<Device>)>,
+}
+
+impl Retire {
+    pub(super) fn new(wake: Arc<Wake>) -> Self {
+        Self {
+            wake,
+            state: Mutex::default(),
+        }
+    }
+
+    pub(super) fn reclaim(&self) {
+        let old = std::mem::take(
+            &mut self
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .dropped,
+        );
+        drop(old);
+    }
+
+    pub(super) fn finish(&self) {
+        loop {
+            let (live, old) = {
+                let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.closing = true;
+                (state.live, std::mem::take(&mut state.dropped))
+            };
+            drop(old);
+            if live == 0 {
+                return;
+            }
+            self.wake.wait(None, None);
+        }
+    }
+
+    fn hold(self: &Arc<Self>, device: Arc<Device>, surface: Arc<Surface>) -> FrameLease {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .live += 1;
+        FrameLease {
+            retire: self.clone(),
+            data: Some((surface, device)),
+        }
+    }
+}
+
+struct FrameLease {
+    retire: Arc<Retire>,
+    data: Option<(Arc<Surface>, Arc<Device>)>,
+}
+
+impl FrameLease {
+    fn readback(&self, layout: Layout, pts: Duration) -> Option<VideoFrame> {
+        let (surface, device) = self.data.as_ref()?;
+        device.readback(surface, layout, pts)
+    }
+}
+
+impl Drop for FrameLease {
+    fn drop(&mut self) {
+        if let Some(data) = self.data.take() {
+            let mut state = self
+                .retire
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            state.dropped.push(data);
+            state.live -= 1;
+            if state.closing {
+                self.retire.wake.signal();
+            }
+        }
+    }
+}
+
 pub(super) struct Gpu {
     pub(super) manager: IMFDXGIDeviceManager,
     device: Arc<Device>,
-    pool: Vec<Arc<Surface>>,
+    retire: Arc<Retire>,
 }
 
 impl Gpu {
-    pub(super) fn new(api: &Api) -> windows::core::Result<Self> {
-        let (mut d3d, mut context) = (None, None);
-        // SAFETY: same default hardware adapter and feature level as Mara's
-        // D3D11 renderer. The device also permits calls from the MF threads.
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                Some(&[D3D_FEATURE_LEVEL_11_0]),
-                D3D11_SDK_VERSION,
-                Some(&mut d3d),
-                None,
-                Some(&mut context),
-            )?;
-        }
-        let (d3d, context) = (required(d3d)?, required(context)?);
-        let multithread = context.cast::<ID3D11Multithread>()?;
-        let dxgi = d3d.cast::<IDXGIDevice>()?;
+    pub(super) fn new(api: &Api, retire: Arc<Retire>) -> windows::core::Result<Self> {
+        let device = Device::for_decode()?;
         let (mut token, mut manager) = (0, None);
-        // SAFETY: interfaces and out pointers are live. Multithread protection
-        // makes calls from MF's MTA and the CPU renderer safe. DXGI description
-        // is used to reject the Microsoft software device.
-        unsafe {
-            let _ = multithread.SetMultithreadProtected(true);
-            if dxgi.GetAdapter()?.GetDesc()?.VendorId == 0x1414 {
-                return Err(E_FAIL.into());
-            }
-            (api.dxgi_manager)(&mut token, &mut manager).ok()?;
-        }
+        // SAFETY: the initialized MF API writes to live scalar and COM outputs.
+        unsafe { (api.dxgi_manager)(&mut token, &mut manager).ok()? };
         let manager = required(manager)?;
         // SAFETY: the manager was created with this token and takes a device reference.
-        unsafe { manager.ResetDevice(&d3d, token)? };
+        unsafe { manager.ResetDevice(&device.d3d, token)? };
         Ok(Self {
             manager,
-            device: Arc::new(Device {
-                d3d,
-                context,
-                staging: Mutex::default(),
-            }),
-            pool: Vec::new(),
+            device,
+            retire,
         })
     }
 
     pub(super) fn alive(&self) -> bool {
-        // SAFETY: a scalar query on the live D3D11 device.
-        unsafe { self.device.d3d.GetDeviceRemovedReason() }.is_ok()
+        self.device.alive()
     }
 
     pub(super) fn picture(
@@ -282,10 +437,13 @@ impl Gpu {
             buffer.GetSubresourceIndex().ok()?
         };
         let (w, h) = layout.size;
+        let (left, top) = layout.offset;
         let size = (w.next_multiple_of(2), h.next_multiple_of(2));
         if desc.Format != DXGI_FORMAT_NV12
-            || desc.Width < size.0
-            || desc.Height < size.1
+            || left % 2 != 0
+            || top % 2 != 0
+            || desc.Width < left + size.0
+            || desc.Height < top + size.1
             || desc.MipLevels != 1
             || index >= desc.ArraySize
         {
@@ -296,14 +454,14 @@ impl Gpu {
         if unsafe { source.GetDevice() }.ok()? != self.device.d3d {
             return None;
         }
-        let surface = self.take_surface(size)?;
+        let surface = self.device.take_surface(size)?;
         let lock = surface.lock()?;
         let region = D3D11_BOX {
-            left: 0,
-            top: 0,
+            left,
+            top,
             front: 0,
-            right: size.0,
-            bottom: size.1,
+            right: left + size.0,
+            bottom: top + size.1,
             back: 1,
         };
         // SAFETY: both textures are NV12 on the same device, the subresource
@@ -326,15 +484,15 @@ impl Gpu {
         if !self.alive() {
             return None;
         }
-        let device = Arc::clone(&self.device);
-        let keep_surface = Arc::clone(&surface);
-        let fallback =
-            SharedVideoReadback::new(move || device.readback(&keep_surface, layout, pts));
+        let handle = SharedHandle::D3d11 {
+            handle: surface.handle.0,
+        };
+        let texture_id = surface.id;
+        let lease = self.retire.hold(self.device.clone(), surface);
+        let fallback = SharedVideoReadback::new(move || lease.readback(layout, pts));
         let shared = SharedTexture {
-            handle: SharedHandle::D3d11 {
-                handle: surface.handle.0,
-            },
-            texture_id: surface.id,
+            handle,
+            texture_id,
             format: SharedFormat::Nv12,
             sync: SharedSync::KeyedMutex {
                 acquire: KEY,
@@ -346,22 +504,5 @@ impl Gpu {
         VideoFrame::shared(w, h, shared)
             .ok()
             .map(|frame| layout.decorate(frame, pts))
-    }
-
-    fn take_surface(&mut self, size: (u32, u32)) -> Option<Arc<Surface>> {
-        self.pool.retain(|surface| surface.size == size);
-        if let Some(surface) = self
-            .pool
-            .iter()
-            .find(|surface| Arc::strong_count(surface) == 1)
-        {
-            return Some(Arc::clone(surface));
-        }
-        if self.pool.len() >= POOL {
-            return None;
-        }
-        let surface = Arc::new(self.device.surface(size).ok()?);
-        self.pool.push(Arc::clone(&surface));
-        Some(surface)
     }
 }

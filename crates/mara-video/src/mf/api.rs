@@ -49,7 +49,7 @@ macro_rules! exports {
             let export = unsafe { GetProcAddress($library.0, PCSTR(concat!(stringify!($export), "\0").as_ptr())) }
                 .ok_or_else(|| unavailable($display, stringify!($export)))?;
             // SAFETY: the export has the system ABI and the signature below.
-            unsafe { mem::transmute::<_, unsafe extern "system" fn($($param),*) -> HRESULT>(export) }
+            unsafe { mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn($($param),*) -> HRESULT>(export) }
         };)+
     };
 }
@@ -142,7 +142,7 @@ pub(super) fn required<T>(value: Option<T>) -> windows::core::Result<T> {
     value.ok_or_else(|| windows::Win32::Foundation::E_UNEXPECTED.into())
 }
 
-pub(super) struct Apartment;
+pub(super) struct Apartment(std::marker::PhantomData<std::rc::Rc<()>>);
 
 impl Apartment {
     pub(super) fn enter() -> Result<Self, PlaybackError> {
@@ -152,7 +152,7 @@ impl Apartment {
                 detail: format!("cannot initialize COM on the video thread: {error}"),
             }
         })?;
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 
@@ -160,5 +160,23 @@ impl Drop for Apartment {
     fn drop(&mut self) {
         // SAFETY: pairs with enter on this thread, after releasing its COM interfaces.
         unsafe { CoUninitialize() };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absent_dll_is_a_playback_error() {
+        let error = Library::load(
+            w!("mara-test-missing-media-foundation.dll"),
+            "Media Foundation",
+        )
+        .err()
+        .expect("missing library");
+        assert!(
+            matches!(error, PlaybackError::Unavailable { detail, .. } if detail.contains("Media Feature Pack"))
+        );
     }
 }

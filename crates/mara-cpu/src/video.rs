@@ -345,10 +345,9 @@ fn convert(matrix: &YuvMatrix, y: &[u8], u: &[u8], v: &[u8], out: &mut [Pixel]) 
 }
 
 fn picture<'a>(op: &'a VideoOp, inverse: Affine) -> Option<Picture<'a>> {
-    #[cfg(windows)]
-    let frame = op.frame.cpu_frame()?;
-    #[cfg(not(windows))]
     let frame = &*op.frame;
+    #[cfg(windows)]
+    let frame = frame.cpu_frame()?;
     frame.check_planes().ok()?;
     let local = op.frame_from_local()?;
     let map = local * inverse;
@@ -372,7 +371,6 @@ fn picture<'a>(op: &'a VideoOp, inverse: Affine) -> Option<Picture<'a>> {
         VideoPixels::Bgra { data } => {
             [0, 1, 2].map(|i| Some(Channel::new(data, (w, h), (4, i), full, crop)))
         }
-        // A texture on the GPU: the CPU tier cannot read it.
         _ => return None,
     };
     Some(Picture {
@@ -397,7 +395,6 @@ impl CpuRenderer {
         let Some(picture) = picture(op, geom.inverse) else {
             return;
         };
-        // A moved box keeps its analytic spans.
         let (placed, inverse) = match op.transform.0 {
             [1.0, 0.0, 0.0, 1.0, x, y] => {
                 let mut shape = op.dest;

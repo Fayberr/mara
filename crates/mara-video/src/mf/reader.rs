@@ -1,25 +1,25 @@
 //! Input resolution, stream negotiation and the asynchronous read mailbox.
 
 use std::mem::ManuallyDrop;
-use std::os::windows::ffi::OsStrExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
+use windows::Win32::Foundation::{E_ABORT, E_FAIL, REGDB_E_CLASSNOTREG};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::{
     PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
     PropVariantToUInt64,
 };
 use windows::Win32::System::Variant::VT_I8;
-use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{GUID, HRESULT, Interface, PCWSTR, Ref, implement};
+use windows::core::{GUID, HRESULT, Interface, Ref, implement};
 
-use super::Wake;
 use super::api::{Api, required};
 use super::gpu::Gpu;
+use super::{Wake, Work, input};
 use crate::{MediaInput, PlaybackError};
+
+const PASSTHROUGH_MODE: GUID = GUID::from_u128(0x043ff126_fe2c_4708_a09b_da2ab435ced9);
 
 pub(super) const ANY: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
 const SOURCE: u32 = MF_SOURCE_READER_MEDIASOURCE.0 as u32;
@@ -120,36 +120,32 @@ impl Reader {
     pub(super) fn open(
         api: &Api,
         input: &MediaInput,
-        wake: Arc<Wake>,
+        work: &Work,
         hardware: bool,
     ) -> Result<Self, PlaybackError> {
-        Self::create(api, input, wake, hardware).map_err(|error| open_error(input, error))
+        Self::create(api, input, work, hardware).map_err(|error| open_error(input, error))
     }
 
     fn create(
         api: &Api,
         input: &MediaInput,
-        wake: Arc<Wake>,
+        work: &Work,
         hardware: bool,
     ) -> windows::core::Result<Self> {
         let mut attributes = None;
-        let mut resolver = None;
-        // SAFETY: both out pointers are live, and the MF worker holds its startup reference.
-        unsafe {
-            (api.attributes)(&mut attributes, 1).ok()?;
-            (api.resolver)(&mut resolver).ok()?;
-        }
+        // SAFETY: the out pointer is live, and the worker holds its startup reference.
+        unsafe { (api.attributes)(&mut attributes, 5).ok()? };
         let attributes = required(attributes)?;
-        let resolver = required(resolver)?;
         let mail = Arc::new(Mutex::new(Mail::default()));
         let callback: IMFSourceReaderCallback = Callback {
-            wake,
+            wake: work.wake.clone(),
             mail: mail.clone(),
         }
         .into();
-        let source = resolve(api, input, &resolver)?;
-        let gpu = if hardware && has_video(&source).unwrap_or(false) {
-            Gpu::new(api).ok()
+        let source = input::resolve(api, input, work)?;
+        let media = source.get()?;
+        let gpu = if hardware && has_video(media).unwrap_or(false) {
+            Gpu::new(api, work.retire.clone()).ok()
         } else {
             None
         };
@@ -158,14 +154,16 @@ impl Reader {
         // The worker stays in the MTA until all its references are released.
         unsafe {
             attributes.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &callback)?;
+            attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
             if let Some(gpu) = &gpu {
                 attributes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &gpu.manager)?;
                 attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
-                attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+                attributes.SetUINT32(&PASSTHROUGH_MODE, 1)?;
             }
-            (api.reader)(source.as_raw(), attributes.as_raw(), &mut reader).ok()?;
+            (api.reader)(media.as_raw(), attributes.as_raw(), &mut reader).ok()?;
         }
         let reader = required(reader)?;
+        source.release_to_reader();
         // SAFETY: async streams have not begun reading. Disable all streams before negotiating.
         unsafe { reader.SetStreamSelection(ANY, false)? };
         Ok(Self { reader, mail, gpu })
@@ -282,98 +280,15 @@ fn has_video(source: &IMFMediaSource) -> windows::core::Result<bool> {
     }
 }
 
-fn wide(units: impl IntoIterator<Item = u16>) -> windows::core::Result<Vec<u16>> {
-    let mut value: Vec<_> = units.into_iter().collect();
-    if value.contains(&0) {
-        return Err(E_INVALIDARG.into());
-    }
-    value.push(0);
-    Ok(value)
-}
-
-fn resolve(
-    api: &Api,
-    input: &MediaInput,
-    resolver: &IMFSourceResolver,
-) -> windows::core::Result<IMFMediaSource> {
-    let mut object = None;
-    let mut kind = MF_OBJECT_TYPE::default();
-    let flags = (MF_RESOLUTION_MEDIASOURCE
-        | MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE)
-        .0 as u32;
-    match input {
-        MediaInput::Url(url) => {
-            let url = wide(url.encode_utf16())?;
-            // SAFETY: NUL-terminated URL and live out pointers on the worker.
-            unsafe {
-                resolver.CreateObjectFromURL(
-                    PCWSTR(url.as_ptr()),
-                    flags,
-                    None,
-                    &mut kind,
-                    &mut object,
-                )?
-            };
-        }
-        input => {
-            let stream = match input {
-                MediaInput::Path(path) => {
-                    let path = path.canonicalize().map_err(|error| {
-                        HRESULT::from_components(1, 7, error.raw_os_error().unwrap_or(3) as u32)
-                    })?;
-                    let path = wide(path.as_os_str().encode_wide())?;
-                    let mut stream = None;
-                    // SAFETY: the UTF-16 path and out pointer are live. No URL escaping is involved.
-                    unsafe {
-                        (api.file)(
-                            MF_ACCESSMODE_READ,
-                            MF_OPENMODE_FAIL_IF_NOT_EXIST,
-                            MF_FILEFLAGS_NONE,
-                            PCWSTR(path.as_ptr()),
-                            &mut stream,
-                        )
-                        .ok()?
-                    };
-                    required(stream)?
-                }
-                MediaInput::Bytes(bytes) => {
-                    if bytes.is_empty() || u32::try_from(bytes.len()).is_err() {
-                        return Err(E_INVALIDARG.into());
-                    }
-                    // SAFETY: the buffer is live and SHCreateMemStream copies it before returning.
-                    let stream = required(unsafe { SHCreateMemStream(Some(bytes)) })?;
-                    api.byte_stream(&stream)?
-                }
-                MediaInput::Url(_) => unreachable!(),
-            };
-            let extension = match input {
-                MediaInput::Path(path) => path
-                    .extension()
-                    .map(|ext| wide("video.".encode_utf16().chain(ext.encode_wide())))
-                    .transpose()?,
-                _ => None,
-            };
-            let hint = extension
-                .as_ref()
-                .map_or(PCWSTR::null(), |ext| PCWSTR(ext.as_ptr()));
-            // SAFETY: the optional name supplies an extension only. The stream and out pointers are live.
-            unsafe {
-                resolver.CreateObjectFromByteStream(
-                    &stream,
-                    hint,
-                    flags,
-                    None,
-                    &mut kind,
-                    &mut object,
-                )?
-            };
-        }
-    }
-    required(object)?.cast()
-}
-
 fn open_error(input: &MediaInput, error: windows::core::Error) -> PlaybackError {
     match error.code() {
+        E_ABORT => PlaybackError::Closed,
+        REGDB_E_CLASSNOTREG => PlaybackError::Unavailable {
+            library: "Media Foundation".to_owned(),
+            detail:
+                "The media source is not registered. On Windows N, enable the Media Feature Pack."
+                    .to_owned(),
+        },
         MF_E_UNSUPPORTED_BYTESTREAM_TYPE | MF_E_UNSUPPORTED_SCHEME => {
             let format = match input {
                 MediaInput::Path(path) => path
@@ -417,6 +332,9 @@ pub(super) fn codec(ty: &IMFMediaType) -> String {
         MFAudioFormat_Opus => "Opus",
         MFAudioFormat_Vorbis => "Vorbis",
         MFAudioFormat_FLAC => "FLAC",
+        MFAudioFormat_Dolby_AC3 => "Dolby Digital (AC-3)",
+        MFAudioFormat_Dolby_DDPlus => "Dolby Digital Plus (E-AC-3)",
+        MFAudioFormat_DTS | MFAudioFormat_DTS_RAW => "DTS",
         _ => {
             let tag_bytes = tag.data1.to_le_bytes();
             return match std::str::from_utf8(&tag_bytes) {

@@ -1310,3 +1310,11 @@ impl VideoPlayer {
 #[cfg(test)]
 #[path = "player_tests.rs"]
 mod tests;
+
+#[cfg(windows)]
+impl VideoPlayer {
+    /// Worker, picture delivery and audio-clock counters for the active Windows backend.
+    pub fn windows_stats(&self) -> Option<crate::WindowsVideoStats> {
+        self.inner.backend.borrow().as_ref()?.windows_stats()
+    }
+}
