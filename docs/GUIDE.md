@@ -1171,6 +1171,7 @@ fn main() -> mara::Result<()> {
 ```
 
 - The parent decides how far an element can be held. A header in a `column()` of its section leaves with the section; a header that is itself a child of the scrolling element stays through all of its content.
+- `scroll_into_view` and keyboard focus scroll far enough that what is held at the edges does not cover the element.
 - A held element is painted above its siblings, in tree order, as in a browser. Give a header that other sticky elements pass beneath a `z_index`, as above and as the corner of a table.
 - The distance counts from inside the scrolling element's border. Its padding is scrolled past like content; Chromium takes it off the view, so add it to the inset to match.
 - An element with `overflow` other than visible on either axis is the one its sticky descendants stick to, as in CSS: a box that only scrolls sideways takes them away from an outer list that scrolls down. Without such an ancestor nothing happens.

@@ -3,9 +3,10 @@
 use super::Command;
 use super::bar::{self, BarPart};
 use super::state::Drag;
+use crate::sticky::Above;
 use crate::tree::NodeId;
 use crate::ui::Ui;
-use mara_types::{Key, KeyEvent, Point, PointerId, Rect};
+use mara_types::{Insets, Key, KeyEvent, Point, PointerId, Rect};
 use taffy::style::Overflow;
 
 /// How far an arrow key moves.
@@ -369,33 +370,45 @@ impl Ui {
             let view = around.inset(crate::layout::frame(&node.layout));
             let view = self.tree.covered.leaves(view);
             let rect = rect.translate(Point::new(-shift.x, -shift.y));
-            let need = |start: f32, end: f32, from: f32, to: f32| {
-                let by = if start < from {
-                    start - from
-                } else if end > to {
-                    // A too large element shows its beginning.
-                    (end - to).min(start - from)
-                } else {
-                    0.0
-                };
-                // Float error, as in the sum that holds a sticky element.
-                if by.abs() < 0.01 { 0.0 } else { by }
-            };
             let current = node.scroll;
-            let dx = if sx {
-                need(rect.x, Rect::right(rect), view.x, view.right())
-            } else {
-                0.0
-            };
-            let dy = if sy {
-                need(rect.y, rect.bottom(), view.y, view.bottom())
-            } else {
-                0.0
-            };
-            if dx == 0.0 && dy == 0.0 {
+            let mut by = missing(rect, view, (sx, sy));
+            let mut view = view;
+            if let Some(above) = Above::new(&self.tree, id, container) {
+                // What is held, and where, depends on the offset. Each round finds what
+                // covers the element at the last one, and what is taken only grows.
+                let (whole, mut covered) = (view, Insets::ZERO);
+                loop {
+                    let to = node.clamp_scroll(Point::new(current.x + by.x, current.y + by.y));
+                    let moved = Point::new(to.x - current.x, to.y - current.y);
+                    let there = rect.translate(Point::new(-moved.x, -moved.y));
+                    let wider = above.cover(there, whole, moved, covered);
+                    if wider == covered {
+                        break;
+                    }
+                    covered = wider;
+                    view = whole.inset(covered);
+                    by = missing(rect, view, (sx, sy));
+                }
+                if covered != Insets::ZERO {
+                    // Painting rounds the offset, which must not put a line of pixels back.
+                    let s = self.tree.scale;
+                    let on_pixel = |at: f32, by: f32| {
+                        let to = (at + by) * s;
+                        if by < 0.0 {
+                            (to + 1.0 / 64.0).floor() / s - at
+                        } else if by > 0.0 {
+                            (to - 1.0 / 64.0).ceil() / s - at
+                        } else {
+                            0.0
+                        }
+                    };
+                    by = Point::new(on_pixel(current.x, by.x), on_pixel(current.y, by.y));
+                }
+            }
+            if by == Point::ZERO {
                 continue;
             }
-            let to = Point::new(current.x + dx, current.y + dy);
+            let to = Point::new(current.x + by.x, current.y + by.y);
             if node.computed.paint.scroll().snap.is_some() {
                 // The offsets at which all of the element shows.
                 let first = Point::new(current.x + rect.x - view.x, current.y + rect.y - view.y);
@@ -456,4 +469,33 @@ impl Ui {
         }
         any
     }
+}
+
+/// How far a container showing `view` has to scroll to show `rect`, along the
+/// axes it scrolls.
+fn missing(rect: Rect, view: Rect, (sx, sy): (bool, bool)) -> Point {
+    let need = |start: f32, end: f32, from: f32, to: f32| {
+        let by = if start < from {
+            start - from
+        } else if end > to {
+            // A too large element shows its beginning.
+            (end - to).min(start - from)
+        } else {
+            0.0
+        };
+        // Float error, as in the sum that holds a sticky element.
+        if by.abs() < 0.01 { 0.0 } else { by }
+    };
+    Point::new(
+        if sx {
+            need(rect.x, rect.right(), view.x, view.right())
+        } else {
+            0.0
+        },
+        if sy {
+            need(rect.y, rect.bottom(), view.y, view.bottom())
+        } else {
+            0.0
+        },
+    )
 }

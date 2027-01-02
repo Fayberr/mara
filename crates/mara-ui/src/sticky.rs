@@ -6,6 +6,7 @@
 //! [`offset`] says, each from the same boxes: the element, the content box of
 //! its parent, and the view of the nearest scroll container above.
 
+use crate::overlay::Placing;
 use crate::tree::{Node, NodeId, NodeKind, Tree};
 use mara_types::{Insets, Point, Rect};
 
@@ -116,6 +117,112 @@ impl Tree {
             }
             next = node.parent?;
         }
+    }
+}
+
+/// The elements that may be held over `target` while `container` scrolls.
+pub(crate) struct Above<'a> {
+    /// The container, entered.
+    placing: Placing,
+    /// From below the container down to the target, without fragments.
+    path: Vec<&'a Node>,
+    /// Each with the boxes between the container and it, and itself last.
+    held: Vec<Vec<&'a Node>>,
+}
+
+impl<'a> Above<'a> {
+    /// `None` if there are none.
+    pub fn new(tree: &'a Tree, target: NodeId, container: NodeId) -> Option<Self> {
+        if !tree.sticky {
+            return None;
+        }
+        let path = tree.path_to(target);
+        let split = path.iter().position(|&id| id == container)? + 1;
+        let boxes = |ids: &[NodeId]| -> Vec<&'a Node> {
+            let nodes = ids.iter().filter_map(|&id| tree.nodes.get(id));
+            nodes
+                .filter(|n| !matches!(n.kind, NodeKind::Fragment { .. }))
+                .collect()
+        };
+        let mut held = Vec::new();
+        let mut stack = vec![container];
+        while let Some(parent) = stack.pop() {
+            for &id in &tree.nodes.get(parent)?.layout_children {
+                let Some(node) = tree.nodes.get(id).filter(|n| !n.suppressed) else {
+                    continue;
+                };
+                if node.computed.paint.sticky().is_some() && !path.contains(&id) {
+                    let to = tree.path_to(id);
+                    held.push(boxes(&to[to.iter().position(|&i| i == container)? + 1..]));
+                }
+                // What is in another container is held in that one.
+                if !scrolls(node) {
+                    stack.push(id);
+                }
+            }
+        }
+        if held.is_empty() {
+            return None;
+        }
+        let mut placing = Placing::default();
+        for node in boxes(&path[..split]) {
+            placing.enter(node);
+        }
+        Some(Self {
+            placing,
+            path: boxes(&path[split..]),
+            held,
+        })
+    }
+
+    /// Widens `covered`, what is taken of `view` at each edge, by what lies over
+    /// `rect` once the container has scrolled `by` further.
+    pub fn cover(&self, rect: Rect, view: Rect, by: Point, covered: Insets) -> Insets {
+        let placing = self.placing.scrolled(by);
+        // A target that is held, or is in something that is, goes along with it.
+        let (mut free_x, mut free_y) = (true, true);
+        let mut at = placing;
+        for node in &self.path {
+            let held = at.holds(node);
+            free_x &= held.x == 0.0;
+            free_y &= held.y == 0.0;
+            if scrolls(node) {
+                break;
+            }
+            at.enter(node);
+        }
+        let mut out = covered;
+        for path in &self.held {
+            let (mut above, mut held, mut place) = (placing, Point::ZERO, Rect::ZERO);
+            for node in path {
+                held = above.holds(node);
+                place = above.enter(node);
+            }
+            let place = above.to_window(place);
+            if place.intersect(rect).is_none_or(|r| {
+                // Float error in where the two touch.
+                r.width < 0.01 || r.height < 0.01
+            }) {
+                continue;
+            }
+            // One that fills the view leaves nothing to scroll to.
+            let widen = |edge: &mut f32, by: f32, size: f32| {
+                if by < size {
+                    *edge = edge.max(by);
+                }
+            };
+            if free_y && held.y > 0.0 {
+                widen(&mut out.top, place.bottom() - view.y, view.height);
+            } else if free_y && held.y < 0.0 {
+                widen(&mut out.bottom, view.bottom() - place.y, view.height);
+            }
+            if free_x && held.x > 0.0 {
+                widen(&mut out.left, place.right() - view.x, view.width);
+            } else if free_x && held.x < 0.0 {
+                widen(&mut out.right, view.right() - place.x, view.width);
+            }
+        }
+        out
     }
 }
 

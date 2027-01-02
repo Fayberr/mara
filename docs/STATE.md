@@ -53,6 +53,6 @@ Current supported features, untested platforms and hardware, missing capabilitie
 - **3D rendering:** only directional (sun) lights cast shadows, intersecting transparent glass panes do not sort/blend accurately, glTF textures always repeat at edges, alpha-cutout surfaces cast full-geometry shadows, mipmap generation for large model textures runs on the UI thread, and CPU image export renders a gray placeholder for 3D scenes.
 - **Custom effects:** built-in outline and relief effects sample every pixel within their radius (making large radii expensive), effect image inputs do not generate mipmaps (which can shimmer when heavily minified), and popups do not forward pointer coordinates to effects.
 - **Shared-element transitions:** elements with 3D perspective transforms do not animate via `shared(...)`.
-- **Scrolling:** scrolling a circularly clipped area repaints the whole region. `scroll_into_view` can place a target row beneath a sticky header.
+- **Scrolling:** scrolling a circularly clipped area repaints the whole region.
 - **System text scaling:** checkboxes and switches do not currently scale up with the system text scale setting.
 - **Accessibility:** `cell_table` exposes rows, cells, and headers, but not cell span counts. Table, tree, divider, and number-field roles are verified in the accessibility tree and have not been tested with live screen readers.

@@ -550,6 +550,35 @@ impl Default for Placing {
 }
 
 impl Placing {
+    /// How far `node`, which layout put at `rect`, is moved to stay in view.
+    fn held(&self, node: &Node, rect: Rect) -> Point {
+        match (self.view, self.content, node.computed.paint.sticky()) {
+            (Some(view), Some(content), Some(insets)) => {
+                let within = content.inset(sticky::margins(node));
+                sticky::offset(rect, within, view, insets)
+            }
+            _ => Point::ZERO,
+        }
+    }
+
+    /// The same for the next node to [`enter`](Self::enter).
+    pub fn holds(&self, node: &Node) -> Point {
+        let at = Point::new(
+            self.origin.x + node.layout.location.x,
+            self.origin.y + node.layout.location.y,
+        );
+        let size = node.layout.size;
+        self.held(node, Rect::new(at.x, at.y, size.width, size.height))
+    }
+
+    /// As if the node last entered were scrolled `by` further.
+    pub fn scrolled(mut self, by: Point) -> Self {
+        let back = Point::new(-by.x, -by.y);
+        self.origin = Point::new(self.origin.x + back.x, self.origin.y + back.y);
+        self.content = self.content.map(|content| content.translate(back));
+        self
+    }
+
     /// Steps down into `node`, which is not a fragment, and returns its border
     /// box before transforms.
     pub fn enter(&mut self, node: &Node) -> Rect {
@@ -563,12 +592,8 @@ impl Placing {
             node.layout.size.width,
             node.layout.size.height,
         );
-        if let (Some(view), Some(content), Some(insets)) =
-            (self.view, self.content, node.computed.paint.sticky())
-        {
-            let within = content.inset(sticky::margins(node));
-            here = here.translate(sticky::offset(here, within, view, insets));
-        }
+        let by = self.held(node, here);
+        here = here.translate(by);
         if let Some(anim) = &node.anim {
             let shift = anim.offset();
             self.matrix = self.matrix * Affine::translate(shift.x, shift.y).into();
