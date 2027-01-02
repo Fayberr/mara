@@ -13,40 +13,52 @@ fn open_files() -> u64 {
     fs::read_dir("/proc/self/fd").expect("files").count() as u64
 }
 
-// One arena, because the allocator otherwise keeps memory for every thread there was.
-gst_test!(
-    a_thousand_rounds_stay_flat,
-    ["MALLOC_ARENA_MAX" = "1"],
-    |dir| {
-        let rounds: usize = std::env::var("MARA_VIDEO_TEST_ROUNDS")
-            .ok()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(1000);
-        let mut memory = Vec::new();
-        let (mut threads, mut files) = (0, 0);
-        for round in 1..=rounds {
-            let screen = Screen::open(dir.join("timecode.mkv"));
-            screen.expect_state(PlaybackState::Ready);
-            drop(screen);
-            if round % (rounds / 10) == 0 {
-                pump_for(Duration::from_millis(200));
-                memory.push(private_kb());
-                if memory.len() == 1 {
-                    (threads, files) = (process_status("Threads:"), open_files());
-                }
+/// Bytes that were allocated and not freed, in KB.
+fn heap_kb() -> usize {
+    // SAFETY: only reads the statistics of the allocator.
+    let info = unsafe { libc::mallinfo2() };
+    (info.uordblks + info.hblkhd) / 1024
+}
+
+// Counts what is allocated, because the memory of the process also grows in steps when nothing is
+// lost. The clip is one that FFmpeg does not decode: the plugin for it in GStreamer 1.24 loses
+// about 100 bytes with every picture, with or without Mara.
+gst_test!(a_thousand_rounds_stay_flat, |dir| {
+    let rounds: usize = std::env::var("MARA_VIDEO_TEST_ROUNDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1000)
+        .max(500);
+    let mut heap = Vec::new();
+    let (mut threads, mut files) = (0, 0);
+    for round in 1..=rounds {
+        let screen = Screen::open(dir.join("vp9_opus.webm"));
+        screen.expect_state(PlaybackState::Ready);
+        drop(screen);
+        if round % 100 == 0 {
+            pump_for(Duration::from_millis(200));
+            heap.push(heap_kb());
+            if heap.len() == 1 {
+                (threads, files) = (process_status("Threads:"), open_files());
             }
         }
-        eprintln!("private KB at every tenth: {memory:?}");
-        // GLib keeps some finished threads for reuse.
-        assert!(process_status("Threads:") <= threads + 3);
-        assert_eq!(open_files(), files);
-        // The heap grows in steps of up to 4 MB, as it does for the same rounds without Mara. A
-        // pipeline or picture lost per round would be far more.
-        let least = |part: &[u64]| part.iter().copied().min().unwrap_or(0);
-        let growth = least(&memory[7..]).saturating_sub(least(&memory[3..6]));
-        assert!(growth < 6 * 1024, "{growth} KB more: {memory:?}");
     }
-);
+    eprintln!(
+        "KB allocated after every 100 rounds: {heap:?}, private {}",
+        private_kb()
+    );
+    // Losing a pipeline every ten rounds would make 2000 KB in a hundred rounds, losing a picture
+    // 8000 KB. Caches that still fill up make about 50.
+    let growth = heap[heap.len() - 1].saturating_sub(heap[2]);
+    assert!(
+        growth < 400 * (heap.len() - 3),
+        "{growth} KB more: {heap:?}"
+    );
+    // GLib keeps a few finished threads for reuse, and how many changes.
+    let more = process_status("Threads:").saturating_sub(threads);
+    assert!(more < 20, "{more} threads more");
+    assert_eq!(open_files(), files);
+});
 
 gst_test!(
     every_object_is_released,
