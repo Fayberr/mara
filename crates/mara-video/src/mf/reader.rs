@@ -18,6 +18,7 @@ use windows::core::{GUID, HRESULT, Interface, PCWSTR, Ref, implement};
 
 use super::Wake;
 use super::api::{Api, required};
+use super::gpu::Gpu;
 use crate::{MediaInput, PlaybackError};
 
 pub(super) const ANY: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
@@ -46,6 +47,7 @@ pub(super) struct Read {
 
 #[derive(Default)]
 pub(super) struct Mail {
+    closed: bool,
     pub(super) reads: Vec<Read>,
     pub(super) flushed: bool,
     pub(super) buffering: Option<bool>,
@@ -60,8 +62,11 @@ struct Callback {
 impl Callback {
     fn post(&self, write: impl FnOnce(&mut Mail)) -> windows::core::Result<()> {
         catch_unwind(AssertUnwindSafe(|| {
-            write(&mut self.mail.lock().unwrap_or_else(PoisonError::into_inner));
-            self.wake.signal();
+            let mut mail = self.mail.lock().unwrap_or_else(PoisonError::into_inner);
+            if !mail.closed {
+                write(&mut mail);
+                self.wake.signal();
+            }
         }))
         .map_err(|_| E_FAIL.into())
     }
@@ -108,6 +113,7 @@ impl IMFSourceReaderCallback_Impl for Callback_Impl {
 pub(super) struct Reader {
     reader: IMFSourceReader,
     mail: Arc<Mutex<Mail>>,
+    pub(super) gpu: Option<Gpu>,
 }
 
 impl Reader {
@@ -115,11 +121,17 @@ impl Reader {
         api: &Api,
         input: &MediaInput,
         wake: Arc<Wake>,
+        hardware: bool,
     ) -> Result<Self, PlaybackError> {
-        Self::create(api, input, wake).map_err(|error| open_error(input, error))
+        Self::create(api, input, wake, hardware).map_err(|error| open_error(input, error))
     }
 
-    fn create(api: &Api, input: &MediaInput, wake: Arc<Wake>) -> windows::core::Result<Self> {
+    fn create(
+        api: &Api,
+        input: &MediaInput,
+        wake: Arc<Wake>,
+        hardware: bool,
+    ) -> windows::core::Result<Self> {
         let mut attributes = None;
         let mut resolver = None;
         // SAFETY: both out pointers are live, and the MF worker holds its startup reference.
@@ -136,17 +148,27 @@ impl Reader {
         }
         .into();
         let source = resolve(api, input, &resolver)?;
+        let gpu = if hardware && has_video(&source).unwrap_or(false) {
+            Gpu::new(api).ok()
+        } else {
+            None
+        };
         let mut reader = None;
         // SAFETY: MF takes a reference to the callback and to the media source.
         // The worker stays in the MTA until all its references are released.
         unsafe {
             attributes.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &callback)?;
+            if let Some(gpu) = &gpu {
+                attributes.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &gpu.manager)?;
+                attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+                attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+            }
             (api.reader)(source.as_raw(), attributes.as_raw(), &mut reader).ok()?;
         }
         let reader = required(reader)?;
         // SAFETY: async streams have not begun reading. Disable all streams before negotiating.
         unsafe { reader.SetStreamSelection(ANY, false)? };
-        Ok(Self { reader, mail })
+        Ok(Self { reader, mail, gpu })
     }
 
     pub(super) fn take_mail(&self) -> Mail {
@@ -175,6 +197,11 @@ impl Reader {
             self.reader.SetStreamSelection(index, true)?;
             self.reader.GetCurrentMediaType(index)
         }
+    }
+
+    pub(super) fn deselect(&self, index: u32) {
+        // SAFETY: this stream is being configured and has no pending reads.
+        let _ = unsafe { self.reader.SetStreamSelection(index, false) };
     }
 
     pub(super) fn current(&self, index: u32) -> windows::core::Result<IMFMediaType> {
@@ -220,6 +247,38 @@ impl Reader {
         // SAFETY: the active variant is VT_I8, which owns no resources. After
         // OnFlush, no read is pending. The zero GUID selects 100-ns units.
         unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &value) }
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let mut mail = self.mail.lock().unwrap_or_else(PoisonError::into_inner);
+        mail.closed = true;
+        mail.reads.clear();
+        drop(mail);
+        // Clear pending requests before releasing the reader. A late callback
+        // still owns its mailbox and event, but cannot leave a sample there.
+        let _ = self.flush();
+    }
+}
+
+fn has_video(source: &IMFMediaSource) -> windows::core::Result<bool> {
+    // SAFETY: all descriptors come from the live source. MF fills a live bool
+    // and an owned descriptor reference for each valid stream index.
+    unsafe {
+        let presentation = source.CreatePresentationDescriptor()?;
+        for index in 0..presentation.GetStreamDescriptorCount()? {
+            let mut selected = windows::core::BOOL(0);
+            let mut descriptor = None;
+            presentation.GetStreamDescriptorByIndex(index, &mut selected, &mut descriptor)?;
+            let ty = required(descriptor)?
+                .GetMediaTypeHandler()?
+                .GetMajorType()?;
+            if ty == MFMediaType_Video {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

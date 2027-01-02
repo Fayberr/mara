@@ -5,7 +5,9 @@ use crate::PresentBackend;
 use crate::options::RenderMode;
 use crate::presenter::Drawn;
 use mara_gpu::{Adapter, Gpu, GpuError, Presented, WindowSurface};
-use mara_scene::{Damage, GlyphSource, Op, Scene, ShaderEffect, Update, VideoPixels};
+#[cfg(not(windows))]
+use mara_scene::VideoPixels;
+use mara_scene::{Damage, GlyphSource, Op, Scene, ShaderEffect, Update};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -327,7 +329,10 @@ pub(crate) fn needs_gpu(scene: &Scene) -> bool {
     let only_gpu = |effect: &ShaderEffect| !effect.runs_on_cpu() && !effect.wgsl.is_empty();
     scene.ops().iter().any(|op| match op {
         Op::Shader(shader) => only_gpu(&shader.effect),
+        #[cfg(not(windows))]
         Op::Video(video) => matches!(video.frame.pixels(), VideoPixels::Shared(_)),
+        #[cfg(windows)]
+        Op::Video(video) => !video.frame.has_cpu_pixels(),
         #[cfg(feature = "3d")]
         Op::Space(_) => true,
         Op::PushLayer(layer) => layer

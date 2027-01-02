@@ -11,6 +11,7 @@ use windows::core::Interface;
 use super::reader::decode_error;
 use crate::PlaybackError;
 
+#[derive(Clone, Copy)]
 pub(super) struct Layout {
     pub(super) size: (u32, u32),
     stride: usize,
@@ -86,6 +87,17 @@ impl Layout {
             let (y, uv) = copy_planes(lock.bytes(), self.stride, width, height)?;
             (y, uv, self.stride)
         };
+        self.from_planes(y, uv, stride, pts)
+    }
+
+    pub(super) fn from_planes(
+        self,
+        y: Vec<u8>,
+        uv: Vec<u8>,
+        stride: usize,
+        pts: Duration,
+    ) -> Result<VideoFrame, PlaybackError> {
+        let (width, height) = self.size;
         VideoFrame::nv12(
             width,
             height,
@@ -100,9 +112,16 @@ impl Layout {
         })
         .map_err(decode_error)
     }
+
+    pub(super) fn decorate(self, frame: VideoFrame, pts: Duration) -> VideoFrame {
+        frame
+            .with_color(self.color)
+            .with_rotation(self.rotation)
+            .with_timestamp(pts)
+    }
 }
 
-fn copy_planes(
+pub(super) fn copy_planes(
     bytes: &[u8],
     stride: usize,
     width: u32,

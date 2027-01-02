@@ -345,6 +345,9 @@ fn convert(matrix: &YuvMatrix, y: &[u8], u: &[u8], v: &[u8], out: &mut [Pixel]) 
 }
 
 fn picture<'a>(op: &'a VideoOp, inverse: Affine) -> Option<Picture<'a>> {
+    #[cfg(windows)]
+    let frame = op.frame.cpu_frame()?;
+    #[cfg(not(windows))]
     let frame = &*op.frame;
     frame.check_planes().ok()?;
     let local = op.frame_from_local()?;

@@ -8,6 +8,8 @@ publish.workspace = true
 
 [features]
 native-view = []
+# Optional CPU readback for Windows video playback.
+video-readback = []
 # Effects of elements: app code that paints, changes or lies behind an element.
 effects = []
 # 3D pictures, see `Op::Space`.

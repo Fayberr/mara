@@ -192,7 +192,6 @@ pub(crate) enum BackendEvent {
         generation: u64,
         active: bool,
     },
-    #[cfg_attr(windows, allow(dead_code))]
     AudioUnavailable {
         generation: u64,
         detail: String,

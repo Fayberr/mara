@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 use windows::Win32::Media::MediaFoundation::*;
 
 use super::api::{Apartment, Api};
+use super::audio::Audio;
 use super::frames::Layout;
 use super::reader::{Read, Reader, codec, decode_error, time};
 use super::{Command, Opening, Work};
 use crate::PlaybackError;
-use crate::backend::{BackendEvent, BackendMeta, EventSender, SeekRequest};
+use crate::backend::{BackendEvent, BackendMeta, EventSender};
 
 const LATE: Duration = Duration::from_millis(40);
 const STARVED: Duration = Duration::from_millis(250);
@@ -38,6 +39,8 @@ pub(super) fn run(work: &Work) {
                         api.as_ref().ok_or(PlaybackError::Closed)?,
                         *opening,
                         work,
+                        std::env::var_os("MARA_VIDEO_WINDOWS_DECODE")
+                            .is_none_or(|mode| mode != "software"),
                     )?);
                     Ok(())
                 })();
@@ -74,7 +77,12 @@ pub(super) fn run(work: &Work) {
         };
         match result {
             Ok(Some(delay)) if delay.is_zero() => {}
-            Ok(delay) => work.wake.wait(delay),
+            Ok(delay) => work.wake.wait(
+                delay,
+                session
+                    .as_ref()
+                    .and_then(|session| session.audio.as_ref().and_then(Audio::wake)),
+            ),
             Err(error) => {
                 session = None;
                 if let Some((generation, events, last)) = &mut current {
@@ -118,15 +126,21 @@ impl Clock {
     }
 }
 
+struct Seeking {
+    target: Duration,
+    notify: bool,
+}
+
 struct Session {
+    video: Option<Video>,
+    audio: Option<Audio>,
     reader: Reader,
     opening: Opening,
-    video: Video,
     clock: Clock,
     duration: Option<Duration>,
     playing: bool,
     preroll: bool,
-    seek: Option<SeekRequest>,
+    seek: Option<Seeking>,
     flushing: bool,
     stopped: bool,
     buffering: bool,
@@ -135,9 +149,17 @@ struct Session {
 }
 
 impl Session {
-    fn open(api: &Api, opening: Opening, work: &Work) -> Result<Self, PlaybackError> {
-        let reader = Reader::open(api, &opening.input, work.wake.clone())?;
+    #[allow(non_upper_case_globals)] // Match the Windows SDK media type names.
+    fn open(
+        api: &Api,
+        opening: Opening,
+        work: &Work,
+        hardware: bool,
+    ) -> Result<Self, PlaybackError> {
+        let reader = Reader::open(api, &opening.input, work.wake.clone(), hardware)?;
         let mut video = None;
+        let mut audio = None;
+        let mut audio_warning = None;
         let mut missing = Vec::new();
         for index in 0.. {
             let native = match reader.native(index) {
@@ -147,51 +169,56 @@ impl Session {
             };
             // SAFETY: the live type owns this scalar attribute.
             let major = unsafe { native.GetGUID(&MF_MT_MAJOR_TYPE) }.map_err(decode_error)?;
-            if major != MFMediaType_Video || video.is_some() {
-                continue;
-            }
-            match reader
-                .select(api, index, &major, &MFVideoFormat_NV12)
-                .and_then(|ty| Layout::from_type(&ty))
-            {
-                Ok(layout) => {
-                    video = Some(Video {
-                        index,
-                        layout,
-                        decoded: None,
-                        reading: false,
-                        end: false,
-                        until: Duration::ZERO,
-                    })
-                }
-                Err(error) => missing.push(format!("{} ({error})", codec(&native))),
+            let selected = match major {
+                MFMediaType_Video if video.is_none() => reader
+                    .select(api, index, &major, &MFVideoFormat_NV12)
+                    .and_then(|ty| Layout::from_type(&ty))
+                    .map(|layout| {
+                        video = Some(Video {
+                            index,
+                            layout,
+                            decoded: None,
+                            reading: false,
+                            end: false,
+                            until: Duration::ZERO,
+                        })
+                    }),
+                MFMediaType_Audio if audio.is_none() => reader
+                    .select(api, index, &major, &MFAudioFormat_Float)
+                    .and_then(|ty| Audio::format(&ty))
+                    .map(|format| {
+                        let (track, warning) =
+                            Audio::new(index, format, opening.speed, opening.volume, opening.muted);
+                        audio = Some(track);
+                        audio_warning = warning;
+                    }),
+                _ => continue,
+            };
+            if let Err(error) = selected {
+                reader.deselect(index);
+                missing.push(format!("{} ({error})", codec(&native)));
             }
         }
-        let video = video.ok_or_else(|| PlaybackError::UnsupportedFormat {
-            detail: if missing.is_empty() {
-                "no video track found".to_owned()
-            } else {
-                missing.join(", ")
-            },
-        })?;
+        if audio.is_none() && video.is_none() {
+            return Err(PlaybackError::UnsupportedFormat {
+                detail: if missing.is_empty() {
+                    "no audio or video track found".to_owned()
+                } else {
+                    missing.join(", ")
+                },
+            });
+        }
         let duration = reader.duration();
-        opening.events.send(BackendEvent::Ready {
-            generation: opening.generation,
-            meta: BackendMeta {
-                duration,
-                video_size: Some(video.layout.display_size()),
-                has_audio: false,
-            },
-        });
         let clock = Clock {
             anchor: Duration::ZERO,
             since: None,
             speed: opening.speed,
         };
-        Ok(Self {
+        let session = Self {
             reader,
             opening,
             video,
+            audio,
             clock,
             duration,
             playing: false,
@@ -202,7 +229,31 @@ impl Session {
             buffering: false,
             last_frame: None,
             last_clock: Instant::now(),
-        })
+        };
+        let generation = session.generation();
+        session.send(BackendEvent::Ready {
+            generation,
+            meta: BackendMeta {
+                duration,
+                video_size: session
+                    .video
+                    .as_ref()
+                    .map(|video| video.layout.display_size()),
+                has_audio: session.audio.is_some(),
+            },
+        });
+        if !missing.is_empty() {
+            session.send(BackendEvent::Warning {
+                generation,
+                error: PlaybackError::UnsupportedFormat {
+                    detail: missing.join(", "),
+                },
+            });
+        }
+        if let Some(detail) = audio_warning {
+            session.send(BackendEvent::AudioUnavailable { generation, detail });
+        }
+        Ok(session)
     }
 
     fn generation(&self) -> u64 {
@@ -213,12 +264,47 @@ impl Session {
         self.opening.events.send(event);
     }
 
+    fn audio_failure(&mut self, error: windows::core::Error) {
+        if let Some(audio) = &mut self.audio {
+            let at = audio.recover_silently();
+            self.clock
+                .set(at, self.playing && !self.buffering && !self.preroll);
+            self.send(BackendEvent::AudioUnavailable {
+                generation: self.generation(),
+                detail: format!("WASAPI output stopped: {error}"),
+            });
+        }
+    }
+
+    fn position(&mut self) -> Duration {
+        if let Some(audio) = &mut self.audio
+            && audio.output_clock()
+            && !audio.finished
+        {
+            match audio.position() {
+                Ok(at) => return at,
+                Err(error) => self.audio_failure(error),
+            }
+        }
+        self.clock.now()
+    }
+
     fn send_clock(&mut self) {
         self.last_clock = Instant::now();
+        let position = self.position();
         self.send(BackendEvent::Clock {
             generation: self.generation(),
-            position: self.clock.now(),
+            position,
         });
+    }
+
+    fn pause_output(&mut self, at: Duration) {
+        if let Some(audio) = &mut self.audio
+            && let Err(error) = audio.pause()
+        {
+            self.audio_failure(error);
+        }
+        self.clock.set(at, false);
     }
 
     fn command(&mut self, command: Command) -> Result<(), PlaybackError> {
@@ -236,37 +322,66 @@ impl Session {
             }
             Command::Pause => {
                 self.playing = false;
-                self.clock.set(self.clock.now(), false);
+                let at = self.position();
+                self.pause_output(at);
                 self.send_clock();
             }
             Command::Stop(generation) => {
                 self.stopped = true;
                 self.playing = false;
-                self.begin_seek(SeekRequest {
-                    generation,
-                    target: Duration::ZERO,
-                })?;
+                self.begin_seek(generation, Duration::ZERO, false)?;
             }
             Command::Seek(request) => {
                 self.stopped = false;
-                self.begin_seek(request)?;
+                self.begin_seek(request.generation, request.target, true)?;
             }
             Command::Speed(speed) => {
-                let position = self.clock.now();
+                let position = self.position();
                 self.clock.speed = speed;
-                self.clock.set(position, self.clock.since.is_some());
-                self.send_clock();
+                if !self.stopped
+                    && self.seek.is_none()
+                    && self.audio.as_ref().is_some_and(Audio::output_clock)
+                {
+                    self.begin_seek(self.generation(), position, false)?;
+                } else {
+                    self.clock.set(position, self.clock.since.is_some());
+                    self.send_clock();
+                }
+            }
+            Command::Volume(volume) => {
+                self.opening.volume = volume;
+                self.apply_gain();
+            }
+            Command::Muted(muted) => {
+                self.opening.muted = muted;
+                self.apply_gain();
             }
             Command::Open(_) | Command::Close => unreachable!(),
         }
         Ok(())
     }
 
-    fn begin_seek(&mut self, request: SeekRequest) -> Result<(), PlaybackError> {
-        self.opening.generation = request.generation;
-        self.clock.set(self.clock.now(), false);
-        self.seek = Some(request);
-        self.video.decoded = None;
+    fn apply_gain(&mut self) {
+        if let Some(audio) = &self.audio
+            && let Err(error) = audio.gain(self.opening.volume, self.opening.muted)
+        {
+            self.audio_failure(error);
+        }
+    }
+
+    fn begin_seek(
+        &mut self,
+        generation: u64,
+        target: Duration,
+        notify: bool,
+    ) -> Result<(), PlaybackError> {
+        let at = self.position();
+        self.opening.generation = generation;
+        self.pause_output(at);
+        self.seek = Some(Seeking { target, notify });
+        if let Some(video) = &mut self.video {
+            video.decoded = None;
+        }
         if !self.flushing {
             self.reader.flush().map_err(decode_error)?;
             self.flushing = true;
@@ -276,28 +391,47 @@ impl Session {
 
     fn finish_flush(&mut self) {
         self.flushing = false;
-        self.video.reading = false;
-        let Some(request) = self.seek else { return };
-        if self.reader.seek(request.target).is_err() {
+        if let Some(video) = &mut self.video {
+            video.reading = false;
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.reading = false;
+        }
+        let Some(seek) = &self.seek else { return };
+        let target = seek.target;
+        if self.reader.seek(target).is_err() {
+            let notify = seek.notify;
             self.seek = None;
             self.clock.set(self.clock.now(), self.playing);
-            self.send(BackendEvent::Warning {
-                generation: request.generation,
-                error: PlaybackError::InvalidSeek {
-                    target: request.target,
-                },
-            });
-            self.send(BackendEvent::SeekComplete {
-                generation: request.generation,
-                position: self.clock.now(),
-            });
+            if notify {
+                self.send(BackendEvent::Warning {
+                    generation: self.generation(),
+                    error: PlaybackError::InvalidSeek { target },
+                });
+                self.send(BackendEvent::SeekComplete {
+                    generation: self.generation(),
+                    position: self.clock.now(),
+                });
+            } else {
+                // The old PCM queued at the previous stretched rate cannot
+                // be relabelled. Continue at the requested speed in silence.
+                let error = MF_E_BYTESTREAM_NOT_SEEKABLE.into();
+                self.audio_failure(error);
+            }
             return;
         }
-        self.clock.set(request.target, false);
+        self.clock.set(target, false);
         self.preroll = !self.stopped;
-        self.video.end = false;
-        self.video.until = request.target;
         self.last_frame = None;
+        if let Some(video) = &mut self.video {
+            video.end = false;
+            video.until = target;
+        }
+        if let Some(audio) = &mut self.audio
+            && let Err(error) = audio.reset(target, self.clock.speed)
+        {
+            self.audio_failure(error);
+        }
         if self.stopped {
             self.seek = None;
         }
@@ -311,28 +445,83 @@ impl Session {
         if self.flushing || self.stopped {
             return Ok(None);
         }
-        if let Some(buffering) = mail.buffering
-            && buffering != self.buffering
-        {
-            self.buffering = buffering;
-            self.clock.set(
-                self.clock.now(),
-                !buffering && self.playing && !self.preroll,
-            );
-            self.send(BackendEvent::Buffering {
-                generation: self.generation(),
-                active: buffering,
-            });
-            self.send_clock();
+        if let Some(buffering) = mail.buffering {
+            self.on_buffering(buffering);
         }
         for read in mail.reads {
-            self.receive(read)?;
+            if self
+                .audio
+                .as_ref()
+                .is_some_and(|audio| audio.index == read.index)
+            {
+                self.receive_audio(read)?;
+            } else {
+                self.receive_video(read)?;
+            }
         }
-        let now = self.clock.now();
-        if let Some(read) = &self.video.decoded {
+        let now = self.position();
+        let audio_delay = self.drive_audio(now)?;
+        let video_delay = self.drive_video(now)?;
+        let end_delay = self.finish_if_ended(now);
+        Ok([audio_delay, video_delay, end_delay]
+            .into_iter()
+            .flatten()
+            .min())
+    }
+
+    fn on_buffering(&mut self, active: bool) {
+        if active == self.buffering {
+            return;
+        }
+        let at = self.position();
+        self.buffering = active;
+        if active {
+            self.pause_output(at);
+        } else {
+            self.clock.set(at, self.playing && !self.preroll);
+        }
+        self.send(BackendEvent::Buffering {
+            generation: self.generation(),
+            active,
+        });
+        self.send_clock();
+    }
+
+    fn drive_audio(&mut self, now: Duration) -> Result<Option<Duration>, PlaybackError> {
+        let Some(audio) = &mut self.audio else {
+            return Ok(None);
+        };
+        let had_clock = audio.output_clock() && !audio.finished;
+        let playing = self.playing && !self.buffering && !self.preroll;
+        let delay = match audio.drive(now, playing) {
+            Ok(delay) => delay.map(|delay| delay.div_f32(self.clock.speed)),
+            Err(error) => {
+                self.audio_failure(error);
+                return Ok(Some(Duration::ZERO));
+            }
+        };
+        if audio.finished && had_clock {
+            let pos = audio.position().unwrap_or(audio.moment);
+            let _ = audio.pause();
+            self.clock.set(pos, playing);
+        }
+        if self.playing || self.preroll {
+            audio.request(&self.reader, now).map_err(decode_error)?;
+        }
+        if self.video.is_none() && playing && self.last_clock.elapsed() >= Duration::from_secs(1) {
+            self.send_clock();
+        }
+        Ok(delay)
+    }
+
+    fn drive_video(&mut self, now: Duration) -> Result<Option<Duration>, PlaybackError> {
+        let Some(video) = &mut self.video else {
+            return Ok(None);
+        };
+        if let Some(read) = &video.decoded {
             let due = read.pts <= now || self.preroll;
-            if due && (self.playing || self.preroll) {
-                if let Some(read) = self.video.decoded.take() {
+            if due && (self.playing && !self.buffering || self.preroll) {
+                if let Some(read) = video.decoded.take() {
                     self.present(read, now)?;
                 }
             } else if self.playing && !self.buffering {
@@ -341,67 +530,96 @@ impl Session {
                 return Ok(None);
             }
         }
-        if self.video.end {
-            if self.preroll {
+        if let Some(video) = &mut self.video {
+            if video.end && self.preroll {
                 self.complete_preroll();
+                return Ok(Some(Duration::ZERO));
             }
-            if self.playing {
-                let end = self
-                    .duration
-                    .unwrap_or(self.video.until)
-                    .max(self.video.until);
-                if now < end && !self.buffering {
-                    return Ok(Some((end - now).div_f32(self.clock.speed)));
-                }
-                self.playing = false;
-                self.clock.set(end, false);
-                self.send(BackendEvent::EndOfStream {
-                    generation: self.generation(),
-                });
+            if !video.end && (self.playing || self.preroll) && !video.reading {
+                self.reader.read(video.index).map_err(decode_error)?;
+                video.reading = true;
             }
-        } else if (self.playing || self.preroll) && !self.video.reading {
-            self.reader.read(self.video.index).map_err(decode_error)?;
-            self.video.reading = true;
         }
         Ok(None)
     }
 
-    fn receive(&mut self, read: Read) -> Result<(), PlaybackError> {
+    fn finish_if_ended(&mut self, now: Duration) -> Option<Duration> {
+        let ended = self
+            .video
+            .as_ref()
+            .is_none_or(|video| video.end && video.decoded.is_none())
+            && self.audio.as_ref().is_none_or(|audio| audio.finished);
+        if !ended || !self.playing || self.buffering {
+            return None;
+        }
+        let end = self.duration.unwrap_or_else(|| {
+            self.video
+                .as_ref()
+                .map_or(Duration::ZERO, |video| video.until)
+                .max(
+                    self.audio
+                        .as_ref()
+                        .map_or(Duration::ZERO, |audio| audio.until),
+                )
+        });
+        if now < end {
+            return Some((end - now).div_f32(self.clock.speed));
+        }
+        self.playing = false;
+        self.clock.set(end, false);
+        self.send(BackendEvent::EndOfStream {
+            generation: self.generation(),
+        });
+        None
+    }
+
+    fn receive_audio(&mut self, read: Read) -> Result<(), PlaybackError> {
+        let Some(audio) = &mut self.audio else {
+            return Ok(());
+        };
+        audio.receive(read).map_err(decode_error)?;
+        if self.video.is_none() && self.preroll {
+            self.complete_preroll();
+        }
+        Ok(())
+    }
+
+    fn receive_video(&mut self, read: Read) -> Result<(), PlaybackError> {
         read.status.ok().map_err(decode_error)?;
-        if read.index != self.video.index {
+        let Some(video) = &mut self.video else {
             return Err(decode_error("source reader returned an unexpected stream"));
+        };
+        if read.index != video.index || read.flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+            return Err(decode_error(
+                "source reader could not continue decoding video",
+            ));
         }
-        self.video.reading = false;
-        if read.flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
-            return Err(decode_error("source reader could not continue decoding"));
-        }
+        video.reading = false;
         if read.flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-            let ty = self
-                .reader
-                .current(self.video.index)
-                .map_err(decode_error)?;
-            self.video.layout = Layout::from_type(&ty).map_err(decode_error)?;
-            self.send(BackendEvent::VideoSize {
-                generation: self.generation(),
-                size: self.video.layout.display_size(),
+            let ty = self.reader.current(video.index).map_err(decode_error)?;
+            video.layout = Layout::from_type(&ty).map_err(decode_error)?;
+            let size = video.layout.display_size();
+            self.opening.events.send(BackendEvent::VideoSize {
+                generation: self.opening.generation,
+                size,
             });
         }
         if read.flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-            self.video.end = true;
+            video.end = true;
         }
         if let Some(sample) = &read.sample {
             // SAFETY: the callback transferred our own reference within the MTA.
             let span = unsafe { sample.0.GetSampleDuration() }
                 .ok()
                 .map_or(Duration::ZERO, time);
-            self.video.until = read.pts.saturating_add(span);
-            if let Some(request) = self.seek
-                && read.pts < request.target
-                && self.video.until <= request.target
+            video.until = read.pts.saturating_add(span);
+            if let Some(seek) = &self.seek
+                && read.pts < seek.target
+                && video.until <= seek.target
             {
                 return Ok(());
             }
-            self.video.decoded = Some(read);
+            video.decoded = Some(read);
         }
         Ok(())
     }
@@ -411,9 +629,18 @@ impl Session {
         let starved = self.last_frame.is_none_or(|last| last.elapsed() >= STARVED);
         if (self.preroll || visible)
             && (self.preroll || starved || read.pts.saturating_add(LATE) >= now)
-            && let Some(sample) = read.sample
+            && let (Some(video), Some(sample)) = (&self.video, read.sample)
         {
-            let frame = self.video.layout.picture(&sample.0, read.pts)?;
+            let layout = video.layout;
+            let frame = match self
+                .reader
+                .gpu
+                .as_mut()
+                .and_then(|gpu| gpu.picture(layout, &sample.0, read.pts))
+            {
+                Some(shared) => shared,
+                None => layout.picture(&sample.0, read.pts)?,
+            };
             self.send(BackendEvent::Frame {
                 generation: self.generation(),
                 pts: read.pts,
@@ -433,9 +660,9 @@ impl Session {
         self.preroll = false;
         let position = self.clock.now();
         self.clock.set(position, self.playing && !self.buffering);
-        if let Some(request) = self.seek.take() {
+        if self.seek.take().is_some_and(|seek| seek.notify) {
             self.send(BackendEvent::SeekComplete {
-                generation: request.generation,
+                generation: self.generation(),
                 position,
             });
         }

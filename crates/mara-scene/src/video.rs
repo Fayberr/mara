@@ -557,3 +557,77 @@ impl VideoOp {
 #[cfg(test)]
 #[path = "video_tests.rs"]
 mod tests;
+
+/// Lazy memory representation of a shared picture. Store this in the
+/// texture's `keep_alive`. The loader also owns the producer's texture lease.
+#[cfg(all(windows, feature = "video-readback"))]
+pub struct SharedVideoReadback {
+    load: Box<dyn Fn() -> Option<VideoFrame> + Send + Sync>,
+    pixels: std::sync::OnceLock<VideoFrame>,
+}
+
+#[cfg(all(windows, feature = "video-readback"))]
+impl SharedVideoReadback {
+    pub fn new(load: impl Fn() -> Option<VideoFrame> + Send + Sync + 'static) -> Self {
+        Self {
+            load: Box::new(load),
+            pixels: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn frame(&self) -> Option<&VideoFrame> {
+        if let Some(frame) = self.pixels.get() {
+            return Some(frame);
+        }
+        let frame = (self.load)()?;
+        if matches!(frame.pixels(), VideoPixels::Shared(_)) {
+            return None;
+        }
+        let _ = self.pixels.set(frame);
+        self.pixels.get()
+    }
+}
+
+#[cfg(windows)]
+impl VideoFrame {
+    /// Whether CPU drawing is possible without testing the producer. This
+    /// does not read GPU memory or call into the producer.
+    pub fn has_cpu_pixels(&self) -> bool {
+        if let VideoPixels::Shared(_texture) = self.pixels() {
+            #[cfg(feature = "video-readback")]
+            return Self::readback(_texture).is_some();
+            #[cfg(not(feature = "video-readback"))]
+            return false;
+        }
+        true
+    }
+
+    /// A frame in CPU memory. Shared pictures that provide a readback also
+    /// use this path in popups and when a GPU cannot import their texture.
+    pub fn cpu_frame(&self) -> Option<&Self> {
+        if let VideoPixels::Shared(_texture) = self.pixels() {
+            #[cfg(feature = "video-readback")]
+            return Self::readback(_texture)?.frame();
+            #[cfg(not(feature = "video-readback"))]
+            return None;
+        }
+        Some(self)
+    }
+
+    #[cfg(feature = "video-readback")]
+    fn readback(texture: &SharedTexture) -> Option<&SharedVideoReadback> {
+        texture
+            .keep_alive
+            .as_ref()?
+            .downcast_ref::<SharedVideoReadback>()
+    }
+}
+
+#[cfg(all(windows, feature = "video-readback"))]
+impl fmt::Debug for SharedVideoReadback {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("SharedVideoReadback")
+            .field("cached", &self.pixels.get().is_some())
+            .finish_non_exhaustive()
+    }
+}

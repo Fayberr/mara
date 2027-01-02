@@ -57,6 +57,8 @@ macro_rules! exports {
 /// Startup is balanced after the decoder, media types and callback references
 /// used by this worker have been released.
 pub(super) struct Api {
+    pub(super) dxgi_manager:
+        unsafe extern "system" fn(*mut u32, *mut Option<IMFDXGIDeviceManager>) -> HRESULT,
     shutdown: unsafe extern "system" fn() -> HRESULT,
     pub(super) attributes: unsafe extern "system" fn(*mut Option<IMFAttributes>, u32) -> HRESULT,
     pub(super) media_type: unsafe extern "system" fn(*mut Option<IMFMediaType>) -> HRESULT,
@@ -84,6 +86,7 @@ impl Api {
         let platform = Library::load(w!("mfplat.dll"), "mfplat.dll")?;
         let readwrite = Library::load(w!("mfreadwrite.dll"), "mfreadwrite.dll")?;
         exports!(platform, "mfplat.dll",
+            MFCreateDXGIDeviceManager as dxgi_manager: (*mut u32, *mut Option<IMFDXGIDeviceManager>),
             MFStartup as startup: (u32, u32),
             MFShutdown as shutdown: (),
             MFCreateAttributes as attributes: (*mut Option<IMFAttributes>, u32),
@@ -100,6 +103,7 @@ impl Api {
             .map_err(|error| unavailable("Media Foundation", &error.to_string()))?;
         Ok(Self {
             shutdown,
+            dxgi_manager,
             attributes,
             media_type,
             file,

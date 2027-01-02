@@ -152,7 +152,16 @@ impl<D: Device> Renderer<D> {
     /// The textures holding `op`'s picture, uploading or importing them.
     fn video_textures(&mut self, op: &VideoOp) -> Result<Option<Bound>, GpuError> {
         if let VideoPixels::Shared(shared) = op.frame.pixels() {
-            return Ok(self.import_video(shared, op.frame.size()));
+            let imported = self.import_video(shared, op.frame.size());
+            #[cfg(windows)]
+            if imported.is_none()
+                && let Some(frame) = op.frame.cpu_frame()
+            {
+                let mut copy = op.clone();
+                copy.frame = std::sync::Arc::new(frame.clone());
+                return self.video_textures(&copy);
+            }
+            return Ok(imported);
         }
         if op.frame.check_planes().is_err() {
             return Ok(None);

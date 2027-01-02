@@ -2,8 +2,12 @@
 //! decoder. The UI sends commands and owns no Media Foundation interfaces.
 
 mod api;
+mod audio;
 mod frames;
+mod gpu;
 mod reader;
+mod stretch;
+mod wasapi;
 mod worker;
 
 use std::collections::VecDeque;
@@ -13,18 +17,23 @@ use std::time::Duration;
 
 use mara_scene::VideoSource;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+};
 use windows::core::PCWSTR;
 
 use crate::backend::{EventSender, PlaybackBackend, SeekRequest};
 use crate::{MediaInput, PlaybackError};
 
+#[derive(Clone)]
 struct Opening {
     input: MediaInput,
     generation: u64,
     source: VideoSource,
     events: EventSender,
     speed: f32,
+    volume: f32,
+    muted: bool,
 }
 
 enum Command {
@@ -34,6 +43,8 @@ enum Command {
     Stop(u64),
     Seek(SeekRequest),
     Speed(f32),
+    Volume(f32),
+    Muted(bool),
     Close,
 }
 
@@ -58,14 +69,20 @@ impl Wake {
         let _ = unsafe { SetEvent(self.0) };
     }
 
-    fn wait(&self, timeout: Option<Duration>) {
+    fn wait(&self, timeout: Option<Duration>, audio: Option<HANDLE>) {
         let millis = timeout.map_or(INFINITE, |time| {
             time.as_nanos()
                 .div_ceil(1_000_000)
                 .min(u128::from(INFINITE - 1)) as u32
         });
-        // SAFETY: the event stays open through this wait.
-        unsafe { WaitForSingleObject(self.0, millis) };
+        // SAFETY: the work and audio events stay open through this wait.
+        unsafe {
+            if let Some(audio) = audio {
+                WaitForMultipleObjects(&[self.0, audio], false, millis);
+            } else {
+                WaitForSingleObject(self.0, millis);
+            }
+        }
     }
 }
 
@@ -96,6 +113,8 @@ impl Work {
 pub(crate) struct MfBackend {
     work: Option<Arc<Work>>,
     speed: f32,
+    volume: f32,
+    muted: bool,
 }
 
 impl std::fmt::Debug for MfBackend {
@@ -111,6 +130,8 @@ impl MfBackend {
         Self {
             work: None,
             speed: 1.0,
+            volume: 1.0,
+            muted: false,
         }
     }
 
@@ -162,6 +183,8 @@ impl PlaybackBackend for MfBackend {
             source,
             events,
             speed: self.speed,
+            volume: self.volume,
+            muted: self.muted,
         })));
         Ok(())
     }
@@ -185,9 +208,15 @@ impl PlaybackBackend for MfBackend {
         Ok(())
     }
 
-    fn set_volume(&mut self, _volume: f32) {}
+    fn set_volume(&mut self, volume: f32) {
+        self.volume = volume;
+        self.send(Command::Volume(volume));
+    }
 
-    fn set_muted(&mut self, _muted: bool) {}
+    fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        self.send(Command::Muted(muted));
+    }
 
     fn set_speed(&mut self, speed: f32) {
         self.speed = speed;
