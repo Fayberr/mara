@@ -53,7 +53,7 @@ fn main() -> mara::Result<()> {
         .size(size.0, size.1)
         .render_mode(mode)
         .on_after_present(move |frame| {
-            FRAMES.store(frame.frame_number as u64, Ordering::Relaxed);
+            FRAMES.store(frame.frame_number, Ordering::Relaxed);
             if frame.frame_number != 1 {
                 return;
             }

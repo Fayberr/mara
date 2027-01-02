@@ -14,6 +14,10 @@ pub const NAMES: [&str; 7] = [
 /// What the measurement changes from outside.
 #[derive(Clone, Copy)]
 pub struct Handles {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the budget test changes it")
+    )]
     pub theme: Signal<Theme>,
     pub scroll: ScrollHandle,
     pub dialog: Signal<bool>,

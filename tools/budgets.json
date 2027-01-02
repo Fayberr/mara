@@ -97,6 +97,346 @@
       "measured": 5379.3,
       "limit": 5918
     },
+    "editor.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "editor.heap_kib": {
+      "measured": 33261.3,
+      "limit": 36588
+    },
+    "editor.hover_allocs": {
+      "measured": 8.0,
+      "limit": 9
+    },
+    "editor.hover_kinstr": {
+      "measured": 194.7,
+      "limit": 215
+    },
+    "editor.resize_allocs": {
+      "measured": 254.0,
+      "limit": 267
+    },
+    "editor.resize_kinstr": {
+      "measured": 13199.6,
+      "limit": 14520
+    },
+    "editor.start_allocs": {
+      "measured": 186398.0,
+      "limit": 195718
+    },
+    "editor.start_kinstr": {
+      "measured": 1155395.7,
+      "limit": 1270936
+    },
+    "editor.theme_allocs": {
+      "measured": 18304.1,
+      "limit": 19220
+    },
+    "editor.theme_kinstr": {
+      "measured": 123605.5,
+      "limit": 135967
+    },
+    "editor.typing_allocs": {
+      "measured": 522.5,
+      "limit": 549
+    },
+    "editor.typing_kinstr": {
+      "measured": 8351.9,
+      "limit": 9188
+    },
+    "form.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "form.heap_kib": {
+      "measured": 7590.2,
+      "limit": 8350
+    },
+    "form.hover_allocs": {
+      "measured": 25.2,
+      "limit": 27
+    },
+    "form.hover_kinstr": {
+      "measured": 674.8,
+      "limit": 743
+    },
+    "form.resize_allocs": {
+      "measured": 476.2,
+      "limit": 501
+    },
+    "form.resize_kinstr": {
+      "measured": 8884.8,
+      "limit": 9774
+    },
+    "form.scroll_allocs": {
+      "measured": 294.9,
+      "limit": 310
+    },
+    "form.scroll_kinstr": {
+      "measured": 5991.5,
+      "limit": 6591
+    },
+    "form.start_allocs": {
+      "measured": 27817.0,
+      "limit": 29208
+    },
+    "form.start_kinstr": {
+      "measured": 45021.3,
+      "limit": 49524
+    },
+    "form.theme_allocs": {
+      "measured": 6752.8,
+      "limit": 7091
+    },
+    "form.theme_kinstr": {
+      "measured": 18651.9,
+      "limit": 20518
+    },
+    "form.typing_allocs": {
+      "measured": 608.2,
+      "limit": 639
+    },
+    "form.typing_kinstr": {
+      "measured": 3299.1,
+      "limit": 3629
+    },
+    "motion.frame_allocs": {
+      "measured": 367.5,
+      "limit": 386
+    },
+    "motion.frame_kinstr": {
+      "measured": 6907.2,
+      "limit": 7598
+    },
+    "motion.heap_kib": {
+      "measured": 2997.4,
+      "limit": 3298
+    },
+    "motion.hover_allocs": {
+      "measured": 100.5,
+      "limit": 106
+    },
+    "motion.hover_kinstr": {
+      "measured": 163.6,
+      "limit": 180
+    },
+    "motion.resize_allocs": {
+      "measured": 151.0,
+      "limit": 159
+    },
+    "motion.resize_kinstr": {
+      "measured": 2087.3,
+      "limit": 2297
+    },
+    "motion.start_allocs": {
+      "measured": 1619.0,
+      "limit": 1700
+    },
+    "motion.start_kinstr": {
+      "measured": 7671.2,
+      "limit": 8439
+    },
+    "motion.theme_allocs": {
+      "measured": 178.3,
+      "limit": 188
+    },
+    "motion.theme_kinstr": {
+      "measured": 1951.9,
+      "limit": 2148
+    },
+    "overlays.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "overlays.dialog_allocs": {
+      "measured": 2789.1,
+      "limit": 2929
+    },
+    "overlays.dialog_kinstr": {
+      "measured": 447520.8,
+      "limit": 492273
+    },
+    "overlays.heap_kib": {
+      "measured": 2804.7,
+      "limit": 3086
+    },
+    "overlays.hover_allocs": {
+      "measured": 11.4,
+      "limit": 12
+    },
+    "overlays.hover_kinstr": {
+      "measured": 29.2,
+      "limit": 33
+    },
+    "overlays.menu_allocs": {
+      "measured": 1803.0,
+      "limit": 1894
+    },
+    "overlays.menu_kinstr": {
+      "measured": 25715.2,
+      "limit": 28287
+    },
+    "overlays.resize_allocs": {
+      "measured": 55.3,
+      "limit": 59
+    },
+    "overlays.resize_kinstr": {
+      "measured": 1179.3,
+      "limit": 1298
+    },
+    "overlays.start_allocs": {
+      "measured": 915.0,
+      "limit": 961
+    },
+    "overlays.start_kinstr": {
+      "measured": 4358.2,
+      "limit": 4795
+    },
+    "overlays.theme_allocs": {
+      "measured": 125.5,
+      "limit": 132
+    },
+    "overlays.theme_kinstr": {
+      "measured": 1127.4,
+      "limit": 1241
+    },
+    "pictures.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "pictures.heap_kib": {
+      "measured": 7144.7,
+      "limit": 7860
+    },
+    "pictures.hover_allocs": {
+      "measured": 12.2,
+      "limit": 13
+    },
+    "pictures.hover_kinstr": {
+      "measured": 87.7,
+      "limit": 97
+    },
+    "pictures.resize_allocs": {
+      "measured": 164.4,
+      "limit": 173
+    },
+    "pictures.resize_kinstr": {
+      "measured": 6175.8,
+      "limit": 6794
+    },
+    "pictures.scroll_allocs": {
+      "measured": 177.1,
+      "limit": 186
+    },
+    "pictures.scroll_kinstr": {
+      "measured": 2200.6,
+      "limit": 2421
+    },
+    "pictures.start_allocs": {
+      "measured": 3485.0,
+      "limit": 3660
+    },
+    "pictures.start_kinstr": {
+      "measured": 61939.0,
+      "limit": 68133
+    },
+    "pictures.theme_allocs": {
+      "measured": 379.4,
+      "limit": 399
+    },
+    "pictures.theme_kinstr": {
+      "measured": 6710.0,
+      "limit": 7382
+    },
+    "small.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "small.heap_kib": {
+      "measured": 1005.8,
+      "limit": 1107
+    },
+    "small.hover_allocs": {
+      "measured": 10.7,
+      "limit": 12
+    },
+    "small.hover_kinstr": {
+      "measured": 25.0,
+      "limit": 28
+    },
+    "small.resize_allocs": {
+      "measured": 47.6,
+      "limit": 51
+    },
+    "small.resize_kinstr": {
+      "measured": 406.4,
+      "limit": 448
+    },
+    "small.start_allocs": {
+      "measured": 824.0,
+      "limit": 866
+    },
+    "small.start_kinstr": {
+      "measured": 5585.2,
+      "limit": 6144
+    },
+    "small.theme_allocs": {
+      "measured": 85.4,
+      "limit": 90
+    },
+    "small.theme_kinstr": {
+      "measured": 602.8,
+      "limit": 664
+    },
+    "table.busy_at_rest": {
+      "measured": 0.0,
+      "limit": 0
+    },
+    "table.heap_kib": {
+      "measured": 6791.2,
+      "limit": 7471
+    },
+    "table.hover_allocs": {
+      "measured": 335.4,
+      "limit": 353
+    },
+    "table.hover_kinstr": {
+      "measured": 2158.0,
+      "limit": 2374
+    },
+    "table.resize_allocs": {
+      "measured": 1741.0,
+      "limit": 1829
+    },
+    "table.resize_kinstr": {
+      "measured": 11785.9,
+      "limit": 12965
+    },
+    "table.scroll_allocs": {
+      "measured": 2007.8,
+      "limit": 2109
+    },
+    "table.scroll_kinstr": {
+      "measured": 8108.4,
+      "limit": 8920
+    },
+    "table.start_allocs": {
+      "measured": 21744.0,
+      "limit": 22832
+    },
+    "table.start_kinstr": {
+      "measured": 42716.0,
+      "limit": 46988
+    },
+    "table.theme_allocs": {
+      "measured": 2585.4,
+      "limit": 2715
+    },
+    "table.theme_kinstr": {
+      "measured": 11845.3,
+      "limit": 13030
+    },
     "vault.heap_kib": {
       "measured": 10144.8,
       "limit": 11160
