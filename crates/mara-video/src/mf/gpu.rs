@@ -3,14 +3,16 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use mara_scene::{
     SharedFormat, SharedHandle, SharedSync, SharedTexture, SharedVideoReadback, VideoFrame,
 };
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, HMODULE, S_OK};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_11_0,
+};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Graphics::Dxgi::{
@@ -18,12 +20,14 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIResource1,
 };
 use windows::Win32::Media::MediaFoundation::{IMFDXGIBuffer, IMFDXGIDeviceManager, IMFSample};
-use windows::core::{Interface, PCWSTR};
+use windows::core::{HRESULT, Interface, PCWSTR, s, w};
 
 use super::Wake;
-use super::api::{Api, required};
+use super::api::{Api, Library, required};
 use super::frames::{Layout, copy_planes};
 
+/// Textures per open player: one on screen, one on its way there, one being
+/// filled and one to spare.
 const POOL: usize = 4;
 const KEY: u64 = 0;
 const WAIT_MS: u32 = 4;
@@ -75,7 +79,27 @@ struct Device {
     d3d: ID3D11Device,
     context: ID3D11DeviceContext,
     staging: Mutex<Option<Staging>>,
-    pool: Mutex<Vec<Arc<Surface>>>,
+    pool: Mutex<Pool>,
+}
+
+#[derive(Default)]
+struct Pool {
+    readers: usize,
+    surfaces: Vec<Arc<Surface>>,
+}
+
+impl Pool {
+    /// Drops idle textures until `count` or only those in use are left.
+    fn shrink(&mut self, count: usize) {
+        while self.surfaces.len() > count
+            && let Some(idle) = self
+                .surfaces
+                .iter()
+                .position(|surface| Arc::strong_count(surface) == 1)
+        {
+            self.surfaces.swap_remove(idle);
+        }
+    }
 }
 
 impl Device {
@@ -93,23 +117,43 @@ impl Device {
     }
 
     fn new() -> windows::core::Result<Self> {
+        type CreateDevice = unsafe extern "system" fn(
+            *mut c_void,
+            D3D_DRIVER_TYPE,
+            HMODULE,
+            D3D11_CREATE_DEVICE_FLAG,
+            *const D3D_FEATURE_LEVEL,
+            u32,
+            u32,
+            *mut Option<ID3D11Device>,
+            *mut D3D_FEATURE_LEVEL,
+            *mut Option<ID3D11DeviceContext>,
+        ) -> HRESULT;
+        let library = Library::system(w!("d3d11.dll"))?;
+        let export = library.procedure(s!("D3D11CreateDevice"))?;
+        // SAFETY: this is d3d11.dll's named system-ABI export with the SDK signature.
+        let create = unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, CreateDevice>(export)
+        };
         let (mut d3d, mut context) = (None, None);
-        // SAFETY: same default hardware adapter and feature level as Mara's
-        // D3D11 renderer. The device also permits calls from the MF threads.
+        // SAFETY: same default adapter and feature level as Mara's renderer.
+        // Out pointers are live, and the library stays loaded.
         unsafe {
-            D3D11CreateDevice(
-                None,
+            create(
+                std::ptr::null_mut(),
                 D3D_DRIVER_TYPE_HARDWARE,
                 HMODULE::default(),
                 D3D11_CREATE_DEVICE_VIDEO_SUPPORT
                     | D3D11_CREATE_DEVICE_BGRA_SUPPORT
                     | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
-                Some(&[D3D_FEATURE_LEVEL_11_0]),
+                &D3D_FEATURE_LEVEL_11_0,
+                1,
                 D3D11_SDK_VERSION,
-                Some(&mut d3d),
-                None,
-                Some(&mut context),
-            )?;
+                &mut d3d,
+                std::ptr::null_mut(),
+                &mut context,
+            )
+            .ok()?;
         }
         let (d3d, context) = (required(d3d)?, required(context)?);
         let multithread = context.cast::<ID3D11Multithread>()?;
@@ -196,22 +240,36 @@ impl Device {
     }
 
     fn take_surface(&self, size: (u32, u32)) -> Option<Arc<Surface>> {
-        let mut pool = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut pool = self.pool();
         if let Some(surface) = pool
+            .surfaces
             .iter()
             .find(|surface| surface.size == size && Arc::strong_count(surface) == 1)
         {
             return Some(Arc::clone(surface));
         }
-        if pool.len() >= POOL {
-            let idle = pool
-                .iter()
-                .position(|surface| Arc::strong_count(surface) == 1)?;
-            pool.swap_remove(idle);
+        let limit = pool.readers * POOL;
+        pool.shrink(limit - 1);
+        if pool.surfaces.len() >= limit {
+            return None;
         }
         let surface = Arc::new(self.surface(size).ok()?);
-        pool.push(Arc::clone(&surface));
+        pool.surfaces.push(Arc::clone(&surface));
         Some(surface)
+    }
+
+    /// Keeps no more textures than the open players need. The device stays.
+    fn trim(&self) {
+        let mut pool = self.pool();
+        let limit = pool.readers * POOL;
+        pool.shrink(limit);
+        if limit == 0 {
+            *self.staging.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
+    fn pool(&self) -> MutexGuard<'_, Pool> {
+        self.pool.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn readback(&self, surface: &Surface, layout: Layout, pts: Duration) -> Option<VideoFrame> {
@@ -264,26 +322,6 @@ impl Device {
     }
 }
 
-impl Drop for Device {
-    fn drop(&mut self) {
-        let staging = self
-            .staging
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
-        drop(staging.take());
-        self.pool
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        // SAFETY: the worker is releasing the last device reference. No
-        // frame or reader uses this context, and all our textures were released.
-        unsafe {
-            self.context.ClearState();
-            self.context.Flush();
-        }
-    }
-}
-
 struct Mapped<'a> {
     context: &'a ID3D11DeviceContext,
     staging: &'a ID3D11Texture2D,
@@ -319,14 +357,10 @@ impl Retire {
     }
 
     pub(super) fn reclaim(&self) {
-        let old = std::mem::take(
-            &mut self
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .dropped,
-        );
-        drop(old);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = std::mem::take(&mut state.dropped);
+        drop(state);
+        release(old);
     }
 
     pub(super) fn finish(&self) {
@@ -336,7 +370,7 @@ impl Retire {
                 state.closing = true;
                 (state.live, std::mem::take(&mut state.dropped))
             };
-            drop(old);
+            release(old);
             if live == 0 {
                 return;
             }
@@ -353,6 +387,13 @@ impl Retire {
             retire: self.clone(),
             data: Some((surface, device)),
         }
+    }
+}
+
+fn release(old: Vec<(Arc<Surface>, Arc<Device>)>) {
+    for (surface, device) in old {
+        drop(surface);
+        device.trim();
     }
 }
 
@@ -391,6 +432,13 @@ pub(super) struct Gpu {
     retire: Arc<Retire>,
 }
 
+impl Drop for Gpu {
+    fn drop(&mut self) {
+        self.device.pool().readers -= 1;
+        self.device.trim();
+    }
+}
+
 impl Gpu {
     pub(super) fn new(api: &Api, retire: Arc<Retire>) -> windows::core::Result<Self> {
         let device = Device::for_decode()?;
@@ -400,6 +448,7 @@ impl Gpu {
         let manager = required(manager)?;
         // SAFETY: the manager was created with this token and takes a device reference.
         unsafe { manager.ResetDevice(&device.d3d, token)? };
+        device.pool().readers += 1;
         Ok(Self {
             manager,
             device,
@@ -455,7 +504,12 @@ impl Gpu {
             return None;
         }
         let surface = self.device.take_surface(size)?;
-        let lock = surface.lock()?;
+        let Some(lock) = surface.lock() else {
+            // Nobody holds this texture, so its mutex was abandoned for good.
+            let mut pool = self.device.pool();
+            pool.surfaces.retain(|other| other.id != surface.id);
+            return None;
+        };
         let region = D3D11_BOX {
             left,
             top,

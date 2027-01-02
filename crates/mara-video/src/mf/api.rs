@@ -3,7 +3,7 @@
 
 use std::mem;
 
-use windows::Win32::Foundation::{FreeLibrary, HMODULE};
+use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, IStream};
 use windows::Win32::System::LibraryLoader::{
@@ -13,21 +13,27 @@ use windows::core::{HRESULT, PCSTR, PCWSTR, w};
 
 use crate::PlaybackError;
 
-struct Library(HMODULE);
+/// A system library that stays loaded. A thread of Media Foundation may still
+/// be on its way out of it when the last player has closed.
+#[derive(Clone, Copy)]
+pub(super) struct Library(HMODULE);
 
 impl Library {
-    fn load(name: PCWSTR, label: &str) -> Result<Self, PlaybackError> {
-        // SAFETY: the name is a static wide string. Search only System32.
-        unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
-            .map(Self)
-            .map_err(|error| unavailable(label, &error.to_string()))
+    pub(super) fn system(name: PCWSTR) -> windows::core::Result<Self> {
+        // SAFETY: callers supply a static NUL-terminated name. Search only System32.
+        unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.map(Self)
     }
-}
 
-impl Drop for Library {
-    fn drop(&mut self) {
-        // SAFETY: balances the successful LoadLibraryExW for this reference.
-        let _ = unsafe { FreeLibrary(self.0) };
+    pub(super) fn procedure(
+        &self,
+        name: PCSTR,
+    ) -> windows::core::Result<unsafe extern "system" fn() -> isize> {
+        // SAFETY: the module is live and callers supply a static C export name.
+        unsafe { GetProcAddress(self.0, name) }.ok_or_else(windows::core::Error::from_thread)
+    }
+
+    fn load(name: PCWSTR, label: &str) -> Result<Self, PlaybackError> {
+        Self::system(name).map_err(|error| unavailable(label, &error.to_string()))
     }
 }
 
@@ -45,9 +51,8 @@ fn unavailable(library: &str, detail: &str) -> PlaybackError {
 macro_rules! exports {
     ($library:ident, $display:literal, $( $export:ident as $field:ident : ($($param:ty),*) ),+ $(,)?) => {
         $(let $field = {
-            // SAFETY: the module is live and the literal names a C export.
-            let export = unsafe { GetProcAddress($library.0, PCSTR(concat!(stringify!($export), "\0").as_ptr())) }
-                .ok_or_else(|| unavailable($display, stringify!($export)))?;
+            let export = $library.procedure(PCSTR(concat!(stringify!($export), "\0").as_ptr()))
+                .map_err(|_| unavailable($display, stringify!($export)))?;
             // SAFETY: the export has the system ABI and the signature below.
             unsafe { mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn($($param),*) -> HRESULT>(export) }
         };)+
@@ -77,8 +82,6 @@ pub(super) struct Api {
         *mut std::ffi::c_void,
         *mut Option<IMFSourceReader>,
     ) -> HRESULT,
-    _readwrite: Library,
-    _platform: Library,
 }
 
 impl Api {
@@ -110,8 +113,6 @@ impl Api {
             stream,
             resolver,
             reader,
-            _readwrite: readwrite,
-            _platform: platform,
         })
     }
 
@@ -133,7 +134,7 @@ impl Api {
 
 impl Drop for Api {
     fn drop(&mut self) {
-        // SAFETY: balances our startup on the worker, while the DLLs are loaded.
+        // SAFETY: balances our startup on the worker.
         let _ = unsafe { (self.shutdown)() };
     }
 }

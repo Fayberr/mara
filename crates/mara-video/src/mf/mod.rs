@@ -24,7 +24,8 @@ use std::time::Duration;
 use mara_scene::VideoSource;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateEventW, CreateWaitableTimerExW, INFINITE,
+    SetEvent, SetWaitableTimer, TIMER_ALL_ACCESS, WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows::core::PCWSTR;
 
@@ -75,20 +76,55 @@ impl Wake {
         let _ = unsafe { SetEvent(self.0) };
     }
 
-    fn wait(&self, timeout: Option<Duration>, audio: Option<HANDLE>) {
-        let millis = timeout.map_or(INFINITE, |time| {
-            time.as_nanos()
-                .div_ceil(1_000_000)
-                .min(u128::from(INFINITE - 1)) as u32
-        });
-        // SAFETY: the work and audio events stay open through this wait.
+    fn wait(&self, timeout: Option<Duration>, timer: Option<&Timer>) {
+        // SAFETY: the event and the timer stay open through this wait.
         unsafe {
-            if let Some(audio) = audio {
-                WaitForMultipleObjects(&[self.0, audio], false, millis);
-            } else {
-                WaitForSingleObject(self.0, millis);
+            if let (Some(time), Some(timer)) = (timeout, timer)
+                && timer.set(time)
+            {
+                WaitForMultipleObjects(&[self.0, timer.0], false, INFINITE);
+                return;
             }
+            let millis = timeout.map_or(INFINITE, |time| {
+                let millis = time.as_nanos().div_ceil(1_000_000);
+                millis.min(u128::from(INFINITE - 1)) as u32
+            });
+            WaitForSingleObject(self.0, millis);
         }
+    }
+}
+
+/// Wakes the worker on time. The timeout of an ordinary wait ends with the
+/// system tick, up to 15.6 ms late. Absent before Windows 10 1803.
+struct Timer(HANDLE);
+
+impl Timer {
+    fn new() -> Option<Self> {
+        // SAFETY: unnamed, non-inheritable timer that resets when a wait ends.
+        unsafe {
+            CreateWaitableTimerExW(
+                None,
+                PCWSTR::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS.0,
+            )
+        }
+        .ok()
+        .map(Self)
+    }
+
+    fn set(&self, time: Duration) -> bool {
+        // Negative means relative, in units of 100 ns.
+        let due = -i64::try_from(time.as_nanos().div_ceil(100)).unwrap_or(i64::MAX);
+        // SAFETY: the timer is open, and the call copies the due time.
+        unsafe { SetWaitableTimer(self.0, &due, 0, None, None, false) }.is_ok()
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        // SAFETY: unique owner, and its thread is not waiting.
+        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -113,6 +149,16 @@ struct Work {
 }
 
 impl Work {
+    fn new() -> windows::core::Result<Self> {
+        let wake = Arc::new(Wake::new()?);
+        Ok(Self {
+            retire: Arc::new(gpu::Retire::new(wake.clone())),
+            wake,
+            queue: Mutex::default(),
+            stats: Arc::default(),
+        })
+    }
+
     fn queue(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -172,15 +218,9 @@ impl PlaybackBackend for MfBackend {
     ) -> Result<(), PlaybackError> {
         if self.work.is_none() {
             let failure = |detail| PlaybackError::OpenFailed { detail };
-            let wake = Wake::new()
+            let work = Work::new()
                 .map_err(|error| failure(format!("cannot create the video event: {error}")))?;
-            let wake = Arc::new(wake);
-            let work = Arc::new(Work {
-                retire: Arc::new(gpu::Retire::new(wake.clone())),
-                wake,
-                queue: Mutex::default(),
-                stats: Arc::default(),
-            });
+            let work = Arc::new(work);
             let worker = work.clone();
             thread::Builder::new()
                 .name("mara-video-mf".to_owned())

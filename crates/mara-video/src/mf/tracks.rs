@@ -1,6 +1,6 @@
 //! Select audio and video independently. The native subtype names failed decoders.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Media::MediaFoundation::*;
 
@@ -16,7 +16,9 @@ pub(super) struct Video {
     codec: String,
     pub(super) layout: Layout,
     pub(super) decoded: Option<Read>,
-    pub(super) reading: bool,
+    /// The last picture before the target of a seek, for a seek past the last one.
+    pub(super) skipped: Option<Read>,
+    pub(super) reading: Option<Instant>,
     pub(super) end: bool,
     pub(super) until: Duration,
 }
@@ -63,7 +65,8 @@ impl Tracks {
                             codec: codec(&native),
                             layout,
                             decoded: None,
-                            reading: false,
+                            skipped: None,
+                            reading: None,
                             end: false,
                             until: Duration::ZERO,
                         })

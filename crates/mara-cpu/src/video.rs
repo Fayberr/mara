@@ -371,6 +371,7 @@ fn picture<'a>(op: &'a VideoOp, inverse: Affine) -> Option<Picture<'a>> {
         VideoPixels::Bgra { data } => {
             [0, 1, 2].map(|i| Some(Channel::new(data, (w, h), (4, i), full, crop)))
         }
+        // A texture on the GPU: the CPU tier cannot read it.
         _ => return None,
     };
     Some(Picture {
@@ -395,6 +396,7 @@ impl CpuRenderer {
         let Some(picture) = picture(op, geom.inverse) else {
             return;
         };
+        // A moved box keeps its analytic spans.
         let (placed, inverse) = match op.transform.0 {
             [1.0, 0.0, 0.0, 1.0, x, y] => {
                 let mut shape = op.dest;

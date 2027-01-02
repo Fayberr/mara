@@ -9,9 +9,8 @@ use windows::Win32::Foundation::{E_ABORT, E_FAIL, REGDB_E_CLASSNOTREG};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::{
     PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
-    PropVariantToUInt64,
 };
-use windows::Win32::System::Variant::VT_I8;
+use windows::Win32::System::Variant::{VT_I8, VT_UI8};
 use windows::core::{GUID, HRESULT, Interface, Ref, implement};
 
 use super::api::{Api, required};
@@ -214,9 +213,14 @@ impl Reader {
                 .reader
                 .GetPresentationAttribute(SOURCE, &MF_PD_DURATION)
                 .ok()?;
-            let ticks = PropVariantToUInt64(&value);
+            let duration = &*value.Anonymous.Anonymous;
+            let ticks = match duration.vt {
+                VT_UI8 => i64::try_from(duration.Anonymous.uhVal).ok(),
+                VT_I8 => Some(duration.Anonymous.hVal),
+                _ => None,
+            };
             let _ = PropVariantClear(&mut value);
-            Some(time(i64::try_from(ticks.ok()?).ok()?))
+            ticks.filter(|ticks| *ticks >= 0).map(time)
         }
     }
 

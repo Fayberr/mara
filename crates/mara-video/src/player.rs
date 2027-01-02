@@ -1307,10 +1307,6 @@ impl VideoPlayer {
     }
 }
 
-#[cfg(test)]
-#[path = "player_tests.rs"]
-mod tests;
-
 #[cfg(windows)]
 impl VideoPlayer {
     /// Worker, picture delivery and audio-clock counters for the active Windows backend.
@@ -1318,3 +1314,7 @@ impl VideoPlayer {
         self.inner.backend.borrow().as_ref()?.windows_stats()
     }
 }
+
+#[cfg(test)]
+#[path = "player_tests.rs"]
+mod tests;

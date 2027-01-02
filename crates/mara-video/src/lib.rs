@@ -7,7 +7,7 @@
 //!
 //! Linux uses GStreamer and Windows uses Media Foundation with WASAPI. Both
 //! load their media libraries on a worker when the first input opens.
-//!
+
 mod backend;
 #[cfg(target_os = "linux")]
 mod gst;

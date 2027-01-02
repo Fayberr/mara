@@ -1,16 +1,18 @@
-//! Event-driven shared-mode audio. All methods run in the playback worker's
-//! MTA. They own a single rendering client and never change endpoint settings.
+//! Shared-mode audio, refilled by the worker whenever half of the buffer has
+//! played. All methods run in the worker's MTA. They own a single rendering
+//! client and never change endpoint settings.
 
 use std::mem::size_of;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, HANDLE};
+use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::MFAudioFormat_Float;
 use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
-use super::Wake;
+/// Long enough for a slow picture on the worker or a busy system, in 100 ns.
+const BUFFER: i64 = 2_000_000;
 
 #[derive(Debug)]
 pub(super) struct OpenError(&'static str, windows::core::Error);
@@ -33,8 +35,6 @@ pub(super) struct Output {
     clock: IAudioClock,
     volume: IAudioStreamVolume,
     client: IAudioClient,
-    /// Keep the event open until after releasing all WASAPI interfaces.
-    wake: Wake,
     frequency: u64,
     qpc_frequency: i64,
     format: Format,
@@ -57,7 +57,6 @@ impl Output {
         }
         let silent = test_sink.as_deref().is_some_and(|sink| sink == "silent");
         let mut qpc_frequency = 0;
-        let wake = Wake::new().map_err(|error| OpenError("create buffer event", error))?;
         let mut wf = WAVEFORMATEXTENSIBLE {
             Format: WAVEFORMATEX {
                 wFormatTag: 0xfffe, // WAVE_FORMAT_EXTENSIBLE
@@ -78,8 +77,8 @@ impl Output {
             wf.Format.wFormatTag = 3; // WAVE_FORMAT_IEEE_FLOAT
             wf.Format.cbSize = 0;
         }
-        // SAFETY: COM is initialized on the playback worker. The Windows
-        // 10/11 shared stream copies the wave format and borrows the event.
+        // SAFETY: COM is initialized on the playback worker, and the stream
+        // copies the wave format.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
@@ -93,19 +92,15 @@ impl Output {
             client
                 .Initialize(
                     AUDCLNT_SHAREMODE_SHARED,
-                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-                        | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
                         | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
                         | AUDCLNT_STREAMFLAGS_NOPERSIST,
-                    0,
+                    BUFFER,
                     0,
                     &wf.Format,
                     None,
                 )
                 .map_err(|error| OpenError("initialize stream", error))?;
-            client
-                .SetEventHandle(wake.0)
-                .map_err(|error| OpenError("set stream event", error))?;
             let clock: IAudioClock = client
                 .GetService()
                 .map_err(|error| OpenError("get stream clock", error))?;
@@ -132,7 +127,6 @@ impl Output {
                     .map_err(|error| OpenError("get buffer size", error))?,
                 clock,
                 client,
-                wake,
                 frequency,
                 qpc_frequency,
                 format,
@@ -158,10 +152,6 @@ impl Output {
             }
             self.volume.SetAllVolumes(&[gain; 32][..channels])
         }
-    }
-
-    pub(super) fn wake(&self) -> Option<HANDLE> {
-        self.started.then_some(self.wake.0)
     }
 
     pub(super) fn frames(&self) -> windows::core::Result<(u32, u32)> {
@@ -196,6 +186,11 @@ impl Output {
         Ok(position.min(self.time(self.written)))
     }
 
+    /// What the device has yet to play, including sound that already left the buffer.
+    pub(super) fn unplayed(&self) -> windows::core::Result<Duration> {
+        Ok(self.time(self.written).saturating_sub(self.position()?))
+    }
+
     pub(super) fn time(&self, frames: u64) -> Duration {
         Duration::from_secs_f64(frames as f64 / f64::from(self.format.rate))
     }
@@ -227,7 +222,7 @@ impl Output {
 
     pub(super) fn start(&mut self) -> windows::core::Result<()> {
         if !self.started {
-            // SAFETY: initialized and hooked to its live event.
+            // SAFETY: an initialized client on its own worker.
             unsafe { self.client.Start()? };
             self.started = true;
         }
@@ -255,5 +250,43 @@ impl Output {
 impl Drop for Output {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mf::api::Apartment;
+
+    #[test]
+    fn a_muted_stream_is_silent_before_it_starts() {
+        let _apartment = Apartment::enter().expect("COM");
+        let format = Format {
+            rate: 48_000,
+            channels: 2,
+            mask: 0,
+        };
+        for (volume, muted) in [(0.0, false), (0.7, true)] {
+            match Output::open(format, volume, muted) {
+                Ok(Some(output)) => {
+                    let mut gains = [1.0; 32];
+                    // SAFETY: a live interface, and the slice has one value per channel.
+                    let gains = unsafe {
+                        let count = output.volume.GetChannelCount().expect("channels") as usize;
+                        output
+                            .volume
+                            .GetAllVolumes(&mut gains[..count])
+                            .expect("volumes");
+                        &gains[..count]
+                    };
+                    assert!(
+                        !output.started && gains.iter().all(|gain| *gain == 0.0),
+                        "{gains:?}"
+                    );
+                }
+                Ok(None) => eprintln!("skipped: the sink is not a device"),
+                Err(error) => eprintln!("skipped: {error}"),
+            }
+        }
     }
 }

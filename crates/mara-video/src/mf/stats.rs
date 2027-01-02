@@ -22,6 +22,8 @@ pub struct WindowsVideoStats {
     pub max_late: Duration,
     /// Largest amount a picture was early according to the audio stream clock.
     pub max_early: Duration,
+    /// Times the device ran out of sound in the middle of a track.
+    pub audio_gaps: u64,
 }
 
 #[derive(Default)]
@@ -33,6 +35,7 @@ pub(super) struct Stats {
     offset: AtomicU64,
     late: AtomicU64,
     early: AtomicU64,
+    pub(super) gaps: AtomicU64,
 }
 
 impl Stats {
@@ -58,6 +61,7 @@ impl Stats {
             total_offset: Duration::from_micros(self.offset.load(Relaxed)),
             max_late: Duration::from_micros(self.late.load(Relaxed)),
             max_early: Duration::from_micros(self.early.load(Relaxed)),
+            audio_gaps: self.gaps.load(Relaxed),
         }
     }
 }

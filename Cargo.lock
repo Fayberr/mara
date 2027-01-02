@@ -1933,8 +1933,11 @@ name = "mara-video"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "mara-cpu",
+ "mara-gpu",
  "mara-reactive",
  "mara-scene",
+ "mara-types",
  "windows 0.101.0",
  "windows-core 0.101.0",
 ]

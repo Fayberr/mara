@@ -2,13 +2,15 @@
 //! is outstanding. Timestamp gaps are supplied incrementally as silence.
 
 use std::mem::size_of;
-use std::time::Duration;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{E_INVALIDARG, HANDLE};
+use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Media::MediaFoundation::*;
 
 use super::frames::LockedBuffer;
 use super::reader::{Read, Reader, time};
+use super::stats::Stats;
 use super::stretch::Stretch;
 use super::wasapi::{Format, Output};
 
@@ -24,7 +26,7 @@ pub(super) struct Audio {
     ready: Vec<f32>,
     packet: Option<Packet>,
     pub(super) index: u32,
-    pub(super) reading: bool,
+    pub(super) reading: Option<Instant>,
     end: bool,
     pub(super) until: Duration,
     pub(super) moment: Duration,
@@ -35,6 +37,7 @@ pub(super) struct Audio {
     /// Device frames consumed before the last reset after an underrun.
     played: u64,
     speed: f32,
+    opened: Instant,
 }
 
 impl Audio {
@@ -85,7 +88,7 @@ impl Audio {
             stretch: Stretch::new(format.rate, format.channels, speed),
             ready: Vec::new(),
             packet: None,
-            reading: false,
+            reading: None,
             end: false,
             until: Duration::ZERO,
             moment: Duration::ZERO,
@@ -93,6 +96,7 @@ impl Audio {
             base: Duration::ZERO,
             accepted: 0,
             played: 0,
+            opened: Instant::now(),
         };
         (audio, warning)
     }
@@ -105,8 +109,13 @@ impl Audio {
         self.output.is_some()
     }
 
-    pub(super) fn wake(&self) -> Option<HANDLE> {
-        self.output.as_ref().and_then(Output::wake)
+    /// When the sample that playback waits for was requested.
+    pub(super) fn starved_since(&self, now: Duration) -> Option<Instant> {
+        let starved = match &self.output {
+            Some(output) => !output.started,
+            None => self.until <= now,
+        };
+        self.reading.filter(|_| starved)
     }
 
     pub(super) fn position(&mut self) -> windows::core::Result<Duration> {
@@ -135,6 +144,23 @@ impl Audio {
         Ok(())
     }
 
+    /// Goes on with the default device of this moment after the old one went
+    /// away, without what the old one had buffered.
+    pub(super) fn reopen(&mut self, volume: f32, muted: bool) -> bool {
+        let Some(old) = self.output.take() else {
+            return false;
+        };
+        // A device that fails again at once is not worth a loop.
+        if self.opened.elapsed() < Duration::from_secs(1) {
+            return false;
+        }
+        self.played += old.submitted();
+        drop(old);
+        self.opened = Instant::now();
+        self.output = Output::open(self.format, volume, muted).ok().flatten();
+        self.output.is_some()
+    }
+
     pub(super) fn recover_silently(&mut self) -> Duration {
         self.output = None;
         self.packet = None;
@@ -149,7 +175,7 @@ impl Audio {
         self.accepted = 0;
         self.played = 0;
         self.packet = None;
-        self.reading = false;
+        self.reading = None;
         self.end = false;
         self.finished = false;
         self.ready.clear();
@@ -161,7 +187,7 @@ impl Audio {
     }
 
     pub(super) fn receive(&mut self, read: Read) -> windows::core::Result<()> {
-        self.reading = false;
+        self.reading = None;
         read.status.ok()?;
         if read.flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
             return Err(windows::Win32::Foundation::E_FAIL.into());
@@ -218,25 +244,29 @@ impl Audio {
         } else {
             self.until <= now.saturating_add(Duration::from_millis(25))
         };
-        if !self.reading && !self.end && needs {
+        if self.reading.is_none() && !self.end && needs {
             reader.read(self.index)?;
-            self.reading = true;
+            self.reading = Some(Instant::now());
         }
         Ok(())
     }
 
-    /// Advances a real endpoint or schedules the next silent read. No timer
-    /// is needed to service the endpoint while it is running.
+    /// Refills the device or paces a silent track. Returns when it has to be
+    /// called again, in time of the device or of the silent track.
     pub(super) fn drive(
         &mut self,
         now: Duration,
         playing: bool,
+        stats: &Stats,
     ) -> windows::core::Result<Option<Duration>> {
         if self.output.is_none() {
             self.finished = self.end && self.until <= now;
             return Ok(playing
                 .then(|| self.until.saturating_sub(now))
                 .filter(|delay| !delay.is_zero()));
+        }
+        if self.finished {
+            return Ok(None);
         }
         self.feed();
         let Some(output) = &mut self.output else {
@@ -246,21 +276,31 @@ impl Audio {
             return Ok(None);
         }
         let (padded, free) = output.frames()?;
-        if output.started && padded == 0 {
+        let end = self.end && self.packet.is_none();
+        if output.started && padded == 0 && !self.stretch.drained(end) {
             // Device may have played silence during an underrun. Rebase at
             // the last media frame before refilling, so it cannot lead video.
             self.played += output.submitted();
             output.reset()?;
+            stats.gaps.fetch_add(1, Relaxed);
         }
-        let end = self.end && self.packet.is_none();
         self.stretch.take(free as usize, end, &mut self.ready);
         output.write(&self.ready)?;
         let queued = padded + (self.ready.len() / self.format.channels) as u32;
-        if queued >= output.capacity().div_ceil(2) || queued > 0 && end {
+        let half = output.capacity().div_ceil(2);
+        if queued >= half || queued > 0 && end {
             output.start()?;
         }
-        self.finished = queued == 0 && self.stretch.drained(end);
-        Ok(None)
+        if queued > 0 {
+            let refill = if queued > half { queued - half } else { queued };
+            return Ok(output.started.then(|| output.time(u64::from(refill))));
+        }
+        if !self.stretch.drained(end) {
+            return Ok(None);
+        }
+        let rest = output.unplayed()?;
+        self.finished = rest.is_zero();
+        Ok(Some(rest))
     }
 
     fn feed(&mut self) {

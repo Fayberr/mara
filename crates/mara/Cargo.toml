@@ -30,7 +30,7 @@ export = ["mara-ui/export"]
 # Documents of pages as PDF files, `mara::pdf`.
 pdf = ["export", "mara-ui/pdf"]
 webview = ["dep:mara-webview", "mara-platform/native-view"]
-# Optional video playback (`mara::video`): GStreamer via dlopen on Linux, core only elsewhere.
+# Optional video playback (`mara::video`) through GStreamer on Linux and Media Foundation on Windows.
 video = ["dep:mara-video"]
 default = ["media"]
 media = ["dep:mara-picture", "mara-dylib?/media"]

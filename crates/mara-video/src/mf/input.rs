@@ -105,7 +105,12 @@ pub(super) fn resolve(api: &Api, input: &MediaInput, work: &Work) -> windows::co
     }
     let (stream, hint) = match input {
         MediaInput::Path(path) => {
-            let absolute = path.canonicalize().map_err(|error| {
+            // Some file systems, such as RAM disks, cannot name a file's canonical path.
+            let absolute = path.canonicalize().or_else(|error| match path.exists() {
+                true => std::path::absolute(path),
+                false => Err(error),
+            });
+            let absolute = absolute.map_err(|error| {
                 HRESULT::from_components(1, 7, error.raw_os_error().unwrap_or(3) as u32 & 0xffff)
             })?;
             let name = wide(absolute.as_os_str().encode_wide())?;

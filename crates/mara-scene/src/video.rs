@@ -554,10 +554,6 @@ impl VideoOp {
     }
 }
 
-#[cfg(test)]
-#[path = "video_tests.rs"]
-mod tests;
-
 /// Lazy memory representation of a shared picture. Store this in the
 /// texture's `keep_alive`. The loader also owns the producer's texture lease.
 #[cfg(all(windows, feature = "video-readback"))]
@@ -631,3 +627,7 @@ impl fmt::Debug for SharedVideoReadback {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+#[path = "video_tests.rs"]
+mod tests;
