@@ -723,12 +723,20 @@ impl<D: Device> Renderer<D> {
                     if let Some(Op::Shadow(inner)) = ops.get(i + 1)
                         && draw::shares_hard_ring(op, inner)
                     {
-                        let covered = under_box(inner, &ops[i + 2..]);
+                        let covered = under_box(inner, &ops[i + 2..], |at| {
+                            self.plans[start + i + 2 + at].end - (start + i + 2)
+                        });
                         self.shadow_ring(op, inner, covered, context)?;
                         i += 2;
                         continue;
                     }
-                    self.shadow(op, under_box(op, &ops[i + 1..]), context)?;
+                    self.shadow(
+                        op,
+                        under_box(op, &ops[i + 1..], |at| {
+                            self.plans[start + i + 1 + at].end - (start + i + 1)
+                        }),
+                        context,
+                    )?;
                 }
                 Op::Path(op) => self.path_op(op, context)?,
                 Op::Image(op) => {

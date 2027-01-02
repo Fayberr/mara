@@ -4,18 +4,25 @@ use mara_scene::{Brush, GradientStop, Op, ShadowOp, Shape};
 use mara_types::{Affine, Corners, Insets};
 
 /// Whether the operations `after` an outer shadow paint the box that casts it
-/// opaquely, with nothing but that box's other outer shadows in between.
-pub(crate) fn under_box(shadow: &ShadowOp, after: &[Op]) -> bool {
+/// opaquely, with nothing but that box's other outer shadows in between. `end` tells
+/// where in `after` the layer that is pushed there ends.
+pub(crate) fn under_box(shadow: &ShadowOp, after: &[Op], end: impl Fn(usize) -> usize) -> bool {
     let same = |shape, transform| shape == shadow.shape && transform == shadow.transform;
-    let mut after = after.iter().skip_while(
+    let others = after.iter().take_while(
         |op| matches!(op, Op::Shadow(next) if !next.inset && same(next.shape, next.transform)),
     );
-    let Some(Op::Rect(fill)) = after.next() else {
+    let at = others.count();
+    let Some(Op::Rect(fill)) = after.get(at) else {
         return false;
+    };
+    // The border can come after content that is cut beneath it.
+    let rim = match after.get(at + 1) {
+        Some(Op::PushLayer(layer)) if !layer.requires_offscreen() => after.get(end(at + 1) + 1),
+        next => next,
     };
     // A fill under an opaque rim may stop halfway across the border.
     let whole = same(fill.shape, fill.transform)
-        || matches!(after.next(), Some(Op::Border(border))
+        || matches!(rim, Some(Op::Border(border))
             if same(border.shape, border.transform)
                 && crate::border::shares_box(fill, border));
     !shadow.inset && whole && opaque(&fill.brush)

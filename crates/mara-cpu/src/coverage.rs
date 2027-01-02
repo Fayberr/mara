@@ -250,8 +250,8 @@ pub fn rasterize_border_pattern(
 }
 
 /// Whether the operations `after` an outer shadow paint its box opaquely.
-pub fn under_box(shadow: &ShadowOp, after: &[Op]) -> bool {
-    crate::shadow_box::under_box(shadow, after)
+pub fn under_box(shadow: &ShadowOp, after: &[Op], end: impl Fn(usize) -> usize) -> bool {
+    crate::shadow_box::under_box(shadow, after, end)
 }
 
 /// The shape that cuts an outer shadow out, inside the box edge when `covered`.

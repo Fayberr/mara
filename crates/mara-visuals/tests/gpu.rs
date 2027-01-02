@@ -28,7 +28,7 @@ fn tolerance(case: &Case) -> (u8, f32) {
         // (Chromium within 5.5), on opposite sides of it in places.
         "shadows-glow" => (5, 1.75),
         "shadows-inset" => (5, 1.6),
-        "shadows-round-corners" | "shadows-several" => (3, 0.1),
+        "shadows-round-corners" | "shadows-several" | "clipping-round-shadow" => (3, 0.1),
         // One pixel where the inner curve crosses the joint of two side
         // colors: the CPU divides the painted ring between them, the shader
         // the whole pixel.

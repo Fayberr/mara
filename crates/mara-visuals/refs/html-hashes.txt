@@ -64,6 +64,7 @@ clipping-hole aa7b2f89d4f68c21
 clipping-outside cc0c373de174de8a
 clipping-picture-mask dbbfafd298adc5a6
 clipping-round 1456610436230e79
+clipping-round-shadow e297beda7a39782d
 clipping-shapes fc7f8974f876bac2
 clipping-shapes-dark df4acfb901fa2622
 color-alpha c4614754d4a51d67

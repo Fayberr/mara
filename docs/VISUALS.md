@@ -202,7 +202,7 @@ Cases: `crates/mara-visuals/src/cases/clipping.rs` and `masks.rs`
 | Thing | Status | Proof or note |
 | --- | --- | --- |
 | Cut content to a box | works | `clipping-box` |
-| Cut content to round corners | works | `clipping-round` |
+| Cut content to round corners | works | `clipping-round`, `clipping-round-shadow` |
 | Cut any element to a circle, polygon or free shape | works | `clipping-shapes`, `clipping-shapes-dark`, `clipping-compose`, `crates/mara-ui/tests/clip.rs::video_and_image_are_clipped_by_clip_shape`; axis-aligned rect and rounded-rect paths use the fast analytic clip |
 | Cut to a shape with holes | works | `clipping-hole`, `clipping-shapes-dark`; `FillRule::EvenOdd` or opposite-winding `FillRule::NonZero` |
 | Clicks follow the cut shape | works | `crates/mara-ui/tests/clip.rs::hit_hover_and_cursor_follow_shape_and_holes`, `crates/mara-ui/tests/clip.rs::rotated_clip_hit_test_follows_rotated_shape`; hover and cursor follow too, keyboard focus and accessibility are unchanged |

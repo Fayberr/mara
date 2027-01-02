@@ -54,6 +54,20 @@ pub const CASES: &[Case] = &[
         RIM_BLEED,
     ),
     case(
+        "clipping-round-shadow",
+        round_shadow,
+        r#"
+        <style>.c { box-sizing: border-box; width: 64px; height: 56px; overflow: hidden; display: flex; flex-direction: column; background: #fff }
+          .c div { flex: 1 }</style>
+        <div style="display: flex; gap: 16px; padding: 12px">
+          <div class="c" style="border: 2px solid #94a3b8; border-radius: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.6)"><div style="background: #fff"></div><div style="background: #fde047"></div></div>
+          <div class="c" style="border: 4px solid #1e3a8a; border-radius: 20px; box-shadow: 0 3px 0 rgba(0,0,0,0.5)"><div style="background: #fff"></div><div style="background: #a7f3d0"></div></div>
+        </div>
+    "#,
+    )
+    .size(168, 84)
+    .scale(1.25),
+    case(
         "clipping-fade-mask",
         fade_mask,
         r#"
@@ -646,4 +660,27 @@ fn compose(_: Scope) -> Element {
                 .clip(ClipShape::circle(pct(48.0)))
                 .mask(linear_gradient(180.0, [Color::BLACK, Color::TRANSPARENT])),
         )
+}
+
+/// Cards with a shadow, whose edge must not show between it and the border.
+fn round_shadow(_: Scope) -> Element {
+    let card = |width, line, radius, shadow, color| {
+        column()
+            .width(64.0)
+            .height(56.0)
+            .overflow(Overflow::Hidden)
+            .bg(Color::WHITE)
+            .border(width, Color::hex(line))
+            .radius(radius)
+            .shadow(shadow)
+            .child(row().grow(1.0).bg(Color::WHITE))
+            .child(row().grow(1.0).bg(Color::hex(color)))
+    };
+    let soft = Shadow::new(0.0, 2.0, 6.0, Color::BLACK.with_alpha(0.6));
+    let hard = Shadow::new(0.0, 3.0, 0.0, Color::BLACK.with_alpha(0.5));
+    row()
+        .gap(16.0)
+        .padding(12.0)
+        .child(card(2.0, 0x94a3b8, 16.0, soft, 0xfde047))
+        .child(card(4.0, 0x1e3a8a, 20.0, hard, 0xa7f3d0))
 }

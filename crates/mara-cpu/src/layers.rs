@@ -381,12 +381,16 @@ impl CpuRenderer {
                     if let Some(Op::Shadow(inner)) = ops.get(i + 1)
                         && crate::shadow::shares_hard_ring(op, inner)
                     {
-                        let covered = crate::shadow_box::under_box(inner, &ops[i + 2..]);
+                        let covered = crate::shadow_box::under_box(inner, &ops[i + 2..], |at| {
+                            self.plans[start + i + 2 + at].end - (start + i + 2)
+                        });
                         self.shadow_ring(op, inner, covered, dst, pass.clip);
                         i += 2;
                         continue;
                     }
-                    let covered = crate::shadow_box::under_box(op, &ops[i + 1..]);
+                    let covered = crate::shadow_box::under_box(op, &ops[i + 1..], |at| {
+                        self.plans[start + i + 1 + at].end - (start + i + 1)
+                    });
                     self.shadow(op, covered, dst, pass.clip);
                 }
                 Op::Image(op) => {

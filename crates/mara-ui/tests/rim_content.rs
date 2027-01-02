@@ -206,3 +206,36 @@ fn a_box_with_square_corners_or_a_translucent_border_is_cut_inside_it() {
     assert_eq!(clip(12.0, Color::BLACK.with_alpha(0.5)), 32.0);
     assert_eq!(clip(12.0, Color::BLACK), 36.0);
 }
+
+/// Cutting children must not change the outer edge of a box, whose shadow would
+/// otherwise show as a fringe around its corners.
+#[test]
+fn a_card_has_the_same_outer_edge_with_and_without_children() {
+    for scale in SCALES {
+        for (radius, width) in [(12.0, 1.0), (16.0, 2.0), (20.0, 4.0)] {
+            for shadow in [None, Some(0.0), Some(6.0)] {
+                let card = move |children: usize| {
+                    ui(scale, move || {
+                        let mut card = column()
+                            .radius(radius)
+                            .border(width, Color::hex(0xe2e8f0))
+                            .bg(Color::WHITE);
+                        if let Some(blur) = shadow {
+                            card = card.shadow(Shadow::new(0.0, 2.0, blur, Color::BLACK));
+                        }
+                        card.children((0..children).map(|_| row().grow(1.0).bg(Color::WHITE)))
+                    })
+                };
+                let (bare, filled) = (card(0), card(2));
+                let limit = if (width * scale).floor() < 2.0 { 24 } else { 3 };
+                for (x, y) in (0..bare.height).flat_map(|y| (0..bare.width).map(move |x| (x, y))) {
+                    let (a, b) = (bare.at(x, y)[0], filled.at(x, y)[0]);
+                    assert!(
+                        a.abs_diff(b) <= limit,
+                        "scale {scale}, border {width}, shadow {shadow:?}: {b}, not {a}, at {x}, {y}"
+                    );
+                }
+            }
+        }
+    }
+}
