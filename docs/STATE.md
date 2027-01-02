@@ -46,7 +46,7 @@ Current supported features, untested platforms and hardware, missing capabilitie
 
 ## Known issues
 
-- **Long non-virtualized lists:** resizing a window with a large plain `each` list re-lays out every row (roughly 60 ms per update at 20,000 rows). Use `virtual_list` for large lists.
+- **Long non-virtualized lists:** resizing a window with a large plain `each` list re-lays out every row (roughly 50 ms per update at 20,000 rows). Use `virtual_list` for large lists.
 - **Text layout limitations:** text floats only support rectangular side boxes, multi-column text applies within a single text element, and neither is supported in text inputs. Turned text uses grayscale antialiasing and appears slightly softer than Chromium. Text drawn on a `canvas` cannot be selected or read by screen readers.
 - **Fractional DPI scaling:** box edges land on whole pixels one by one, as in a browser, so that neighbors meet. At scales like 1.25 a 1 px box used as a line is therefore 2 px thick in some places. Borders and `divider` are as thick everywhere.
 - **Rounded border clipping:** in a rounded box that clips its children, what is behind the border shows faintly along its inside where the border is translucent, patterned or filled with a gradient, and beside children with a `z_index`.

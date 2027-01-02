@@ -7,6 +7,8 @@ use std::rc::Rc;
 
 thread_local! {
     pub(super) static MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Lays out least heights like any other.
+    pub(super) static ASK_AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn misses(run: impl FnOnce()) -> usize {
@@ -211,4 +213,135 @@ fn retained_layout_matches_a_fresh_tree_after_random_edits() {
             );
         }
     }
+}
+
+/// Rows of every make, in which the least height is the natural one or not.
+#[test]
+fn a_least_height_taken_from_the_natural_one_changes_nothing() {
+    fn part(next: &mut dyn FnMut(usize) -> usize, depth: usize) -> Element {
+        let mut made = match next(if depth == 0 { 4 } else { 9 }) {
+            0 => text("some words that take a line or more"),
+            1 => text("cut").cut_to_height(true),
+            2 => row().size(12.0),
+            3 => spacer(),
+            kind => {
+                let mut made = match kind {
+                    4 | 5 => row(),
+                    6 | 7 => column(),
+                    _ => stack(),
+                };
+                for _ in 0..next(4) {
+                    made = made.child(part(next, depth - 1));
+                }
+                if next(6) == 0 {
+                    made = made.wrap(true);
+                }
+                made.gap(next(3) as f32 * 2.0)
+            }
+        };
+        let some = (next(60) + 5) as f32;
+        made = match next(18) {
+            0 => made.height(some),
+            1 => made.min_height(some),
+            2 => made.max_height(some),
+            3 => made.width(some * 2.0),
+            4 => made.grow(1.0),
+            5 => made.basis(some),
+            6 => made.height(pct(50.0)),
+            7 => made.aspect_ratio(1.5),
+            8 => made.overflow(Overflow::Hidden),
+            9 => made.padding(pct(4.0)),
+            10 => made.grow(1.0).basis(0.0),
+            11 => made.max_width(some),
+            _ => made,
+        };
+        match next(8) {
+            0 => made.shrink(0.0),
+            1 => made.align_self(Align::Start),
+            2 => made.margin((3.0, 1.0)),
+            3 => made.padding(3.0),
+            _ => made,
+        }
+    }
+    fn rects(ui: &Ui) -> Vec<(NodeId, taffy::geometry::Point<f32>, TSize<f32>)> {
+        let nodes = ui.tree.nodes.iter();
+        let mut all: Vec<_> = nodes
+            .map(|(id, n)| (id, n.layout.location, n.layout.size))
+            .collect();
+        all.sort_by_key(|(id, ..)| *id);
+        all
+    }
+    let run = |seed: u64, again: bool| {
+        ASK_AGAIN.set(again);
+        let config = UiConfig {
+            size: Size::new(260.0, 180.0),
+            system_fonts: false,
+            fonts: vec![include_bytes!("../../../../assets/test-fonts/InterVariable.ttf").to_vec()],
+            ..UiConfig::default()
+        };
+        let root = move |_| {
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut next = move |most: usize| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (state >> 33) as usize % most
+            };
+            let mut list = column().full();
+            if next(2) == 0 {
+                list = list.overflow(Overflow::Scroll);
+            }
+            for _ in 0..next(5) + 1 {
+                list = list.child(part(&mut next, 3));
+            }
+            list
+        };
+        let now = std::time::Instant::now();
+        let mut ui = Ui::new(root, config);
+        ui.frame(now);
+        let mut seen = vec![rects(&ui)];
+        let runs = misses(|| {
+            for width in [190.0, 330.0, 90.0] {
+                ui.handle(WindowEvent::Resized(Size::new(width, 180.0)));
+                ui.frame(now);
+                seen.push(rects(&ui));
+            }
+        });
+        ASK_AGAIN.set(false);
+        (seen, runs)
+    };
+    let (mut with, mut without) = (0, 0);
+    for seed in 0..1500 {
+        let (taken, fewer) = run(seed, false);
+        let (asked, more) = run(seed, true);
+        assert_eq!(taken, asked, "tree {seed}");
+        with += fewer;
+        without += more;
+    }
+    // It is of use in such trees too.
+    assert!(with * 20 < without * 19, "{with} instead of {without} runs");
+}
+
+/// A row in a list is laid out twice for a new width, for its height and its place.
+#[test]
+fn a_list_row_is_laid_out_twice_when_the_window_gets_wider() {
+    let config = UiConfig {
+        size: Size::new(200.0, 300.0),
+        system_fonts: false,
+        ..UiConfig::default()
+    };
+    let mut ui = Ui::new(
+        |cx| {
+            let items = cx.signal((0..100).collect::<Vec<u32>>());
+            let one = |_, _| row().child(row().size(10.0)).child(row().size(10.0));
+            let list = column().overflow(Overflow::Scroll);
+            column().full().child(list.child(each(items, |i| *i, one)))
+        },
+        config,
+    );
+    let now = std::time::Instant::now();
+    ui.frame(now);
+    let count = misses(|| {
+        ui.handle(WindowEvent::Resized(Size::new(300.0, 300.0)));
+        ui.frame(now);
+    });
+    assert!((200..=210).contains(&count), "{count} runs");
 }

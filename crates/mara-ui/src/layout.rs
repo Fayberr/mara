@@ -26,6 +26,7 @@ mod cache;
 mod caption;
 mod fit;
 mod gaps;
+mod least;
 mod order;
 mod present;
 mod sized;
@@ -602,6 +603,9 @@ impl LayoutPartialTree for LayoutTree<'_> {
             return compute_hidden_layout(self, id);
         }
         compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+            if let Some(height) = tree.natural_height(id, &inputs) {
+                return height;
+            }
             #[cfg(test)]
             tests::MISSES.set(tests::MISSES.get() + 1);
             match tree.tree.parts.caption(NodeId::from_taffy(id)) {
