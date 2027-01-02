@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Generate small test clips for mara-video's GStreamer integration tests.
+# Generate small test clips for mara-video's platform integration tests.
 #
 # Usage: scripts/make-video-test-media <out-dir> [--bench]
 set -eu
@@ -38,6 +38,9 @@ ffmpeg -y -v error \
     -c:v libx264 -crf 12 -g 25 -bf 2 -c:a pcm_s16le \
     "$OUT/timecode.mkv"
 
+# The same pictures in a container without an index, whose timestamps do not begin at zero.
+ffmpeg -y -v error -i "$OUT/timecode.mkv" -c:v copy -c:a aac "$OUT/timecode.ts"
+
 # The same pictures with the first half second cut off by an edit list, so that timestamps in
 # the file and times of playback differ.
 ffmpeg -y -v error -ss 0.5 -i "$OUT/timecode.mkv" -an -c copy "$OUT/trimmed.mp4"
@@ -49,6 +52,20 @@ ffmpeg -y -v error \
     -c:v libx264 -preset veryfast -b:v 1500k -g 25 -c:a libmp3lame \
     "$OUT/network.mkv"
 ffmpeg -y -v error -i "$OUT/network.mkv" -c copy -f mpegts "$OUT/live.ts"
+
+# Index at the front for a server that can pause after a partial MP4 response.
+ffmpeg -y -v error -i "$OUT/network.mkv" -c:v copy -c:a aac \
+    -movflags +faststart "$OUT/network.mp4"
+
+# Sound that ends after one of three seconds, and sound that starts after one of three.
+ffmpeg -y -v error \
+    -f lavfi -i "testsrc2=size=320x240:rate=25:duration=3" \
+    -f lavfi -i "sine=frequency=440:duration=1" \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 25 -c:a aac "$OUT/short_sound.ts"
+ffmpeg -y -v error \
+    -f lavfi -i "testsrc2=size=320x240:rate=25:duration=3" \
+    -itsoffset 1 -f lavfi -i "sine=frequency=440:duration=2" \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 25 -c:a aac "$OUT/late_sound.mp4"
 
 # A picture next to a subtitle track of a kind hardly any system can decode.
 printf '1\n00:00:00,000 --> 00:00:01,500\nsubtitle\n' > "$OUT/.sub.srt"
@@ -99,11 +116,21 @@ ffmpeg -y -v error \
     -c:v libx264 -pix_fmt yuv420p -profile:v baseline -an \
     "$OUT/video_only.mp4"
 
+# H.264 next to Dolby Digital Plus, an optional decoder on current Windows.
+ffmpeg -y -v error -i "$OUT/video_only.mp4" -i "$OUT/audio_only.mp3" \
+    -c:v copy -c:a eac3 "$OUT/missing_track.mp4"
+
 # H.265 / HEVC MP4.
 ffmpeg -y -v error \
     -f lavfi -i "color=c=red:s=320x240:r=25:d=1" \
     -c:v libx265 -pix_fmt yuv420p -x265-params log-level=error -an \
     "$OUT/h265.mp4"
+
+# 10-bit HEVC for the Windows HEVC decoder and its NV12 output conversion.
+ffmpeg -y -v error \
+    -f lavfi -i "color=c=green:s=320x240:r=25:d=1" \
+    -c:v libx265 -pix_fmt yuv420p10le -x265-params log-level=error -an \
+    "$OUT/h265_10bit.mp4"
 
 # AV1 WebM.
 ffmpeg -y -v error \
@@ -143,6 +170,13 @@ if [ "$BENCH" = "1" ]; then
         -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 \
         -c:a aac -ar 48000 -ac 2 \
         "$OUT/bench_1080p30.mp4"
+    # A minute and more, to compare the clock of a sound device with that of the system.
+    ffmpeg -y -v error \
+        -f lavfi -i "testsrc2=size=320x240:rate=25:duration=70" \
+        -f lavfi -i "sine=frequency=440:duration=70" \
+        -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 25 \
+        -c:a aac -ar 48000 -ac 2 \
+        "$OUT/long.mp4"
 fi
 
 echo "generated test media in $OUT"
