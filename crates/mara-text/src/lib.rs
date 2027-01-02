@@ -31,6 +31,7 @@ mod font_style;
 mod fontconfig;
 mod fonts;
 mod frame;
+mod highlight;
 mod hyphenation;
 mod layout;
 mod lines;

@@ -34,15 +34,15 @@ impl TextPaint<'_> {
         // Behind the glyphs. An element copied as a whole is covered instead, after its
         // children. An inline child of a selected paragraph already sits on the
         // paragraph's continuous band.
+        let origin = Point::new(content.x * s, content.y * s);
         if !self.geometry.covered_by_text
             && let Some((from, to)) = selected
         {
-            for area in selection_bands(&self.layout, from..to, content.origin(), s) {
+            for area in self.layout.selection_bands(from..to, origin, s) {
                 ops.push(Op::Rect(RectOp::new(Shape::rect(area), selection)));
                 snapped_selection.push(area);
             }
         }
-        let origin = Point::new(content.x * s, content.y * s);
         let drawn = if inherited.look.styles_text() || !self.span_fills.is_empty() {
             Drawn::Styled(self.style(origin))
         } else {
@@ -361,44 +361,6 @@ fn append(path: &mut Path, shape: &Path, at: &Glyph) {
             PathVerb::Close => path.close(),
         };
     }
-}
-
-/// The highlight of each selected line, in physical pixels.
-fn selection_bands(
-    layout: &TextLayout,
-    range: std::ops::Range<usize>,
-    origin: Point,
-    s: f32,
-) -> impl Iterator<Item = Rect> {
-    let mut snapped: Vec<(Rect, Rect)> = layout
-        .selection_rects(range)
-        .into_iter()
-        .map(|area| {
-            let logical = area.translate(origin);
-            (logical, snap_rect(logical, s))
-        })
-        .collect();
-    // Snap touching or nearly touching lines to a shared physical y edge so fractional
-    // scales like 1.25 never leave a 1 px seam or double-blend.
-    for i in 1..snapped.len() {
-        let prev_raw = snapped[i - 1].0;
-        let cur_raw = snapped[i].0;
-        let gap_px = (cur_raw.y - prev_raw.bottom()) * s;
-        if gap_px.abs() <= 1.5 && (cur_raw.y - prev_raw.y) * s > 1.0 {
-            let seam = ((prev_raw.bottom() + cur_raw.y) * 0.5 * s).round();
-            let prev = &mut snapped[i - 1].1;
-            if seam > prev.y {
-                prev.height = seam - prev.y;
-            }
-            let cur = &mut snapped[i].1;
-            let cur_bottom = cur.bottom();
-            if cur_bottom > seam {
-                cur.y = seam;
-                cur.height = cur_bottom - seam;
-            }
-        }
-    }
-    snapped.into_iter().map(|(_, area)| area)
 }
 
 /// The highlight that selected text stands on and the color that stands in for text

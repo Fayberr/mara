@@ -204,8 +204,8 @@ impl Leaf for FieldView {
             rows(PaintLayer::Backgrounds, &layout, out);
         }
         if focused && !empty {
-            for r in layout.selection_rects(field.shown_selection()) {
-                out.push(Op::Rect(RectOp::new(place(r), colors.selection)));
+            for band in layout.selection_bands(field.shown_selection(), origin, scale) {
+                out.push(Op::Rect(RectOp::new(band, colors.selection)));
             }
         }
         if let Some(speller) = &self.speller {

@@ -668,3 +668,86 @@ fn skewed_text_uses_the_same_positions_for_selection_and_paint() {
         );
     }
 }
+
+/// The highlights of everything selected, from top to bottom.
+fn bands(app: &TestApp, color: Color) -> Vec<Rect> {
+    let fill = mara_scene::Brush::Solid(color);
+    let mut bands: Vec<Rect> = (app.ui().scene().ops().iter())
+        .filter_map(|op| match op {
+            mara_scene::Op::Rect(r) if r.brush == fill => Some(r.shape.rect),
+            _ => None,
+        })
+        .collect();
+    bands.sort_by(|a, b| a.y.total_cmp(&b.y));
+    bands
+}
+
+#[test]
+fn highlights_of_lines_meet_without_gap_or_overlap() {
+    let blue = Color::rgba8(0x25, 0x63, 0xeb, 76);
+    let words = "the quick brown fox jumps over the lazy dog and runs over the hills";
+    for scale in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
+        for height in [1.0, 1.2, 1.3, 1.5] {
+            for (size, step) in [(11.0, 0.0), (13.0, 0.25), (14.0, 0.5), (15.5, 0.75)] {
+                let mut app = TestApp::builder()
+                    .size(140.0, 320.0)
+                    .scale(scale)
+                    .build(move |_| {
+                        let part = || {
+                            text(words)
+                                .font_size(size)
+                                .line_height(height)
+                                .selection_color(blue)
+                        };
+                        column()
+                            .padding(6.0 + step / scale)
+                            .selectable()
+                            .child(part().test_id("first"))
+                            .child(part())
+                    });
+                app.click(test_id("first"));
+                app.key("Ctrl+A");
+                let bands = bands(&app, blue);
+                assert!(bands.len() >= 6, "{bands:?}");
+                for pair in bands.windows(2) {
+                    let what = format!("scale {scale}, line height {height}, size {size}");
+                    assert_eq!(pair[0].bottom(), pair[1].y, "{what}: {pair:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_that_runs_both_ways_is_highlighted_in_one_height() {
+    let blue = Color::rgba8(0x25, 0x63, 0xeb, 76);
+    for trim in [false, true] {
+        let mut app = TestApp::builder()
+            .size(300.0, 200.0)
+            .scale(1.25)
+            .build(move |_| {
+                let mut words =
+                    text("abc \u{5d0}\u{5d1}\u{5d2} def\nabc \u{5d0}\u{5d1}\u{5d2} def")
+                        .font_size(14.0)
+                        .line_height(1.1)
+                        .selection_color(blue);
+                if trim {
+                    words = words.text_trim(TextTrim::Both);
+                }
+                column()
+                    .padding(6.0)
+                    .selectable()
+                    .child(words.test_id("words"))
+            });
+        app.click(test_id("words"));
+        app.key("Ctrl+A");
+        let bands = bands(&app, blue);
+        let (top, bottom) = (bands[0].y, bands[bands.len() - 1].bottom());
+        let first: Vec<_> = bands.iter().filter(|b| b.y == top).collect();
+        assert!(first.iter().all(|b| b.bottom() == first[0].bottom()));
+        let second = bands.iter().filter(|b| b.y == first[0].bottom());
+        assert_eq!(first.len() + second.count(), bands.len(), "{bands:?}");
+        // Two lines of 15.4, trimmed or not.
+        assert!((36.0..=40.0).contains(&(bottom - top)), "{trim}: {bands:?}");
+    }
+}
