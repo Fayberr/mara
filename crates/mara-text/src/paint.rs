@@ -210,6 +210,7 @@ impl PaintList {
                 added.push(list.added());
             }
         }
+        list.runs.shrink_to_fit();
         list
     }
 
@@ -306,6 +307,8 @@ impl PaintList {
         if glyphs.is_empty() {
             return;
         }
+        // Growing leaves room for nearly as many again, and layouts are kept.
+        glyphs.shrink_to_fit();
         let synthesis = run.synthesis();
         self.runs.push(PaintRun {
             group: glyph_run.style().brush.group,
