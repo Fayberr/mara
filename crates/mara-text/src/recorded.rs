@@ -306,3 +306,63 @@ impl TextSystem {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Constraints, TextStyle, TextSystem};
+    use mara_scene::{Op, Scene};
+    use mara_types::{Color, Point};
+
+    /// Glyph counts and characters of all clusters of a text.
+    fn clusters(system: &mut TextSystem, text: &str, width: f32) -> Vec<(usize, String)> {
+        let style = TextStyle {
+            ellipsis: true,
+            max_lines: Some(1),
+            ..TextStyle::default()
+        };
+        let layout = system.layout(&text.to_owned().into(), &style, Constraints::width(width));
+        let mut scene = Scene::new((400, 40), Color::WHITE);
+        layout.paint(Point::ZERO, &mut scene);
+        let mut out = Vec::new();
+        for op in scene.ops() {
+            if let Op::Glyphs(run) = op {
+                let text = system.run_text(run.font).expect("recorded");
+                assert!(text.is_of(&run.glyphs));
+                out.extend(text.clusters().map(|(g, c)| (g.len(), c.to_owned())));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn runs_know_their_characters_until_they_are_forgotten() {
+        let font = |name: &str| {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/test-fonts/");
+            std::fs::read(format!("{folder}{name}")).expect("test font")
+        };
+        let mut system = TextSystem::with_fonts_only(vec![
+            font("Inter-Regular.ttf"),
+            font("NotoSansHebrew-Regular.ttf"),
+        ]);
+        system.record_runs();
+        let one = |c: &str| (1, c.to_owned());
+        assert_eq!(
+            clusters(&mut system, "ax\u{301}", 300.0),
+            [one("a"), (2, "x\u{301}".to_owned())]
+        );
+        // From left to right, as the glyphs are.
+        assert_eq!(
+            clusters(&mut system, "\u{5D0}\u{5D1}", 300.0),
+            [one("\u{5D1}"), one("\u{5D0}")]
+        );
+        // The dots stand for no characters of the text.
+        let cut = clusters(&mut system, "abcdefghijklmnop", 60.0);
+        assert_eq!(cut.last(), Some(&one("")));
+        assert!(cut.len() > 2 && cut[0] == one("a"), "{cut:?}");
+
+        assert!(system.recorded_runs() >= 3);
+        system.forget_runs();
+        assert_eq!(system.recorded_runs(), 0);
+        assert_eq!(clusters(&mut system, "a", 300.0), [one("a")]);
+    }
+}

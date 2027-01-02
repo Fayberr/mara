@@ -5,7 +5,9 @@ use super::Error;
 use super::cff::{self, Outline};
 use super::file::{File, Num, Ref, hex16};
 use crate::text::TextSystem;
-use mara_scene::{FontId, Path};
+use mara_scene::{FontId, Path, PathVerb};
+use mara_text::FontFace;
+use mara_types::Point;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -27,6 +29,8 @@ struct Font {
     id: Ref,
     face: FontId,
     coords: Arc<[i16]>,
+    /// Made bold, as the font has no such face.
+    bold: bool,
     codes: HashMap<Used, u16>,
     /// In the order of the codes, which start at 1, with their widths.
     used: Vec<(Used, i32)>,
@@ -45,7 +49,7 @@ pub(super) struct Code {
 pub(super) struct Fonts {
     list: Vec<Font>,
     /// The font that still takes glyphs.
-    open: HashMap<(FontId, Arc<[i16]>), usize>,
+    open: HashMap<(FontId, Arc<[i16]>, bool), usize>,
     /// What characters glyphs show by themselves.
     characters: HashMap<FontId, HashMap<u32, char>>,
 }
@@ -56,10 +60,10 @@ impl Fonts {
         &mut self,
         file: &mut File<'_>,
         system: &TextSystem,
-        (face, coords): (FontId, &Arc<[i16]>),
+        (face, coords, bold): (FontId, &Arc<[i16]>, bool),
         (glyph, text, blank): (u32, &str, bool),
     ) -> Code {
-        let key = (face, coords.clone());
+        let key = (face, coords.clone(), bold);
         let full = |font: &Font| font.used.len() >= MOST_GLYPHS;
         let at = match self.open.get(&key) {
             Some(&at) if !full(&self.list[at]) => at,
@@ -68,6 +72,7 @@ impl Fonts {
                     id: file.reserve(),
                     face,
                     coords: coords.clone(),
+                    bold,
                     codes: HashMap::new(),
                     used: Vec::new(),
                 });
@@ -138,7 +143,7 @@ impl Font {
             path: if used.blank {
                 Path::new()
             } else {
-                face.outline(used.glyph, &self.coords)
+                outline(&face, used.glyph, &self.coords, self.bold)
             },
         }));
         let name = subset_name(n, &face.name());
@@ -216,6 +221,81 @@ impl Font {
     }
 }
 
+/// The outline of a glyph in thousandths of the em, with y down.
+pub(super) fn outline(face: &FontFace<'_>, glyph: u32, coords: &[i16], bold: bool) -> Path {
+    let path = face.outline(glyph, coords);
+    if bold {
+        widened(&path, 1000.0 / 32.0)
+    } else {
+        path
+    }
+}
+
+/// An outline that is wider by `by` but not higher, as the rasterizers make a face bold that
+/// has no bold one. Its left edge stays.
+fn widened(path: &Path, by: f32) -> Path {
+    // All points of each contour, those that only guide a curve included.
+    let mut contours: Vec<Vec<Point>> = Vec::new();
+    for verb in path.verbs() {
+        let points: &[Point] = match verb {
+            PathVerb::MoveTo(p) => {
+                contours.push(Vec::new());
+                &[*p]
+            }
+            PathVerb::LineTo(p) => &[*p],
+            PathVerb::QuadTo(c, p) => &[*c, *p],
+            PathVerb::CubicTo(a, b, p) => &[*a, *b, *p],
+            PathVerb::Close => &[],
+        };
+        if let Some(contour) = contours.last_mut() {
+            contour.extend(points);
+        }
+    }
+    // Which way the outer contours go tells on which side of them the inside is.
+    let twice: f32 = contours
+        .iter()
+        .flat_map(|c| c.iter().zip(c.iter().cycle().skip(1)))
+        .map(|(p, q)| p.x * q.y - q.x * p.y)
+        .sum();
+    let outwards = if twice >= 0.0 { 1.0 } else { -1.0 };
+    let moved = contours.iter().flat_map(|contour| {
+        let count = contour.len();
+        (0..count).map(move |n| {
+            let at = contour[n];
+            // The direction to the next other point, forwards or backwards.
+            let way = |step: usize| {
+                (1..count).find_map(|i| {
+                    let p = contour[(n + i * step) % count];
+                    let (x, y) = (p.x - at.x, p.y - at.y);
+                    let length = x.hypot(y);
+                    (length > 0.01).then_some((x / length, y / length))
+                })
+            };
+            let (Some(on), Some(back)) = (way(1), way(count - 1)) else {
+                return Point::new(at.x + by * 0.5, at.y);
+            };
+            let (before, after) = (-back.1, on.1);
+            let turn = -(on.0 * back.0 + on.1 * back.1);
+            // Both edges move out by half. A sharp point would shoot far ahead.
+            let out = (before + after) / (1.0 + turn).max(0.25);
+            Point::new(at.x + by * 0.5 * (1.0 + outwards * out), at.y)
+        })
+    });
+    let mut moved = moved.collect::<Vec<_>>().into_iter();
+    let mut out = Path::new();
+    let mut next = || moved.next().unwrap_or_default();
+    for verb in path.verbs() {
+        match verb {
+            PathVerb::MoveTo(_) => out.move_to(next()),
+            PathVerb::LineTo(_) => out.line_to(next()),
+            PathVerb::QuadTo(..) => out.quad_to(next(), next()),
+            PathVerb::CubicTo(..) => out.cubic_to(next(), next(), next()),
+            PathVerb::Close => out.close(),
+        };
+    }
+    out
+}
+
 /// The name of a font of which only a part is there: six letters that tell parts of the same
 /// font apart, and its own name.
 fn subset_name(mut n: usize, name: &str) -> String {
@@ -239,7 +319,29 @@ fn subset_name(mut n: usize, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::subset_name;
+    use super::{subset_name, widened};
+    use mara_scene::Path;
+    use mara_types::Rect;
+
+    #[test]
+    fn bold_widens_strokes_whichever_way_they_go() {
+        let outer = Path::rect(Rect::new(10.0, 0.0, 100.0, 80.0));
+        let bounds = |path: &Path| widened(path, 8.0).bounds();
+        assert_eq!(bounds(&outer), Some(Rect::new(10.0, 0.0, 108.0, 80.0)));
+        let mut back = Path::from_svg("M10 0 V80 H110 V0 Z").expect("path");
+        assert_eq!(bounds(&back), Some(Rect::new(10.0, 0.0, 108.0, 80.0)));
+        // A hole gets narrower by as much.
+        let hole = Path::from_svg("M30 20 H90 V60 H30 Z").expect("path");
+        crate::pdf::painter::append(&mut back, &hole);
+        let wide = widened(&back, 8.0);
+        let mut inner = Path::new();
+        wide.verbs()[5..].iter().for_each(|v| match *v {
+            mara_scene::PathVerb::MoveTo(p) => _ = inner.move_to(p),
+            mara_scene::PathVerb::LineTo(p) => _ = inner.line_to(p),
+            _ => {}
+        });
+        assert_eq!(inner.bounds(), Some(Rect::new(38.0, 20.0, 52.0, 40.0)));
+    }
 
     #[test]
     fn names_are_plain_and_differ() {

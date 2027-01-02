@@ -31,6 +31,7 @@ mod file;
 mod flow;
 mod font;
 mod glyphs;
+mod layers;
 mod painter;
 mod picture;
 mod shade;

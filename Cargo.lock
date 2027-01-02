@@ -1916,6 +1916,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "mara-cpu",
+ "mara-media",
  "mara-reactive",
  "mara-scene",
  "mara-testing",

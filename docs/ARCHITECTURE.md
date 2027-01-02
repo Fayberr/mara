@@ -439,6 +439,43 @@ runs from one paint to the next while the element is on screen, and only then as
 **Accessibility.** Widgets set a role, name, value and actions on their node from the start. AccessKit
 connects them to the OS behind the `access` feature.
 
+## Documents (feature `pdf`)
+
+`mara::pdf` turns elements into the pages of a PDF file. It lives in `mara-ui/src/pdf/` and reads scenes as a renderer does.
+Without the feature nothing of it is compiled, and no node or scene operation carries anything for it.
+
+```rust
+Document::new(Paper::A4).margins(mm(20.0)).title("Report").language("en")
+    .header(|page| ..).footer(|page| ..)                  // number and count
+    .write(&mut file, |flow| {                            // any io::Write
+        flow.heading(el)?;                                // stays with what follows
+        flow.add(el)?;                                    // goes on on the next page
+        flow.table(|| head(), rows)?;                     // repeats the heading, takes rows one by one
+        flow.page_break()
+    })?;
+pdf::link(url, el)  pdf::keep(el)  pdf::break_before(el)  pdf::with_next(el)   // inside a block
+```
+
+- **Flow.** One `Ui` holds one block at a time, laid out without motion at the resolution of the document (300 pixels per inch by
+  default, 96 logical pixels are an inch). A full page is written at once and forgotten. Headers and footers are measured when
+  a page starts and drawn after the last one, when the count is known.
+- **Breaks** (`breaks.rs`). A block is cut along one height that crosses no line of text and no picture. Two lines stay together at the
+  ends of a paragraph, the edge of a box stays with the content beside it, and rows of `table` stay whole. What is higher than a
+  page is cut by weaker rules. Cells beside each other break at the same height, and rows of a `table` do not share column widths.
+- **Text.** While a document is made, `TextSystem` gives every run a font id of its own, which leads to the characters of its clusters
+  (`mara-text/src/recorded.rs`). Outlines of the glyphs used, of whatever font format and variable instance, are written as one CFF font
+  per face. A glyph that stands for several texts has several codes, and clusters that are not one glyph per character name
+  their text. Glyphs with colors are pictures with invisible text over them. Characters without a glyph are boxes without text.
+- **Font permissions.** A font whose `OS/2` flags forbid embedding, subsetting or outlines is not embedded. Its text is drawn as shapes with
+  invisible text over them.
+- **Pictures of a part.** The CPU renderer draws what the file cannot hold: blurred shadows, filters, perspective, conic gradients, image
+  patterns, effects, video, and blend modes that cut. Outlines still cut brushes sharply, and text inside stays searchable except in
+  perspective. Behind glass only the backdrop is a picture. 3D scenes show the placeholder of the CPU renderer.
+- **Images** keep their pixels, or the bytes of their JPEG file if the app passes it with `flow.original`. Pictures that load in the
+  background have to be there before.
+- The same content and fonts give the same bytes. There is no date in the file, no structure for screen readers, and no PDF/A.
+  Mara does not send anything to a printer yet.
+
 ## mara-widgets
 - Built only on the public API of `mara-ui`. If a widget needs something private, the public API is
   missing something and gets extended.

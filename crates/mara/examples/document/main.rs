@@ -65,7 +65,7 @@ mod tests {
     fn every_document_is_written_the_same_way_twice() {
         let documents: [(Write, usize); 4] = [
             (super::invoice::write, 1),
-            (super::stock::write, 6),
+            (super::stock::write, 7),
             (super::shapes::write, 1),
             (super::scripts::write, 1),
         ];

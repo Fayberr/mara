@@ -2,16 +2,17 @@
 
 use super::Error;
 use super::canvas::Canvas;
-use super::file::{Num, hex16, matrix};
+use super::file::{hex16, matrix};
+use super::font;
 use super::painter::{Ink, Painter, append, scale_of};
 use super::picture::{self, Placed};
 use crate::text::TextSystem;
 use mara_scene::{
-    Brush, FillRule, FixedSize, FontId, GlyphFormat, GlyphKey, GlyphMode, GlyphRun, GlyphSource,
-    Image, Path,
+    FillRule, FixedSize, FontId, GlyphFormat, GlyphKey, GlyphMode, GlyphRun, GlyphSource, Image,
+    Path,
 };
-use mara_text::{GlyphShape, RunText};
-use mara_types::{Affine, Color, Point, Rect};
+use mara_text::RunText;
+use mara_types::{Affine, Point, Rect};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -49,11 +50,15 @@ impl Painter<'_, '_> {
         if !(run.size > 0.0 && run.size.is_finite()) || !t.0.into_iter().all(sound) {
             return Ok(());
         }
-        // A line belongs to the page that its baseline is on.
+        // A line belongs to the page that its baseline is on, and to both if it is cut itself.
         let y = t.transform_point(Point::new(first.x, first.y)).y;
-        let here = y > self.region.y + 1.0 && y <= self.region.bottom() + 1.0;
-        let large = run.size * scale_of(t) > self.region.height * 0.5;
-        if self.sliced && !here && !large {
+        let size = run.size * scale_of(t);
+        let (top, bottom) = (self.region.y, self.region.bottom());
+        let here = y > top + 1.0 && y <= bottom + 1.0;
+        let cut = [top, bottom]
+            .into_iter()
+            .any(|edge| edge > y - size * 0.7 && edge < y - size * 0.05);
+        if self.sliced && !here && !cut {
             return Ok(());
         }
         let system = self.shared.text.clone();
@@ -67,7 +72,7 @@ impl Painter<'_, '_> {
             None => return Ok(()),
         };
         if visible && !may_embed {
-            self.glyph_shapes(run)?;
+            self.glyph_shapes(run, face)?;
         }
         let seen = visible && may_embed;
         self.canvas.save();
@@ -76,34 +81,23 @@ impl Painter<'_, '_> {
         } else {
             Ink::Nothing
         };
-        // 0 fills, 2 fills and strokes, 3 is invisible and 7 clips.
+        // 0 fills, 3 is invisible and 7 clips.
         let mode = match ink {
             Ink::Nothing => 3,
             Ink::Picture => 7,
-            _ if run.embolden => 2,
             _ => 0,
         };
         match ink {
             Ink::Solid(c) => {
                 self.canvas.fill_color(c);
-                if run.embolden {
-                    self.canvas.stroke_color(c);
-                }
             }
             Ink::Pattern(pattern) => {
                 self.canvas.fill_pattern(pattern);
-                if run.embolden {
-                    self.canvas.stroke_pattern(pattern);
-                }
             }
             _ => {}
         }
         if t != Affine::IDENTITY {
             self.canvas.transform(t);
-        }
-        if mode == 2 {
-            // As much as the rasterizers widen a made up bold glyph.
-            let _ = writeln!(self.canvas.code, "{} w 1 j", Num(run.size / 32.0));
         }
         self.canvas.code.push_str("BT\n");
         if mode != 0 {
@@ -133,7 +127,7 @@ impl Painter<'_, '_> {
                 let code = self.shared.fonts.code(
                     &mut self.shared.file,
                     &system.lock(),
-                    (face, &run.coords),
+                    (face, &run.coords, run.embolden),
                     (glyph.id, &text, blank),
                 );
                 line.show(&mut self.canvas, code, Point::new(glyph.x, glyph.y));
@@ -231,18 +225,19 @@ impl Painter<'_, '_> {
     }
 
     /// Draws glyphs of a font that may not be embedded.
-    fn glyph_shapes(&mut self, run: &GlyphRun) -> Result<(), Error> {
+    fn glyph_shapes(&mut self, run: &GlyphRun, face: FontId) -> Result<(), Error> {
         let mut outline = Path::new();
-        for glyph in run.glyphs.iter() {
-            let shape = self.shared.text.lock().glyph_shape(run, glyph.id);
-            if let GlyphShape::Path(shape) = shape {
-                append(
-                    &mut outline,
-                    &crate::paint::transform_path(&shape, Affine::translate(glyph.x, glyph.y)),
-                );
+        if let Some(font) = self.shared.text.lock().font_face(face) {
+            let unit = run.size / 1000.0;
+            for glyph in run.glyphs.iter().filter(|g| !font.is_color(g.id)) {
+                let shape = font::outline(&font, glyph.id, &run.coords, run.embolden);
+                let place = Affine::new(unit, 0.0, -skew_of(run) * unit, unit, glyph.x, glyph.y);
+                append(&mut outline, &crate::paint::transform_path(&shape, place));
             }
         }
-        self.glyph_outline(run, outline)
+        let t = run.transform;
+        let draw = |canvas: &mut Canvas| canvas.path(&outline, t);
+        self.fill(draw, FillRule::NonZero, &run.brush, t, area_of(run))
     }
 
     fn color_glyph(
@@ -318,31 +313,14 @@ impl Painter<'_, '_> {
         );
         Ok(Some(ColorGlyph { picture, area }))
     }
+}
 
-    fn glyph_outline(&mut self, run: &GlyphRun, outline: Path) -> Result<(), Error> {
-        if outline.is_empty() {
-            return Ok(());
-        }
-        let t = run.transform;
-        let draw = |canvas: &mut Canvas| canvas.path(&outline, t);
-        self.fill(draw, FillRule::NonZero, &run.brush, t, area_of(run))?;
-        if run.embolden
-            && let Brush::Solid(color) = run.brush
-        {
-            self.canvas.save();
-            self.widen(&outline, run.size / 32.0, color, t)?;
-            self.canvas.restore();
-        }
-        Ok(())
-    }
-
-    fn widen(&mut self, outline: &Path, by: f32, color: Color, t: Affine) -> Result<(), Error> {
-        self.canvas.stroke_color(color);
-        self.canvas.transform(t);
-        let _ = writeln!(self.canvas.code, "{} w 1 j", Num(by));
-        self.canvas.path(outline, Affine::IDENTITY);
-        self.canvas.code.push_str("S\n");
-        Ok(())
+/// How far a made up slant moves what is one higher to the right.
+fn skew_of(run: &GlyphRun) -> f32 {
+    if run.skew.is_finite() {
+        run.skew.clamp(-4.0, 4.0)
+    } else {
+        0.0
     }
 }
 
@@ -365,7 +343,6 @@ fn area_of(run: &GlyphRun) -> Rect {
 struct Line {
     size: f32,
     skew: f32,
-    shift: f32,
     /// Where the next glyph goes by itself, and the height of the line.
     pen: Option<(f64, f32)>,
     font: Option<super::file::Ref>,
@@ -378,12 +355,7 @@ impl Line {
     fn new(run: &GlyphRun) -> Self {
         Self {
             size: run.size,
-            skew: if run.skew.is_finite() {
-                run.skew.clamp(-4.0, 4.0)
-            } else {
-                0.0
-            },
-            shift: if run.embolden { run.size / 64.0 } else { 0.0 },
+            skew: skew_of(run),
             pen: None,
             font: None,
             open: false,
@@ -391,7 +363,7 @@ impl Line {
         }
     }
 
-    fn show(&mut self, canvas: &mut Canvas, code: super::font::Code, at: Point) {
+    fn show(&mut self, canvas: &mut Canvas, code: font::Code, at: Point) {
         if self.font != Some(code.font) {
             self.end(canvas);
             canvas.font(code.font, self.size);
@@ -406,7 +378,7 @@ impl Line {
         };
         if back.abs() > 30_000.0 {
             self.end(canvas);
-            let t = Affine::new(1.0, 0.0, self.skew, -1.0, at.x + self.shift, at.y);
+            let t = Affine::new(1.0, 0.0, self.skew, -1.0, at.x, at.y);
             let _ = writeln!(canvas.code, "{} Tm", matrix(t));
             self.pen = Some((x, at.y));
         } else if back != 0.0 {
