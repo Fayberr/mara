@@ -2,7 +2,7 @@ use crate::brush::{ImageSampler, Paint};
 use crate::draw::RUN;
 use crate::pixel::{Pixel, byte, channels, lerp, over, pack, paint, scale};
 use crate::round_cache::Edges;
-use crate::shape::Geometry;
+use crate::shape::{Geometry, placed};
 use crate::shape_coverage::border_sectors;
 use crate::storage::{Surface, intersect, point};
 use crate::{ClipContext, CpuRenderer};
@@ -96,7 +96,16 @@ impl CpuRenderer {
         dst: &mut Surface<'_>,
         clip: ClipContext<'_>,
     ) {
-        let Some(outer) = Geometry::new(op.shape, op.transform) else {
+        let patterned = op.style != BorderStyle::Solid;
+        // The pattern of a growing box would be cut anew for every size.
+        let (shape, transform, grown) = placed(op.shape, op.transform)
+            .filter(|_| !patterned)
+            .map_or((op.shape, op.transform, 1.0), |(shape, scale)| {
+                (shape, Affine::IDENTITY, scale)
+            });
+        let (Some(outer), Some(from_device)) =
+            (Geometry::new(shape, transform), op.transform.inverse())
+        else {
             return;
         };
         let rect = intersect(clip.rect, outer.bounds);
@@ -106,13 +115,12 @@ impl CpuRenderer {
             op.widths.bottom,
             op.widths.left,
         ]
-        .map(|v| v.max(0.0));
+        .map(|v| v.max(0.0) * grown);
         if rect.is_empty() || width == [0.0; 4] {
             return;
         }
         let inner = outer.round.inner(width);
         let middle = outer.round.inner(width.map(|v| v * 0.5));
-        let patterned = op.style != BorderStyle::Solid;
         let pattern = patterned
             .then(|| {
                 crate::border_pattern::cached_mask(
@@ -120,7 +128,7 @@ impl CpuRenderer {
                     op.style,
                     middle,
                     width,
-                    op.transform,
+                    transform,
                     outer.bounds,
                     rect,
                 )
@@ -157,24 +165,23 @@ impl CpuRenderer {
         let brushes = op
             .brushes
             .each_ref()
-            .map(|brush| Paint::new(brush, outer.inverse, &mut self.images));
+            .map(|brush| Paint::new(brush, from_device, &mut self.images));
         let inverse = outer.inverse;
         let fill = match fill {
             Some(BoxFill::Brush(brush)) => Some(BoxPaint::Brush(Paint::new(
                 brush,
-                inverse,
+                from_device,
                 &mut self.images,
             ))),
-            Some(BoxFill::Image(op)) => ImageSampler::placed(op, inverse, &mut self.images)
+            Some(BoxFill::Image(op)) => ImageSampler::placed(op, from_device, &mut self.images)
                 .map(|sampler| BoxPaint::Image(sampler, byte(op.opacity))),
             None => None,
         };
         let outside_shape = outer.device_round();
-        let inside_shape =
-            Geometry::from_round(inner, op.transform).and_then(Geometry::device_round);
+        let inside_shape = Geometry::from_round(inner, transform).and_then(Geometry::device_round);
 
         let outer_edges = Edges::new(&mut self.rounds, outer);
-        let inner_edges = Geometry::from_round(inner, op.transform)
+        let inner_edges = Geometry::from_round(inner, transform)
             .and_then(|geom| Edges::new(&mut self.rounds, geom));
 
         let single_mask = clip.single_path_mask();

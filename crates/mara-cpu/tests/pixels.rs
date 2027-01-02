@@ -823,3 +823,53 @@ fn a_clip_changes_nothing_where_it_is_full() {
     assert!(compared > 29_000);
     assert_ne!(px(&with, 200, 0, 0), px(&without, 200, 0, 0));
 }
+
+/// A box that grows while it opens is painted like one laid out at that size.
+#[test]
+fn a_growing_box_looks_like_one_of_that_size() {
+    let at = |grown: f32, smoothing: f32| {
+        // Either the transform makes the box larger, or the box is larger.
+        let scene = |moved: bool| {
+            let k = if moved { 1.0 } else { grown };
+            let (dx, dy) = if moved { (0.0, 0.0) } else { (7.25, 3.5) };
+            let transform = if moved {
+                Affine::new(grown, 0.0, 0.0, grown, 7.25, 3.5)
+            } else {
+                Affine::IDENTITY
+            };
+            let shape = Shape {
+                rect: rect(20.0 * k + dx, 16.0 * k + dy, 230.0 * k, 150.0 * k),
+                radii: Corners::from(14.0 * k),
+                smoothing,
+            };
+            let mut scene = Scene::new((300, 220), Color::WHITE);
+            let offset = Point::new(0.0, 4.0 * k);
+            let mut shadow = ShadowOp::new(shape, Color::BLACK.with_alpha(0.3), offset, 12.0 * k);
+            shadow.transform = transform;
+            scene.push(Op::Shadow(shadow));
+            let mut inside = RectOp::new(shape, Color::rgb8(40, 90, 160).with_alpha(0.8));
+            inside.transform = transform;
+            scene.push(Op::Rect(inside));
+            let mut line = BorderOp::new(
+                shape,
+                Insets::new(2.0 * k, 2.0 * k, 2.0 * k, 2.0 * k),
+                Color::rgb8(200, 30, 30),
+            );
+            line.transform = transform;
+            scene.push(Op::Border(line));
+            render(&scene)
+        };
+        let (moved, laid_out) = (scene(true), scene(false));
+        let apart = moved
+            .iter()
+            .zip(&laid_out)
+            .flat_map(|(a, b)| a.to_le_bytes().into_iter().zip(b.to_le_bytes()))
+            .map(|(a, b)| a.abs_diff(b))
+            .max();
+        assert!(apart <= Some(2), "{grown} {smoothing}: {apart:?}");
+    };
+    for grown in [0.96, 0.984, 1.0, 1.03] {
+        at(grown, 0.0);
+        at(grown, 0.6);
+    }
+}

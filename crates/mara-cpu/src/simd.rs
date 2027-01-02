@@ -1,4 +1,4 @@
-use crate::pixel::{Pixel, over};
+use crate::pixel::{Pixel, over, scale};
 
 /// Source-over with the same /255 rounding as the scalar tail.
 pub(crate) fn over_span(dst: &mut [Pixel], src: &[Pixel]) {
@@ -20,6 +20,15 @@ pub(crate) fn over_span_here(dst: &mut [Pixel], src: &[Pixel]) {
     }
     for (d, &s) in tail.iter_mut().zip(rest) {
         *d = over(s, *d);
+    }
+}
+
+/// Writes `src` scaled by `alpha`, with the rounding of [`scale`].
+pub(crate) fn scale_span(out: &mut [Pixel], src: &[Pixel], alpha: u8) {
+    assert_eq!(out.len(), src.len());
+    // Whole numbers of one width, which the compiler turns into vectors.
+    for (out, &s) in out.iter_mut().zip(src) {
+        *out = scale(s, alpha);
     }
 }
 
@@ -88,7 +97,6 @@ unsafe fn over_four(dst: &mut [Pixel; 4], src: &[Pixel; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pixel::scale;
 
     #[test]
     fn vector_blends_match_scalar_at_all_alphas_and_strides() {
@@ -107,6 +115,9 @@ mod tests {
             }
             over_span(&mut dst[1..14], &src);
             assert_eq!(dst, expected);
+            let mut scaled = [0; 13];
+            scale_span(&mut scaled, &src, alpha);
+            assert_eq!(scaled, src.map(|s| scale(s, alpha)));
         }
     }
 }

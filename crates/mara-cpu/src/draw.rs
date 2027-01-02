@@ -2,23 +2,18 @@ use crate::brush::{ImageSampler, Paint, Rows, full_image};
 use crate::path::path_mask;
 use crate::pixel::{Pixel, byte, over, paint, scale};
 use crate::round_cache::Edges;
-use crate::shape::Geometry;
+use crate::shape::{Geometry, placed};
 use crate::storage::{EMPTY, Surface, intersect, point};
 use crate::{ClipContext, CpuRenderer};
 use mara_scene::{CpuShaderInput, ImageOp, PathOp, RectOp, ShaderOp};
-use mara_types::{Affine, IntRect, Point};
+use mara_types::{Affine, IntRect};
 
 impl CpuRenderer {
     pub(crate) fn rect(&mut self, op: &RectOp, dst: &mut Surface<'_>, clip: ClipContext<'_>) {
-        // Device-aligned translations retain analytic span filling.
-        let (shape, affine) = match op.transform.0 {
-            [1.0, 0.0, 0.0, 1.0, x, y] => {
-                let mut shape = op.shape;
-                shape.rect = shape.rect.translate(Point::new(x, y));
+        let (shape, affine) = placed(op.shape, op.transform)
+            .map_or((op.shape, op.transform), |(shape, _)| {
                 (shape, Affine::IDENTITY)
-            }
-            _ => (op.shape, op.transform),
-        };
+            });
         let Some(geom) = Geometry::new(shape, affine) else {
             return;
         };

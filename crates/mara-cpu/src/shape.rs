@@ -1,6 +1,6 @@
 use crate::storage::bounds;
 use mara_scene::Shape;
-use mara_types::{Affine, IntRect, Point, Rect};
+use mara_types::{Affine, Corners, IntRect, Point, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Round {
@@ -160,6 +160,30 @@ pub(crate) fn half_plane(distance: f32, x: f32, y: f32) -> f32 {
         (t - b * 0.5) / a
     };
     if distance <= 0.0 { 1.0 - tail } else { tail }
+}
+
+/// `shape` where it lands on the device, and by how much it grew, if `transform`
+/// only moves it and scales both axes alike. Such a box keeps upright edges, so
+/// its rows can be filled in one go, as those of a box that did not move.
+pub(crate) fn placed(mut shape: Shape, transform: Affine) -> Option<(Shape, f32)> {
+    let [scale, b, c, d, x, y] = transform.0;
+    if b != 0.0 || c != 0.0 || scale != d || scale <= 0.0 {
+        return None;
+    }
+    let r = shape.rect;
+    shape.rect = Rect::new(
+        r.x * scale + x,
+        r.y * scale + y,
+        r.width * scale,
+        r.height * scale,
+    );
+    shape.radii = Corners {
+        top_left: shape.radii.top_left * scale,
+        top_right: shape.radii.top_right * scale,
+        bottom_right: shape.radii.bottom_right * scale,
+        bottom_left: shape.radii.bottom_left * scale,
+    };
+    Some((shape, scale))
 }
 
 #[derive(Clone, Copy)]

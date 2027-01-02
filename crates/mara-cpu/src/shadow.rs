@@ -2,7 +2,7 @@ use crate::blur::{blur, halo, sigma};
 use crate::pixel::{byte, channels, over, pack, paint, scale};
 use crate::round_cache::Edges;
 use crate::shadow_box::cut;
-use crate::shape::{Geometry, Round};
+use crate::shape::{Geometry, Round, placed};
 use crate::storage::{Cache, Pool, area, bounds, intersect, outset, point};
 use mara_scene::{ShadowOp, Shape};
 use mara_types::{Affine, Corners, IntRect, Point, Rect};
@@ -356,6 +356,12 @@ impl crate::CpuRenderer {
             self.shadows.get(&key)
         };
 
+        // A soft shadow of a growing box keeps the mask of its full size. The box
+        // itself has upright edges all the same, so its inside is skipped by rows.
+        let original = placed(shape, transform)
+            .filter(|_| !hard)
+            .and_then(|(shape, _)| Geometry::new(shape, Affine::IDENTITY))
+            .unwrap_or(original);
         let edges = Edges::new(&mut self.rounds, original);
         if let Some(mask) = mask.filter(|_| inverse == Affine::IDENTITY && context.node.is_none()) {
             let mut work = AlignedShadow {
@@ -375,7 +381,7 @@ impl crate::CpuRenderer {
         // Each pixel receives a single shadow sample. The original contour
         // clips it even if the caller paints a translucent fill afterward.
         for y in visible.y..visible.bottom() {
-            let (left, right) = if !op.inset && inverse == Affine::IDENTITY {
+            let (left, right) = if !op.inset && original.inverse == Affine::IDENTITY {
                 original.round.solid_span(y)
             } else {
                 (0, 0)
@@ -472,7 +478,12 @@ impl crate::CpuRenderer {
                     } else {
                         (if op.inset { 1.0 - coverage } else { coverage }) * side
                     };
-                    *dst = over(scale(color, byte(coverage * context.cover(x, y))), *dst);
+                    let clips = if x >= full_from && x < full_to {
+                        1.0
+                    } else {
+                        context.cover(x, y)
+                    };
+                    *dst = over(scale(color, byte(coverage * clips)), *dst);
                 }
             }
         }

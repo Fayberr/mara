@@ -96,7 +96,7 @@ fn for_each_rim_pixel(tile: IntRect, node: &ClipNode<'_>, mut f: impl FnMut(i32,
         }
         _ => {
             for y in tile.y..tile.bottom() {
-                for x in tile.x..tile.right() {
+                for x in beside_full(tile, node, y) {
                     let c = node.cover(x, y);
                     if c > 0.0 && c < 1.0 {
                         f(x, y);
@@ -105,6 +105,14 @@ fn for_each_rim_pixel(tile: IntRect, node: &ClipNode<'_>, mut f: impl FnMut(i32,
             }
         }
     }
+}
+
+/// The pixels of row `y` in `tile` that `node` does not surely cover in full.
+fn beside_full(tile: IntRect, node: &ClipNode<'_>, y: i32) -> impl Iterator<Item = i32> {
+    let (from, to) = node.full_span(y);
+    let from = from.clamp(tile.x, tile.right());
+    let to = to.clamp(from, tile.right());
+    (tile.x..from).chain(to..tile.right())
 }
 
 /// Returns `(active_start, active_end, solid_start, solid_end)` on row `y`.
@@ -194,7 +202,7 @@ fn has_rim_pixel(tile: IntRect, node: &ClipNode<'_>) -> bool {
         }
         _ => {
             for y in tile.y..tile.bottom() {
-                for x in tile.x..tile.right() {
+                for x in beside_full(tile, node, y) {
                     let c = node.cover(x, y);
                     if c > 0.0 && c < 1.0 {
                         found = true;

@@ -246,6 +246,16 @@ pub(crate) enum Coverage {
     Path(Arc<AlphaMask>),
 }
 
+impl Coverage {
+    /// The edge of the layer if it cuts pixels in part. One that the clip stays
+    /// within takes nothing more away, and would be worked out for every pixel.
+    fn cut_by(&self, layer: Rect) -> Option<Round> {
+        let edge = Round::new(layer.into());
+        let within = matches!(self, Self::Shape(shape, _) if edge.contains_round(*shape));
+        (!within && Rect::from(bounds(layer)) != layer).then_some(edge)
+    }
+}
+
 pub(crate) struct ClipNode<'a> {
     pub(crate) parent: Option<&'a ClipNode<'a>>,
     pub(crate) coverage: Coverage,
@@ -263,7 +273,7 @@ impl ClipNode<'_> {
         }
     }
 
-    fn full_span(&self, y: i32) -> (i32, i32) {
+    pub(crate) fn full_span(&self, y: i32) -> (i32, i32) {
         let of = |shape: Round| shape.solid_span(y);
         let edge = self.bounds.map_or((i32::MIN, i32::MAX), of);
         let clip = match &self.coverage {
@@ -512,11 +522,11 @@ impl CpuRenderer {
             if rect.is_empty() {
                 return;
             }
+            let coverage = self.coverage(layer.clip.as_ref(), rect);
             let node = ClipNode {
                 parent: pass.clip.node,
-                coverage: self.coverage(layer.clip.as_ref(), rect),
-                bounds: (Rect::from(layer_bounds) != layer.bounds)
-                    .then(|| Round::new(layer.bounds.into())),
+                bounds: coverage.cut_by(layer.bounds),
+                coverage,
             };
             let clip = if matches!(node.coverage, Coverage::Full) && node.bounds.is_none() {
                 ClipContext {
@@ -593,11 +603,13 @@ impl CpuRenderer {
         );
         filters(&layer.filters, work, &mut pixels, false, &mut self.pool);
 
+        let coverage = self.coverage(layer.clip.as_ref(), work);
         let node = ClipNode {
             parent: None,
-            coverage: self.coverage(layer.clip.as_ref(), work),
-            bounds: (projection.is_none() && Rect::from(layer_bounds) != layer.bounds)
-                .then(|| Round::new(layer.bounds.into())),
+            bounds: (projection.is_none())
+                .then(|| coverage.cut_by(layer.bounds))
+                .flatten(),
+            coverage,
         };
         // A single painted surface already includes its own silhouette.
         // Compositing opacity or a blend mode must not reapply the same edge.
@@ -762,6 +774,16 @@ impl CpuRenderer {
                 let row = dst.row_mut(x, y, count);
                 if plain && full_from <= x && x + count <= full_to {
                     crate::simd::over_span(row, input);
+                    continue;
+                }
+                if mask.is_none()
+                    && layer.blend == mara_scene::BlendMode::Normal
+                    && full_from <= x
+                    && x + count <= full_to
+                {
+                    let faded = &mut tints[..count as usize];
+                    crate::simd::scale_span(faded, input, byte(layer.opacity));
+                    crate::simd::over_span(row, faded);
                     continue;
                 }
                 if let Some((paint, _)) = &mask {

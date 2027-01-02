@@ -223,7 +223,17 @@ impl crate::CpuRenderer {
             if rect.is_empty() {
                 continue;
             }
-            let clip = clip.clear_of(shown, Affine::IDENTITY);
+            // Most text stands where every clip covers it whole.
+            let clear = clip.node.is_none()
+                || (rect.y..rect.bottom()).all(|y| {
+                    let (from, to) = clip.full_span(y);
+                    from <= rect.x && rect.right() <= to
+                });
+            let clip = if clear {
+                ClipContext::new(clip.rect)
+            } else {
+                clip
+            };
             if axis
                 && clip.node.is_none()
                 && let (Some(color), Some(lut)) = (solid, lut)
@@ -232,11 +242,16 @@ impl crate::CpuRenderer {
                 continue;
             }
             for y in rect.y..rect.bottom() {
+                let (full_from, full_to) = clip.full_span(y);
                 for (i, dst) in dst.row_mut(rect.x, y, rect.width).iter_mut().enumerate() {
                     let x = rect.x + i as i32;
                     let p = point(x, y);
                     let local = bitmap_inverse.transform_point(p);
-                    let coverage = byte(clip.cover(x, y));
+                    let coverage = if x >= full_from && x < full_to {
+                        255
+                    } else {
+                        byte(clip.cover(x, y))
+                    };
                     if coverage == 0 {
                         continue;
                     }
