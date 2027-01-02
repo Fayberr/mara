@@ -144,7 +144,7 @@ Overlay: cx.node_ref() -> NodeRef | cx.overlay(Overlay, |cx| E) -> OverlayHandle
   .match_anchor_width(bool) .dismiss_on_outside_press(bool) .dismiss_on_escape(bool) .take_focus(bool) .trap_focus(bool) .modal(bool) .scrim(Color)
   overlay(Signal<bool>, Overlay, |cx| E) -> Element | popover(Signal<bool>, |cx| E) -> Element
   OverlayHandle: .close() | .is_open() -> bool
-Theme: Theme::light() | Theme::dark() | .with_accent(Color) .with_text_scale(f32) | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
+Theme: Theme::light() | Theme::dark() | .with_accent(Color) .with_text_scale(f32) | theme.symbol(px) -> f32 (a mark beside text, grown with it) | provide_theme(Theme) -> Signal<Theme> | use_theme() -> Signal<Theme>
   themed(Signal<Theme>, impl Fn(Scope) -> E + 'static) -> Element
 Widgets (all impl Styled + IntoElement; interactive ones impl Interactive):
   button(label) icon_button(icon, name)   // .primary .secondary .ghost .danger .small .large .icon .loading .disabled .disabled_rx .prefix(el) .suffix(el); custom_button(label, |ButtonState|)

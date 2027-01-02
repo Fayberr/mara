@@ -3848,7 +3848,7 @@ fn main() -> mara::Result<()> {
 `mara::ui::accent_color()` is `None` where the system has no accent color, `text_scale()` is 1.0 for normal text, and `less_transparency()` is `true` when the user turned transparency effects off. All three are reactive and change while the window is open.
 
 - `Theme::with_accent(color)` makes buttons, links, badges, the focus ring and the selection fit any color. If the color cannot be read on the theme's surfaces, it is shifted until it can.
-- `Theme::with_text_scale(scale)` multiplies the text sizes of the theme and makes controls higher to match. Sizes you set yourself need the factor too: `.font_size_rx(|| 20.0 * text_scale())`.
+- `Theme::with_text_scale(scale)` multiplies the text sizes of the theme and makes controls higher to match. Checkboxes, switches, radio buttons, sliders and icons grow along with it (`theme.symbol(16.0)` gives your own marks the same factor). Trees, tables and select lists keep their `row_height`. Sizes you set yourself need the factor too: `.font_size_rx(|| 20.0 * text_scale())`.
 - `.solid_rx(|| less_transparency().then_some(color))` after the glass turns an element into a plain area of `color`. With `None` the glass is back. It knows nothing about the text on it, so pick a color the text reads on.
 
 Where the values come from: on Windows the settings of the user, known before the first frame. On Linux the desktop portal, which answers a moment after the start, so the first frame has the values of a system without these settings. The text size comes from GNOME's setting, other desktops do not report one, and no Linux desktop reports less transparency. They are read only once your code calls one of the three.
