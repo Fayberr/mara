@@ -11,11 +11,15 @@ mod scenes;
 mod budget;
 
 use mara::prelude::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 #[cfg(not(test))]
 #[global_allocator]
 static ALLOCATOR: memory::Counting = memory::Counting;
+
+/// Pictures shown so far.
+static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 fn stage(name: &str) {
     println!(
@@ -49,6 +53,7 @@ fn main() -> mara::Result<()> {
         .size(size.0, size.1)
         .render_mode(mode)
         .on_after_present(move |frame| {
+            FRAMES.store(frame.frame_number as u64, Ordering::Relaxed);
             if frame.frame_number != 1 {
                 return;
             }
@@ -58,9 +63,12 @@ fn main() -> mara::Result<()> {
                 stage("rest");
                 memory::report();
                 let before = memory::processor_time();
+                let frames = FRAMES.load(Ordering::Relaxed);
                 std::thread::sleep(Duration::from_secs(3));
                 let used = memory::processor_time() - before;
-                println!("COST idle {:.3} ms in 3 s", used.as_secs_f64() * 1000.0);
+                let frames = FRAMES.load(Ordering::Relaxed) - frames;
+                let used = used.as_secs_f64() * 1000.0;
+                println!("COST idle {used:.3} ms in 3 s, {frames} frames");
                 std::process::exit(0);
             });
         });

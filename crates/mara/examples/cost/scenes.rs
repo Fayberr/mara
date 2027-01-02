@@ -206,11 +206,7 @@ fn motion(_: Scope, _: Handles) -> Element {
                         .shadow(Shadow::new(0.0, 4.0, 12.0, Color::BLACK.with_alpha(0.3)))
                         .translate_rx(move || (slide.get(), 0.0)),
                 )
-                .child(
-                    text("Working on it")
-                        .opacity_rx(fade)
-                        .margin_left(220.0),
-                ),
+                .child(text("Working on it").opacity_rx(fade).margin_left(220.0)),
         );
     }
     page

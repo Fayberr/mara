@@ -170,8 +170,13 @@ mod os {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetCurrentProcess() -> Handle;
-        fn GetProcessTimes(process: Handle, a: *mut u64, b: *mut u64, c: *mut u64, d: *mut u64)
-        -> i32;
+        fn GetProcessTimes(
+            process: Handle,
+            a: *mut u64,
+            b: *mut u64,
+            c: *mut u64,
+            d: *mut u64,
+        ) -> i32;
         fn GetSystemTimePreciseAsFileTime(time: *mut u64);
         fn VirtualQuery(address: usize, region: *mut Region, length: usize) -> usize;
         fn K32GetProcessMemoryInfo(process: Handle, counters: *mut Counters, size: u32) -> i32;
@@ -220,9 +225,9 @@ mod os {
     fn file_name(address: usize) -> Option<String> {
         let mut name = [0_u16; 512];
         // SAFETY: the buffer is as long as told.
-        let n = unsafe {
-            K32GetMappedFileNameW(GetCurrentProcess(), address, name.as_mut_ptr(), 512)
-        } as usize;
+        let n =
+            unsafe { K32GetMappedFileNameW(GetCurrentProcess(), address, name.as_mut_ptr(), 512) }
+                as usize;
         let name = String::from_utf16_lossy(&name[..n]);
         name.rsplit('\\')
             .next()
@@ -233,7 +238,13 @@ mod os {
     /// The resident pages of a region that only this process has.
     fn private_pages(base: usize, size: usize) -> usize {
         let mut count = 0;
-        let mut pages = vec![Page { address: 0, flags: 0 }; 4096];
+        let mut pages = vec![
+            Page {
+                address: 0,
+                flags: 0
+            };
+            4096
+        ];
         let total = size / 4096;
         let mut at = 0;
         while at < total {

@@ -236,7 +236,12 @@ pub(crate) struct Cache<K, V> {
     transient: Option<(K, V)>,
     bytes: usize,
     limit: usize,
+    /// What the entries that no later frame asked for hold, and may hold.
+    once: usize,
+    once_limit: usize,
     clock: u64,
+    /// Counted by [`Cache::trim`], which ends one.
+    frame: u64,
 }
 
 #[derive(Debug)]
@@ -244,6 +249,9 @@ struct Entry<V> {
     value: V,
     bytes: usize,
     used: u64,
+    made: u64,
+    /// Whether a later frame asked for it.
+    again: bool,
 }
 
 impl<K: Eq + Hash, V> Cache<K, V> {
@@ -253,7 +261,20 @@ impl<K: Eq + Hash, V> Cache<K, V> {
             transient: None,
             bytes: 0,
             limit,
+            once: 0,
+            once_limit: limit,
             clock: 0,
+            frame: 0,
+        }
+    }
+
+    /// A cache for what follows from a shape. One that moves or grows needs another
+    /// entry in every frame and never the last one again, so those get an eighth of
+    /// the room and do not push out the shapes that stay.
+    pub fn for_shapes(limit: usize) -> Self {
+        Self {
+            once_limit: limit / 8,
+            ..Self::new(limit)
         }
     }
 
@@ -265,6 +286,10 @@ impl<K: Eq + Hash, V> Cache<K, V> {
         if let Some(entry) = self.entries.get_mut(key) {
             self.clock += 1;
             entry.used = self.clock;
+            if !entry.again && entry.made != self.frame {
+                entry.again = true;
+                self.once -= entry.bytes;
+            }
             return Some(&entry.value);
         }
         self.transient
@@ -281,33 +306,94 @@ impl<K: Eq + Hash, V> Cache<K, V> {
         if bytes > self.limit {
             return &self.transient.insert((key, value)).1;
         }
-        if let Some(previous) = self.entries.remove(&key) {
-            self.bytes -= previous.bytes;
+        self.remove(&key);
+        if self.once.saturating_add(bytes) > self.once_limit {
+            self.remove_older_half();
         }
-        while self.bytes().saturating_add(bytes) > self.limit {
-            let Some((old, _)) = self.entries.iter().min_by_key(|(_, entry)| entry.used) else {
-                break;
-            };
-            let old = old.clone();
-            if let Some(entry) = self.entries.remove(&old) {
-                self.bytes -= entry.bytes;
-            }
-        }
+        while self.bytes().saturating_add(bytes) > self.limit && self.remove_oldest() {}
 
         self.clock += 1;
         self.bytes += bytes;
+        self.once += bytes;
         let entry = self.entries.entry(key).or_insert(Entry {
             value,
             bytes,
             used: self.clock,
+            made: self.frame,
+            again: false,
         });
         &entry.value
     }
 
+    fn remove(&mut self, key: &K) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.bytes -= entry.bytes;
+            if !entry.again {
+                self.once -= entry.bytes;
+            }
+        }
+    }
+
+    /// Drops about half of the entries that one frame used. All in one go, as the next
+    /// frame comes with new ones.
+    fn remove_older_half(&mut self) {
+        let once = || self.entries.values().filter(|entry| !entry.again);
+        let mean = once().map(|entry| entry.used).sum::<u64>() / once().count().max(1) as u64;
+        self.entries.retain(|_, entry| {
+            let keep = entry.again || entry.used > mean;
+            if !keep {
+                self.bytes -= entry.bytes;
+                self.once -= entry.bytes;
+            }
+            keep
+        });
+    }
+
+    fn remove_oldest(&mut self) -> bool
+    where
+        K: Clone,
+    {
+        let oldest = self
+            .entries
+            .iter()
+            .min_by_key(|(_, entry)| entry.used)
+            .map(|(key, _)| key.clone());
+        if let Some(key) = &oldest {
+            self.remove(key);
+        }
+        oldest.is_some()
+    }
+
     pub fn trim(&mut self) {
         self.transient = None;
+        self.frame += 1;
         if self.entries.capacity() > self.entries.len().max(16) * 4 || self.bytes() > self.limit {
             self.entries.shrink_to_fit();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cache;
+
+    /// A shape that moves leaves an entry behind in every frame.
+    #[test]
+    fn what_is_used_once_neither_fills_the_cache_nor_pushes_out_what_stays() {
+        let mut cache = Cache::for_shapes(64 * 1024);
+        for stays in 0..8 {
+            cache.insert(stays, 0u8, 512);
+        }
+        cache.trim();
+        for frame in 100..5_000 {
+            for stays in 0..8 {
+                assert!(cache.get(&stays).is_some(), "{stays} is gone at {frame}");
+            }
+            cache.insert(frame, 0, 512);
+            // Two parts of the window that are painted again can both show it.
+            assert!(cache.get(&frame).is_some());
+            cache.trim();
+        }
+        assert!(cache.bytes() < 24 * 1024, "{}", cache.bytes());
     }
 }
