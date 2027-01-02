@@ -168,6 +168,11 @@ path = "examples/chat/main.rs"
 test = true
 
 [[example]]
+name = "cost"
+path = "examples/cost/main.rs"
+test = true
+
+[[example]]
 name = "calls"
 path = "examples/calls/main.rs"
 test = true
