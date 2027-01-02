@@ -1,6 +1,6 @@
 use crate::blur::{blur, halo, sigma};
 use crate::pixel::{byte, channels, over, pack, paint, scale};
-use crate::round_cache::Edges;
+use crate::round_cache::{Edges, ShapeCache};
 use crate::shadow_box::cut;
 use crate::shape::{Geometry, Round, placed};
 use crate::storage::{Cache, Pool, area, bounds, intersect, outset, point};
@@ -110,14 +110,26 @@ fn spread_shape(shape: Shape, offset: Point, amount: f32) -> Shape {
     )
 }
 
-fn make_mask(round: Round, rect: IntRect, sigma: f32, pool: &mut Pool) -> ShadowMask {
+fn make_mask(
+    round: Round,
+    rect: IntRect,
+    sigma: f32,
+    rounds: &mut ShapeCache,
+    pool: &mut Pool,
+) -> ShadowMask {
     let mut pixels = pool.take(area(rect));
     pixels.fill(0);
     let coverage = intersect(rect, bounds(round.rect));
+    // Often those of the box itself, which are at hand.
+    let edges =
+        Geometry::from_round(round, Affine::IDENTITY).and_then(|geom| Edges::new(rounds, geom));
     for y in coverage.y..coverage.bottom() {
         let index = (y - rect.y) as usize * rect.width as usize + (coverage.x - rect.x) as usize;
         let row = &mut pixels[index..index + coverage.width as usize];
-        let (l, r) = round.solid_span(y);
+        let edge = edges.as_ref().and_then(|edges| edges.row(y));
+        let (l, r) = edge
+            .as_ref()
+            .map_or_else(|| round.solid_span(y), |row| row.solid_span());
         let left = (l - coverage.x).clamp(0, coverage.width) as usize;
         let right = (r - coverage.x).clamp(left as i32, coverage.width) as usize;
         let (start, tail) = row.split_at_mut(left);
@@ -125,9 +137,12 @@ fn make_mask(round: Round, rect: IntRect, sigma: f32, pool: &mut Pool) -> Shadow
         middle.fill(0xff000000);
         for (start_x, span) in [(coverage.x, start), (coverage.x + right as i32, end)] {
             for (i, dst) in span.iter_mut().enumerate() {
-                *dst = u32::from(byte(
-                    round.coverage(point(start_x + i as i32, y), Affine::IDENTITY),
-                )) << 24;
+                let x = start_x + i as i32;
+                let area = edge.as_ref().map_or_else(
+                    || round.coverage(point(x, y), Affine::IDENTITY),
+                    |row| row.at(x),
+                );
+                *dst = u32::from(byte(area)) << 24;
             }
         }
     }
@@ -328,7 +343,13 @@ impl crate::CpuRenderer {
                 padding,
             );
             let clipped = intersect(mask_rect, needed);
-            let _ = fallback.insert(make_mask(round, clipped, sigma, &mut self.pool));
+            let _ = fallback.insert(make_mask(
+                round,
+                clipped,
+                sigma,
+                &mut self.rounds,
+                &mut self.pool,
+            ));
             fallback.as_ref()
         } else {
             let r = round.rect;
@@ -349,11 +370,12 @@ impl crate::CpuRenderer {
                 .map(f32::to_bits),
             );
             if self.shadows.get(&key).is_none() {
-                let mask = make_mask(round, mask_rect, sigma, &mut self.pool);
+                let mask = make_mask(round, mask_rect, sigma, &mut self.rounds, &mut self.pool);
                 let bytes = mask.alpha.capacity();
-                self.shadows.insert(key, mask, bytes);
+                Some(self.shadows.insert(key, mask, bytes))
+            } else {
+                self.shadows.get(&key)
             }
-            self.shadows.get(&key)
         };
 
         // A soft shadow of a growing box keeps the mask of its full size. The box
